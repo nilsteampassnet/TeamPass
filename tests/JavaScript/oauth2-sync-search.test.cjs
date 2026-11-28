@@ -132,6 +132,8 @@ test('OAuth2 searches the readable directory fields and reapplies the query afte
   page.refresh()
   assert.deepEqual(page.hidden(), [false, true])
   assert.match(page.elements.get('#row-oauth2-body').html, /&amp;lt;Ops&amp;gt;/)
+  // Same mapping as the OAuth2 sign-in: givenName is the first name, surname the last name
+  assert.match(page.elements.get('#row-oauth2-body').html, /data-user-name="Zoë" data-user-lastname="O&#39;Brien"/)
 
   for (const entityFragment of ['amp', 'quot', '&#039;', '&lt;']) {
     page.search(entityFragment)

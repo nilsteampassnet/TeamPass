@@ -3661,7 +3661,7 @@ function refreshListInactiveUsers(filterValue) {
                             // Action icons
                             html += (userId === 0 ?
                                  (user.mail !== null ? 
-                                    '<i class="fa-solid fa-user-plus text-warning ml-2 infotip pointer add-user-icon" title="<?php echo $lang->get('add_user_in_teampass'); ?>" data-user-login="' + htmlEncode(login) + '" data-user-email="' + htmlEncode(mail) + '" data-user-name="' + htmlEncode(surname) + '" data-user-lastname="' + htmlEncode(givenName) + '" data-user-auth-type="oauth2"></i>'
+                                    '<i class="fa-solid fa-user-plus text-warning ml-2 infotip pointer add-user-icon" title="<?php echo $lang->get('add_user_in_teampass'); ?>" data-user-login="' + htmlEncode(login) + '" data-user-email="' + htmlEncode(mail) + '" data-user-name="' + htmlEncode(givenName) + '" data-user-lastname="' + htmlEncode(surname) + '" data-user-auth-type="oauth2"></i>'
                                     : '<i class="fa-solid fa-user-large-slash text-danger ml-2 infotip" title="<?php echo $lang->get('oauth2_user_has_no_mail'); ?>"></i>'
                                 )
                                 : ''
