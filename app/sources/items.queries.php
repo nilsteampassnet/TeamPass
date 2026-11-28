@@ -7645,7 +7645,7 @@ switch ($inputData['type']) {
         //$fileName = basename($file_info['name'], '.'.$file_info['extension']);
 
         // prepare image info
-        $post_title = basename(strval($file_info['name']), '.' . strval($file_info['extension']));
+        $post_title = str_replace('b64:', '', basename(strval($file_info['name']), '.' . strval($file_info['extension'])));
         $post_title = isBase64($post_title) === true ? base64_decode($post_title) : $post_title;
 
         // Get image content
