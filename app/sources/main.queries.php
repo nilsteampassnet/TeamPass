@@ -1006,8 +1006,10 @@ function systemHandler(string $post_type, array $dataReceived, array $SETTINGS):
         * How many items for this user
         */
         case 'get_number_of_items_to_treat'://action_system
+            // Always the caller: a posted "user_id" would reveal the sharekey count
+            // of any account (GHSA-g5pv-mpf4-9855).
             return getNumberOfItemsToTreat(
-                (int) filter_var($dataReceived['user_id'], FILTER_SANITIZE_NUMBER_INT),
+                (int) $session->get('user-id'),
                 $SETTINGS
             );
 
