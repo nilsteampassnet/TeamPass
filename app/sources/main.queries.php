@@ -4200,39 +4200,51 @@ function findValidPreviousPrivateKey(string $previousPassword, int $userId, stri
  */
 function queuePersonalItemsRecoveryTask(int $userId, string $currentPassword, string $previousPrivateKey): void
 {
-    DB::insert(
-        prefixTable('background_tasks'),
-        array(
-            'created_at' => time(),
-            'process_type' => 'create_user_keys',
-            'arguments' => json_encode([
-                'new_user_id' => $userId,
-                'new_user_pwd' => cryption($currentPassword, '', 'encrypt')['string'],
-                'new_user_private_key' => cryption($previousPrivateKey, '', 'encrypt')['string'],
-                'send_email' => 0,
-                'otp_provided_new_value' => 0,
-                'user_self_change' => 1,
-                'only_personal_items' => 1,
-            ]),
-        )
-    );
-    $processId = DB::insertId();
+    DB::startTransaction();
+    try {
+        $publicKey = (string) DB::queryFirstField(
+            'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i FOR UPDATE',
+            $userId
+        );
+        DB::insert(
+            prefixTable('background_tasks'),
+            array(
+                'created_at' => time(),
+                'process_type' => 'create_user_keys',
+                'arguments' => json_encode([
+                    'new_user_id' => $userId,
+                    'target_public_key_hash' => hash('sha256', $publicKey),
+                    'new_user_pwd' => cryption($currentPassword, '', 'encrypt')['string'],
+                    'new_user_private_key' => cryption($previousPrivateKey, '', 'encrypt')['string'],
+                    'send_email' => 0,
+                    'otp_provided_new_value' => 0,
+                    'user_self_change' => 1,
+                    'only_personal_items' => 1,
+                ]),
+            )
+        );
+        $processId = DB::insertId();
 
-    // Create tasks
-    createUserTasks($processId, NUMBER_ITEMS_IN_BATCH);
+        // Create tasks
+        createUserTasks($processId, NUMBER_ITEMS_IN_BATCH);
 
-    // update user's new status
-    DB::update(
-        prefixTable('users'),
-        [
-            'is_ready_for_usage' => 1,
-            'otp_provided' => 1,
-            'ongoing_process_id' => $processId,
-            'special' => 'none',
-        ],
-        'id=%i',
-        $userId
-    );
+        // update user's new status
+        DB::update(
+            prefixTable('users'),
+            [
+                'is_ready_for_usage' => 1,
+                'otp_provided' => 1,
+                'ongoing_process_id' => $processId,
+                'special' => 'none',
+            ],
+            'id=%i',
+            $userId
+        );
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
 
     // Trigger background handler
     triggerBackgroundHandler();

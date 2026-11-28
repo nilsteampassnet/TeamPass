@@ -105,7 +105,7 @@ class PersonalItemsRecoveryTest extends TestCase
         );
 
         $guard = strpos($body, "if (empty(\$objectKey) === true) {\n            return;");
-        $firstWrite = strpos($body, 'insertOrUpdateSharekey(');
+        $firstWrite = strpos($body, '$this->writeUserSharekey(');
         self::assertNotFalse($guard);
         self::assertNotFalse($firstWrite);
         self::assertLessThan($firstWrite, $guard, 'A sharekey on the current key pair would be replaced by an empty one.');

@@ -9536,87 +9536,148 @@ function handleUserKeys(
         $userKeys = generateUserKeys($passwordClear, null);
     }
 
-    // Captured before the update: extension tokens are tied to the key pair they were issued with
-    $previousPublicKey = (string) DB::queryFirstField(
-        'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i',
-        $userId
-    );
-
-    // Save in DB (must happen BEFORE insertPrivateKeyWithCurrentFlag to avoid desync)
-    $updateData = array(
-        'pw' => $hashedPassword,
-        'public_key' => $userKeys['public_key'],
-        'private_key' => $userKeys['private_key'],
-        'keys_recovery_time' => NULL,
-    );
-
-    // Include transparent recovery data if available
-    if (isset($userKeys['user_seed'])) {
-        $updateData['user_derivation_seed'] = $userKeys['user_seed'];
-        $updateData['private_key_backup'] = $userKeys['private_key_backup'];
-        $updateData['key_integrity_hash'] = $userKeys['key_integrity_hash'];
-        $updateData['last_pw_change'] = time();
-    }
-
-    DB::update(
-        prefixTable('users'),
-        $updateData,
-        'id=%i',
-        $userId
-    );
-
-    // Store private key in dedicated table (after users table update to prevent desync)
-    insertPrivateKeyWithCurrentFlag(
-        $userId,
-        $userKeys['private_key'],
-    );
-
-    // A Personal Access Token wraps the private key it was issued with. Once the key pair
-    // changes it can only unwrap an obsolete key, so the extension would sign in and then
-    // decrypt nothing: remove those tokens instead of leaving them to fail silently.
-    if ($previousPublicKey !== (string) $userKeys['public_key']) {
-        invalidateUserPasskeyWraps($userId);
-        DB::delete(prefixTable('api_tokens'), 'user_id = %i', $userId);
-        if (DB::affectedRows() > 0) {
-            logEvents(
-                (new ConfigManager())->getAllSettings(),
-                'user_mngt',
-                'at_extension_token_revoked',
-                (string) $session->get('user-id'),
-                (string) $session->get('user-login'),
-                // User management rows name their target user by id
-                (string) $userId
-            );
-        }
-    }
-
-    // Regenerate API key with new public key
-    $newApiKey = encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']);
-    $existingApiKey = DB::queryFirstRow(
-        'SELECT increment_id FROM ' . prefixTable('api') . ' WHERE user_id = %i',
-        $userId
-    );
-    if ($existingApiKey) {
-        DB::update(
-            prefixTable('api'),
-            array(
-                'value' => $newApiKey,
-                'timestamp' => time(),
-            ),
-            'user_id = %i',
+    $extensionTokensRevoked = false;
+    DB::startTransaction();
+    try {
+        // Captured before the update: extension tokens are tied to the key pair they were issued with
+        $previousPublicKey = (string) DB::queryFirstField(
+            'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i FOR UPDATE',
             $userId
         );
-    } else {
+
+        // Save in DB (must happen BEFORE insertPrivateKeyWithCurrentFlag to avoid desync)
+        $updateData = array(
+            'pw' => $hashedPassword,
+            'public_key' => $userKeys['public_key'],
+            'private_key' => $userKeys['private_key'],
+            'keys_recovery_time' => NULL,
+        );
+
+        // Include transparent recovery data if available
+        if (isset($userKeys['user_seed'])) {
+            $updateData['user_derivation_seed'] = $userKeys['user_seed'];
+            $updateData['private_key_backup'] = $userKeys['private_key_backup'];
+            $updateData['key_integrity_hash'] = $userKeys['key_integrity_hash'];
+            $updateData['last_pw_change'] = time();
+        }
+
+        DB::update(
+            prefixTable('users'),
+            $updateData,
+            'id=%i',
+            $userId
+        );
+
+        // Store private key in dedicated table (after users table update to prevent desync)
+        insertPrivateKeyWithCurrentFlag(
+            $userId,
+            $userKeys['private_key'],
+        );
+
+        // A Personal Access Token wraps the private key it was issued with. Once the key pair
+        // changes it can only unwrap an obsolete key, so the extension would sign in and then
+        // decrypt nothing: remove those tokens instead of leaving them to fail silently.
+        if ($previousPublicKey !== (string) $userKeys['public_key']) {
+            invalidateUserPasskeyWraps($userId);
+            DB::delete(prefixTable('api_tokens'), 'user_id = %i', $userId);
+            $extensionTokensRevoked = DB::affectedRows() > 0;
+        }
+
+        // Regenerate API key with new public key
+        $newApiKey = encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']);
+        $existingApiKey = DB::queryFirstRow(
+            'SELECT increment_id FROM ' . prefixTable('api') . ' WHERE user_id = %i',
+            $userId
+        );
+        if ($existingApiKey) {
+            DB::update(
+                prefixTable('api'),
+                array(
+                    'value' => $newApiKey,
+                    'timestamp' => time(),
+                ),
+                'user_id = %i',
+                $userId
+            );
+        } else {
+            DB::insert(
+                prefixTable('api'),
+                array(
+                    'type' => 'user',
+                    'user_id' => $userId,
+                    'value' => $newApiKey,
+                    'timestamp' => time(),
+                    // API access is never granted implicitly: an administrator enables it per user
+                    'enabled' => 0,
+                )
+            );
+        }
+
+        // Manage empty encryption key
+        // Let's take the user's password if asked and if no encryption key provided
+        $encryptionKey = $encryptWithUserPassword === true && empty($encryptionKey) === true ? $passwordClear : $encryptionKey;
+
+        // Create process
         DB::insert(
-            prefixTable('api'),
+            prefixTable('background_tasks'),
             array(
-                'type' => 'user',
-                'user_id' => $userId,
-                'value' => $newApiKey,
-                'timestamp' => time(),
-                // API access is never granted implicitly: an administrator enables it per user
-                'enabled' => 0,
+                'created_at' => time(),
+                'process_type' => 'create_user_keys',
+                'arguments' => json_encode([
+                    'new_user_id' => (int) $userId,
+                    'target_public_key_hash' => hash('sha256', $userKeys['public_key']),
+                    'new_user_pwd' => cryption($passwordClear, '','encrypt')['string'],
+                    'new_user_code' => cryption(empty($encryptionKey) === true ? uniqidReal(20) : $encryptionKey, '','encrypt')['string'],
+                    'owner_id' => (int) TP_USER_ID,
+                    'creator_pwd' => $userTP['pw'],
+                    'send_email' => $sendEmailToUser === true ? 1 : 0,
+                    'otp_provided_new_value' => 1,
+                    'email_body' => $emailBody,
+                    'user_self_change' => $user_self_change === true ? 1 : 0,
+                    'userHasToEncryptPersonalItemsAfter' => $userHasToEncryptPersonalItemsAfter === true ? 1 : 0,
+                    'final_special_after_generation' => $finalSpecialAfterGeneration,
+                ]),
             )
+        );
+        $processId = DB::insertId();
+
+        // Delete existing keys
+        if ($deleteExistingKeys === true) {
+            deleteUserObjetsKeys(
+                (int) $userId,
+            );
+        }
+
+        // Create tasks
+        createUserTasks($processId, $nbItemsToTreat);
+
+        // update user's new status
+        DB::update(
+            prefixTable('users'),
+            [
+                'is_ready_for_usage' => 0,
+                'otp_provided' => 1,
+                'ongoing_process_id' => $processId,
+                'special' => 'generate-keys',
+            ],
+            'id=%i',
+            $userId
+        );
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+
+    if ($extensionTokensRevoked) {
+        logEvents(
+            (new ConfigManager())->getAllSettings(),
+            'user_mngt',
+            'at_extension_token_revoked',
+            (string) $session->get('user-id'),
+            (string) $session->get('user-login'),
+            // User management rows name their target user by id
+            (string) $userId
         );
     }
 
@@ -9627,56 +9688,6 @@ function handleUserKeys(
         // Notify user that he must re download his keys:
         $session->set('user-keys_recovery_time', NULL);
     }
-
-    // Manage empty encryption key
-    // Let's take the user's password if asked and if no encryption key provided
-    $encryptionKey = $encryptWithUserPassword === true && empty($encryptionKey) === true ? $passwordClear : $encryptionKey;
-
-    // Create process
-    DB::insert(
-        prefixTable('background_tasks'),
-        array(
-            'created_at' => time(),
-            'process_type' => 'create_user_keys',
-            'arguments' => json_encode([
-                'new_user_id' => (int) $userId,
-                'new_user_pwd' => cryption($passwordClear, '','encrypt')['string'],
-                'new_user_code' => cryption(empty($encryptionKey) === true ? uniqidReal(20) : $encryptionKey, '','encrypt')['string'],
-                'owner_id' => (int) TP_USER_ID,
-                'creator_pwd' => $userTP['pw'],
-                'send_email' => $sendEmailToUser === true ? 1 : 0,
-                'otp_provided_new_value' => 1,
-                'email_body' => $emailBody,
-                'user_self_change' => $user_self_change === true ? 1 : 0,
-                'userHasToEncryptPersonalItemsAfter' => $userHasToEncryptPersonalItemsAfter === true ? 1 : 0,
-                'final_special_after_generation' => $finalSpecialAfterGeneration,
-            ]),
-        )
-    );
-    $processId = DB::insertId();
-
-    // Delete existing keys
-    if ($deleteExistingKeys === true) {
-        deleteUserObjetsKeys(
-            (int) $userId,
-        );
-    }
-
-    // Create tasks
-    createUserTasks($processId, $nbItemsToTreat);
-
-    // update user's new status
-    DB::update(
-        prefixTable('users'),
-        [
-            'is_ready_for_usage' => 0,
-            'otp_provided' => 1,
-            'ongoing_process_id' => $processId,
-            'special' => 'generate-keys',
-        ],
-        'id=%i',
-        $userId
-    );
 
     // Trigger background handler
     triggerBackgroundHandler();
@@ -9763,6 +9774,14 @@ function createUserTasks($processId, $nbItemsToTreat): void
  */
 function enqueueOauth2KeyDistribution(array $arguments, array $SETTINGS): int
 {
+    $publicKey = (string) DB::queryFirstField(
+        'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i',
+        (int) $arguments['new_user_id']
+    );
+    if ($publicKey === '') {
+        throw new RuntimeException('The OAuth2 account has no public key for distribution.');
+    }
+    $arguments['target_public_key_hash'] ??= hash('sha256', $publicKey);
     DB::insert(prefixTable('background_tasks'), [
         'created_at' => time(),
         'process_type' => 'create_user_keys',
@@ -9799,7 +9818,8 @@ function queueImportedOauth2KeyDistribution(int $userId, string $keyPassword, ar
         'email_body' => 'email_body_user_config_2',
         'send_email' => 1,
         'otp_provided_new_value' => 1,
-        'user_self_change' => $keySetupComplete ? 1 : 0,
+        // Imports and their recoveries use the same pair, so keep any keys already distributed.
+        'user_self_change' => 1,
         'final_special_after_generation' => $keySetupComplete ? 'none' : 'oauth2-key-setup',
     ], $SETTINGS);
 }

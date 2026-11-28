@@ -4370,71 +4370,78 @@ if (null !== $post_type) {
                 );
             }
 
-            // Create process
-            DB::insert(
-                prefixTable('background_tasks'),
-                array(
-                    'created_at' => time(),
-                    'process_type' => 'create_user_keys',
-                    'arguments' => json_encode([
-                        'new_user_id' => (int) $post_user_id,
-                        'new_user_pwd' => '',
-                        'new_user_code' => cryption($post_user_code, '','encrypt', $SETTINGS)['string'],
-                        'owner_id' => (int) TP_USER_ID,
-                        'creator_pwd' => $userTP['pw'],
-                        'email_body' => 'email_body_user_config_4',
-                        'send_email' => 1,
-                        'otp_provided_new_value' => 0,
-                        'user_self_change' => 0,
-                    ]),
-                    'updated_at' => '',
-                    'finished_at' => '',
-                    'output' => '',
-                )
-            );
-            $processId = DB::insertId();
-
-            // Create tasks
-            createUserTasks(
-                $processId,
-                isset($SETTINGS['maximum_number_of_items_to_treat']) === true ? $SETTINGS['maximum_number_of_items_to_treat'] : NUMBER_ITEMS_IN_BATCH
-            );
-
             // Generate user keys with the code and transparent recovery support
             $userKeys = generateUserKeys($post_user_code, $SETTINGS);
+            DB::startTransaction();
+            try {
+                // Create process
+                DB::insert(
+                    prefixTable('background_tasks'),
+                    array(
+                        'created_at' => time(),
+                        'process_type' => 'create_user_keys',
+                        'arguments' => json_encode([
+                            'new_user_id' => (int) $post_user_id,
+                            'target_public_key_hash' => hash('sha256', $userKeys['public_key']),
+                            'new_user_pwd' => '',
+                            'new_user_code' => cryption($post_user_code, '','encrypt', $SETTINGS)['string'],
+                            'owner_id' => (int) TP_USER_ID,
+                            'creator_pwd' => $userTP['pw'],
+                            'email_body' => 'email_body_user_config_4',
+                            'send_email' => 1,
+                            'otp_provided_new_value' => 0,
+                            'user_self_change' => 0,
+                        ]),
+                        'updated_at' => '',
+                        'finished_at' => '',
+                        'output' => '',
+                    )
+                );
+                $processId = DB::insertId();
 
-            // Prepare update data
-            $updateData = array(
-                'is_ready_for_usage' => 1,
-                'otp_provided' => 0,
-                'ongoing_process_id' => $processId,
-                'special' => 'generate-keys',
-                'public_key' => $userKeys['public_key'],
-                'private_key' => $userKeys['private_key'],
-                // Notify user that he must re download his keys:
-                'keys_recovery_time' => NULL,
-            );
+                // Create tasks
+                createUserTasks(
+                    $processId,
+                    isset($SETTINGS['maximum_number_of_items_to_treat']) === true ? $SETTINGS['maximum_number_of_items_to_treat'] : NUMBER_ITEMS_IN_BATCH
+                );
 
-            // Add transparent recovery fields if available
-            if (isset($userKeys['user_seed'])) {
-                $updateData['user_derivation_seed'] = $userKeys['user_seed'];
-                $updateData['private_key_backup'] = $userKeys['private_key_backup'];
-                $updateData['key_integrity_hash'] = $userKeys['key_integrity_hash'];
-                $updateData['last_pw_change'] = time();
+                // Prepare update data
+                $updateData = array(
+                    'is_ready_for_usage' => 1,
+                    'otp_provided' => 0,
+                    'ongoing_process_id' => $processId,
+                    'special' => 'generate-keys',
+                    'public_key' => $userKeys['public_key'],
+                    'private_key' => $userKeys['private_key'],
+                    // Notify user that he must re download his keys:
+                    'keys_recovery_time' => NULL,
+                );
+
+                // Add transparent recovery fields if available
+                if (isset($userKeys['user_seed'])) {
+                    $updateData['user_derivation_seed'] = $userKeys['user_seed'];
+                    $updateData['private_key_backup'] = $userKeys['private_key_backup'];
+                    $updateData['key_integrity_hash'] = $userKeys['key_integrity_hash'];
+                    $updateData['last_pw_change'] = time();
+                }
+
+                // Update user
+                DB::update(
+                    prefixTable('users'),
+                    $updateData,
+                    'id = %i',
+                    $post_user_id
+                );
+
+                // Store private key in dedicated table
+                insertPrivateKeyWithCurrentFlag($post_user_id, $userKeys['private_key']);
+                // New key pair: passkey copies of the old private key are obsolete
+                invalidateUserPasskeyWraps((int) $post_user_id);
+                DB::commit();
+            } catch (Throwable $e) {
+                DB::rollback();
+                throw $e;
             }
-
-            // Update user
-            DB::update(
-                prefixTable('users'),
-                $updateData,
-                'id = %i',
-                $post_user_id
-            );
-
-            // Store private key in dedicated table
-            insertPrivateKeyWithCurrentFlag($post_user_id, $userKeys['private_key']);
-            // New key pair: passkey copies of the old private key are obsolete
-            invalidateUserPasskeyWraps((int) $post_user_id);
 
             // Trigger background handler
             triggerBackgroundHandler();
