@@ -3835,9 +3835,19 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
             logEvents($SETTINGS, 'failed_auth', $refusalKey, '', stripslashes($username), mb_substr($logDetail, 0, 250));
             return null;
         }
-        if ((int) ($account['ongoing_process_id'] ?? 0) > 0) {
-            DB::rollback();
-            return ['ongoing_process_id' => (int) $account['ongoing_process_id']];
+        $activeTaskId = (int) ($account['ongoing_process_id'] ?? 0);
+        // These states still require distribution when their task was never queued or was purged.
+        $needsDistribution = in_array($account['special'], ['user_added_from_ad', 'generate-keys'], true);
+        if ($activeTaskId > 0) {
+            $activeTask = DB::queryFirstRow(
+                'SELECT process_type, status FROM ' . prefixTable('background_tasks') . ' WHERE increment_id = %i FOR UPDATE',
+                $activeTaskId
+            );
+            if (!oauth2KeyDistributionNeedsReplacement($activeTask)) {
+                DB::rollback();
+                return ['ongoing_process_id' => $activeTaskId];
+            }
+            $needsDistribution = true;
         }
 
         $privateKey = getCurrentPrivateKey($userId) ?? '';
@@ -3882,9 +3892,8 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
                 'otp_provided' => 1,
                 'is_ready_for_usage' => 1,
             ];
-            if ($account['special'] === 'user_added_from_ad') {
-                // The legacy import never queued its sharekeys. This task uses the current
-                // pair, now protected by the provider-derived password, and finishes setup.
+            if ($needsDistribution) {
+                // Rebuild distribution for the same pair, now protected by the provider session.
                 $tpKeyStatus = tpUserKeyDiagnosis($SETTINGS)['status'];
                 if ($tpKeyStatus !== 'ok') {
                     throw new RuntimeException('The internal TeamPass key cannot be opened (' . $tpKeyStatus . ').');
@@ -3924,6 +3933,9 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
     if ($rewrapped) {
         logEvents($SETTINGS, 'user_connection', 'auto_reencryption_success', (string) $userId, 'User: ' . stripslashes($username));
     }
+    if ($activeTaskId > 0 && isset($updates['ongoing_process_id'])) {
+        error_log('TEAMPASS OAuth2 - replaced unavailable distribution task ' . $activeTaskId . ' for user ' . $userId . '.');
+    }
     return $updates;
 }
 
@@ -3941,7 +3953,7 @@ function retryOauth2KeyDistribution(array $userInfo, int $taskId, array $SETTING
     DB::startTransaction();
     try {
         $account = DB::queryFirstRow(
-            'SELECT login, auth_type, oauth2_identity, disabled, ongoing_process_id, special, otp_provided
+            'SELECT login, auth_type, oauth2_identity, disabled, ongoing_process_id, special, otp_provided, public_key
             FROM ' . prefixTable('users') . ' WHERE id = %i AND deleted_at IS NULL FOR UPDATE',
             $userId
         );
@@ -3981,6 +3993,8 @@ function retryOauth2KeyDistribution(array $userInfo, int $taskId, array $SETTING
         if (!is_array($arguments) || (int) ($arguments['new_user_id'] ?? 0) !== $userId
             || (empty($arguments['new_user_pwd']) && empty($arguments['new_user_code']))
             || (int) ($arguments['owner_id'] ?? TP_USER_ID) !== (int) TP_USER_ID
+            || (isset($arguments['target_public_key_hash'])
+                && !hash_equals((string) $arguments['target_public_key_hash'], hash('sha256', (string) $account['public_key'])))
         ) {
             throw new RuntimeException('The failed task does not contain reusable OAuth2 distribution arguments.');
         }
@@ -4325,7 +4339,7 @@ function checkOauth2User(
                     'message' => $errorMessage,
                     'no_log_event' => true
                 ];
-            } else {
+            } elseif (!$importedKeySetup || !oauth2KeyDistributionNeedsReplacement($keysTask)) {
                 return [
                     'error' => true,
                     'message' => $importedKeySetup ? 'oauth2_vault_preparing' : 'account_in_construction_please_wait_email',

@@ -243,4 +243,53 @@ final class Oauth2KeySetupTest extends TestCase
         self::assertTrue(retryOauth2KeyDistribution(DB::$account, 101, self::SETTINGS));
         self::assertCount(2, DB::$tasks);
     }
+
+    public function testPurgedDistributionIsRebuiltOnceForTheSameKeyPair(): void
+    {
+        DB::$account['special'] = 'generate-keys';
+        DB::$account['otp_provided'] = 0;
+        DB::$account['ongoing_process_id'] = 101;
+        $before = DB::$account;
+
+        $updated = completeImportedOauth2KeySetup($before, 'provider-user', self::KEY_PASSWORD, self::SETTINGS);
+        $replacement = $updated['ongoing_process_id'];
+        $arguments = json_decode(DB::$tasks[$replacement]['arguments'], true, flags: JSON_THROW_ON_ERROR);
+
+        self::assertNotSame(101, $replacement);
+        self::assertSame(0, $updated['is_ready_for_usage']);
+        self::assertSame($before['public_key'], DB::$account['public_key']);
+        self::assertSame('rewrapped:' . self::KEY_PASSWORD, DB::$privateKey);
+        self::assertSame(hash('sha256', $before['public_key']), $arguments['target_public_key_hash']);
+        self::assertSame(1, $arguments['user_self_change']);
+        self::assertSame(['ongoing_process_id' => $replacement], completeImportedOauth2KeySetup(
+            $before,
+            'provider-user',
+            self::KEY_PASSWORD,
+            self::SETTINGS
+        ));
+        self::assertCount(1, DB::$tasks);
+    }
+
+    public function testTaskForAnOlderPairCannotBeRequeued(): void
+    {
+        DB::$account['special'] = 'generate-keys';
+        DB::$account['otp_provided'] = 0;
+        DB::$account['ongoing_process_id'] = 101;
+        DB::$tasks[101] = [
+            'process_type' => 'create_user_keys',
+            'status' => 'failed',
+            'arguments' => json_encode([
+                'new_user_id' => 42,
+                'new_user_code' => 'sealed-original-code',
+                'owner_id' => TP_USER_ID,
+                'target_public_key_hash' => hash('sha256', 'superseded-public-key'),
+            ], JSON_THROW_ON_ERROR),
+        ];
+        $before = DB::$account;
+
+        self::assertFalse(retryOauth2KeyDistribution($before, 101, self::SETTINGS));
+        self::assertSame($before, DB::$account);
+        self::assertCount(1, DB::$tasks);
+        self::assertSame('failed', DB::$tasks[101]['status']);
+    }
 }
