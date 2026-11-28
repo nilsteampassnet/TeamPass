@@ -64,6 +64,7 @@ final class DB
         return match (true) {
             str_contains($sql, 'SELECT oauth2_identity') => self::$account['oauth2_identity'],
             str_contains($sql, 'SELECT pw') => 'sealed-current-owner-password',
+            str_contains($sql, 'SELECT public_key') => self::$account['public_key'],
             default => throw new RuntimeException('Unexpected query in the test double.'),
         };
     }
@@ -73,8 +74,8 @@ final class DB
         if ($table !== 'background_tasks') {
             throw new RuntimeException('Unexpected insert in the test double.');
         }
-        self::$taskId = max(array_keys(self::$tasks) ?: [100]) + 1;
-        self::$tasks[self::$taskId] = $row;
+        self::$taskId = max(100, (int) self::$account['ongoing_process_id'], ...array_keys(self::$tasks)) + 1;
+        self::$tasks[self::$taskId] = $row + ['status' => null];
     }
 
     public static function insertId(): int
