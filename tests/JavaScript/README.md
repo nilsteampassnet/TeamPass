@@ -140,3 +140,12 @@ inserted as text. It also covers the outcome icons, the allowed groups in bold, 
 name, the roles of an account the sign-in would create and the fallback role. The verdicts
 themselves come from `oauth2_test_user_logic.php` (`Oauth2TestUserLogicTest`). Check the panel in
 the browser against a real Entra tenant before release.
+
+## Item attachment preview
+
+`item-image-preview.test.cjs` runs the shipped `.preview-image` click handler and `previewImage()`
+with controlled jQuery, DOM and HTTP adapters. It covers the image built directly in the preview
+dialog (issue #5485), the escaped card filename used as the title, the response filename fallback,
+the image removed when the dialog closes, and an error response that opens no dialog. In a
+configured browser, check PNG and JPEG previews from the item view and the edit form, a long or
+special-character filename, a small screen and the dark theme.

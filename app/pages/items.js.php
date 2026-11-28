@@ -8379,12 +8379,6 @@ require __DIR__ . '/icon.picker.js.php';
 
                 //$('#index-last-pwds').html(htmlspecialchars_decode(data.div_last_items));
 
-                // function calling image lightbox when clicking on link
-                $('a.image_dialog').click(function(event) {
-                    event.preventDefault();
-                    previewImage($(this).attr('href'));
-                });
-
 
                 // set indicator if item has change proposal
                 if (parseInt(data.has_change_proposal) > 0) {
@@ -8928,6 +8922,13 @@ require __DIR__ . '/icon.picker.js.php';
         previewImage($button.data('file-id'), $button.attr('data-file-label'));
     });
 
+    /**
+     * Fetch an image attachment and show it in the warning modal.
+     *
+     * @param {number} fileId Attachment id
+     * @param {string} [fileLabel] Decoded filename shown on the attachment card, used as the title
+     * @return {void}
+     */
     function previewImage(fileId, fileLabel) {
         toastr.remove();
         toastr.info(
