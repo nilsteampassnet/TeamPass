@@ -132,10 +132,11 @@ function oauth2IdentityRefusalKey(string $decision): string
 }
 
 /**
- * An imported OAuth2 account still has its private key protected by its provisioning code.
+ * An OAuth2 account still needs automatic setup of its private-key protection.
  *
- * Older imports used the shared LDAP state, then cleared it when key distribution completed
- * while leaving otp_provided at zero. Explicit one-time-code resets use a different state.
+ * Imports awaiting setup use an explicit state. The legacy create_new_user_tasks action
+ * also leaves otp_provided at zero while distributing keys and after completion. This
+ * includes both directory imports and administrator-initiated key generation for OAuth2 users.
  *
  * @param array<string, mixed> $account Users row as loaded at sign-in
  */
