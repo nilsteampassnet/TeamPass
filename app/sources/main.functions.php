@@ -9755,6 +9755,68 @@ function createUserTasks($processId, $nbItemsToTreat): void
 }
 
 /**
+ * Insert an OAuth2 key distribution and its batches inside the caller's transaction.
+ *
+ * @param array<string, mixed> $arguments Worker arguments with encrypted credentials
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @return int The task ID to record on the account before committing
+ */
+function enqueueOauth2KeyDistribution(array $arguments, array $SETTINGS): int
+{
+    DB::insert(prefixTable('background_tasks'), [
+        'created_at' => time(),
+        'process_type' => 'create_user_keys',
+        'arguments' => json_encode($arguments, JSON_THROW_ON_ERROR),
+    ]);
+    $taskId = (int) DB::insertId();
+    createUserTasks($taskId, max(1, (int) ($SETTINGS['maximum_number_of_items_to_treat'] ?? NUMBER_ITEMS_IN_BATCH)));
+
+    return $taskId;
+}
+
+/**
+ * Queue distribution for a newly imported OAuth2 account or an interrupted legacy import.
+ *
+ * @param int $userId Target account
+ * @param string $keyPassword Protection currently used by the target private key
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param bool $keySetupComplete Whether the provider session already protected the key
+ * @return int The task ID to record on the account before committing
+ */
+function queueImportedOauth2KeyDistribution(int $userId, string $keyPassword, array $SETTINGS, bool $keySetupComplete = false): int
+{
+    $tpPassword = DB::queryFirstField('SELECT pw FROM ' . prefixTable('users') . ' WHERE id = %i', TP_USER_ID);
+    $protectedPassword = cryption($keyPassword, '', 'encrypt', $SETTINGS);
+    if (empty($tpPassword) || $protectedPassword['string'] === '') {
+        throw new RuntimeException('Could not protect the credentials for OAuth2 key distribution.');
+    }
+
+    return enqueueOauth2KeyDistribution([
+        'new_user_id' => $userId,
+        'new_user_pwd' => $protectedPassword['string'],
+        'owner_id' => (int) TP_USER_ID,
+        'creator_pwd' => $tpPassword,
+        'email_body' => 'email_body_user_config_2',
+        'send_email' => 1,
+        'otp_provided_new_value' => 1,
+        'user_self_change' => $keySetupComplete ? 1 : 0,
+        'final_special_after_generation' => $keySetupComplete ? 'none' : 'oauth2-key-setup',
+    ], $SETTINGS);
+}
+
+/**
+ * Log an exception from directory key setup without its stack trace or query arguments.
+ *
+ * @param string $operation A fixed diagnostic identifying the operation
+ * @param Throwable $error The exception reported by that operation
+ */
+function logDirectoryKeySetupException(string $operation, Throwable $error): void
+{
+    error_log('TEAMPASS - ' . $operation . ' (' . get_class($error) . '): '
+        . json_encode($error->getMessage(), JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE));
+}
+
+/**
  * Create all subtasks for a given action
  * @param string $action The action to be performed
  * @param int $totalElements Total number of elements to process

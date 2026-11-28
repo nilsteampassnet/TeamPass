@@ -209,7 +209,7 @@ final class EmptyPrivateKeyPasswordChangeTest extends TestCase
         self::assertGreaterThan($try, $encrypt);
         self::assertLessThan($catchStart, $encrypt);
         self::assertSame(1, substr_count($importedSetup, 'encryptPrivateKey('));
-        self::assertStringContainsString('catch (Throwable)', $catch);
+        self::assertStringContainsString('catch (Throwable $e)', $catch);
         self::assertStringContainsString('DB::rollback();', $catch);
         self::assertStringContainsString('return null;', $catch);
 

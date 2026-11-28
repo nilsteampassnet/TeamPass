@@ -3604,6 +3604,17 @@ if (null !== $post_type) {
                     break;
                 }
 
+                if ($oauth2Import) {
+                    $tpKeyStatus = tpUserKeyDiagnosis($SETTINGS)['status'];
+                    if ($tpKeyStatus !== 'ok') {
+                        echo prepareExchangedData([
+                            'error' => true,
+                            'message' => $lang->get(tpUserKeyStatusMessageKey($tpKeyStatus)),
+                        ], 'encode');
+                        break;
+                    }
+                }
+
                 // load password library
                 $passwordManager = new PasswordManager();
 
@@ -3709,9 +3720,9 @@ if (null !== $post_type) {
                     DB::update(prefixTable('users'), ['ongoing_process_id' => $processId], 'id = %i', $newUserId);
                 }
                 DB::commit();
-            } catch (Throwable) {
+            } catch (Throwable $e) {
                 DB::rollback();
-                error_log('TEAMPASS - could not provision an imported directory account.');
+                logDirectoryKeySetupException('could not provision an imported directory account', $e);
                 echo prepareExchangedData([
                     'error' => true,
                     'message' => $lang->get('error'),
@@ -5155,43 +5166,6 @@ break;
 // They had no caller: user administration goes through the "save_user_change" action and profile
 // preferences through "user_profile_update", both subject to the target-scope guard above.
 // Do not reintroduce a request-driven column write outside that guard.
-
-/**
- * Queue sharekey distribution inside the transaction that creates an imported OAuth2 account.
- *
- * @param int $userId The newly imported account
- * @param string $bootstrapPassword Server-generated protection for the new private key
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @return int The task ID to record on the account before committing
- */
-function queueImportedOauth2KeyDistribution(int $userId, string $bootstrapPassword, array $SETTINGS): int
-{
-    $tpPassword = DB::queryFirstField('SELECT pw FROM ' . prefixTable('users') . ' WHERE id = %i', TP_USER_ID);
-    $protectedPassword = cryption($bootstrapPassword, '', 'encrypt', $SETTINGS);
-    if (empty($tpPassword) || $protectedPassword['string'] === '') {
-        throw new RuntimeException('Could not prepare key distribution for the imported account.');
-    }
-
-    DB::insert(prefixTable('background_tasks'), [
-        'created_at' => time(),
-        'process_type' => 'create_user_keys',
-        'arguments' => json_encode([
-            'new_user_id' => $userId,
-            'new_user_pwd' => $protectedPassword['string'],
-            'owner_id' => (int) TP_USER_ID,
-            'creator_pwd' => $tpPassword,
-            'email_body' => 'email_body_user_config_2',
-            'send_email' => 1,
-            'otp_provided_new_value' => 1,
-            'user_self_change' => 0,
-            'final_special_after_generation' => 'oauth2-key-setup',
-        ], JSON_THROW_ON_ERROR),
-    ]);
-    $taskId = (int) DB::insertId();
-    createUserTasks($taskId, max(1, (int) ($SETTINGS['maximum_number_of_items_to_treat'] ?? NUMBER_ITEMS_IN_BATCH)));
-
-    return $taskId;
-}
 
 /**
  * Release an account from the OAuth2 identity it is bound to.

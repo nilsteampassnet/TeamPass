@@ -1046,10 +1046,14 @@ function identifyFinishLogin(
         if ($privateKeyClear === null && oauth2ImportedKeySetupPending($userInfo)) {
             $passwordClear = oauth2KeyPasswordFromSession($session->get('userOauth2Info'), $username);
             $completedSetup = completeImportedOauth2KeySetup($userInfo, $username, $passwordClear, $SETTINGS);
-            if ($completedSetup === null) {
+            $distributionPending = (int) ($completedSetup['ongoing_process_id'] ?? 0) > 0;
+            if ($completedSetup === null || $distributionPending) {
+                if ($distributionPending) {
+                    triggerBackgroundHandler();
+                }
                 echo prepareExchangedData([
                     'error' => true,
-                    'message' => $lang->get('oauth2_vault_setup_failed'),
+                    'message' => $lang->get($distributionPending ? 'oauth2_vault_preparing' : 'oauth2_vault_setup_failed'),
                 ], 'encode');
                 return false;
             }
@@ -3768,9 +3772,8 @@ function oauth2PersistSessionIdentity(array $SETTINGS, int $userId, string $user
         DB::update(
             prefixTable('users'),
             ['oauth2_identity' => $identity],
-            'id = %i AND (oauth2_identity IS NULL OR oauth2_identity = %s) AND auth_type = %s',
+            'id = %i AND oauth2_identity IS NULL AND auth_type = %s',
             $userId,
-            '',
             'oauth2'
         );
         $bound = DB::affectedRows() > 0;
@@ -3794,7 +3797,8 @@ function oauth2PersistSessionIdentity(array $SETTINGS, int $userId, string $user
  * @param string $username Login bound to the provider session
  * @param string $passwordClear Key password derived from the authenticated provider session
  * @param array<string, mixed> $SETTINGS TeamPass settings
- * @return array<string, mixed>|null Updated session fields, or null when setup cannot finish
+ * @return array<string, mixed>|null Updated account fields, including a pending task ID if
+ *                                 distribution must finish before sign-in, or null on failure
  */
 function completeImportedOauth2KeySetup(array $userInfo, string $username, string $passwordClear, array $SETTINGS): ?array
 {
@@ -3806,6 +3810,8 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
     }
 
     $userId = (int) $userInfo['id'];
+    $rewrapped = false;
+    $integrityFailed = false;
     DB::startTransaction();
     try {
         $account = DB::queryFirstRow(
@@ -3814,22 +3820,36 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
         );
         if ($account === null || (int) $account['disabled'] === 1
             || $account['auth_type'] !== 'oauth2' || $account['login'] !== $userInfo['login']
-            || (int) ($account['ongoing_process_id'] ?? 0) > 0
             || oauth2AccountIsReserved($username, $account, teampassGetSystemAccountIds())
-            || oauth2CheckAccountIdentity($SETTINGS, $account, $username) !== ''
         ) {
             DB::rollback();
             return null;
+        }
+
+        $decision = oauth2IdentityDecision($account, $identity, false);
+        $boundLogin = $decision === 'bind' ? oauth2IdentityBoundElsewhere($identity, $userId) : '';
+        $refusalKey = $boundLogin !== '' ? 'oauth2_identity_already_bound' : oauth2IdentityRefusalKey($decision);
+        if ($refusalKey !== '') {
+            DB::rollback();
+            $logDetail = stripslashes($username) . ($boundLogin !== '' ? ' | bound to: ' . $boundLogin : '');
+            logEvents($SETTINGS, 'failed_auth', $refusalKey, '', stripslashes($username), mb_substr($logDetail, 0, 250));
+            return null;
+        }
+        if ((int) ($account['ongoing_process_id'] ?? 0) > 0) {
+            DB::rollback();
+            return ['ongoing_process_id' => (int) $account['ongoing_process_id']];
         }
 
         $privateKey = getCurrentPrivateKey($userId) ?? '';
         $keyIsOpen = $privateKey !== '' && decryptPrivateKey($passwordClear, $privateKey) !== '';
         if (oauth2ImportedKeySetupPending($account)) {
             if ($keyIsOpen === false) {
-                if (empty($account['private_key_backup']) || empty($account['user_derivation_seed'])
-                    || empty($account['public_key']) || verifyKeyIntegrity($account, getServerSecret()) === false
-                ) {
-                    throw new RuntimeException('The imported key backup is unavailable or invalid.');
+                if (empty($account['private_key_backup']) || empty($account['user_derivation_seed']) || empty($account['public_key'])) {
+                    throw new RuntimeException('The imported key backup is unavailable.');
+                }
+                $integrityFailed = verifyKeyIntegrity($account, getServerSecret()) === false;
+                if ($integrityFailed) {
+                    throw new RuntimeException('The imported key backup failed its integrity check.');
                 }
                 $key = decryptPrivateKeyBackup(
                     $account['private_key_backup'],
@@ -3842,6 +3862,7 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
                     throw new RuntimeException('The imported private key could not be protected.');
                 }
                 insertPrivateKeyWithCurrentFlag($userId, $privateKey);
+                $rewrapped = true;
             }
 
             oauth2PersistSessionIdentity($SETTINGS, $userId, $username);
@@ -3861,6 +3882,18 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
                 'otp_provided' => 1,
                 'is_ready_for_usage' => 1,
             ];
+            if ($account['special'] === 'user_added_from_ad') {
+                // The legacy import never queued its sharekeys. This task uses the current
+                // pair, now protected by the provider-derived password, and finishes setup.
+                $tpKeyStatus = tpUserKeyDiagnosis($SETTINGS)['status'];
+                if ($tpKeyStatus !== 'ok') {
+                    throw new RuntimeException('The internal TeamPass key cannot be opened (' . $tpKeyStatus . ').');
+                }
+                $updates['ongoing_process_id'] = queueImportedOauth2KeyDistribution($userId, $passwordClear, $SETTINGS, true);
+                $updates['special'] = 'generate-keys';
+                $updates['otp_provided'] = 0;
+                $updates['is_ready_for_usage'] = 0;
+            }
             DB::update(prefixTable('users'), $updates, 'id = %i', $userId);
         } elseif ($keyIsOpen && hash_equals($identity, (string) $account['oauth2_identity'])) {
             // Another sign-in completed setup while this one was waiting for the row.
@@ -3875,12 +3908,126 @@ function completeImportedOauth2KeySetup(array $userInfo, string $username, strin
         }
 
         DB::commit();
-        return $updates;
-    } catch (Throwable) {
+    } catch (Throwable $e) {
         DB::rollback();
-        error_log('TEAMPASS OAuth2 - could not complete imported vault setup for user ' . $userId);
+        logDirectoryKeySetupException('could not complete OAuth2 vault setup for user ' . $userId, $e);
+        logEvents(
+            $SETTINGS,
+            'security_alert',
+            $integrityFailed ? 'key_integrity_check_failed' : 'auto_reencryption_failed',
+            (string) $userId,
+            'User: ' . stripslashes($username)
+        );
         return null;
     }
+
+    if ($rewrapped) {
+        logEvents($SETTINGS, 'user_connection', 'auto_reencryption_success', (string) $userId, 'User: ' . stripslashes($username));
+    }
+    return $updates;
+}
+
+/**
+ * Retry an OAuth2 distribution using the account's existing private-key protection.
+ *
+ * @param array<string, mixed> $userInfo Account authenticated by the OAuth2 provider
+ * @param int $taskId Failed task observed for that account
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @return bool Whether distribution was queued or another request already advanced it
+ */
+function retryOauth2KeyDistribution(array $userInfo, int $taskId, array $SETTINGS): bool
+{
+    $userId = (int) $userInfo['id'];
+    DB::startTransaction();
+    try {
+        $account = DB::queryFirstRow(
+            'SELECT login, auth_type, oauth2_identity, disabled, ongoing_process_id, special, otp_provided
+            FROM ' . prefixTable('users') . ' WHERE id = %i AND deleted_at IS NULL FOR UPDATE',
+            $userId
+        );
+        if ($account === null || $account['login'] !== $userInfo['login'] || $account['auth_type'] !== 'oauth2'
+            || (int) $account['disabled'] === 1
+        ) {
+            DB::rollback();
+            return false;
+        }
+        $identity = oauth2SessionIdentity();
+        $decision = oauth2IdentityDecision($account, $identity, false);
+        if (oauth2IdentityRefusalKey($decision) !== ''
+            || ($decision === 'bind' && oauth2IdentityBoundElsewhere($identity, $userId) !== '')
+        ) {
+            DB::rollback();
+            return false;
+        }
+        if ((int) $account['ongoing_process_id'] !== $taskId || !oauth2ImportedKeySetupPending($account)) {
+            DB::rollback();
+            return true;
+        }
+
+        $task = DB::queryFirstRow(
+            'SELECT process_type, status, arguments FROM ' . prefixTable('background_tasks') . '
+            WHERE increment_id = %i FOR UPDATE',
+            $taskId
+        );
+        if ($task === null || $task['process_type'] !== 'create_user_keys') {
+            throw new RuntimeException('The failed OAuth2 distribution task is unavailable.');
+        }
+        if ($task['status'] !== 'failed') {
+            DB::rollback();
+            return true;
+        }
+
+        $arguments = json_decode((string) $task['arguments'], true);
+        if (!is_array($arguments) || (int) ($arguments['new_user_id'] ?? 0) !== $userId
+            || (empty($arguments['new_user_pwd']) && empty($arguments['new_user_code']))
+            || (int) ($arguments['owner_id'] ?? TP_USER_ID) !== (int) TP_USER_ID
+        ) {
+            throw new RuntimeException('The failed task does not contain reusable OAuth2 distribution arguments.');
+        }
+
+        $tpKeyStatus = tpUserKeyDiagnosis($SETTINGS)['status'];
+        if ($tpKeyStatus !== 'ok') {
+            throw new RuntimeException('The internal TeamPass key cannot be opened (' . $tpKeyStatus . ').');
+        }
+        $tpPassword = DB::queryFirstField('SELECT pw FROM ' . prefixTable('users') . ' WHERE id = %i', TP_USER_ID);
+        if (empty($tpPassword)) {
+            throw new RuntimeException('The internal TeamPass account has no key password.');
+        }
+
+        $retryTaskId = $taskId;
+        if (userKeysTaskIsResumable($task, $userId)
+            && hash_equals((string) $tpPassword, (string) $arguments['creator_pwd'])
+            && DB::queryFirstField(
+                'SELECT 1 FROM ' . prefixTable('background_subtasks') . '
+                WHERE task_id = %i AND (is_in_progress IN (0, 1) OR status = %s) LIMIT 1',
+                $taskId,
+                'failed'
+            ) !== null
+        ) {
+            requeueUserKeysTask($taskId);
+        } else {
+            // Rebuild batches with the original encrypted target credential. Keep already
+            // distributed sharekeys and use the internal account's current protection.
+            $arguments['owner_id'] = (int) TP_USER_ID;
+            $arguments['creator_pwd'] = $tpPassword;
+            $arguments['user_self_change'] = 1;
+            $retryTaskId = enqueueOauth2KeyDistribution($arguments, $SETTINGS);
+        }
+        DB::update(prefixTable('users'), [
+            'ongoing_process_id' => $retryTaskId,
+            'special' => 'generate-keys',
+            'otp_provided' => 0,
+            'is_ready_for_usage' => 0,
+        ], 'id = %i', $userId);
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        logDirectoryKeySetupException('could not retry OAuth2 distribution task ' . $taskId . ' for user ' . $userId, $e);
+        return false;
+    }
+
+    error_log('TEAMPASS OAuth2 - retried key distribution for user ' . $userId . ' (task ' . $taskId . ' -> ' . $retryTaskId . ').');
+    return true;
 }
 
 /**
@@ -4108,6 +4255,20 @@ function checkOauth2User(
                 $processId
             );
 
+            if ($importedKeySetup && $keysTask !== null
+                && $keysTask['process_type'] === 'create_user_keys' && $keysTask['status'] === 'failed'
+            ) {
+                $retryQueued = retryOauth2KeyDistribution($userInfo, $processId, $SETTINGS);
+                if ($retryQueued) {
+                    triggerBackgroundHandler();
+                }
+                return [
+                    'error' => true,
+                    'message' => $retryQueued ? 'oauth2_vault_preparing' : 'oauth2_vault_setup_failed',
+                    'no_log_event' => true,
+                ];
+            }
+
             // A failed generation is resumed where it stopped: the account keeps its key pair
             // and every batch already done, so a time-limited generation ends up completing
             // instead of starting again from scratch at each sign-in
@@ -4127,14 +4288,6 @@ function checkOauth2User(
                 && (string) $keysTask['process_type'] === 'create_user_keys'
                 && (string) $keysTask['status'] === 'failed'
             ) {
-                if ($importedKeySetup) {
-                    return [
-                        'error' => true,
-                        'message' => 'oauth2_vault_setup_failed',
-                        'no_log_event' => true,
-                    ];
-                }
-
                 $errorMessage = "The creation of user keys for user ID {$userInfo['id']} failed. Please contact your administrator to check the background tasks log for more details.";
 
                 // Refresh user info to permit retry
