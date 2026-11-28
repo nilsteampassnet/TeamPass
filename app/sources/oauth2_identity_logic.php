@@ -152,3 +152,14 @@ function oauth2ImportedKeySetupPending(array $account): bool
         || (in_array($special, ['', 'none', 'generate-keys'], true)
             && (int) ($account['otp_provided'] ?? 1) === 0);
 }
+
+/**
+ * A pending account cannot get a usable distribution from a purged task or a completed
+ * key task that never finalized the account.
+ *
+ * @param array<string, mixed>|null $task Row referenced by the pending OAuth2 account
+ */
+function oauth2KeyDistributionNeedsReplacement(?array $task): bool
+{
+    return $task === null || ($task['process_type'] === 'create_user_keys' && $task['status'] === 'completed');
+}
