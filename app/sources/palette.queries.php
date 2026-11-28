@@ -160,8 +160,8 @@ switch ($post_type) {
                 // Item-level ACL. The folder scope alone is not an authorization
                 // decision: an item can be restricted to named users or to roles
                 // inside a folder the caller can otherwise see. Both other search
-                // entry points enforce it — search.queries.php through this very
-                // predicate, find.queries.php by dropping the row after the fact —
+                // entry points enforce it through this very predicate — search.queries.php
+                // in searchBuildWhere(), find.queries.php in its shared WHERE clause —
                 // and the palette must not be the way around them.
                 $userRoleIds = array_values(array_filter(array_map(
                     'intval',

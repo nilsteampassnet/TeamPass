@@ -177,6 +177,35 @@ class ItemRestrictionLogicTest extends TestCase
         ));
     }
 
+    public function testListSendsEverythingWhenTheRestrictionLetsTheCallerThrough(): void
+    {
+        self::assertSame('full', itemRestrictionListExposure(null, [], 42, [], false));
+        self::assertSame('full', itemRestrictionListExposure('0', [], 42, [], false));
+        self::assertSame('full', itemRestrictionListExposure('7;42', [], 42, [], false));
+        self::assertSame('full', itemRestrictionListExposure('', [5], 42, [5], false));
+        // A held role opens an item also restricted to named users, as on the item card.
+        self::assertSame('full', itemRestrictionListExposure('7', [5], 42, [5], false));
+    }
+
+    public function testListHidesAnItemRestrictedToOtherUsers(): void
+    {
+        // GHSA-9r39-r99w-3494: the UI never shows these rows, so the server must not send them.
+        self::assertSame('hidden', itemRestrictionListExposure('7', [], 42, [], false));
+        self::assertSame('hidden', itemRestrictionListExposure('7;9', [5], 42, [3], false));
+    }
+
+    public function testListKeepsOnlyTheLabelOfAnItemRestrictedToRolesTheCallerLacks(): void
+    {
+        self::assertSame('label_only', itemRestrictionListExposure(null, [5], 42, [3], false));
+        self::assertSame('label_only', itemRestrictionListExposure('', [5, 6], 42, [], false));
+    }
+
+    public function testManagerOverrideOpensEveryRestrictedItem(): void
+    {
+        self::assertSame('full', itemRestrictionListExposure('7', [], 42, [], true));
+        self::assertSame('full', itemRestrictionListExposure(null, [5], 42, [], true));
+    }
+
     public function testPostureWrappersDelegateToTheCanonicalDecision(): void
     {
         require_once __DIR__ . '/../../app/sources/security_posture_logic.php';
