@@ -75,6 +75,8 @@ $post_infotmp = filter_input(INPUT_POST, 'infotmp', FILTER_SANITIZE_FULL_SPECIAL
 if (($_SESSION['user_granted'] ?? '') === '1' && empty($_SESSION['upgrade_csrf'])) {
     $_SESSION['upgrade_csrf'] = bin2hex(random_bytes(32));
 }
+$showPermissionsReview = ($post_step ?? ($_GET['step'] ?? null)) === '6'
+    && ($_SESSION['user_granted'] ?? '') === '1';
 
 //###############
 //# Function permits to get the value from a line
@@ -756,14 +758,30 @@ if (!isset($_GET['step']) && !isset($post_step)) {
 
     echo '
         <div class="alert alert-info mt-4 hidden" id="res_step5"></div>';
-} elseif (((isset($post_step) && $post_step == 6)
-    || (isset($_GET['step']) && $_GET['step'] == 6))
-    && ($_SESSION['user_granted'] ?? '') === '1'
-) {
+} elseif ($showPermissionsReview) {
     // STEP 6
+    require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+    $permissionsFlow = 'upgrade';
+    $upgradeComplete = false;
+    try {
+        $wizard = UpgradeWizardCheckpoint::connect();
+        $checkpoint = $wizard->read();
+        $upgradeComplete = $checkpoint !== null && $checkpoint['phase'] === 'complete'
+            && !$checkpoint['pending'] && $wizard->compatible($checkpoint);
+    } catch (Throwable $error) {
+        error_log('TeamPass could not verify completion for the permission review: ' . get_class($error));
+    }
+    if ($upgradeComplete && ($_SESSION['setup_permissions_ready'] ?? '') !== $permissionsFlow) {
+        // Rebuild the grant in the active wizard session when returning to the final page.
+        unset($_SESSION['setup_permissions_csrf']);
+        $_SESSION['setup_permissions_ready'] = $permissionsFlow;
+    } elseif (!$upgradeComplete && ($_SESSION['setup_permissions_ready'] ?? '') === $permissionsFlow) {
+        unset($_SESSION['setup_permissions_ready'], $_SESSION['setup_permissions_csrf']);
+    }
+
     $homeUrl = ((isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) || isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https') ? 'https' : 'http').'://'.$_SERVER['HTTP_HOST'].substr($_SERVER['PHP_SELF'], 0, strrpos($_SERVER['PHP_SELF'], '/') - 8).'/index.php';
     echo '
-        <h4>Database upgrade completed — review file permissions</h4>
+        <h4>' . ($upgradeComplete ? 'Database upgrade completed — review file permissions' : 'Database upgrade — review file permissions') . '</h4>
         <div class="callout callout-info mt-4">
             <div>
                 For news, help and information, visit <a href="https://teampass.net" target="_blank" class="text-info">TeamPass website</a>
@@ -786,8 +804,10 @@ if (!isset($_GET['step']) && !isset($post_step)) {
             <i class="far fa-lightbulb text-warning mr-2 fa-lg"></i>It is recommended to clean the cache of your Web Browser before trying to log in.
         </div>
         ';
-    $permissionsFlow = 'upgrade';
     require __DIR__ . '/permissions.view.php';
+    if (!$upgradeComplete) {
+        echo '<p><a href="upgrade.php">Return to the upgrade wizard</a></p>';
+    }
 } else {
     // A step was requested but the upgrade was never granted, or the session expired
     // before it could be used. Without this branch the page would simply show an empty
@@ -802,7 +822,9 @@ if (!isset($_GET['step']) && !isset($post_step)) {
 echo '
             <div class="card-footer">';
 //buttons
-if (!isset($post_step)) {
+if ($showPermissionsReview) {
+    // The permission review has its own controls.
+} elseif (!isset($post_step)) {
     echo '
             <input type="button" id="but_launch" data-step="step0" class="btn btn-primary" value="START">
             <input type="button" id="but_next" data-target="1" style="" class="btn btn-primary" value="NEXT" disabled="disabled">';
@@ -813,8 +835,6 @@ if (!isset($post_step)) {
     echo '
             <input type="button" id="but_launch" data-step="step'.$post_step.'" class="btn btn-primary" value="START">
             <input type="button" id="but_next" data-target="'.(intval($post_step) + 1).'" class="btn btn-primary" value="NEXT" disabled="disabled">';
-} elseif (intVal($post_step) === 6 && ($_SESSION['user_granted'] ?? null) === '1') {
-    // Nothong to do
 } else {
     echo '
             <input type="button" id="but_launch" data-step="step'.$post_step.'" class="btn btn-primary" value="START" />
