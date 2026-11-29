@@ -45,6 +45,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../config/include.php';
 require_once __DIR__ . '/../sources/upgrade_cli.functions.php';
+require_once __DIR__ . '/../sources/upgrade_wizard.php';
 
 set_time_limit(0);
 
@@ -1049,6 +1050,18 @@ try {
 }
 
 try {
+    if (in_array($parsed['command'], ['run', 'resume', 'revert'], true)) {
+        $webUpgrade = UpgradeWizardCheckpoint::connect();
+        if (!$webUpgrade->acquire()) {
+            fwrite(STDERR, 'ERROR: another upgrade request is running' . PHP_EOL);
+            exit(TP_UPGRADE_CLI_EXIT_LOCKED);
+        }
+        $webCheckpoint = $webUpgrade->read();
+        if ($webCheckpoint !== null && $webCheckpoint['phase'] !== 'complete') {
+            fwrite(STDERR, 'ERROR: a web upgrade is unfinished. Resolve it in the wizard or restore its pre-upgrade backup first.' . PHP_EOL);
+            exit(TP_UPGRADE_CLI_EXIT_LOCKED);
+        }
+    }
     $exitCode = match ($parsed['command']) {
         'check' => upgradeCliCheck($parsed['options'], $SETTINGS),
         'run' => upgradeCliRun($parsed['options'], $SETTINGS),

@@ -150,6 +150,10 @@ On a hardened non-Docker installation, first grant the [temporary configuration 
 
 The wizard enables maintenance mode while it runs and restores the previous value at the end of step 5, unless you tick *Don't activate the Maintenance mode*. The final permission review does not retain maintenance mode. Correct the proposed permission findings, check again and finalize before removing `public/install` with the command displayed. Unsupported audits require an explicit, recorded manual ACL/deployment review. If the database upgrade stops on an error, maintenance remains enabled; finish the authorized database upgrade before reopening the instance. If your hosting model prevents the permission review from passing, see [File system permissions](file-permissions.md); `public/install` must still be removed manually.
 
+If a request loses its response, the wizard checks the database checkpoint before sending another migration request. It waits while the server is still working and continues from the next confirmed batch once the server records completion. If the browser closes, return to the wizard and follow the preparation step to find the existing checkpoint. Keep the same tab and session for upgrades that migrate legacy user keys or send one-time codes.
+
+If the wizard displays **Review required**, keep the instance in maintenance and check the named script or batch in the web server and PHP logs. An interrupted script may have changed part of the database. A retry is available when the server confirms the batch is waiting to start or verifies that replay is safe for that script. If the state cannot be resolved, restore the pre-upgrade database and file backups before starting again. The command-line upgrade will also stop if a web upgrade is unfinished.
+
 ---
 
 ### Step 4c — Command-line upgrade

@@ -100,7 +100,9 @@ if (PHP_SAPI === 'cli') {
         exit();
     }
 } else {
-    $post_operation = filter_input(INPUT_POST, 'type', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+    // The category update includes this file for its helper functions only.
+    $post_operation = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === 'upgrade_operations.php'
+        ? filter_input(INPUT_POST, 'type', FILTER_SANITIZE_FULL_SPECIAL_CHARS) : null;
 }
 
 if (isset($post_operation) === true && empty($post_operation) === false && strpos($post_operation, 'step') === false) {
@@ -191,10 +193,8 @@ if (isset($post_operation) === true && empty($post_operation) === false && strpo
     } elseif ($post_operation === 'sanitize_legacy_setting_entities') {
         $finish = sanitizeLegacySettingEntities($pre);
     }
-    // Return back
-    echo '[{"finish":"'.$finish.'" , "next":"", "error":"", "total":"'.$total.'"}]';
-    // Commit transaction.
     mysqli_commit($db_link);
+    echo '[{"finish":"'.$finish.'" , "next":"", "error":"", "total":"'.$total.'"}]';
 }
 
 /**
@@ -494,7 +494,9 @@ function sanitizeLegacySettingEntities(string $pre): int
     try {
         tpRepairLegacySettingEntities($db_link, $pre . 'misc');
     } catch (Throwable $e) {
-        error_log('TEAMPASS Error - sanitizeLegacySettingEntities failed: ' . $e->getMessage());
+        error_log('TeamPass setting migration failed: ' . get_class($e));
+        echo '[{"finish":"1","error":"Could not migrate the legacy setting values."}]';
+        exit;
     }
 
     return 1;
