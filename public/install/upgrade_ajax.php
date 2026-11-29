@@ -788,8 +788,9 @@ if (isset($post_type)) {
             // If settings.php file doesn't contain DB_HOST then regenerate it
             $settingsFile = TEAMPASS_ROOT . '/app/config/settings.php';
             include_once $settingsFile;
+            $usesModernSettings = defined('DB_SSL');
 
-            if (defined('DB_SSL') === false) {
+            if (!$usesModernSettings) {
                 //Do a copy of the existing file
                 if (!copy(
                     $settingsFile,
@@ -957,42 +958,47 @@ if (isset($post_type)) {
                 );
             }
 
-            // Do csrfp.config.php file
-            $csrfp_file_sample = '../../app/includes/libraries/csrfp/libs/csrfp.config.sample.php';
-            if (file_exists($csrfp_file_sample) === true) {
-                // update CSRFP TOKEN
-                $csrfp_file = '../../app/includes/libraries/csrfp/libs/csrfp.config.php';
-                if (file_exists($csrfp_file) === true) {
-                    if (
-                        copy(
-                            $csrfp_file,
-                            $csrfp_file . '.' . date(
-                                'Y_m_d_H_i_s',
-                                mktime((int) date('H'), (int) date('i'), (int) date('s'), (int) date('m'), (int) date('d'), (int) date('y'))
-                            )
-                        ) === false
-                    ) {
-                        UpgradeWizardCheckpoint::stop(500, 'Could not back up the CSRF configuration.');
+            $csrfDirectory = TEAMPASS_ROOT . '/app/includes/libraries/csrfp/libs';
+            $csrfSample = $csrfDirectory . '/csrfp.config.sample.php';
+            if (is_file($csrfSample)) {
+                $csrfFailure = static function (string $message) use ($wizard, $checkpoint, $usesModernSettings): never {
+                    error_log('TeamPass upgrade: ' . $message);
+                    // Modern settings and the active CSRF path are unchanged, and version writes
+                    // have not started. The lock is still held.
+                    if ($usesModernSettings) {
+                        $wizard->advance($checkpoint, 'finalize');
                     }
-                }
-                $data = file_get_contents($csrfp_file_sample);
+                    UpgradeWizardCheckpoint::stop(500, $message, 'csrf_configuration');
+                };
+                $data = @file_get_contents($csrfSample);
                 if ($data === false) {
-                    UpgradeWizardCheckpoint::stop(500, 'Could not read the CSRF configuration template.');
+                    $csrfFailure('Could not read the CSRF configuration template.');
                 }
                 $newdata = str_replace('"CSRFP_TOKEN" => ""', '"CSRFP_TOKEN" => "' . bin2hex(openssl_random_pseudo_bytes(25)) . '"', $data);
                 $newdata = str_replace('"tokenLength" => "25"', '"tokenLength" => "50"', $newdata);
                 $jsUrl = $post_url_path . '/assets/lib/csrfp/csrfprotector.js';
                 $newdata = str_replace('"jsUrl" => ""', '"jsUrl" => "' . $jsUrl . '"', $newdata);
                 $newdata = str_replace('"verifyGetFor" => array()', '"verifyGetFor" => array("*page=items&type=duo_check*")', $newdata);
-                if (file_put_contents($csrfp_file, $newdata, LOCK_EX) !== strlen($newdata)) {
-                    UpgradeWizardCheckpoint::stop(500, 'Could not write the CSRF configuration.');
+                $csrfFile = $csrfDirectory . '/csrfp.config.php';
+                if (is_file($csrfFile)) {
+                    $original = @file_get_contents($csrfFile);
+                    $backup = $csrfFile . '.' . date('Y_m_d_H_i_s') . '.' . bin2hex(random_bytes(4));
+                    if ($original === false || !writeUpgradeCsrfConfiguration($backup, $original)) {
+                        $csrfFailure('Could not back up the CSRF configuration.');
+                    }
+                }
+                if (!writeUpgradeCsrfConfiguration($csrfFile, $newdata)) {
+                    $csrfFailure('Could not replace the CSRF configuration.');
+                }
+                if (function_exists('opcache_invalidate')) {
+                    @opcache_invalidate($csrfFile, true);
                 }
 
                 array_push(
                     $returnStatus, 
                     array(
                         'id' => 'step5_csrfpFile', 
-                        'html' => '<i class="fa-solid fa-circle-check fa-lg text-success ml-2 mr-2"></i><span class="text-info font-italic">Nothing done</span>',
+                        'html' => '<i class="fa-solid fa-circle-check fa-lg text-success ml-2 mr-2"></i>',
                     )
                 );
             } else {

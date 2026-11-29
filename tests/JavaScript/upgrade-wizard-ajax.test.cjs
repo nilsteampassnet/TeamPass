@@ -90,6 +90,15 @@ test('reports transport, HTTP and malformed responses with their migration conte
     }
 });
 
+test('a known CSRF configuration failure shows a specific diagnosis without displaying the raw error', () => {
+    const wizard = loadWizard();
+    const request = { status: 500, responseJSON: [{ code: 'csrf_configuration', error: 'An internal configuration path' }] };
+    wizard.context.upgradeAjaxFailure(request, 'error', '#progress', 'upgrade_ajax.php (step5)');
+    assert.match(wizard.notice(), /could not refresh its CSRF configuration/);
+    assert.match(wizard.notice(), /HTTP 500/);
+    assert.doesNotMatch(wizard.notice(), /internal configuration path/);
+});
+
 test('only a successful category update starts the user migration', () => {
     const wizard = loadWizard();
     wizard.context.runUpdate(categories);

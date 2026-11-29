@@ -215,10 +215,14 @@ final class UpgradeWizardCheckpoint
     }
 
     /** Stop the request with a generic diagnostic and no response body from the migration script. */
-    public static function stop(int $status, string $message): never
+    public static function stop(int $status, string $message, ?string $code = null): never
     {
         http_response_code($status);
-        echo json_encode([['error' => $message]], JSON_THROW_ON_ERROR);
+        $response = ['error' => $message];
+        if ($code !== null) {
+            $response['code'] = $code;
+        }
+        echo json_encode([$response], JSON_THROW_ON_ERROR);
         exit;
     }
 

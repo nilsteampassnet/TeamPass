@@ -1705,6 +1705,10 @@ function upgradeAjaxFailure(jqXHR, textStatus, containerSelector, context, prepe
         case 'applicationerror': detail = 'TeamPass reported an error.'; break;
         default: detail = status ? 'The request failed.' : 'No HTTP response was available.';
     }
+    var response = upgradeParseAjaxResponse(jqXHR && jqXHR.responseJSON);
+    if (response && response.code === 'csrf_configuration') {
+        detail = 'TeamPass could not refresh its CSRF configuration. Check that PHP can read the configuration and write to its directory.';
+    }
     var message = context + ' — ' + detail + (status ? ' HTTP ' + status + '.' : '')
         + ' The outcome may be unknown. Check the web server and PHP error logs.';
     var escapedMessage = $('<div>').text(message).html();
