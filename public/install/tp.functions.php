@@ -52,6 +52,29 @@ if (PHP_SAPI !== 'cli' && (str_starts_with($wizardScript, 'upgrade_run_') || $wi
     }
 }
 
+/** Write a private CSRF configuration and publish it atomically within its directory. */
+function writeUpgradeCsrfConfiguration(string $path, string $contents): bool
+{
+    $directory = realpath(dirname($path));
+    if ($directory === false || is_link($path)) {
+        return false;
+    }
+    $temporary = @tempnam($directory, '.upgrade-csrf-');
+    if ($temporary === false) {
+        return false;
+    }
+    try {
+        return dirname($temporary) === $directory
+            && @chmod($temporary, 0600)
+            && @file_put_contents($temporary, $contents) === strlen($contents)
+            && @rename($temporary, $path);
+    } finally {
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
 // new SECUREFILE - 3.0.0.23
 function handleSecurefileConstant(): ?array
 {

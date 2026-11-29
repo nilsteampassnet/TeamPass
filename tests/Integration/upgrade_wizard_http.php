@@ -217,7 +217,38 @@ try {
     wizardTest($send('upgrade_scripts_manager.php')['state'] === 'review', 'The legacy response was treated as recoverable');
     $completeUsers = $send('upgrade_ajax.php', ['type' => 'wizard_users_done', 'revision' => $legacy['checkpoint']['revision']]);
     $finalize = $completeUsers['checkpoint'];
+    $csrfConfig = $root . '/app/includes/libraries/csrfp/libs/csrfp.config.php';
+    $originalConfig = '<?php return ["fixture" => true];';
+    if (PHP_OS_FAMILY !== 'Windows') {
+        if (is_file($csrfConfig)) {
+            chmod($csrfConfig, 0600);
+        }
+        file_put_contents($csrfConfig, $originalConfig);
+        chmod($csrfConfig, 0440);
+        clearstatcache(true, $csrfConfig);
+        wizardTest(!is_writable($csrfConfig) && is_writable(dirname($csrfConfig)), 'The CSRF fixture must have a read-only config in a writable directory');
+        $csrfDirectory = dirname($csrfConfig);
+        $directoryMode = fileperms($csrfDirectory) & 0777;
+        chmod($csrfDirectory, 0550);
+        try {
+            $failure = $send('upgrade_ajax.php', ['type' => 'step5', 'revision' => $finalize['revision']], 500);
+            wizardTest(($failure['code'] ?? '') === 'csrf_configuration', 'The configuration failure was not identified');
+            wizardTest(!$saved()['pending'] && $saved()['phase'] === 'finalize', 'A confirmed pre-write failure blocked finalization');
+            wizardTest(file_get_contents($csrfConfig) === $originalConfig, 'A failed replacement changed the old CSRF configuration');
+        } finally {
+            chmod($csrfDirectory, $directoryMode);
+        }
+        $finalize = $send('upgrade_scripts_manager.php');
+    }
     $send('upgrade_ajax.php', ['type' => 'step5', 'revision' => $finalize['revision'], 'url_path' => 'https://wizard.example.test']);
+    if (PHP_OS_FAMILY !== 'Windows') {
+        clearstatcache(true, $csrfConfig);
+        wizardTest(str_contains((string) file_get_contents($csrfConfig), 'https://wizard.example.test/assets/lib/csrfp/csrfprotector.js'), 'The read-only CSRF configuration was not replaced');
+        wizardTest((fileperms($csrfConfig) & 0777) === 0600, 'The new CSRF configuration is not private');
+        $backups = glob($csrfConfig . '.*') ?: [];
+        $matches = array_filter($backups, static fn (string $path): bool => file_get_contents($path) === $originalConfig && (fileperms($path) & 0777) === 0600);
+        wizardTest($matches !== [], 'The original CSRF configuration was not backed up privately');
+    }
     wizardTest($send('upgrade_scripts_manager.php')['phase'] === 'complete', 'Finalization was not confirmed');
     wizardTest((string) DB::queryFirstField("SELECT valeur FROM {$misc} WHERE intitule = 'maintenance_mode' AND type = 'admin'") === '0', 'Initial maintenance value was not restored');
     echo "Wizard status, locking, lost response, reauthentication, verified replay and finalization passed.\n";
