@@ -29,9 +29,10 @@ final class UpgradeManifestTest extends TestCase
     public function testWizardReadsTheSharedManifest(): void
     {
         $manager = (string) file_get_contents(self::root() . '/public/install/upgrade_scripts_manager.php');
+        $checkpoint = (string) file_get_contents(self::root() . '/app/sources/upgrade_wizard.php');
 
-        $this->assertStringContainsString("\$scripts_list = require __DIR__ . '/upgrade_manifest.php';", $manager);
-        $this->assertStringNotContainsString('$scripts_list = array(', $manager);
+        $this->assertStringContainsString('UpgradeWizardCheckpoint::connect()', $manager);
+        $this->assertStringContainsString("require TEAMPASS_ROOT . '/public/install/upgrade_manifest.php'", $checkpoint);
     }
 
     public function testEveryVersionedUpgradeScriptIsListedInVersionOrder(): void

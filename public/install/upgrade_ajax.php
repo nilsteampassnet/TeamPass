@@ -65,13 +65,9 @@ function upgradeAjaxShutdownHandler(): void
         ob_end_clean();
     }
 
-    echo json_encode([
-        [
-            'error' => 'PHP fatal error: ' . $error['message']
-                . ' in ' . $error['file'] . ' on line ' . $error['line'],
-            'index' => '',
-        ],
-    ]);
+    error_log('TeamPass upgrade PHP failure in ' . basename($error['file']) . ':' . $error['line']);
+    http_response_code(500);
+    echo '[{"error":"The upgrade request failed. Check the PHP error log.","index":""}]';
 }
 
 register_shutdown_function('upgradeAjaxShutdownHandler');
@@ -246,7 +242,7 @@ SessionManager::getSession();
 // Everything above must be silent. Anything buffered at this point is stray
 // output that would corrupt the JSON answer, so log it and drop it.
 if (ob_get_length() > 0) {
-    error_log('TeamPass upgrade: unexpected output before the JSON answer: ' . ob_get_contents());
+    error_log('TeamPass upgrade: unexpected output before the JSON answer');
     ob_clean();
 }
 
@@ -321,6 +317,12 @@ if (empty($abspath) === false) {
 
 // Get Sessions
 $session_url_path = $superGlobal->get('url_path', 'SESSION');
+
+if (in_array($post_type, ['step2', 'step3', 'step5', 'wizard_users_done', 'perform_nestedtree_categories_population_3.0.0.18'], true)) {
+    require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+    UpgradeWizardCheckpoint::authorize();
+    $wizard = UpgradeWizardCheckpoint::connect();
+}
 
 if (isset($post_type)) {
     switch ($post_type) {
@@ -631,14 +633,39 @@ if (isset($post_type)) {
             //==========================
         case 'step2':
             $res = '';
-            $session_user_granted = $superGlobal->get('user_granted', 'SESSION');
-
-            if ($session_user_granted !== '1') {
-                echo '[{'.
-                    '"error" : "User not connected anymore",'.
-                    '"index" : ""'.
-                '}]';
-                break;
+            if (!$wizard->acquire()) {
+                UpgradeWizardCheckpoint::stop(409, 'An upgrade request is still running.');
+            }
+            require_once TEAMPASS_ROOT . '/app/sources/upgrade_cli.functions.php';
+            if (tpUpgradeCliFindUnfinishedRun() !== null) {
+                UpgradeWizardCheckpoint::stop(409, 'A command-line upgrade is unfinished. Resume or revert it from the command line first.');
+            }
+            $checkpoint = $wizard->read();
+            if ($checkpoint !== null && ($checkpoint['phase'] !== 'complete' || $wizard->compatible($checkpoint))) {
+                if ($checkpoint['phase'] !== 'prepare' || !$wizard->compatible($checkpoint)) {
+                    $resume = $wizard->status($checkpoint);
+                    if ($resume['phase'] === 'complete' && $resume['state'] === 'ready') {
+                        $_SESSION['setup_permissions_ready'] = 'upgrade';
+                    }
+                    $_SESSION['upgrade_needs_conversion'] = $resume['phase'] === 'conversion';
+                    echo json_encode([['error' => '', 'index' => '', 'info' => 'The existing upgrade checkpoint was found.', 'checkpoint' => $resume]], JSON_THROW_ON_ERROR);
+                    break;
+                }
+            } else {
+                $maintenance = '';
+                if ((int) $post_no_maintenance_mode !== 1) {
+                    $maintenance = (string) (mysqli_fetch_row(mysqli_query(
+                        $db_link,
+                        "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'maintenance_mode'"
+                    ))[0] ?? '0') === '1' ? '1' : '0';
+                }
+                $dbVersion = (string) (mysqli_fetch_row(mysqli_query(
+                    $db_link,
+                    "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'teampass_version'"
+                ))[0] ?? '');
+                $previous = $checkpoint;
+                $checkpoint = $wizard->prepare($maintenance, version_compare($dbVersion, '3.2.2', '<'));
+                $wizard->save($checkpoint, $previous === null);
             }
             //decrypt the password
             // AES Counter Mode implementation
@@ -679,17 +706,13 @@ if (isset($post_type)) {
             }
             $superGlobal->put('utf8_enabled', $cpmIsUTF8[0], 'SESSION');
 
-            // Put TeamPass in maintenance for the upgrade unless the administrator opted out. Every
-            // 3.2.x script writes upgrade_timestamp, which reopens sign-in before the whole chain
-            // has run. Step 5 restores the value found here.
+            // Retrying preparation preserves the maintenance value captured before its first write.
             unset($_SESSION['setup_permissions_ready'], $_SESSION['setup_permissions_csrf']);
-            $superGlobal->put('upgrade_previous_maintenance', '', 'SESSION');
-            if ((int) $post_no_maintenance_mode !== 1) {
+            if ($checkpoint['maintenance'] !== '') {
                 $maintenanceRow = mysqli_fetch_row(mysqli_query(
                     $db_link,
                     "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'maintenance_mode'"
                 ));
-                $superGlobal->put('upgrade_previous_maintenance', is_array($maintenanceRow) === true ? ((string) $maintenanceRow[0] === '1' ? '1' : '0') : '0', 'SESSION');
                 mysqli_query(
                     $db_link,
                     is_array($maintenanceRow) === true
@@ -698,25 +721,14 @@ if (isset($post_type)) {
                 );
             }
 
-            echo '[{'.
-                '"error" : "",'.
-                '"index" : "",'.
-                '"info" : "'.$res.'",'.
-                '"isUtf8" : "'.$cpmIsUTF8[0].'"'.
-            '}]';
+            $_SESSION['upgrade_needs_conversion'] = (int) $cpmIsUTF8[0] !== 1 && $checkpoint['session'] !== '';
+            $checkpoint = $wizard->advance($checkpoint, $_SESSION['upgrade_needs_conversion'] ? 'conversion' : 'manifest');
+            echo json_encode([['error' => '', 'index' => '', 'info' => $res, 'checkpoint' => $wizard->status($checkpoint)]], JSON_THROW_ON_ERROR);
             break;
 
             //==========================
         case 'step3':
-            $session_user_granted = $superGlobal->get('user_granted', 'SESSION');
-
-            if ($session_user_granted !== '1') {
-                echo '[{'.
-                    '"error" : "User not connected anymore",'.
-                    '"index" : ""'.
-                '}]';
-                break;
-            }
+            $wizard->track($wizard->claim('upgrade_ajax.php', 'step3'), 'manifest');
 
             //rename tables
             if (isset($post_prefix_before_convert) && $post_prefix_before_convert == 'true') {
@@ -769,15 +781,8 @@ if (isset($post_type)) {
 
             //=============================
         case 'step5':
-            $session_user_granted = $superGlobal->get('user_granted', 'SESSION');
-
-            if (intVal($session_user_granted) !== 1) {
-                echo '[{'.
-                    '"error" : "User not connected anymore",'.
-                    '"index" : ""'.
-                '}]';
-                break;
-            }
+            $checkpoint = $wizard->claim('upgrade_ajax.php', 'step5');
+            $wizard->track($checkpoint, 'complete');
 
             $returnStatus = array();
             // If settings.php file doesn't contain DB_HOST then regenerate it
@@ -919,23 +924,10 @@ if (isset($post_type)) {
                 );
 
                 fclose($file_handled);
-                if ($fileCreation === false) {
-                    array_push(
-                        $returnStatus, 
-                        array(
-                            'id' => 'step5_settingFile', 
-                            'html' => '<i class="far fa-times-circle fa-lg text-danger ml-2 mr-2"></i><span class="text-info font-italic">Setting.php file could not be created in /app/config/ folder. Please check the path and the rights.</span>',
-                        )
-                    );
-                } else {
-                    array_push(
-                        $returnStatus, 
-                        array(
-                            'id' => 'step5_settingFile', 
-                            'html' => '<i class="fa-solid fa-circle-check fa-lg text-success ml-2"></i>',
-                        )
-                    );
+                if ($fileCreation === false || $fileCreation === 0) {
+                    UpgradeWizardCheckpoint::stop(500, 'Could not write the TeamPass settings file.');
                 }
+                $returnStatus[] = ['id' => 'step5_settingFile', 'html' => '<i class="fa-solid fa-circle-check fa-lg text-success ml-2"></i>'];
                 // reload the file
                 include TEAMPASS_ROOT . '/app/config/settings.php';
 
@@ -980,25 +972,21 @@ if (isset($post_type)) {
                             )
                         ) === false
                     ) {
-                        array_push(
-                            $returnStatus, 
-                            array(
-                                'id' => 'step5_csrfpFile', 
-                                'html' => '<i class="fas fa-times-circle fa-lg text-danger ml-2 mr-2"></i><span class="text-info font-italic">The file could not be renamed. Please rename it by yourself and restart operation.</span>',
-                            )
-                        );
-                        break;
+                        UpgradeWizardCheckpoint::stop(500, 'Could not back up the CSRF configuration.');
                     }
                 }
-                unlink($csrfp_file); // delete existing csrfp.config file
-                copy($csrfp_file_sample, $csrfp_file); // make a copy of csrfp.config.sample file
-                $data = file_get_contents('../../app/includes/libraries/csrfp/libs/csrfp.config.php');
+                $data = file_get_contents($csrfp_file_sample);
+                if ($data === false) {
+                    UpgradeWizardCheckpoint::stop(500, 'Could not read the CSRF configuration template.');
+                }
                 $newdata = str_replace('"CSRFP_TOKEN" => ""', '"CSRFP_TOKEN" => "' . bin2hex(openssl_random_pseudo_bytes(25)) . '"', $data);
                 $newdata = str_replace('"tokenLength" => "25"', '"tokenLength" => "50"', $newdata);
                 $jsUrl = $post_url_path . '/assets/lib/csrfp/csrfprotector.js';
                 $newdata = str_replace('"jsUrl" => ""', '"jsUrl" => "' . $jsUrl . '"', $newdata);
                 $newdata = str_replace('"verifyGetFor" => array()', '"verifyGetFor" => array("*page=items&type=duo_check*")', $newdata);
-                file_put_contents('../../app/includes/libraries/csrfp/libs/csrfp.config.php', $newdata);
+                if (file_put_contents($csrfp_file, $newdata, LOCK_EX) !== strlen($newdata)) {
+                    UpgradeWizardCheckpoint::stop(500, 'Could not write the CSRF configuration.');
+                }
 
                 array_push(
                     $returnStatus, 
@@ -1061,20 +1049,6 @@ if (isset($post_type)) {
                     ? "INSERT INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`) VALUES ('admin', 'teampass_schema_level', '" . (int) UPGRADE_MIN_DATE . "');"
                     : "UPDATE `" . $pre . "misc` SET `valeur` = '" . (int) UPGRADE_MIN_DATE . "' WHERE intitule = 'teampass_schema_level' AND type = 'admin';"
             );
-            // Leave the maintenance mode as step 2 found it.
-            $previousMaintenance = (string) $superGlobal->get('upgrade_previous_maintenance', 'SESSION');
-            if ($previousMaintenance === '0' || $previousMaintenance === '1') {
-                mysqli_query(
-                    $db_link,
-                    "UPDATE `" . $pre . "misc` SET `valeur` = '" . $previousMaintenance . "' WHERE type = 'admin' AND intitule = 'maintenance_mode'"
-                );
-                $superGlobal->put('upgrade_previous_maintenance', '', 'SESSION');
-            }
-
-            // Flush APCu cache so that index.php reads the new version from DB
-            // instead of a stale cached value that would re-trigger the upgrade redirect.
-            ConfigManager::invalidateCache();
-
             //<-- Add cronjob if not exist
             // get php location
             require_once 'tp.functions.php';
@@ -1145,8 +1119,6 @@ if (isset($post_type)) {
             
             //-->
 
-            $_SESSION['setup_permissions_ready'] = 'upgrade';
-            unset($_SESSION['setup_permissions_csrf']);
             echo '[{'.
                 '"error" : "",'.
                 '"info" : "'.base64_encode(json_encode($returnStatus)).'",'.
@@ -1316,6 +1288,7 @@ if (isset($post_type)) {
             break;
 
         case 'perform_nestedtree_categories_population_3.0.0.18':
+            $wizard->track($wizard->claim('upgrade_ajax.php', UpgradeWizardCheckpoint::CATEGORY_OPERATION), 'users');
             include_once 'upgrade_operations.php';
             installHandleFoldersCategories(
                 [],
@@ -1324,6 +1297,12 @@ if (isset($post_type)) {
 
             echo '[{"error" : ""}]';
 
+            break;
+
+        case 'wizard_users_done':
+            $checkpoint = $wizard->claim(UpgradeWizardCheckpoint::USERS_SCRIPT, 'user migration', true);
+            $checkpoint = $wizard->advance($checkpoint, 'finalize');
+            echo json_encode([['error' => '', 'checkpoint' => $wizard->status($checkpoint)]], JSON_THROW_ON_ERROR);
             break;
     
     }

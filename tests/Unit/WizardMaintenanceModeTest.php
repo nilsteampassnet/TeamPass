@@ -37,12 +37,13 @@ final class WizardMaintenanceModeTest extends TestCase
         $this->assertStringNotContainsString("SET `valeur` = 'maintenance_mode'", $ajax);
         $this->assertStringContainsString("if ((int) \$post_no_maintenance_mode !== 1) {", $stepTwo);
         $this->assertStringContainsString("SET `valeur` = '1' WHERE type = 'admin' AND intitule = 'maintenance_mode'", $stepTwo);
-        $this->assertStringContainsString("\$superGlobal->put('upgrade_previous_maintenance'", $stepTwo);
+        $this->assertStringContainsString("\$checkpoint = \$wizard->prepare(\$maintenance,", $stepTwo);
+        $this->assertLessThan(strpos($stepTwo, "SET `valeur` = '1'"), strpos($stepTwo, '$wizard->save($checkpoint'));
 
-        $this->assertStringContainsString("\$superGlobal->get('upgrade_previous_maintenance', 'SESSION')", $stepFive);
-        $this->assertStringContainsString("\$previousMaintenance === '0' || \$previousMaintenance === '1'", $stepFive);
-        $this->assertStringContainsString("SET `valeur` = '\" . \$previousMaintenance . \"' WHERE type = 'admin' AND intitule = 'maintenance_mode'", $stepFive);
-        $this->assertStringContainsString("\$superGlobal->put('upgrade_previous_maintenance', '', 'SESSION')", $stepFive);
+        $checkpoint = self::read('app/sources/upgrade_wizard.php');
+        $this->assertStringContainsString("\$wizard->track(\$checkpoint, 'complete');", $stepFive);
+        $this->assertStringContainsString("SET valeur = ? WHERE type = 'admin' AND intitule = 'maintenance_mode'", $checkpoint);
+        $this->assertStringContainsString("[\$state['maintenance']]", $checkpoint);
         $finalization = self::read('public/install/permissions.php');
         $this->assertStringNotContainsString('maintenance_mode', $finalization);
     }

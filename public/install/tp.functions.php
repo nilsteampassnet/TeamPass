@@ -32,6 +32,26 @@ use Defuse\Crypto\Exception as CryptoException;
 use Elegant\Sanitizer\Sanitizer;
 use voku\helper\AntiXSS;
 
+// The legacy migration files are also CLI entry points. HTTP calls must claim the current
+// wizard checkpoint before any of those scripts can write to the database.
+$wizardScript = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? ''));
+if (PHP_SAPI !== 'cli' && (str_starts_with($wizardScript, 'upgrade_run_') || $wizardScript === 'upgrade_operations.php')) {
+    require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+    UpgradeWizardCheckpoint::authorize();
+    try {
+        $wizard = UpgradeWizardCheckpoint::connect();
+        if ($wizardScript === UpgradeWizardCheckpoint::USERS_SCRIPT && isset($_POST['step'])) {
+            $wizard->track($wizard->claim($wizardScript, 'user migration'), 'users_active');
+        } else {
+            $wizardType = filter_input(INPUT_POST, 'type', FILTER_UNSAFE_RAW);
+            $wizard->track($wizard->claim($wizardScript, is_string($wizardType) ? $wizardType : ''), 'manifest', true);
+        }
+    } catch (Throwable $error) {
+        error_log('TeamPass could not claim the upgrade checkpoint: ' . get_class($error));
+        UpgradeWizardCheckpoint::stop(500, 'Could not claim the upgrade checkpoint.');
+    }
+}
+
 // new SECUREFILE - 3.0.0.23
 function handleSecurefileConstant(): ?array
 {

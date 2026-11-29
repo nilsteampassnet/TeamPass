@@ -14,25 +14,38 @@ const page = readFileSync(resolve(__dirname, '../../public/install/upgrade.php')
 
 function loadWizard() {
     const functions = [
-        'manageUpgradeScripts', 'upgradeParseAjaxResponse', 'upgradeAjaxFailure',
+        'requestWizardCheckpoint', 'showWizardBlocked', 'manageUpgradeScripts', 'continueUpgrade',
+        'runUpdate', 'upgradeParseAjaxResponse', 'upgradeAjaxFailure',
     ].map((name) => page.match(new RegExp(`^function ${name}\\([^]*?^}`, 'm'))[0]);
     let notice;
-    let ajaxOptions;
+    const statusRequests = [];
+    const writes = [];
     let userMigrations = 0;
     const view = {
         length: 1,
         html() { return this; },
         text() { return this; },
         removeClass() { return this; },
+        addClass() { return this; },
+        prepend() { return this; },
+        append() { return this; },
+        prop() { return this; },
+        val() { return ''; },
     };
     const jquery = (selector) => selector === '<div>' ? {
-        text(value) { return { html: () => value.replaceAll('<', '&lt;') }; },
+        text(value) { return { ...view, html: () => value.replaceAll('<', '&lt;') }; },
+        addClass() { return this; },
     } : view;
-    jquery.post = (_url, _data, onSuccess) => {
-        onSuccess([{ finish: '1', scriptname: '', parameter: '', total: 27 }]);
-        return { fail() {} };
+    jquery.post = (file, data, success) => {
+        const write = { file, data, success };
+        writes.push(write);
+        return { fail(callback) { write.failure = callback; } };
     };
-    jquery.ajax = (options) => { ajaxOptions = options; };
+    jquery.ajax = (options) => {
+        const request = { options };
+        statusRequests.push(request);
+        return { done(callback) { request.success = callback; return this; }, fail(callback) { request.failure = callback; } };
+    };
     const context = createContext({
         $: jquery,
         alertify: {
@@ -44,10 +57,20 @@ function loadWizard() {
         getTime: () => '',
         updateProgressBar() {},
         migrateUsersToV3() { userMigrations++; },
+        wizardStatusChecks: 0,
+        wizardWriteRetries: 0,
     });
     runInContext(functions.join('\n'), context);
-    return { context, notice: () => notice, ajax: () => ajaxOptions, userMigrations: () => userMigrations };
+    return { context, notice: () => notice, statusRequests, writes, userMigrations: () => userMigrations };
 }
+
+const migration = {
+    state: 'ready', phase: 'manifest', file: 'upgrade_run_3.2.4.php', operation: 'user_id',
+    index: 25, start: 0, total: 27, batch: 1, revision: 'a'.repeat(32),
+};
+const categories = {
+    ...migration, phase: 'categories', file: 'upgrade_ajax.php', operation: 'category update', index: 27,
+};
 
 test('reports transport, HTTP and malformed responses with their migration context', () => {
     const wizard = loadWizard();
@@ -69,12 +92,36 @@ test('reports transport, HTTP and malformed responses with their migration conte
 
 test('only a successful category update starts the user migration', () => {
     const wizard = loadWizard();
-    wizard.context.manageUpgradeScripts(27);
-    const request = wizard.ajax();
-    request.error({ status: 504 }, 'error');
+    wizard.context.runUpdate(categories);
+    const request = wizard.writes[0];
+    request.failure({ status: 504 }, 'error');
+    wizard.statusRequests[0].success([{ ...categories, state: 'review' }]);
     request.success([{ error: 'Database error' }], 'success', { status: 200 });
-    request.success([{}], 'success', { status: 200 });
     assert.equal(wizard.userMigrations(), 0);
-    request.success([{ error: '' }], 'success', { status: 200 });
+    request.success([{ error: '', checkpoint: { ...categories, phase: 'users', revision: 'b'.repeat(32) } }]);
     assert.equal(wizard.userMigrations(), 1);
+});
+
+test('after a gateway timeout the browser checks the server and continues with the confirmed next batch', () => {
+    const wizard = loadWizard();
+    wizard.context.runUpdate(migration);
+    wizard.writes[0].failure({ status: 504 }, 'error');
+    assert.equal(wizard.writes.length, 1);
+    assert.equal(wizard.statusRequests[0].options.url, 'upgrade_scripts_manager.php');
+    const next = { ...migration, index: 26, file: 'upgrade_operations.php', operation: 'sanitize_legacy_setting_entities', revision: 'b'.repeat(32) };
+    wizard.statusRequests[0].success([next]);
+    assert.equal(wizard.writes.length, 2);
+    assert.equal(wizard.writes[1].file, next.file);
+    assert.equal(wizard.writes[1].data.revision, next.revision);
+});
+
+test('the browser retries the same revision only once and only after a new status check', () => {
+    const wizard = loadWizard();
+    wizard.context.runUpdate(migration);
+    wizard.writes[0].failure({ status: 0 }, 'error');
+    wizard.statusRequests[0].success([migration]);
+    wizard.writes[1].failure({ status: 0 }, 'error');
+    wizard.statusRequests[1].success([migration]);
+    assert.equal(wizard.writes.length, 2);
+    assert.match(wizard.notice(), /Upgrade paused/);
 });
