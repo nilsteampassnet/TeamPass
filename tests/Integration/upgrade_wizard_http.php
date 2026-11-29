@@ -117,9 +117,10 @@ try {
 
     $curl = curl_init();
     curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEFILE => '', CURLOPT_TIMEOUT => 30]);
-    $http = static function (string $file, array $post = []) use ($curl, $address): array {
+    $http = static function (string $file, array $post = [], array $headers = []) use ($curl, $address): array {
         curl_setopt($curl, CURLOPT_URL, 'http://' . $address . '/install/' . $file);
         curl_setopt($curl, CURLOPT_POST, $post !== []);
+        curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
         if ($post !== []) {
             curl_setopt($curl, CURLOPT_POSTFIELDS, http_build_query($post));
         }
@@ -139,6 +140,8 @@ try {
         return [$match[1], $result['info']];
     };
     wizardTest($http('upgrade_scripts_manager.php', ['upgrade_csrf' => 'untrusted'])[0] === 403, 'Status accepted an unauthenticated request');
+    [, $anonymousReview] = $http('upgrade.php?step=6');
+    wizardTest(!str_contains($anonymousReview, 'id="setup-permissions-data"'), 'An unauthenticated visitor reached the permission review');
     [$csrf, $info] = $login();
     $send = static function (string $file, array $post = [], int $expected = 200) use ($http, &$csrf): array {
         [$status, $body] = $http($file, ['upgrade_csrf' => $csrf] + $post);
@@ -217,6 +220,8 @@ try {
     wizardTest($send('upgrade_scripts_manager.php')['state'] === 'review', 'The legacy response was treated as recoverable');
     $completeUsers = $send('upgrade_ajax.php', ['type' => 'wizard_users_done', 'revision' => $legacy['checkpoint']['revision']]);
     $finalize = $completeUsers['checkpoint'];
+    [, $prematureReview] = $http('upgrade.php', ['step' => '6']);
+    wizardTest(!str_contains($prematureReview, 'id="setup-permissions-data"'), 'An unfinished checkpoint opened the permission review');
     $csrfConfig = $root . '/app/includes/libraries/csrfp/libs/csrfp.config.php';
     $originalConfig = '<?php return ["fixture" => true];';
     if (PHP_OS_FAMILY !== 'Windows') {
@@ -251,6 +256,21 @@ try {
     }
     wizardTest($send('upgrade_scripts_manager.php')['phase'] === 'complete', 'Finalization was not confirmed');
     wizardTest((string) DB::queryFirstField("SELECT valeur FROM {$misc} WHERE intitule = 'maintenance_mode' AND type = 'admin'") === '0', 'Initial maintenance value was not restored');
+    $completed = $saved();
+    // A new wizard session has authorization but lacks the permission flag issued by step 5.
+    $login();
+    [$reviewStatus, $review] = $http('upgrade.php?step=6');
+    wizardTest($reviewStatus === 200 && preg_match('~id="setup-permissions-data" type="application/json">(.*?)</script>~s', $review, $reviewData) === 1,
+        'The completed database checkpoint did not open the permission review in a new session');
+    $permissionToken = json_decode($reviewData[1], true, flags: JSON_THROW_ON_ERROR)['csrf'];
+    [$permissionStatus, $permissionResponse] = $http('permissions.php', ['flow' => 'upgrade', 'action' => 'probe'], ['X-CSRF-Token: ' . $permissionToken]);
+    wizardTest($permissionStatus === 400 && (json_decode($permissionResponse, true)['error'] ?? '') === 'INVALID_ACTION',
+        'The permission review authorization was not saved to the session');
+    wizardTest($saved() === $completed, 'Opening the permission review changed the completed upgrade checkpoint');
+    $store(array_replace($completed, ['plan' => str_repeat('0', 64)]));
+    [, $staleReview] = $http('upgrade.php', ['step' => '6']);
+    wizardTest(!str_contains($staleReview, 'id="setup-permissions-data"'), 'A stale session grant opened the permission review for a different upgrade plan');
+    $store($completed);
     echo "Wizard status, locking, lost response, reauthentication, verified replay and finalization passed.\n";
 } finally {
     if ($server !== null) {
