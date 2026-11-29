@@ -958,18 +958,16 @@ $(function(){
             type : "POST",
             dataType : "json",
             data : postData,
-            complete : function(result, status){
-                //console.log(result.responseText)
-                var data = upgradeParseAjaxResponse(result);
-                if (data === false) {
-                    // Non JSON answer (PHP fatal, 500 page, stray output).
-                    upgradeAjaxFailure(result, "#res_" + currentStep);
+            success : function(response, status, jqXHR){
+                var data = upgradeParseAjaxResponse(response);
+                if (data === false || typeof data.error !== 'string') {
+                    upgradeAjaxFailure(jqXHR, 'parsererror', '#res_' + currentStep, 'upgrade_ajax.php (' + currentStep + ')');
                     return;
                 }
-                console.log(data)
                 // manage error
                 if (data.error !== "") {
-                    $('#but_next').attr('disabled');
+                    var errorText = $('<div>').text(data.error).html();
+                    $('#but_next').prop('disabled', true);
 
                     if (currentStep === 'step1' && data.checks) {
                         var iconMapErr = {
@@ -992,11 +990,11 @@ $(function(){
                         $('#res_'+currentStep).html(data.info).removeClass("hidden");
                     }
                     alertify
-                        .error('<i class="fas fa-exclamation-triangle mr-2"></i>  '+data.error, 5)
+                        .error('<i class="fas fa-exclamation-triangle mr-2"></i>  '+errorText, 5)
                         .dismissOthers();
 
                     if (currentStep === 'step0') {
-                        $("#res_step0").html('<i class="fa-solid fa-exclamation-triangle mr-2"></i>'+data.error).removeClass("hidden");
+                        $("#res_step0").html('<i class="fa-solid fa-exclamation-triangle mr-2"></i>'+errorText).removeClass("hidden");
                     }
                 } else {
                     $("#step").val(data.index);
@@ -1057,6 +1055,9 @@ $(function(){
                         .success('<i class="fas fa-thumbs-up mr-2">  Done</i>', 5)
                         .dismissOthers();
                 }
+            },
+            error : function(jqXHR, textStatus) {
+                upgradeAjaxFailure(jqXHR, textStatus, '#res_' + currentStep, 'upgrade_ajax.php (' + currentStep + ')');
             }
         });
     });
@@ -1100,18 +1101,23 @@ function manageUpgradeScripts(file_number)
         {
             file_number : parseInt(file_number)
         },
-        function(data) {
-            //console.log(data[0])
+        function(data, status, jqXHR) {
+            var step = upgradeParseAjaxResponse(data);
+            if (step === false || typeof step.scriptname !== 'string' || typeof step.parameter !== 'string'
+                || !['0', '1'].includes(step.finish) || !Number.isInteger(step.total)) {
+                upgradeAjaxFailure(jqXHR, 'parsererror', '#step4_progress', 'upgrade_scripts_manager.php (entry ' + file_number + ')', true);
+                return;
+            }
             // Store total on first call
             if (data[0].total && parseInt(data[0].total) > 0) {
                 total_scripts = parseInt(data[0].total);
             }
             // Update progress bar
-            updateProgressBar(file_number, total_scripts);
 
             // work not finished
             if (data[0].finish !== "1") {
                 // loop
+                updateProgressBar(file_number, total_scripts);
                 runUpdate(data[0].scriptname, data[0].parameter, start_at, noitems_by_loop, loop_number, file_number);
             }
             // work finished
@@ -1127,12 +1133,16 @@ function manageUpgradeScripts(file_number)
                     url: "upgrade_ajax.php",
                     type : "POST",
                     dataType : "json",
-                    async: false,
                     data : {
                         type : "perform_nestedtree_categories_population_3.0.0.18"
                     },
-                    complete : function(result, status) {
-                        console.log("Tash perform_nestedtree_categories_population_3.0.0.18 DONE");
+                    success : function(response, status, jqXHR) {
+                        var result = upgradeParseAjaxResponse(response);
+                        if (result === false || result.error !== '') {
+                            $('#user_' + rand_number).text('Database update interrupted');
+                            upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_ajax.php (category update)', true);
+                            return;
+                        }
                         $("#user_"+rand_number)
                             .html('Database update operations done <i class="fas fa-thumbs-up" style="color:green"></i>');
                         // Show 100% only after all scripts + the final ajax task
@@ -1142,13 +1152,17 @@ function manageUpgradeScripts(file_number)
                         alertify
                             .success('Done with initialization phase', 3)
                             .dismissOthers();
+                    },
+                    error : function(jqXHR, textStatus) {
+                        $('#user_' + rand_number).text('Database update interrupted');
+                        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_ajax.php (category update)', true);
                     }
                 });
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+    ).fail(function(jqXHR, textStatus) {
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_scripts_manager.php (entry ' + file_number + ')', true);
     });
 }
 
@@ -1357,8 +1371,13 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
             extra : number === 'end' ? 'all_users_created' : '',
             tp_user_done : tp_user_done,
         },
-        function(data) {
-            console.log(data[0]);
+        function(data, status, jqXHR) {
+            var result = upgradeParseAjaxResponse(data);
+            if (result === false || typeof result.error !== 'string' || !['0', '1'].includes(result.finish) || result.error !== '') {
+                $('#user_' + rand_number).text('User migration interrupted');
+                upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_run_3.0.0_users.php (' + step + ')', true);
+                return;
+            }
             //console.log(JSON.parse(window.atob(data[0].rest)));
             //console.log(JSON.parse(window.atob(data[0].data)));
             previousStep = step;
@@ -1392,8 +1411,9 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+    ).fail(function(jqXHR, textStatus) {
+        $('#user_' + rand_number).text('User migration interrupted');
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_run_3.0.0_users.php (' + step + ')', true);
     });
 }
 
@@ -1429,9 +1449,12 @@ function sendPwdToUsers(usersList, init, cpt, total)
             step : 'send_pwd_by_email',
             userInfo : window.btoa(JSON.stringify(userInfo))
         },
-        function(data) {
-            //console.log(data);
-            //console.log('----');
+        function(data, status, jqXHR) {
+            var result = upgradeParseAjaxResponse(data);
+            if (result === false || result.error !== '' || result.finish !== '1') {
+                upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_run_3.0.0_users.php (send_pwd_by_email)', true);
+                return;
+            }
             // Done with sending the user email
             if (usersList.length === 0) {
                 // all users have received their email
@@ -1454,8 +1477,8 @@ function sendPwdToUsers(usersList, init, cpt, total)
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+    ).fail(function(jqXHR, textStatus) {
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_run_3.0.0_users.php (send_pwd_by_email)', true);
     });
 }
 
@@ -1466,6 +1489,7 @@ function runUpdate (script_file, type_parameter, start_at, noitems_by_loop, loop
         text_action_in_progress = script_file;
     loop_number ++;
     var rand_number = createRandomId();
+    var context = script_file + ' (' + type_parameter + ', batch ' + loop_number + ')';
 
     // Inform
     if (script_file === 'upgrade_operations.php') {
@@ -1488,19 +1512,18 @@ function runUpdate (script_file, type_parameter, start_at, noitems_by_loop, loop
             session_salt: $("#session_salt").val(),
             info        : info,
         },
-        function(data) {
-            console.info(type_parameter)
-            console.log(data)
-            // work not finished
-            if (data[0].finish !== "1") {
+        function(data, status, jqXHR) {
+            var result = upgradeParseAjaxResponse(data);
+            if (result === false || typeof result.error !== 'string' || !['0', '1'].includes(result.finish)) {
+                $('#span_' + rand_number).text('Interrupted');
+                upgradeAjaxFailure(jqXHR, 'parsererror', '#step4_progress', context, true);
+            } else if (result.error !== '') {
+                $('#span_' + rand_number).text('Failed');
+                upgradeAjaxFailure(jqXHR, 'applicationerror', '#step4_progress', context, true);
+            } else if (result.finish === '0') {
                 $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-up\" style=\"color:green\"></i>")
                 // loop
                 runUpdate(script_file, type_parameter, data[0].next, noitems_by_loop, loop_number, file_number);
-            // is there an error
-            } else if (data[0].finish === "1" && data[0].error !== "") {
-                $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-down\" style=\"color:red\"></i>");
-                $("#step4_progress").html("<div style=\"margin:15px 0 15px 0; font-style:italic;\">"+getTime() +" - <b>ERROR</b>: "+data[0].error+"</div>"+ $("#step4_progress").html());
-                $("#step4_progress").html("<div>An error occurred. Please check and relaunch.</div>"+ $("#step4_progress").html());
             // work finished
             } else {
                 $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-up\" style=\"color:green\"></i>")
@@ -1510,9 +1533,9 @@ function runUpdate (script_file, type_parameter, start_at, noitems_by_loop, loop
             }
         },
         "json"
-    ).fail(function(jqXHR) {
+    ).fail(function(jqXHR, textStatus) {
         $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-down\" style=\"color:red\"></i>");
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', context, true);
     });
 }
 
@@ -1557,9 +1580,9 @@ function newEncryptPw(suggestion)
             }
         },
         "json"
-    ).fail(function(jqXHR) {
+    ).fail(function(jqXHR, textStatus) {
         $("#change_pw_encryption_progress").html("Failed");
-        upgradeAjaxFailure(jqXHR, "#res_step4");
+        upgradeAjaxFailure(jqXHR, textStatus, '#res_step4', 'upgrade_ajax.php (password encryption)');
     });
 
 }
@@ -1593,8 +1616,8 @@ function launch_database_dump() {
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#dump_result");
+    ).fail(function(jqXHR, textStatus) {
+        upgradeAjaxFailure(jqXHR, textStatus, '#dump_result', 'upgrade_ajax.php (database dump)');
     });
 }
 
@@ -1607,20 +1630,13 @@ function launch_database_dump() {
  * exception in a jQuery callback leaves the alertify spinner - opened with a `0`
  * timeout - running forever and the wizard looks frozen (issue #5329).
  *
- * @param {object} jqXHR jQuery XHR object of the completed request
+ * @param {*} parsed Decoded response of the completed request
  * @returns {object|boolean} the first element of the envelope, or false
  */
-function upgradeParseAjaxResponse(jqXHR)
+function upgradeParseAjaxResponse(parsed)
 {
-    var parsed;
-
-    try {
-        parsed = JSON.parse(jqXHR.responseText);
-    } catch (e) {
-        return false;
-    }
-
-    if (Array.isArray(parsed) === false || parsed.length === 0 || parsed[0] === null || typeof parsed[0] !== 'object') {
+    if (!Array.isArray(parsed) || parsed.length !== 1 || parsed[0] === null
+        || typeof parsed[0] !== 'object' || Array.isArray(parsed[0])) {
         return false;
     }
 
@@ -1630,26 +1646,33 @@ function upgradeParseAjaxResponse(jqXHR)
 /**
  * Report an upgrade step that could not be completed.
  *
- * Dismisses the progress spinner and shows both a toast and, when available, the
- * raw server answer in the step result area so the failure can be diagnosed.
+ * Dismisses the spinner without exposing the raw server response.
  *
  * @param {object}  jqXHR             jQuery XHR object of the failed request
+ * @param {string}  textStatus        jQuery status or applicationerror
  * @param {string}  containerSelector selector of the result area to fill in
+ * @param {string}  context           Step, script or operation being executed
  * @param {boolean} prepend           prepend to the container instead of replacing it
  * @returns {void}
  */
-function upgradeAjaxFailure(jqXHR, containerSelector, prepend)
+function upgradeAjaxFailure(jqXHR, textStatus, containerSelector, context, prepend)
 {
-    var status = (jqXHR && jqXHR.status) ? jqXHR.status : 0,
-        body = (jqXHR && typeof jqXHR.responseText === 'string') ? jqXHR.responseText : '',
-        message = 'The server returned an unexpected answer (HTTP ' + status + '). '
-            + 'Please check the web server and PHP error logs.',
-        html = '<i class="fa-solid fa-exclamation-triangle mr-2"></i>' + message
-            + (body === '' ? '' : '<pre class="mt-2 mb-0 text-left" style="max-height:250px;overflow:auto;white-space:pre-wrap;">'
-                + $('<div>').text(body.substring(0, 2000)).html() + '</pre>');
+    var status = jqXHR ? jqXHR.status : 0;
+    var detail;
+    switch (textStatus) {
+        case 'timeout': detail = 'The request timed out.'; break;
+        case 'abort': detail = 'The request was cancelled.'; break;
+        case 'parsererror': detail = 'The response was not a valid upgrade response.'; break;
+        case 'applicationerror': detail = 'TeamPass reported an error.'; break;
+        default: detail = status ? 'The request failed.' : 'No HTTP response was available.';
+    }
+    var message = context + ' — ' + detail + (status ? ' HTTP ' + status + '.' : '')
+        + ' The outcome may be unknown. Check the web server and PHP error logs.';
+    var escapedMessage = $('<div>').text(message).html();
+    var html = '<i class="fa-solid fa-exclamation-triangle mr-2"></i>' + escapedMessage;
 
     alertify
-        .error('<i class="fas fa-exclamation-triangle mr-2"></i>' + message, 10)
+        .error('<i class="fas fa-exclamation-triangle mr-2"></i>' + escapedMessage, 10)
         .dismissOthers();
 
     if (containerSelector && $(containerSelector).length > 0) {
