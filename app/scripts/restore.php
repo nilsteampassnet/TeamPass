@@ -287,8 +287,11 @@ register_shutdown_function(static function () use ($databaseLock): void {
 // A resume is authorized by the private journal and original token, not the partial database.
 $initiatorId = (int) ($payload['initiator']['id'] ?? 0);
 if (!$resume) {
-    $authorizer = DB::queryFirstRow('SELECT admin, disabled, deleted_at FROM %b WHERE id=%i',
-        prefixTable('users'), (int) ($payload['initiator']['id'] ?? 0));
+    // The command-line upgrade revert has no TeamPass account to check (initiator id 0).
+    $authorizer = tpBackupIsUpgradeCliRestoreAuthorization($payload)
+        ? ['admin' => 1, 'disabled' => 0, 'deleted_at' => null]
+        : DB::queryFirstRow('SELECT admin, disabled, deleted_at FROM %b WHERE id=%i',
+            prefixTable('users'), (int) ($payload['initiator']['id'] ?? 0));
     if (!is_array($authorizer) || (int) ($authorizer['admin'] ?? 0) !== 1
         || (int) ($authorizer['disabled'] ?? 0) !== 0 || ($authorizer['deleted_at'] ?? null) !== null) {
         $log('ERROR', 'The authorizing administrator is no longer eligible.');

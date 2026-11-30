@@ -85,6 +85,22 @@ function tpBackupAssertRestoreFileUnchanged(string $path, string $expectedHash):
     }
 }
 
+/**
+ * Whether a restore authorization was issued by the command-line upgrade for its revert.
+ *
+ * That revert runs with no TeamPass account (initiator id 0, login 'upgrade-cli'), so the
+ * "authorizing administrator is still eligible" check cannot apply: whoever runs it already
+ * holds the server shell and the database credentials.
+ *
+ * @param array $payload Decoded authorization payload
+ */
+function tpBackupIsUpgradeCliRestoreAuthorization(array $payload): bool
+{
+    return (int) ($payload['initiator']['id'] ?? -1) === 0
+        && ($payload['initiator']['login'] ?? null) === 'upgrade-cli'
+        && ($payload['compat']['source'] ?? null) === 'upgrade_cli';
+}
+
 /** Read the literal values of a validated TeamPass INSERT without evaluating SQL. */
 function tpBackupSqlValues(string $sql): array
 {
