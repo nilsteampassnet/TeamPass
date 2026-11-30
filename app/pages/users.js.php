@@ -161,7 +161,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     })
 
     let oauth2UsersRequest;
-    $(document).on('change', '#oauth2-users-allowed-groups', refreshListUsersOAuth2);
+    $(document).on('change', '#oauth2-users-filters input[type="checkbox"]', refreshListUsersOAuth2);
 
     //Launch the datatables pluggin
     var oTable = $('#table-users').DataTable({
@@ -2180,7 +2180,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             // --- END
             //
         } else if ($(this).data('action') === 'oauth2-add-role') {
-            $('#oauth2-users-search-wrapper, #oauth2-users-group-filter').addClass('hidden');
+            $('#oauth2-users-search-wrapper, #oauth2-users-filters').addClass('hidden');
             $('#oauth2-users-table').addClass('hidden');
             $('#oauth2-new-role').removeClass('hidden');
 
@@ -2188,7 +2188,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             // --- END
             //
         } else if ($(this).data('action') === 'close-new-role-oauth2') {
-            $('#oauth2-users-search-wrapper, #oauth2-users-group-filter').removeClass('hidden');
+            $('#oauth2-users-search-wrapper, #oauth2-users-filters').removeClass('hidden');
             $('#oauth2-users-table').removeClass('hidden');
             $('#oauth2-new-role').addClass('hidden');
 
@@ -2251,7 +2251,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                             );
                         } else {
                             $('#oauth2-new-role-selection').val('');
-                            $('#oauth2-users-search-wrapper, #oauth2-users-group-filter').removeClass('hidden');
+                            $('#oauth2-users-search-wrapper, #oauth2-users-filters').removeClass('hidden');
                             $('#oauth2-users-table').removeClass('hidden');
                             $('#row-oauth2-body').html('');
                             $('#oauth2-new-role').addClass('hidden');
@@ -3604,6 +3604,8 @@ function refreshListInactiveUsers(filterValue) {
             "sources/users.queries.php", {
                 type: "get_list_of_users_in_oauth2",
                 only_allowed_groups: $('#oauth2-users-allowed-groups').prop('checked') === true ? '1' : '0',
+                hide_disabled: $('#oauth2-users-hide-disabled').prop('checked') === true ? '1' : '0',
+                hide_guests: $('#oauth2-users-hide-guests').prop('checked') === true ? '1' : '0',
                 key: "<?php echo $session->get('key'); ?>"
             },
             function(response) {

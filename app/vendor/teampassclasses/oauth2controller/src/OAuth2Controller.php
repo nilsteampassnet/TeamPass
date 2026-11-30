@@ -519,15 +519,17 @@ class OAuth2Controller
     }
 
     /**
-     * Retrieve every directory user, with the groups they belong to.
+     * List directory users with their groups, optionally filtering the accounts in Graph.
      *
      * Always returns a well-formed envelope so that a failure can never be
      * mistaken for a user list by the caller.
      *
      * @param string|null $token Unused, kept for backward compatibility.
+     * @param bool $hideDisabled Exclude accounts disabled in Entra.
+     * @param bool $hideGuests Restrict the list to Entra accounts of type Member.
      * @return array{error: bool, message: string, users: array<int, array<string, mixed>>}
      */
-    public function getAllUsers($token = null): array
+    public function getAllUsers($token = null, bool $hideDisabled = false, bool $hideGuests = false): array
     {
         // Directory synchronization is only implemented for Microsoft Entra ID.
         if (($this->provider instanceof Azure) === false) {
@@ -542,7 +544,8 @@ class OAuth2Controller
             $token = $this->applicationToken();
 
             // Call Graph API to retrieve users
-            $graphUrl = 'https://graph.microsoft.com/v1.0/users?$select=' . self::DIRECTORY_USER_FIELDS . '&$top=999';
+            $graphUrl = 'https://graph.microsoft.com/v1.0/users?$select=' . self::DIRECTORY_USER_FIELDS . '&$top=999'
+                . self::directoryUserFilter($hideDisabled, $hideGuests);
             $usersList = [];
 
             // Graph paginates its collections: follow @odata.nextLink until exhausted,
@@ -585,9 +588,11 @@ class OAuth2Controller
      * Retrieve the users in any of the specified Entra groups, including nested memberships.
      *
      * @param list<string> $entries Concrete group names or object IDs from the saved settings
+     * @param bool $hideDisabled Exclude accounts disabled in Entra.
+     * @param bool $hideGuests Restrict the list to Entra accounts of type Member.
      * @return array{error: bool, code: int, users: list<array<string, mixed>>, unmatchedGroups: list<string>}
      */
-    public function getUsersInGroups(array $entries): array
+    public function getUsersInGroups(array $entries, bool $hideDisabled = false, bool $hideGuests = false): array
     {
         $result = ['error' => false, 'code' => 0, 'users' => [], 'unmatchedGroups' => []];
         if (($this->provider instanceof Azure) === false) {
@@ -611,9 +616,11 @@ class OAuth2Controller
             }
 
             $users = [];
+            $accountFilter = self::directoryUserFilter($hideDisabled, $hideGuests);
             foreach ($groupIds as $groupId) {
                 $url = 'https://graph.microsoft.com/v1.0/groups/' . rawurlencode($groupId)
-                    . '/transitiveMembers/microsoft.graph.user?$count=true&$select=' . self::DIRECTORY_USER_FIELDS . '&$top=999';
+                    . '/transitiveMembers/microsoft.graph.user?$count=true&$select=' . self::DIRECTORY_USER_FIELDS . '&$top=999'
+                    . $accountFilter;
                 foreach ($this->directoryCollection($url, $token, ['ConsistencyLevel' => 'eventual']) as $user) {
                     $users[strtolower($user['id'])] ??= $user;
                 }
@@ -628,6 +635,20 @@ class OAuth2Controller
         } catch (Exception $e) {
             return ['error' => true, 'code' => (int) $e->getCode(), 'users' => [], 'unmatchedGroups' => []];
         }
+    }
+
+    /** Build the optional account filter from the selected directory scopes. */
+    private static function directoryUserFilter(bool $hideDisabled, bool $hideGuests): string
+    {
+        $predicates = [];
+        if ($hideDisabled) {
+            $predicates[] = 'accountEnabled eq true';
+        }
+        if ($hideGuests) {
+            $predicates[] = "userType eq 'Member'";
+        }
+
+        return $predicates === [] ? '' : '&$filter=' . rawurlencode(implode(' and ', $predicates));
     }
 
     /**

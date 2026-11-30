@@ -3857,6 +3857,8 @@ if (null !== $post_type) {
             }
 
             $onlyAllowedGroups = filter_input(INPUT_POST, 'only_allowed_groups') === '1';
+            $hideDisabled = filter_input(INPUT_POST, 'hide_disabled') === '1';
+            $hideGuests = filter_input(INPUT_POST, 'hide_guests') === '1';
             if ($onlyAllowedGroups && (
                 (int) $session->get('user-admin') !== 1
                 || (int) ($SETTINGS['oauth2_enabled'] ?? 0) !== 1
@@ -3879,7 +3881,7 @@ if (null !== $post_type) {
                     $oauth2Answer = ['error' => false, 'users' => []];
                     $groupStatus = $lang->get('oauth2_sync_groups_unconfigured');
                 } elseif ($onlyAllowedGroups && !in_array(OAUTH2_SELF_REGISTER_ANYONE, $selfRegisterGroups, true)) {
-                    $oauth2Answer = $OAuth2->getUsersInGroups($selfRegisterGroups);
+                    $oauth2Answer = $OAuth2->getUsersInGroups($selfRegisterGroups, $hideDisabled, $hideGuests);
                     if ($oauth2Answer['error']) {
                         $oauth2Answer['message'] = $lang->get(match ($oauth2Answer['code']) {
                             403 => 'oauth2_sync_groups_permissions',
@@ -3890,7 +3892,7 @@ if (null !== $post_type) {
                         $groupStatus = str_replace('#groups#', implode(', ', $oauth2Answer['unmatchedGroups']), $lang->get('oauth2_sync_groups_missing'));
                     }
                 } else {
-                    $oauth2Answer = $OAuth2->getAllUsers();
+                    $oauth2Answer = $OAuth2->getAllUsers(hideDisabled: $hideDisabled, hideGuests: $hideGuests);
                     if ($onlyAllowedGroups) {
                         $groupStatus = $lang->get('oauth2_sync_groups_unrestricted');
                     }
@@ -4034,8 +4036,8 @@ if (null !== $post_type) {
                 error_log('TEAMPASS OAuth2 - user sync skipped ' . $skippedUsersWithoutUpn . ' directory object(s) without a usable userPrincipalName');
             }
 
-            if ($onlyAllowedGroups && $groupStatus === '' && $adUsersToSync === []) {
-                $groupStatus = $lang->get('oauth2_sync_groups_no_users');
+            if ($groupStatus === '' && $adUsersToSync === []) {
+                $groupStatus = $lang->get($onlyAllowedGroups ? 'oauth2_sync_groups_no_users' : 'no_item_to_display');
             }
 
             echo (string) prepareExchangedData(

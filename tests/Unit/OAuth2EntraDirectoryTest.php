@@ -5,6 +5,7 @@ declare(strict_types=1);
 use GuzzleHttp\Psr7\Request;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
 use League\OAuth2\Client\Token\AccessToken;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use TeampassClasses\OAuth2Controller\OAuth2Controller;
@@ -17,6 +18,7 @@ use TheNetworg\OAuth2\Client\Provider\Azure;
 final class OAuth2EntraDirectoryTest extends TestCase
 {
     private const GRAPH = 'https://graph.microsoft.com/v1.0/';
+    private const USERS = self::GRAPH . 'users?$select=id,displayName,userPrincipalName,givenName,surname,mail,accountEnabled,lastPasswordChangeDateTime&$top=999';
 
     /** @var array<int, string> URLs requested, in order */
     private array $requested = [];
@@ -260,10 +262,9 @@ final class OAuth2EntraDirectoryTest extends TestCase
 
     public function testFullSyncStillListsUsersWhenOneMembershipLookupFails(): void
     {
-        $first = self::GRAPH . 'users?$select=id,displayName,userPrincipalName,givenName,surname,mail,accountEnabled,lastPasswordChangeDateTime&$top=999';
         $next = self::GRAPH . 'users?$skiptoken=more-users';
         $result = $this->controller([
-            $first => ['value' => [['id' => 'u1', 'userPrincipalName' => 'sam@example.net']], '@odata.nextLink' => $next],
+            self::USERS => ['value' => [['id' => 'u1', 'userPrincipalName' => 'sam@example.net']], '@odata.nextLink' => $next],
             self::GRAPH . 'users/u1/memberOf' => ['value' => [self::group('g1', 'Support')]],
             $next => ['value' => [['id' => 'u2', 'userPrincipalName' => 'jules@example.net']]],
             self::GRAPH . 'users/u2/memberOf' => new IdentityProviderException('Forbidden', 403, ''),
@@ -273,6 +274,46 @@ final class OAuth2EntraDirectoryTest extends TestCase
         $this->assertSame(['u1', 'u2'], array_column($result['users'], 'id'));
         $this->assertSame([['id' => 'g1', 'displayName' => 'Support']], $result['users'][0]['groups']);
         $this->assertSame([], $result['users'][1]['groups']);
+    }
+
+    /** @return iterable<string, array{bool, bool, string, list<string>}> */
+    public static function accountFilters(): iterable
+    {
+        yield 'members and guests' => [false, false, '', ['member', 'guest', 'disabled-member', 'disabled-guest']];
+        yield 'enabled members and guests' => [true, false, 'accountEnabled eq true', ['member', 'guest']];
+        yield 'all members' => [false, true, "userType eq 'Member'", ['member', 'disabled-member']];
+        yield 'enabled members' => [true, true, "accountEnabled eq true and userType eq 'Member'", ['member']];
+    }
+
+    /** @param list<string> $userIds Users returned by Graph for the selected filters. */
+    #[DataProvider('accountFilters')]
+    public function testBothSyncScopesFilterInGraphBeforeReadingUserMemberships(
+        bool $hideDisabled,
+        bool $hideGuests,
+        string $filter,
+        array $userIds
+    ): void {
+        $suffix = $filter === '' ? '' : '&$filter=' . rawurlencode($filter);
+        $usersUrl = self::USERS . $suffix;
+        $groupUrl = self::groupsByNameUrl('Allowed');
+        $membersUrl = self::membersUrl('allowed') . $suffix;
+        $users = array_map(static fn (string $id): array => ['id' => $id, 'userPrincipalName' => $id . '@example.net'], $userIds);
+        $memberOf = array_map(static fn (string $id): string => self::GRAPH . 'users/' . $id . '/memberOf', $userIds);
+        $controller = $this->controller([
+            $usersUrl => ['value' => $users],
+            $groupUrl => ['value' => [self::group('allowed', 'Allowed')]],
+            $membersUrl => ['value' => $users],
+        ] + array_fill_keys($memberOf, ['value' => []]));
+
+        $all = $controller->getAllUsers(hideDisabled: $hideDisabled, hideGuests: $hideGuests);
+        $group = $controller->getUsersInGroups(['Allowed'], $hideDisabled, $hideGuests);
+
+        $this->assertFalse($all['error'], $all['message']);
+        $this->assertFalse($group['error']);
+        $this->assertSame($userIds, array_column($all['users'], 'id'));
+        $this->assertSame($userIds, array_column($group['users'], 'id'));
+        $this->assertSame([$usersUrl, ...$memberOf, $groupUrl, $membersUrl, ...$memberOf], $this->requested);
+        $this->assertSame('eventual', $this->consistency[$membersUrl]);
     }
 
     public function testFilteredSyncReadsAllMatchingGroupsAndPagesAndEnrichesEachUserOnce(): void

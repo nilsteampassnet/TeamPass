@@ -12,6 +12,7 @@ const { test } = require('node:test')
 const vm = require('node:vm')
 
 const users = readFileSync(join(__dirname, '../../app/pages/users.js.php'), 'utf8').replace(/\r\n/g, '\n')
+const usersPage = readFileSync(join(__dirname, '../../app/pages/users.php'), 'utf8')
 const helpers = readFileSync(join(__dirname, '../../public/assets/js/functions.js'), 'utf8').replace(/\r\n/g, '\n')
 
 function section (source, from, to) {
@@ -25,6 +26,12 @@ function harness (directoryUsers, defer = false) {
   const elements = new Map()
   const events = new Map()
   const requests = []
+  const filterIds = ['allowed-groups', 'hide-disabled', 'hide-guests']
+  for (const id of filterIds) {
+    const input = usersPage.match(new RegExp(`<input [^>]+id="oauth2-users-${id}"[^>]*>`))
+    assert.ok(input, `Missing OAuth2 filter ${id}`)
+    elements.set('#oauth2-users-' + id, { checked: /\schecked(?:\s|>)/.test(input[0]) })
+  }
   const document = { on: (event, selector, handler) => events.set(event + selector, handler) }
   let rows = []
 
@@ -136,7 +143,11 @@ function harness (directoryUsers, defer = false) {
     elements,
     requests,
     refresh: context.refreshListUsersOAuth2,
-    filterGroups: checked => $('#oauth2-users-allowed-groups').prop('checked', checked).trigger('change'),
+    setFilter (id, checked) {
+      assert.ok(filterIds.includes(id))
+      $('#oauth2-users-' + id).prop('checked', checked)
+      events.get('change#oauth2-users-filters input[type="checkbox"]')()
+    },
     search: value => $('#oauth2-users-search').val(value).trigger('input'),
     clear: () => events.get('click#oauth2-users-search-clear')(),
     hidden: () => rows.map(row => row.hidden)
@@ -285,7 +296,7 @@ test('OAuth2 group filtering replaces the previous request and keeps the scope o
   page.refresh()
   assert.equal(page.requests[0].payload.only_allowed_groups, '0')
 
-  page.filterGroups(true)
+  page.setFilter('allowed-groups', true)
   assert.equal(page.requests[0].aborted, true)
   assert.equal(page.requests[1].payload.only_allowed_groups, '1')
   page.requests[1].resolve({ group_status: 'Group R&D <Ops> was not found.' })
@@ -300,6 +311,27 @@ test('OAuth2 group filtering replaces the previous request and keeps the scope o
   page.requests[2].resolve()
   assert.equal(status.hidden, true)
 
-  page.filterGroups(false)
+  page.setFilter('allowed-groups', false)
   assert.equal(page.requests[3].payload.only_allowed_groups, '0')
+})
+
+test('OAuth2 hides disabled and guest accounts by default and keeps the filters independent', () => {
+  const page = harness([])
+  const scope = () => {
+    const { only_allowed_groups, hide_disabled, hide_guests } = page.requests.at(-1).payload
+    return [only_allowed_groups, hide_disabled, hide_guests]
+  }
+
+  page.refresh()
+  assert.deepEqual(scope(), ['0', '1', '1'])
+  page.setFilter('allowed-groups', true)
+  assert.deepEqual(scope(), ['1', '1', '1'])
+  page.setFilter('hide-disabled', false)
+  assert.deepEqual(scope(), ['1', '0', '1'])
+  page.setFilter('hide-guests', false)
+  assert.deepEqual(scope(), ['1', '0', '0'])
+  page.setFilter('hide-disabled', true)
+  assert.deepEqual(scope(), ['1', '1', '0'])
+  page.refresh()
+  assert.deepEqual(scope(), ['1', '1', '0'])
 })
