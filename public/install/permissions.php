@@ -47,6 +47,18 @@ try {
         http_response_code(403);
         throw new RuntimeException('SETUP_SESSION_REQUIRED');
     }
+    if ($flow === 'upgrade') {
+        require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+        $wizard = UpgradeWizardCheckpoint::connect();
+        if (!$wizard->acquire()) {
+            throw new RuntimeException('SETUP_OPERATION_BUSY');
+        }
+        $checkpoint = $wizard->read();
+        if (($checkpoint['phase'] ?? null) !== 'complete' || !$wizard->compatible($checkpoint)) {
+            http_response_code(403);
+            throw new RuntimeException('SETUP_SESSION_REQUIRED');
+        }
+    }
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
     if (!in_array($action, ['audit', 'finalize'], true)) {
         http_response_code(400);

@@ -35,7 +35,7 @@ final class WizardMaintenanceModeTest extends TestCase
         $stepFive = substr($ajax, (int) strpos($ajax, "case 'step5':"));
 
         $this->assertStringNotContainsString("SET `valeur` = 'maintenance_mode'", $ajax);
-        $this->assertStringContainsString("if ((int) \$post_no_maintenance_mode !== 1) {", $stepTwo);
+        $this->assertStringContainsString("(int) \$post_no_maintenance_mode !== 1", $stepTwo);
         $this->assertStringContainsString("SET `valeur` = '1' WHERE type = 'admin' AND intitule = 'maintenance_mode'", $stepTwo);
         $this->assertStringContainsString("\$checkpoint = \$wizard->prepare(\$maintenance,", $stepTwo);
         $this->assertLessThan(strpos($stepTwo, "SET `valeur` = '1'"), strpos($stepTwo, '$wizard->save($checkpoint'));

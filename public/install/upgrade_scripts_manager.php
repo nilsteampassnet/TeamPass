@@ -26,19 +26,22 @@
  * @see       https://www.teampass.net
  */
 
+// This endpoint opens the session only once it knows a migration is not holding it.
+define('TEAMPASS_UPGRADE_STATUS', true);
 require_once __DIR__ . '/../sources/main.functions.php';
-
-loadClasses();
 require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
 
-UpgradeWizardCheckpoint::authorize();
-session_write_close();
 try {
+    UpgradeWizardCheckpoint::authorizeStatusProbe();
     $wizard = UpgradeWizardCheckpoint::connect();
+    // A write acquires the session before the upgrade lock. Check the database first
+    // so a long-running writer can be reported without opening its PHP session.
     if (!$wizard->acquire()) {
         echo '[{"state":"busy"}]';
         return;
     }
+    UpgradeWizardCheckpoint::authorize();
+    session_write_close();
     $state = $wizard->read();
     echo json_encode([$state === null ? ['state' => 'idle'] : $wizard->status($state)], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
