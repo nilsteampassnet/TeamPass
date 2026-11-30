@@ -344,9 +344,10 @@ TeamPass account at their first sign-in:
   self-registration refuses everybody. The log entry counts these groups as *without name*.
 * The field only concerns accounts that do not exist yet. Existing accounts sign in as before.
 
-In **Users → OAuth2 synchronization**, select **List users** to load the directory. **Hide
-disabled accounts** and **Hide guest accounts** are selected by default. Clear either checkbox
-to include those accounts in the results. Both filters use the account properties in Entra.
+In **Users → OAuth2 synchronization**, the directory loads when the view opens. Use **Refresh**
+to reload it. **Hide disabled accounts** and **Hide guest accounts** are enabled by default.
+Turn off either switch to include those accounts in the results. Both filters use the account
+properties in Entra.
 
 Use **Show only users in groups allowed to self-register** to limit the list to members of the
 saved groups, including nested members and existing TeamPass users. With an empty group setting,
