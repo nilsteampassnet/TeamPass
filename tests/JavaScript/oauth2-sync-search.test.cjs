@@ -111,41 +111,6 @@ function harness (directoryUsers) {
   }
 }
 
-test('OAuth2 searches the readable directory fields and reapplies the query after refresh', () => {
-  const page = harness([
-    {
-      login: 'obrien', userInTeampass: 0, userPrincipalName: 'obrien@entra.test',
-      displayName: 'Zoë O&#039;Brien &quot;Lead&quot; &lt;Ops&gt;',
-      givenName: 'Zoë', surname: 'O&#039;Brien', mail: 'zoe@inbox.test',
-      groups: [{ name: 'Équipe R&amp;D', id: null }]
-    },
-    {
-      login: 'sam', userInTeampass: 0, userPrincipalName: 'sam@second.test',
-      displayName: 'Sam', givenName: 'Sam', surname: null, mail: null, groups: []
-    }
-  ])
-  page.refresh()
-
-  for (const query of ['  zoË ', 'OBRIEN', "O'Brien", '"Lead"', '<Ops>', 'R&D', 'zoe@inbox.test', 'obrien@entra.test']) {
-    page.search(query)
-    assert.deepEqual(page.hidden(), [false, true], query)
-  }
-  page.refresh()
-  assert.deepEqual(page.hidden(), [false, true])
-  assert.match(page.elements.get('#row-oauth2-body').html, /&amp;lt;Ops&amp;gt;/)
-
-  for (const entityFragment of ['amp', 'quot', '&#039;', '&lt;']) {
-    page.search(entityFragment)
-    assert.deepEqual(page.hidden(), [true, true])
-    assert.equal(page.elements.get('#oauth2-users-search-no-results').hidden, false)
-  }
-
-  page.clear()
-  assert.deepEqual(page.hidden(), [false, false])
-  assert.equal(page.elements.get('#oauth2-users-search-clear').disabled, true)
-  assert.equal(page.elements.get('#oauth2-users-search').focused, true)
-})
-
 function confirmDirectoryImport (directoryUser, authType = 'oauth2', roles = ['42']) {
   const page = harness([{
     login: 'fixture-user', mail: 'user@example.test', userInTeampass: 0, groups: [], ...directoryUser
@@ -226,4 +191,59 @@ test('LDAP confirmation keeps its given name requirement and sends the confirmed
   assert.equal(submitted.name, 'Élise')
   assert.equal(submitted.lastname, 'Martin')
   assert.equal(submitted.authType, 'ldap')
+})
+
+test('OAuth2 displays the readable directory name below the login when it adds information', () => {
+  const user = { userInTeampass: 0, mail: null, groups: [] }
+  const page = harness([
+    { ...user, login: 'obrien', displayName: ' Zoë O&#039;Brien &quot;Lead&quot; &lt;Ops&gt; R&amp;D ' },
+    { ...user, login: 'nameless', displayName: null },
+    { ...user, login: 'duplicate', displayName: ' duplicate ' }
+  ])
+  page.refresh()
+
+  const html = page.elements.get('#row-oauth2-body').html
+  assert.match(html, /<td>obrien<div class="small text-muted text-break">Zoë O&#39;Brien &quot;Lead&quot; &lt;Ops&gt; R&amp;D<\/div><\/td>/)
+  assert.match(html, /<td>nameless<\/td>/)
+  assert.match(html, /<td>duplicate<\/td>/)
+
+  page.search('Zoë O\'Brien "Lead" <Ops> R&D')
+  assert.deepEqual(page.hidden(), [false, true, true])
+  page.search('quot')
+  assert.deepEqual(page.hidden(), [true, true, true])
+})
+
+test('OAuth2 searches the readable directory fields and reapplies the query after refresh', () => {
+  const page = harness([
+    {
+      login: 'obrien', userInTeampass: 0, userPrincipalName: 'obrien@entra.test',
+      displayName: 'Zoë O&#039;Brien &quot;Lead&quot; &lt;Ops&gt;',
+      givenName: 'Zoë', surname: 'O&#039;Brien', mail: 'zoe@inbox.test',
+      groups: [{ name: 'Équipe R&amp;D', id: null }]
+    },
+    {
+      login: 'sam', userInTeampass: 0, userPrincipalName: 'sam@second.test',
+      displayName: 'Sam', givenName: 'Sam', surname: null, mail: null, groups: []
+    }
+  ])
+  page.refresh()
+
+  for (const query of ['  zoË ', 'OBRIEN', "O'Brien", '"Lead"', '<Ops>', 'R&D', 'zoe@inbox.test', 'obrien@entra.test']) {
+    page.search(query)
+    assert.deepEqual(page.hidden(), [false, true], query)
+  }
+  page.refresh()
+  assert.deepEqual(page.hidden(), [false, true])
+  assert.match(page.elements.get('#row-oauth2-body').html, /&amp;lt;Ops&amp;gt;/)
+
+  for (const entityFragment of ['amp', 'quot', '&#039;', '&lt;']) {
+    page.search(entityFragment)
+    assert.deepEqual(page.hidden(), [true, true])
+    assert.equal(page.elements.get('#oauth2-users-search-no-results').hidden, false)
+  }
+
+  page.clear()
+  assert.deepEqual(page.hidden(), [false, false])
+  assert.equal(page.elements.get('#oauth2-users-search-clear').disabled, true)
+  assert.equal(page.elements.get('#oauth2-users-search').focused, true)
 })

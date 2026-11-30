@@ -3617,7 +3617,7 @@ function refreshListInactiveUsers(filterValue) {
                     $.each(data.ad_users, function(i, user) {
                         const login = decodeStorageEntities(user.login ?? '');
                         if (login !== '') {
-                            const displayName = decodeStorageEntities(user.displayName ?? '');
+                            const displayName = decodeStorageEntities(user.displayName ?? '').trim();
                             const givenName = decodeStorageEntities(user.givenName ?? '');
                             const surname = decodeStorageEntities(user.surname ?? '');
                             const mail = decodeStorageEntities(user.mail ?? '');
@@ -3630,6 +3630,9 @@ function refreshListInactiveUsers(filterValue) {
 
                             html += '<tr class="oauth2-user-row" data-search="' + htmlEncode(searchText) + '">' +
                                 '<td>' + htmlEncode(login) +
+                                (displayName !== '' && displayName !== login
+                                    ? '<div class="small text-muted text-break">' + htmlEncode(displayName) + '</div>'
+                                    : '') +
                                 '</td>' +
                                 '<td>' +
                                 '<i class="fa-solid fa-info-circle ml-3 infotip text-info pointer text-center" data-toggle="tooltip" data-html="true" title="' +
