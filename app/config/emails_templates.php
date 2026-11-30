@@ -109,7 +109,7 @@ return [
         'subject_key' => 'email_subject_account_ready',
         'subject_prefix' => 'TEAMPASS - ',
         'body_key' => 'email_body_user_config_2',
-        'tokens' => ['#lastname#', '#firstname#', '#login#'],
+        'tokens' => ['#lastname#', '#firstname#', '#login#', '#tp_link#'],
         'required_tokens' => [],
         'label' => 'email_tpl_user_account_ready',
         'description' => 'email_tpl_user_account_ready_desc',

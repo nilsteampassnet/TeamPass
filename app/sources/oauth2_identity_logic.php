@@ -130,3 +130,36 @@ function oauth2IdentityRefusalKey(string $decision): string
         default => '',
     };
 }
+
+/**
+ * An OAuth2 account still needs automatic setup of its private-key protection.
+ *
+ * Imports awaiting setup use an explicit state. The legacy create_new_user_tasks action
+ * also leaves otp_provided at zero while distributing keys and after completion. This
+ * includes both directory imports and administrator-initiated key generation for OAuth2 users.
+ *
+ * @param array<string, mixed> $account Users row as loaded at sign-in
+ */
+function oauth2ImportedKeySetupPending(array $account): bool
+{
+    if (($account['auth_type'] ?? '') !== 'oauth2') {
+        return false;
+    }
+
+    $special = (string) ($account['special'] ?? '');
+
+    return in_array($special, ['oauth2-key-setup', 'user_added_from_ad'], true)
+        || (in_array($special, ['', 'none', 'generate-keys'], true)
+            && (int) ($account['otp_provided'] ?? 1) === 0);
+}
+
+/**
+ * A pending account cannot get a usable distribution from a purged task or a completed
+ * key task that never finalized the account.
+ *
+ * @param array<string, mixed>|null $task Row referenced by the pending OAuth2 account
+ */
+function oauth2KeyDistributionNeedsReplacement(?array $task): bool
+{
+    return $task === null || ($task['process_type'] === 'create_user_keys' && $task['status'] === 'completed');
+}

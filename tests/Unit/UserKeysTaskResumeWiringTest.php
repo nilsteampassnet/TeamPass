@@ -96,4 +96,45 @@ class UserKeysTaskResumeWiringTest extends TestCase
         // generation may be regenerated
         self::assertStringContainsString("(string) \$keysTask['process_type'] === 'create_user_keys'", $src);
     }
+
+    public function testFailedBatchRollsBackAndPreventsTaskCompletion(): void
+    {
+        $source = $this->source('app/scripts/traits/UserHandlerTrait.php');
+        $worker = $this->functionBody($source, 'private function generateUserKeys(array $arguments): void');
+        $batch = $this->functionBody($source, 'private function processGenerateUserKeysSubtask(');
+
+        self::assertStringContainsString("'failed'", $worker);
+        self::assertStringContainsString('User key distribution has no completed final batch.', $worker);
+        self::assertStringNotContainsString('$this->completeTask(', $worker);
+        $rollback = strpos($batch, 'DB::rollback()');
+        $markFailed = strpos($batch, "'status' => 'failed'");
+        $propagate = strpos($batch, 'throw new RuntimeException($message');
+        self::assertIsInt($rollback);
+        self::assertIsInt($markFailed);
+        self::assertIsInt($propagate);
+        self::assertLessThan($markFailed, $rollback);
+        self::assertLessThan($propagate, $markFailed);
+    }
+
+    public function testDistributionChecksTheActiveTaskAndKeyBeforeWriting(): void
+    {
+        $source = $this->source('app/scripts/traits/UserHandlerTrait.php');
+        $batch = $this->functionBody($source, 'private function processGenerateUserKeysSubtask(');
+        $sharekey = $this->functionBody($source, 'private function distributeUserSharekey(');
+
+        self::assertStringContainsString('FOR UPDATE', $batch);
+        $ownership = strpos($batch, "\$account['ongoing_process_id'] !== \$this->taskId");
+        $dispatch = strpos($batch, 'switch ($taskData');
+        self::assertIsInt($ownership);
+        self::assertIsInt($dispatch);
+        self::assertLessThan($dispatch, $ownership);
+        self::assertStringContainsString('target_public_key_hash', $batch);
+        self::assertStringContainsString('User key distribution still has unfinished batches.', $batch);
+
+        $guard = strpos($sharekey, "if (\$objectKey === '')");
+        $write = strpos($sharekey, '$this->writeUserSharekey(');
+        self::assertIsInt($guard);
+        self::assertIsInt($write);
+        self::assertLessThan($write, $guard);
+    }
 }
