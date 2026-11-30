@@ -5,8 +5,15 @@
  * This script checks if the database has been properly migrated
  * and displays the status of user recovery data.
  *
- * Usage: php install/diagnose_transparent_recovery.php
+ * Usage: php public/install/diagnose_transparent_recovery.php
  */
+
+// Command line only: over HTTP it printed account data to anyone while public/install was
+// reachable (GHSA-hwm8-qrw4-3q9w).
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
 
 // Load TeamPass configuration — main.functions.php defines TEAMPASS_ROOT
 require_once __DIR__ . '/../sources/main.functions.php';
