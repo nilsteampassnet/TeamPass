@@ -1,0 +1,249 @@
+/**
+ * Teampass - a collaborative passwords manager.
+ *
+ * This file is part of the TeamPass project and is licensed under GPL-3.0.
+ * See the LICENSE file distributed with this project.
+ */
+
+const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const { test } = require('node:test')
+const vm = require('node:vm')
+
+const users = readFileSync(join(__dirname, '../../app/pages/users.js.php'), 'utf8').replace(/\r\n/g, '\n')
+const helpers = readFileSync(join(__dirname, '../../public/assets/js/functions.js'), 'utf8').replace(/\r\n/g, '\n')
+
+function section (source, from, to) {
+  const start = source.indexOf(from)
+  const end = source.indexOf(to, start)
+  assert.ok(start >= 0 && end > start)
+  return source.slice(start, end)
+}
+
+function harness (directoryUsers) {
+  const elements = new Map()
+  const events = new Map()
+  const document = { on: (event, selector, handler) => events.set(event + selector, handler) }
+  let rows = []
+
+  function $ (selector) {
+    if (selector === document || typeof selector === 'object') return selector
+    if (selector === '#row-oauth2-body .oauth2-user-row') {
+      return { length: rows.length, each: callback => rows.forEach((row, i) => callback(i, row)) }
+    }
+    if (selector === '#row-ldap-body .ldap-user-row') return { length: 0, each: () => {} }
+    if (!elements.has(selector)) elements.set(selector, { value: '', hidden: true })
+    const state = elements.get(selector)
+    return {
+      val (value) {
+        if (value === undefined) return state.value
+        state.value = value
+        return this
+      },
+      html (value) {
+        state.html = value
+        if (selector === '#row-oauth2-body') {
+          rows = Array.from(value.matchAll(/<tr class="oauth2-user-row" data-search="([^"]*)">/g), match => ({
+            hidden: false,
+            attr: () => match[1].replace(/&(?:amp|lt|gt|quot|#39);/g, entity => ({
+              '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'"
+            })[entity]),
+            toggleClass (name, hidden) {
+              assert.equal(name, 'hidden')
+              this.hidden = hidden
+            }
+          }))
+        }
+        return this
+      },
+      prop (name, value) { state[name] = value },
+      toggleClass (name, hidden) { state[name] = hidden },
+      trigger (event) {
+        events.get(event + selector)()
+        return this
+      },
+      focus () { state.focused = true },
+      addClass () { return this },
+      removeClass () {},
+      closest () { return this },
+      remove () {},
+      tooltip () {},
+      empty () { return this },
+      append () { return this }
+    }
+  }
+
+  $.each = (entries, callback) => entries.forEach((entry, i) => callback(i, entry))
+  $.post = (url, payload, done) => {
+    assert.equal(payload.type, 'get_list_of_users_in_oauth2')
+    done({ error: false, ad_users: directoryUsers, ad_groups: [], teampass_groups: [] })
+    return { fail () { return this }, always (callback) { callback() } }
+  }
+
+  const render = section(users, 'function refreshListUsersOAuth2()', '     * Permits to add a role')
+    .replace(/\n\s*\/\*\*\s*$/, '')
+    .replace(/<\?php echo \$SETTINGS\['oauth2_enabled'\]; \?>/g, '1')
+    .replace(/<\?php echo \$session->get\('key'\); \?>/g, 'key')
+    .replace(/<\?php echo json_encode\(\$lang->get\('(\w+)'\)[^?]*\?>/g, (_, key) => JSON.stringify(key))
+    .replace(/<\?php echo \$lang->get\('(\w+)'\); \?>/g, '$1')
+
+  const context = vm.createContext({
+    $, document,
+    prepareExchangedData: (response, type, key, file, func, purify) => {
+      assert.equal(purify, false)
+      return response
+    },
+    purifyData: data => data,
+    toastr: { info () {}, success () {}, error: message => assert.fail(message) }
+  })
+  vm.runInContext(section(helpers, 'const HTML_ESCAPES =', '/* Extend String') +
+    section(helpers, 'const storageEntities =', '/**\n * Run DOMPurify') +
+    section(users, 'function filterDirectoryUsersTable(', '//Launch the datatables pluggin') + render, context)
+
+  return {
+    context,
+    elements,
+    refresh: context.refreshListUsersOAuth2,
+    search: value => $('#oauth2-users-search').val(value).trigger('input'),
+    clear: () => events.get('click#oauth2-users-search-clear')(),
+    hidden: () => rows.map(row => row.hidden)
+  }
+}
+
+function confirmDirectoryImport (directoryUser, authType = 'oauth2', roles = ['42']) {
+  const page = harness([{
+    login: 'fixture-user', mail: 'user@example.test', userInTeampass: 0, groups: [], ...directoryUser
+  }])
+  page.refresh()
+
+  const { context } = page
+  const icon = /<i[^>]*\badd-user-icon\b[^>]*>/.exec(page.elements.get('#row-oauth2-body').html)[0]
+  function attribute (html, name) {
+    const match = new RegExp('\\b' + name + '="([^"]*)"').exec(html)
+    return context.decodeStorageEntities(match[1])
+  }
+
+  const values = { '#auth-user-type': authType }
+  context.$ = () => ({ attr: name => attribute(icon, name) })
+  for (const id of ['auth-user-name', 'auth-user-lastname']) {
+    const input = users.split('\n').find(line => line.includes('id="' + id + '"')).trim().slice(0, -1)
+    values['#' + id] = attribute(vm.runInContext(input, context), 'value')
+  }
+
+  let submitted
+  context.$ = selector => {
+    if (selector === '#auth-user-roles :selected') return roles
+    if (selector === '.selected-user') return { data: name => attribute(icon, 'data-' + name) }
+    if (selector === context.thisElement) return { removeClass () {} }
+    return { val: () => values[selector] }
+  }
+  context.roles = roles
+  context.event = { stopPropagation () {} }
+  context.thisElement = {}
+  context.purifyUserInput = value => value
+  context.addUserInTeampass = type => {
+    const payloadStart = users.indexOf('var data = {', users.indexOf('function addUserInTeampass('))
+    const payloadEnd = users.indexOf('};', payloadStart) + 2
+    context.submittedAuthType = type
+    const payload = vm.runInContext('(function (authType) {'
+      + users.slice(payloadStart, payloadEnd) + 'return JSON.stringify(data) })(submittedAuthType)', context)
+    submitted = JSON.parse(payload)
+  }
+  const click = users.indexOf("on('click', '.add-user-icon',")
+  const confirmation = section(users.slice(click), 'event.stopPropagation();', '\n            });')
+  vm.runInContext(confirmation, context)
+  return { icon, values, submitted }
+}
+
+test('OAuth2 puts the readable given name and surname in the correct form and request fields', () => {
+  const { icon, values, submitted } = confirmDirectoryImport({
+    givenName: 'Élise R&amp;D',
+    surname: 'O&#039;Brien &quot;Nord&quot; &lt; Est &gt;'
+  })
+
+  assert.match(icon, /data-user-name="Élise R&amp;D"/)
+  assert.match(icon, /data-user-lastname="O&#39;Brien &quot;Nord&quot; &lt; Est &gt;"/)
+  assert.equal(values['#auth-user-name'], 'Élise R&D')
+  assert.equal(values['#auth-user-lastname'], 'O\'Brien "Nord" < Est >')
+  assert.equal(submitted.name, values['#auth-user-name'])
+  assert.equal(submitted.lastname, values['#auth-user-lastname'])
+  assert.equal(submitted.authType, 'oauth2')
+})
+
+test('OAuth2 accepts one missing name field and still requires a role', () => {
+  const surnameOnly = confirmDirectoryImport({ givenName: null, surname: 'Martin' }).submitted
+  assert.equal(surnameOnly.name, '')
+  assert.equal(surnameOnly.lastname, 'Martin')
+
+  const givenNameOnly = confirmDirectoryImport({ givenName: 'Élise' }).submitted
+  assert.equal(givenNameOnly.name, 'Élise')
+  assert.equal(givenNameOnly.lastname, '')
+
+  assert.equal(confirmDirectoryImport({ givenName: 'Élise' }, 'oauth2', []).submitted, undefined)
+  assert.equal(confirmDirectoryImport({ givenName: null, surname: null }).submitted, undefined)
+})
+
+test('LDAP confirmation keeps its given name requirement and sends the confirmed names', () => {
+  assert.equal(confirmDirectoryImport({ givenName: null, surname: 'Martin' }, 'ldap').submitted, undefined)
+
+  const { submitted } = confirmDirectoryImport({ givenName: 'Élise', surname: 'Martin' }, 'ldap')
+  assert.equal(submitted.name, 'Élise')
+  assert.equal(submitted.lastname, 'Martin')
+  assert.equal(submitted.authType, 'ldap')
+})
+
+test('OAuth2 displays the readable directory name below the login when it adds information', () => {
+  const user = { userInTeampass: 0, mail: null, groups: [] }
+  const page = harness([
+    { ...user, login: 'obrien', displayName: ' Zoë O&#039;Brien &quot;Lead&quot; &lt;Ops&gt; R&amp;D ' },
+    { ...user, login: 'nameless', displayName: null },
+    { ...user, login: 'duplicate', displayName: ' duplicate ' }
+  ])
+  page.refresh()
+
+  const html = page.elements.get('#row-oauth2-body').html
+  assert.match(html, /<td>obrien<div class="small text-muted text-break">Zoë O&#39;Brien &quot;Lead&quot; &lt;Ops&gt; R&amp;D<\/div><\/td>/)
+  assert.match(html, /<td>nameless<\/td>/)
+  assert.match(html, /<td>duplicate<\/td>/)
+
+  page.search('Zoë O\'Brien "Lead" <Ops> R&D')
+  assert.deepEqual(page.hidden(), [false, true, true])
+  page.search('quot')
+  assert.deepEqual(page.hidden(), [true, true, true])
+})
+
+test('OAuth2 searches the readable directory fields and reapplies the query after refresh', () => {
+  const page = harness([
+    {
+      login: 'obrien', userInTeampass: 0, userPrincipalName: 'obrien@entra.test',
+      displayName: 'Zoë O&#039;Brien &quot;Lead&quot; &lt;Ops&gt;',
+      givenName: 'Zoë', surname: 'O&#039;Brien', mail: 'zoe@inbox.test',
+      groups: [{ name: 'Équipe R&amp;D', id: null }]
+    },
+    {
+      login: 'sam', userInTeampass: 0, userPrincipalName: 'sam@second.test',
+      displayName: 'Sam', givenName: 'Sam', surname: null, mail: null, groups: []
+    }
+  ])
+  page.refresh()
+
+  for (const query of ['  zoË ', 'OBRIEN', "O'Brien", '"Lead"', '<Ops>', 'R&D', 'zoe@inbox.test', 'obrien@entra.test']) {
+    page.search(query)
+    assert.deepEqual(page.hidden(), [false, true], query)
+  }
+  page.refresh()
+  assert.deepEqual(page.hidden(), [false, true])
+  assert.match(page.elements.get('#row-oauth2-body').html, /&amp;lt;Ops&amp;gt;/)
+
+  for (const entityFragment of ['amp', 'quot', '&#039;', '&lt;']) {
+    page.search(entityFragment)
+    assert.deepEqual(page.hidden(), [true, true])
+    assert.equal(page.elements.get('#oauth2-users-search-no-results').hidden, false)
+  }
+
+  page.clear()
+  assert.deepEqual(page.hidden(), [false, false])
+  assert.equal(page.elements.get('#oauth2-users-search-clear').disabled, true)
+  assert.equal(page.elements.get('#oauth2-users-search').focused, true)
+})
