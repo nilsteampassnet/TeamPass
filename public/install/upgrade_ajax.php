@@ -65,9 +65,29 @@ function upgradeAjaxShutdownHandler(): void
         ob_end_clean();
     }
 
-    error_log('TeamPass upgrade PHP failure in ' . basename($error['file']) . ':' . $error['line']);
+    $message = upgradeAjaxDiagnosticExcerpt(explode('Stack trace:', $error['message'], 2)[0]);
+    error_log('TeamPass upgrade PHP failure in ' . basename($error['file']) . ':' . $error['line'] . ': ' . $message);
     http_response_code(500);
-    echo '[{"error":"The upgrade request failed. Check the PHP error log.","index":""}]';
+    $response = ['error' => 'The upgrade request failed. Check the PHP error log.', 'index' => ''];
+    $token = $_SESSION['upgrade_csrf'] ?? '';
+    $submitted = $_POST['upgrade_csrf'] ?? '';
+    if (($_SESSION['user_granted'] ?? '') === '1' && is_string($token) && $token !== ''
+        && is_string($submitted) && hash_equals($token, $submitted)) {
+        $response['diagnostic'] = $message;
+    }
+    echo json_encode([$response], JSON_INVALID_UTF8_SUBSTITUTE);
+}
+
+/** Bound diagnostic output and omit likely credentials, tokens or PHP source. */
+function upgradeAjaxDiagnosticExcerpt(string $text): string
+{
+    $text = preg_split('/\[\s*\{/', $text, 2)[0];
+    if (preg_match('/<\?php|-----BEGIN .*PRIVATE KEY-----|\b(?:authorization|password|db_passwd|upgrade_csrf|session_salt|secret|token)\s*[:=]/i', $text) === 1) {
+        return '[sensitive output omitted]';
+    }
+    $text = preg_replace('/[a-z0-9+\/=_.-]{48,}/i', '[redacted]', $text) ?? '';
+
+    return substr(trim(preg_replace('/[\x00-\x1f\x7f]+/', ' ', $text) ?? ''), 0, 400);
 }
 
 register_shutdown_function('upgradeAjaxShutdownHandler');
@@ -242,7 +262,7 @@ SessionManager::getSession();
 // Everything above must be silent. Anything buffered at this point is stray
 // output that would corrupt the JSON answer, so log it and drop it.
 if (ob_get_length() > 0) {
-    error_log('TeamPass upgrade: unexpected output before the JSON answer');
+    error_log('TeamPass upgrade: unexpected output before the JSON answer: ' . upgradeAjaxDiagnosticExcerpt((string) ob_get_contents()));
     ob_clean();
 }
 

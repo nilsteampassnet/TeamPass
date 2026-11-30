@@ -128,6 +128,21 @@ test('a known CSRF configuration failure shows a specific diagnosis without disp
     assert.doesNotMatch(wizard.content(), /internal configuration path/);
 });
 
+test('the operator sees an escaped and bounded error excerpt without a JSON envelope or credentials', () => {
+    const wizard = loadWizard();
+    const malicious = '<img src=x onerror=alert(1)>' + ' abc'.repeat(110);
+    wizard.context.upgradeAjaxFailure({ status: 500, responseText: malicious + '[{"info":"unrelated response data"}]' },
+        'error', '#progress', 'migration.php');
+    const excerpt = wizard.content().match(/<pre[^>]*>(.*)<\/pre>/)[1];
+    assert.match(excerpt, /^&lt;img/);
+    assert.doesNotMatch(excerpt, /<img|unrelated response data/);
+    assert.equal(excerpt.length, 403);
+    wizard.context.upgradeAjaxFailure({ status: 500, responseText: 'password=example' }, 'error', '#progress', 'migration.php');
+    assert.doesNotMatch(wizard.content(), /password=example/);
+    wizard.context.upgradeAjaxFailure({ status: 500, responseText: 'Server error' }, 'error', '#progress', 'upgrade_ajax.php (step0)');
+    assert.doesNotMatch(wizard.content(), /<pre/);
+});
+
 test('one running request is polled past the transport retry limit without submitting a second write', () => {
     const wizard = loadWizard();
     wizard.context.manageUpgradeScripts();
