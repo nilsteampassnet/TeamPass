@@ -412,8 +412,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
 
 
-    // Prepare iCheck format for checkboxes
-    $('input[type="checkbox"]').iCheck({
+    // The OAuth2 filters are Bootstrap switches and use the native change event.
+    $('input[type="checkbox"]').not('#oauth2-users-filters input').iCheck({
         checkboxClass: 'icheckbox_flat-blue',
         radioClass: 'iradio_flat-blue'
     });
