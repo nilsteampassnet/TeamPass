@@ -79,6 +79,8 @@ require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
 $statusProof = UpgradeWizardCheckpoint::statusProof();
 $showPermissionsReview = ($post_step ?? ($_GET['step'] ?? null)) === '6'
     && ($_SESSION['user_granted'] ?? '') === '1';
+$showRestartControls = in_array((int) $post_step, [2, 3, 4, 5], true)
+    && ($_SESSION['user_granted'] ?? '') === '1';
 
 //###############
 //# Function permits to get the value from a line
@@ -822,7 +824,9 @@ if (!isset($_GET['step']) && !isset($post_step)) {
 }
 
 echo '
-            <div class="card-footer">';
+            <div class="card-footer">
+                <div class="d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between">
+                    <div>';
 //buttons
 if ($showPermissionsReview) {
     // The permission review has its own controls.
@@ -843,11 +847,47 @@ if ($showPermissionsReview) {
             <input type="button" id="but_next" data-target="'.(intval($post_step) + 1).'" class="btn btn-primary" value="NEXT" disabled="disabled">';
 }
 
+echo '</div>';
+if ($showRestartControls) {
+    echo '
+                <button type="button" id="wizard_restart" class="btn btn-outline-secondary mt-3 mt-sm-0 d-none"
+                    aria-haspopup="dialog" data-toggle="modal" data-target="#wizard_restart_modal" disabled>
+                    <i class="fas fa-redo mr-1" aria-hidden="true"></i>
+                    Restart from the first script
+                </button>';
+}
 echo '
+                </div>
             </div>
         </div>
         </form>
     </div>';
+if ($showRestartControls) {
+    echo '
+    <div class="modal fade" id="wizard_restart_modal" tabindex="-1" role="dialog"
+        aria-labelledby="wizard_restart_title" aria-describedby="wizard_restart_description" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title" id="wizard_restart_title">
+                        <i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>Restart the upgrade?
+                    </h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body" id="wizard_restart_description">
+                    <p>Restarting clears the saved progress and reruns the migration scripts from the beginning.</p>
+                    <p class="mb-0">Make sure you have a usable pre-upgrade backup and have addressed the cause of any previous failure.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="wizard_restart_cancel" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                    <button type="button" id="wizard_restart_confirm" class="btn btn-warning">Restart upgrade</button>
+                </div>
+            </div>
+        </div>
+    </div>';
+}
 //FOOTER
 echo '
     <div id="footer">
@@ -887,6 +927,15 @@ var wizardWriteRetries = 0;
 
 
 $(function(){
+    $('#wizard_restart_modal')
+        .on('show.bs.modal', function() {
+            alertify.dismissAll();
+        })
+        .on('shown.bs.modal', function() {
+            document.getElementById('wizard_restart_cancel').focus({ preventScroll: true });
+        });
+    $('#wizard_restart_confirm').on('click', restartWizardUpgrade);
+
     // click on button NEXT
     $("#but_next").click(function(event) {
         $("#step").val($(this).data("target"));
@@ -914,6 +963,7 @@ $(function(){
     $('#but_launch').click(function() {
         var currentStep = $(this).data('step'),
             postData = '';
+        offerWizardRestart(null);
         // STEP 0
         if (currentStep === 'step0') {
             $("#res_step0").html("").addClass("hidden");
@@ -1189,40 +1239,41 @@ function showWizardBlocked(checkpoint, container) {
 }
 
 function offerWizardRestart(checkpoint, container) {
-    $('#wizard_restart').remove();
-    if (!checkpoint || !/^[0-9a-f]{32}$/.test(checkpoint.restartRevision)) {
+    var action = checkpoint && /^[0-9a-f]{32}$/.test(checkpoint.restartRevision)
+        ? { revision: checkpoint.restartRevision, container: container } : null;
+    $('#wizard_restart').data('action', action).toggleClass('d-none', !action).prop('disabled', !action);
+}
+
+function restartWizardUpgrade() {
+    var button = $('#wizard_restart');
+    var action = button.data('action');
+    if (!action) {
         return;
     }
-    var button = $('<button>', { id: 'wizard_restart', type: 'button', class: 'btn btn-warning mt-2' })
-        .text('Restart from the first script')
-        .on('click', function() {
-            if (!window.confirm('Restarting discards the saved progress and runs the migration scripts from the beginning. Before you continue, confirm that you have a usable pre-upgrade backup and have addressed the cause of any previous failure.')) {
-                return;
-            }
-            button.prop('disabled', true);
-            $('#but_launch, #but_next').prop('disabled', true);
-            $.post('upgrade_ajax.php', {
-                type: 'wizard_restart',
-                upgrade_csrf: $('#upgrade_csrf').val(),
-                revision: checkpoint.restartRevision,
-                no_maintenance_mode: $('#no_maintenance_mode').prop('checked') === true ? 1 : 0,
-            }, function(response, status, jqXHR) {
-                var result = upgradeParseAjaxResponse(response);
-                var next = result && result.checkpoint;
-                if (result && result.error === '' && next && next.state === 'ready'
-                    && ['conversion', 'manifest'].includes(next.phase)) {
-                    $('#step').val(next.phase === 'conversion' ? 3 : 4);
-                    document.install.submit();
-                    return;
-                }
-                $('#but_launch').prop('disabled', false);
-                upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', container, 'upgrade_ajax.php (restart)');
-            }, 'json').fail(function(jqXHR, textStatus) {
-                $('#but_launch').prop('disabled', false);
-                upgradeAjaxFailure(jqXHR, textStatus, container, 'upgrade_ajax.php (restart)');
-            });
-        });
-    $(container).append(button);
+    button.data('action', null).prop('disabled', true);
+    $('#but_launch, #but_next').prop('disabled', true);
+    $('#wizard_restart_modal').modal('hide');
+    $.post('upgrade_ajax.php', {
+        type: 'wizard_restart',
+        upgrade_csrf: $('#upgrade_csrf').val(),
+        revision: action.revision,
+        no_maintenance_mode: $('#no_maintenance_mode').prop('checked') === true ? 1 : 0,
+    }, function(response, status, jqXHR) {
+        var result = upgradeParseAjaxResponse(response);
+        var next = result && result.checkpoint;
+        if (result && result.error === '' && next && next.state === 'ready'
+            && ['conversion', 'manifest'].includes(next.phase)) {
+            $('#step').val(next.phase === 'conversion' ? 3 : 4);
+            document.install.submit();
+            return;
+        }
+        showRestartFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror');
+    }, 'json').fail(showRestartFailure);
+
+    function showRestartFailure(jqXHR, textStatus) {
+        $('#but_launch').prop('disabled', false).trigger('focus');
+        upgradeAjaxFailure(jqXHR, textStatus, action.container, 'upgrade_ajax.php (restart)');
+    }
 }
 
 function manageUpgradeScripts(previous) {

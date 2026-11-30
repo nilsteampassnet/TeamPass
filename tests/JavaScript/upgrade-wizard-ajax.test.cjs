@@ -15,14 +15,16 @@ const page = readFileSync(resolve(__dirname, '../../public/install/upgrade.php')
 function loadWizard() {
     const functions = [
         'requestWizardCheckpoint', 'showWizardBlocked', 'manageUpgradeScripts', 'continueUpgrade',
-        'offerWizardRestart', 'runUpdate', 'upgradeParseAjaxResponse', 'upgradeAjaxFailure',
+        'offerWizardRestart', 'restartWizardUpgrade', 'runUpdate', 'upgradeParseAjaxResponse', 'upgradeAjaxFailure',
     ].map((name) => page.match(new RegExp(`^function ${name}\\([^]*?^}`, 'm'))[0]);
     let notice;
     const statusRequests = [];
     const writes = [];
     const timers = [];
-    let restartClick;
-    let confirmRestart = false;
+    let restartAction;
+    let restartHidden = true;
+    let restartDisabled = true;
+    const modalActions = [];
     let submitted = false;
     let step;
     let target;
@@ -37,9 +39,19 @@ function loadWizard() {
         prepend() { return this; },
         append() { return this; },
         prop() { return this; },
+        trigger() { return this; },
         remove() { return this; },
         data(name, value) { target = value; return this; },
         val() { return ''; },
+    };
+    const restartButton = {
+        data(name, value) {
+            if (value === undefined) return restartAction;
+            restartAction = value;
+            return this;
+        },
+        toggleClass(name, hidden) { restartHidden = hidden; return this; },
+        prop(name, disabled) { restartDisabled = disabled; return this; },
     };
     const jquery = (selector) => {
         if (selector === '<div>') {
@@ -48,9 +60,8 @@ function loadWizard() {
                 text(value) { return { ...view, html: () => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;') }; },
             };
         }
-        if (selector === '<button>') {
-            return { ...view, on(event, callback) { restartClick = callback; return this; } };
-        }
+        if (selector === '#wizard_restart') return restartButton;
+        if (selector === '#wizard_restart_modal') return { modal: (action) => modalActions.push(action) };
         if (selector === '#upgrade_csrf') return { val: () => 'csrf' };
         if (selector === '#upgrade_status_proof') return { val: () => 'status-proof' };
         if (selector === '#step') return { val: (value) => { step = value; } };
@@ -78,7 +89,6 @@ function loadWizard() {
         getTime: () => '',
         updateProgressBar() {},
         migrateUsersToV3() { userMigrations++; },
-        window: { confirm: () => confirmRestart },
         document: { install: { submit: () => { submitted = true; } } },
         setTimeout: (callback) => timers.push(callback),
         wizardStatusChecks: 0,
@@ -87,7 +97,8 @@ function loadWizard() {
     runInContext(functions.join('\n'), context);
     return {
         context, notice: () => notice, content: () => content, statusRequests, writes, timers,
-        userMigrations: () => userMigrations, clickRestart(confirm) { confirmRestart = confirm; restartClick(); },
+        userMigrations: () => userMigrations, modalActions,
+        restartControl: () => ({ hidden: restartHidden, disabled: restartDisabled }),
         nextPage: () => submitted ? step : undefined, nextTarget: () => target,
     };
 }
@@ -156,17 +167,40 @@ test('one running request is polled past the transport retry limit without submi
     assert.equal(wizard.writes.length, 1);
 });
 
-test('review offers an explicit restart tied to the checkpoint revision', () => {
+test('only confirming the restart submits the checkpoint, and it can be submitted once', () => {
     const wizard = loadWizard();
     wizard.context.showWizardBlocked({ ...migration, state: 'review', restartRevision: migration.revision }, '#progress');
-    wizard.clickRestart(false);
+    assert.deepEqual(wizard.restartControl(), { hidden: false, disabled: false });
     assert.equal(wizard.writes.length, 0);
-    wizard.clickRestart(true);
+    wizard.context.restartWizardUpgrade();
+    wizard.context.restartWizardUpgrade();
+    assert.equal(wizard.writes.length, 1);
+    assert.deepEqual(wizard.modalActions, ['hide']);
+    assert.equal(wizard.restartControl().disabled, true);
     assert.equal(wizard.writes[0].data.type, 'wizard_restart');
     assert.equal(wizard.writes[0].data.revision, migration.revision);
     assert.equal(wizard.writes[0].data.upgrade_csrf, 'csrf');
     wizard.writes[0].success([{ error: '', checkpoint: { ...migration, phase: 'conversion' } }]);
     assert.equal(wizard.nextPage(), 3);
+});
+
+test('refreshing the checkpoint clears a stale restart before it can be confirmed', () => {
+    const wizard = loadWizard();
+    wizard.context.offerWizardRestart({ restartRevision: migration.revision }, '#progress');
+    wizard.context.offerWizardRestart(null);
+    assert.deepEqual(wizard.restartControl(), { hidden: true, disabled: true });
+    wizard.context.restartWizardUpgrade();
+    assert.equal(wizard.writes.length, 0);
+});
+
+test('a lost restart response consumes the old confirmation', () => {
+    const wizard = loadWizard();
+    wizard.context.offerWizardRestart({ restartRevision: migration.revision }, '#progress');
+    wizard.context.restartWizardUpgrade();
+    wizard.writes[0].failure({ status: 0 }, 'error');
+    assert.match(wizard.notice(), /restart.*No HTTP response was available/);
+    wizard.context.restartWizardUpgrade();
+    assert.equal(wizard.writes.length, 1);
 });
 
 test('the wizard can return to preparation if a restart stopped there', () => {
