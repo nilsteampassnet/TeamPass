@@ -3661,7 +3661,7 @@ function refreshListInactiveUsers(filterValue) {
                             // Action icons
                             html += (userId === 0 ?
                                  (user.mail !== null ? 
-                                    '<i class="fa-solid fa-user-plus text-warning ml-2 infotip pointer add-user-icon" title="<?php echo $lang->get('add_user_in_teampass'); ?>" data-user-login="' + htmlEncode(login) + '" data-user-email="' + htmlEncode(mail) + '" data-user-name="' + htmlEncode(surname) + '" data-user-lastname="' + htmlEncode(givenName) + '" data-user-auth-type="oauth2"></i>'
+                                    '<i class="fa-solid fa-user-plus text-warning ml-2 infotip pointer add-user-icon" title="<?php echo $lang->get('add_user_in_teampass'); ?>" data-user-login="' + htmlEncode(login) + '" data-user-email="' + htmlEncode(mail) + '" data-user-name="' + htmlEncode(givenName) + '" data-user-lastname="' + htmlEncode(surname) + '" data-user-auth-type="oauth2"></i>'
                                     : '<i class="fa-solid fa-user-large-slash text-danger ml-2 infotip" title="<?php echo $lang->get('oauth2_user_has_no_mail'); ?>"></i>'
                                 )
                                 : ''
@@ -3933,8 +3933,8 @@ function refreshListInactiveUsers(filterValue) {
         // prepare data
         var data = {
             'login': purifyUserInput($('.selected-user').data('user-login')),
-            'name': purifyUserInput($('.selected-user').data('user-name') === '' ? $('#ldap-user-name').val() : $('.selected-user').data('user-name')),
-            'lastname': purifyUserInput($('.selected-user').data('user-lastname')),
+            'name': purifyUserInput($('#auth-user-name').val()),
+            'lastname': purifyUserInput($('#auth-user-lastname').val()),
             'email': purifyUserInput($('.selected-user').data('user-email')),
             'roles': roles,
             'authType': authType,
@@ -4254,7 +4254,7 @@ function refreshListInactiveUsers(filterValue) {
                     '<input readonly type="text" class="form-control required" id="auth-user-name" value="'+ htmlEncode($(this).attr('data-user-name'))+'">'+
                 '</div>'+
                 '<div class="form-group">'+
-                    '<label for="auth-user-name"><?php echo $lang->get('lastname'); ?></label>'+
+                    '<label for="auth-user-lastname"><?php echo $lang->get('lastname'); ?></label>'+
                     '<input readonly type="text" class="form-control required" id="auth-user-lastname" value="'+ htmlEncode($(this).attr('data-user-lastname'))+'">'+
                 '</div>'+
                 '<div class="form-group">'+
@@ -4274,8 +4274,11 @@ function refreshListInactiveUsers(filterValue) {
             $(document).on('click', '#warningModalButtonAction', function(event) {
                 event.preventDefault();
                 event.stopPropagation();
-                if ($('#auth-user-name').val() !== "" && $('#auth-user-roles :selected').length > 0) {
-                    addUserInTeampass($('#auth-user-type').val());
+                const authType = $('#auth-user-type').val();
+                const hasName = $('#auth-user-name').val() !== ''
+                    || (authType === 'oauth2' && $('#auth-user-lastname').val() !== '');
+                if (hasName && $('#auth-user-roles :selected').length > 0) {
+                    addUserInTeampass(authType);
                     $(thisElement).removeClass('selected-user');
                 }
             });
