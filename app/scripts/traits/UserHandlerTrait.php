@@ -958,22 +958,44 @@ trait UserHandlerTrait {
                 ? 'user_account_ready'
                 : 'user_keys_ready_credentials';
 
+            $emailBody = $lang->get($emailBodyKey);
+            $replacements = (array) filter_var_array(
+                [
+                    // '#lastname#' historically carries the FIRST name (users.name).
+                    // Preserve it for existing templates.
+                    '#lastname#' => $userInfo['name'] ?? '',
+                    '#firstname#' => $userInfo['name'] ?? '',
+                    '#login#' => $userInfo['login'] ?? '',
+                ],
+                FILTER_SANITIZE_FULL_SPECIAL_CHARS
+            );
+            if ($emailTemplateId === 'user_account_ready') {
+                $loginUrl = '';
+                foreach (['email_server_url', 'cpassman_url'] as $setting) {
+                    $url = trim((string) ($this->settings[$setting] ?? ''));
+                    if (preg_match('~^https?://~i', $url) === 1
+                        && filter_var($url, FILTER_VALIDATE_URL) !== false
+                        && parse_url($url, PHP_URL_USER) === null
+                    ) {
+                        $loginUrl = $url;
+                        break;
+                    }
+                }
+                if ($loginUrl === '') {
+                    $emailBody = str_replace(' href="#tp_link#"', '', $emailBody);
+                } elseif (!str_contains($emailBody, '#tp_link#') && !$lang->isCustomized($emailBodyKey)) {
+                    // Older shipped translations still need a link until they are updated.
+                    $emailBody .= '<br><br><a href="#tp_link#">'
+                        . htmlspecialchars($lang->getShipped('open_website'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a>';
+                }
+                $replacements['#tp_link#'] = htmlspecialchars($loginUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            }
+
             sendMailToUser(
                 filter_var($userInfo['email'], FILTER_SANITIZE_EMAIL),
-                // @scrutinizer ignore-type
-                $lang->get($emailBodyKey),
+                $emailBody,
                 getEmailTemplateSubject($emailTemplateId, $lang),
-                (array) filter_var_array(
-                    [
-                        // '#lastname#' historically carries the FIRST name (users.name).
-                        // It is kept as-is so untranslated language files render exactly
-                        // as before; new templates should use '#firstname#'.
-                        '#lastname#' => isset($userInfo['name']) === true ? $userInfo['name'] : '',
-                        '#firstname#' => isset($userInfo['name']) === true ? $userInfo['name'] : '',
-                        '#login#' => isset($userInfo['login']) === true ? $userInfo['login'] : '',
-                    ],
-                    FILTER_SANITIZE_FULL_SPECIAL_CHARS
-                ),
+                $replacements,
                 false,
                 $emailTemplateId === 'user_account_ready' ? '' : $arguments['new_user_pwd'],
                 $receiverName

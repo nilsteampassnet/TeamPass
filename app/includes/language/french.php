@@ -1217,7 +1217,7 @@ return array(
     'mfa_unique_code' => 'Code unique MFA',
     'parameter' => 'Paramètre',
     'maintenance_operations_tip' => 'Opérations de maintenance sur la base de données sélectionnées.',
-    'email_body_user_config_2' => 'Bonjour #firstname#,<br><br>Ceci est un e-mail automatique généré par le gestionnaire de mots de passe Teampass.<br><br>Votre compte est désormais prêt et votre identifiant est <b>#login#</b>.<br><br>Connectez-vous avec les identifiants d’entreprise que vous utilisez déjà : Teampass ne stocke ni n’envoie jamais de mot de passe pour votre compte.<br><br>Cordialement',
+    'email_body_user_config_2' => 'Bonjour #firstname#,<br><br>Ceci est un e-mail automatique généré par le gestionnaire de mots de passe Teampass.<br><br>Votre compte est désormais prêt et votre identifiant est <b>#login#</b>.<br><br>Connectez-vous avec les identifiants d’entreprise que vous utilisez déjà : Teampass ne stocke ni n’envoie jamais de mot de passe pour votre compte.<br><br><a href="#tp_link#">Se connecter à TeamPass</a><br><br>Cordialement',
     'email_body_user_config_3' => 'Bonjour #lastname#,<br><br>Ceci est un e-mail automatique généré par le gestionnaire de mots de passe Teampass.<br><br>Le mot de passe suivant vous sera demandé lors de votre prochaine connexion à Teampass :<br><br><b>#password#</b><br><br><br>Cordialement',
     'email_body_user_config_4' => 'Bonjour #lastname#,<br><br>Ceci est un e-mail automatique généré par le gestionnaire de mots de passe Teampass.<br><br>Votre compte Teampass est prêt à être utilisé.<br><br>Cordialement',
     'no_code_is_requested' => 'Code non requis.',
