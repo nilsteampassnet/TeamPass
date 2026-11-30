@@ -1627,10 +1627,18 @@ switch ($inputData['type']) {
         // encrypted and never rendered as HTML, so escaping them corrupts the value
         // (& -> &amp;, " -> &quot;). Same rule as the CSV import.
         $rawPasswords = [];
+        // The TOTP is read from the raw entry for the same reason: an otpauth:// URI holds '&'.
+        $totpConfigurations = [];
         foreach ((array) ($receivedParameters['items'] ?? []) as $itemKey => $receivedItem) {
             $rawPasswords[$itemKey] = is_array($receivedItem) && is_scalar($receivedItem['Password'] ?? null)
                 ? (string) $receivedItem['Password']
                 : '';
+            try {
+                $totpConfigurations[$itemKey] = is_array($receivedItem) ? keepassEntryTotpConfiguration($receivedItem) : null;
+            } catch (InvalidArgumentException $exception) {
+                // An unusable TOTP must not cost the whole entry: the item is imported without it.
+                $totpConfigurations[$itemKey] = null;
+            }
         }
 
         $post_folders = filter_var_array(
@@ -1727,6 +1735,24 @@ switch ($inputData['type']) {
                 (int) $newId,
                 $cryptedStuff['objectKey'],
             );
+
+            // TOTP exported by KeePass, KeePassXC or Pleasant: stored like the item form does.
+            $totpConfiguration = $totpConfigurations[$itemKey] ?? null;
+            if ($totpConfiguration !== null) {
+                DB::insert(
+                    prefixTable('items_otp'),
+                    array(
+                        'item_id' => $newId,
+                        'secret' => cryption($totpConfiguration['secret'], '', 'encrypt')['string'],
+                        'algorithm' => $totpConfiguration['algorithm'],
+                        'digits' => $totpConfiguration['digits'],
+                        'period' => $totpConfiguration['period'],
+                        'phone_number' => '',
+                        'timestamp' => time(),
+                        'enabled' => 1,
+                    )
+                );
+            }
 
             //if asked, anyone in role can modify
             if ((int) $inputData['editRole'] === 1) {

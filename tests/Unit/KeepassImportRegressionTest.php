@@ -6,6 +6,8 @@ namespace KeepassImportRegressionTest;
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../app/sources/otp.functions.php';
+
 /**
  * Regression tests for the KeePass XML import (keepass_create_items).
  *
@@ -84,6 +86,47 @@ class KeepassImportRegressionTest extends TestCase
         })($receivedParameters, $capture);
 
         self::assertSame(['a&b<"x\'y', '', '', ''], $rawPasswords);
+    }
+
+    public function testTotpIsReadFromTheRawEntryAndAnUnusableOneIsDropped(): void
+    {
+        $capture = self::between(
+            self::createItemsBlock(),
+            '// Keep the raw passwords before the HTML sanitization',
+            '$post_folders = filter_var_array('
+        );
+        $receivedParameters = [
+            'items' => [
+                ['Title' => 'A', 'otp' => 'otpauth://totp/A?secret=JBSWY3DPEHPK3PXP&digits=8&period=60'],
+                ['Title' => 'B', 'TOTPSecret' => 'NOT-BASE32!'],
+                ['Title' => 'C'],
+            ],
+        ];
+
+        $configurations = (static function (array $receivedParameters, string $capture): array {
+            eval($capture);
+
+            return $totpConfigurations;
+        })($receivedParameters, $capture);
+
+        self::assertSame(
+            ['secret' => 'JBSWY3DPEHPK3PXP', 'algorithm' => 'sha1', 'digits' => 8, 'period' => 60],
+            $configurations[0]
+        );
+        self::assertNull($configurations[1]);
+        self::assertNull($configurations[2]);
+    }
+
+    public function testImportedTotpIsStoredEncryptedAndEnabled(): void
+    {
+        $block = self::createItemsBlock();
+        $offset = strpos($block, "prefixTable('items_otp')");
+        self::assertNotFalse($offset);
+        $insert = substr($block, $offset, 600);
+
+        self::assertStringContainsString("cryption(\$totpConfiguration['secret'], '', 'encrypt')['string']", $insert);
+        self::assertStringContainsString("'enabled' => 1", $insert);
+        self::assertStringNotContainsString("\$item['TOTPSecret']", $block);
     }
 
     public function testEncryptionUsesTheRawPassword(): void

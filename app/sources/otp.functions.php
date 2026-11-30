@@ -155,6 +155,62 @@ function normalizeItemTotpConfiguration(
 }
 
 /**
+ * Read the TOTP configuration of a KeePass XML entry.
+ *
+ * Recognized layouts, first match wins:
+ * - "otp": otpauth:// provisioning URI (KeePassXC, KeeWeb)
+ * - "TimeOtp-Secret-Base32" with optional "TimeOtp-Length", "TimeOtp-Period" and
+ *   "TimeOtp-Algorithm" (KeePass 2.47+ native TOTP)
+ * - "TOTPSecret" with optional "TOTPDigits" and "TOTPPeriod" (Pleasant Password Server)
+ *
+ * @param array<string, mixed> $fields Entry strings, keyed by their KeePass name
+ *
+ * @return array{secret:string, algorithm:string, digits:int, period:int}|null Null when the entry has no TOTP
+ *
+ * @throws InvalidArgumentException When the entry has a TOTP that TeamPass cannot use
+ */
+function keepassEntryTotpConfiguration(array $fields): ?array
+{
+    $read = static function (string $key) use ($fields): string {
+        return is_scalar($fields[$key] ?? null) ? trim((string) $fields[$key]) : '';
+    };
+    $number = static function (string $key, int $default) use ($read): int {
+        $value = $read($key);
+        return $value === '' ? $default : (ctype_digit($value) ? (int) $value : 0);
+    };
+
+    if ($read('otp') !== '') {
+        return normalizeItemTotpConfiguration($read('otp'));
+    }
+
+    if ($read('TimeOtp-Secret-Base32') !== '') {
+        // KeePass names the algorithm HMAC-SHA-1, HMAC-SHA-256 or HMAC-SHA-512.
+        $algorithm = $read('TimeOtp-Algorithm');
+        $algorithm = $algorithm === ''
+            ? ITEM_TOTP_DEFAULT_ALGORITHM
+            : str_replace(['hmac-', '-'], '', strtolower($algorithm));
+
+        return normalizeItemTotpConfiguration(
+            $read('TimeOtp-Secret-Base32'),
+            $algorithm,
+            $number('TimeOtp-Length', ITEM_TOTP_DEFAULT_DIGITS),
+            $number('TimeOtp-Period', ITEM_TOTP_DEFAULT_PERIOD)
+        );
+    }
+
+    if ($read('TOTPSecret') !== '') {
+        return normalizeItemTotpConfiguration(
+            $read('TOTPSecret'),
+            ITEM_TOTP_DEFAULT_ALGORITHM,
+            $number('TOTPDigits', ITEM_TOTP_DEFAULT_DIGITS),
+            $number('TOTPPeriod', ITEM_TOTP_DEFAULT_PERIOD)
+        );
+    }
+
+    return null;
+}
+
+/**
  * Create a configured TOTP generator from values already stored on the item.
  *
  * This is the read path, called every time a code is displayed or refreshed.

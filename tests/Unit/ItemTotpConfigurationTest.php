@@ -324,4 +324,59 @@ final class ItemTotpConfigurationTest extends TestCase
     {
         self::assertSame('', formatItemTotpForExport($secret));
     }
+
+    public function testKeepassEntryTotpLayoutsAreRecognized(): void
+    {
+        // Pleasant Password Server, as exported through its KeePass client.
+        self::assertSame(
+            ['secret' => 'JBSWY3DPEHPK3PXP', 'algorithm' => 'sha1', 'digits' => 8, 'period' => 60],
+            keepassEntryTotpConfiguration(['TOTPSecret' => 'jbsw y3dp ehpk 3pxp', 'TOTPDigits' => '8',
+                'TOTPPeriod' => '60', 'TOTPIssuer' => ''])
+        );
+        // KeePass 2.47+ native fields.
+        self::assertSame(
+            ['secret' => 'JBSWY3DPEHPK3PXP', 'algorithm' => 'sha256', 'digits' => 6, 'period' => 30],
+            keepassEntryTotpConfiguration(['TimeOtp-Secret-Base32' => 'JBSWY3DPEHPK3PXP',
+                'TimeOtp-Algorithm' => 'HMAC-SHA-256'])
+        );
+        // KeePassXC provisioning URI, whose parameters win.
+        self::assertSame(
+            ['secret' => 'JBSWY3DPEHPK3PXP', 'algorithm' => 'sha512', 'digits' => 8, 'period' => 45],
+            keepassEntryTotpConfiguration(['otp' => 'otpauth://totp/Mail:bob?secret=JBSWY3DPEHPK3PXP'
+                . '&algorithm=SHA512&digits=8&period=45&issuer=Mail', 'TOTPSecret' => 'IGNOREDAAAAAAAAA'])
+        );
+        // Defaults when only the secret is present.
+        self::assertSame(
+            ['secret' => 'JBSWY3DPEHPK3PXP', 'algorithm' => 'sha1', 'digits' => 6, 'period' => 30],
+            keepassEntryTotpConfiguration(['TOTPSecret' => 'JBSWY3DPEHPK3PXP', 'TOTPDigits' => ''])
+        );
+    }
+
+    public function testKeepassEntryWithoutTotpReturnsNull(): void
+    {
+        self::assertNull(keepassEntryTotpConfiguration([]));
+        self::assertNull(keepassEntryTotpConfiguration(['Title' => 'x', 'TOTPSecret' => '', 'otp' => []]));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function unusableKeepassTotps(): iterable
+    {
+        yield 'invalid Base32' => [['TOTPSecret' => 'NOT-BASE32!']];
+        yield 'unsupported digits' => [['TOTPSecret' => 'JBSWY3DPEHPK3PXP', 'TOTPDigits' => '7']];
+        yield 'non-numeric period' => [['TOTPSecret' => 'JBSWY3DPEHPK3PXP', 'TOTPPeriod' => 'thirty']];
+        yield 'unknown algorithm' => [['TimeOtp-Secret-Base32' => 'JBSWY3DPEHPK3PXP', 'TimeOtp-Algorithm' => 'MD5']];
+        yield 'HOTP URI' => [['otp' => 'otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1']];
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    #[DataProvider('unusableKeepassTotps')]
+    public function testUnusableKeepassTotpIsRefused(array $fields): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        keepassEntryTotpConfiguration($fields);
+    }
 }
