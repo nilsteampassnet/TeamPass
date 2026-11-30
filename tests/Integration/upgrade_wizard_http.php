@@ -410,7 +410,17 @@ PHP);
     wizardTest($resumeComplete['phase'] === 'complete' && $resumeComplete['restartRevision'] === $completed['revision'],
         'The completed upgrade did not offer a restart');
     $setting('maintenance_mode', '1');
-    $resetCompleted = $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $completed['revision']])['checkpoint'];
+    $db->query("CREATE TRIGGER wizard_fail_maintenance BEFORE UPDATE ON `{$misc}` FOR EACH ROW
+        BEGIN IF OLD.intitule = 'maintenance_mode' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Wizard diagnostic fixture'; END IF; END");
+    try {
+        $diagnostic = $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $completed['revision']], 500);
+        wizardTest(str_contains($diagnostic['diagnostic'] ?? '', 'Wizard diagnostic fixture')
+            && str_contains($server->getErrorOutput(), 'Wizard diagnostic fixture'), 'The authenticated browser or server log lost the fatal diagnostic');
+        wizardTest($saved()['phase'] === 'prepare', 'Failed preparation did not save a recoverable restart');
+    } finally {
+        $db->query('DROP TRIGGER wizard_fail_maintenance');
+    }
+    $resetCompleted = $send('upgrade_ajax.php', $preparation)['checkpoint'];
     wizardTest($resetCompleted['phase'] === 'manifest' && $resetCompleted['index'] === 0 && $saved()['maintenance'] === '1',
         'Restart after completion did not use the current maintenance setting');
     $passed = true;

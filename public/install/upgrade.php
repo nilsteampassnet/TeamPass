@@ -1756,7 +1756,7 @@ function upgradeParseAjaxResponse(parsed)
 /**
  * Report an upgrade step that could not be completed.
  *
- * Dismisses the spinner without exposing the raw server response.
+ * Dismisses the spinner and gives the authenticated operator a bounded text excerpt.
  *
  * @param {object}  jqXHR             jQuery XHR object of the failed request
  * @param {string}  textStatus        jQuery status or applicationerror
@@ -1790,6 +1790,21 @@ function upgradeAjaxFailure(jqXHR, textStatus, containerSelector, context, prepe
         .dismissOthers();
 
     if (containerSelector && $(containerSelector).length > 0) {
+        var excerpt = '';
+        if (status && !context.includes('(step0)') && $('#upgrade_csrf').val() && (!response || response.code !== 'csrf_configuration')) {
+            if (response) {
+                excerpt = typeof response.diagnostic === 'string' ? response.diagnostic : response.error;
+            } else if (typeof jqXHR.responseText === 'string') {
+                // Keep stray output or an error page, without any following JSON envelope.
+                excerpt = jqXHR.responseText.split(/\r?\n\s*Stack trace:|\[\s*\{|^\s*\{/i, 1)[0];
+            }
+            if (typeof excerpt === 'string' && !/<\?php|-----BEGIN .*PRIVATE KEY-----|\b(?:authorization|password|db_passwd|upgrade_csrf|session_salt|secret|token)\s*[:=]/i.test(excerpt)) {
+                excerpt = excerpt.replace(/[a-z0-9+/=_.-]{48,}/gi, '[redacted]').trim();
+                if (excerpt !== '') {
+                    html += '<pre class="mt-2 mb-0 text-left text-wrap">' + $('<div>').text(excerpt.slice(0, 400)).html() + '</pre>';
+                }
+            }
+        }
         if (prepend === true) {
             $(containerSelector).html('<div class="text-danger">' + getTime() + ' - ' + html + '</div>' + $(containerSelector).html());
         } else {
