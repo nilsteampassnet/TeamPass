@@ -75,6 +75,8 @@ $post_infotmp = filter_input(INPUT_POST, 'infotmp', FILTER_SANITIZE_FULL_SPECIAL
 if (($_SESSION['user_granted'] ?? '') === '1' && empty($_SESSION['upgrade_csrf'])) {
     $_SESSION['upgrade_csrf'] = bin2hex(random_bytes(32));
 }
+require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+$statusProof = UpgradeWizardCheckpoint::statusProof();
 $showPermissionsReview = ($post_step ?? ($_GET['step'] ?? null)) === '6'
     && ($_SESSION['user_granted'] ?? '') === '1';
 
@@ -224,6 +226,7 @@ echo '
                 <input type="hidden" name="menu_action" id="menu_action" value="" />
                 <input type="hidden" name="infotmp" id="infotmp" value="', isset($post_infotmp) ? $post_infotmp : '', '" />
                 <input type="hidden" id="upgrade_csrf" value="', $_SESSION['upgrade_csrf'] ?? '', '" />
+                <input type="hidden" id="upgrade_status_proof" value="', $statusProof, '" />
                 <input type="hidden" id="wizard_revision" value="" />
                 <input type="hidden" name="url_path" id="url_path" value="'.$protocol.$_SERVER['HTTP_HOST'].substr($_SERVER['PHP_SELF'], 0, strrpos($_SERVER['PHP_SELF'], '/') - 8).'" />
                 <input type="hidden" name="session_salt" id="session_salt" value="', (isset($post_session_salt) && !empty($post_session_salt)) ? $post_session_salt : @$_SESSION['encrypt_key'], '" />';
@@ -651,7 +654,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                     </div>
                 </div>
 
-                <div style="margin-top:20px;font-weight:bold;text-align:center;height:27px;" id="res_step2"></div>
+                <div style="margin-top:20px;font-weight:bold;text-align:center;min-height:27px;" id="res_step2"></div>
                 <input type="hidden" id="step2" name="step2" value="">
 
             </div>
@@ -760,7 +763,6 @@ if (!isset($_GET['step']) && !isset($post_step)) {
         <div class="alert alert-info mt-4 hidden" id="res_step5"></div>';
 } elseif ($showPermissionsReview) {
     // STEP 6
-    require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
     $permissionsFlow = 'upgrade';
     $upgradeComplete = false;
     try {
@@ -1061,6 +1063,7 @@ $(function(){
                         }
                         var nextStep = { conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase] || 4;
                         $('#but_next').data('target', nextStep);
+                        offerWizardRestart(checkpoint, '#res_step2');
                     } else if (currentStep === 'step3') {
                         if (!data.checkpoint || data.checkpoint.phase !== 'manifest') {
                             showWizardBlocked(data.checkpoint, '#res_step3');
@@ -1149,7 +1152,7 @@ function requestWizardCheckpoint(onSuccess, onFailure, container = '#res_step5')
         type: 'POST',
         dataType: 'json',
         timeout: 5000,
-        data: { upgrade_csrf: $('#upgrade_csrf').val() },
+        data: { upgrade_csrf: $('#upgrade_csrf').val(), upgrade_status_proof: $('#upgrade_status_proof').val() },
     }).done(function(response, status, jqXHR) {
         var checkpoint = upgradeParseAjaxResponse(response);
         if (checkpoint && ['ready', 'busy', 'idle', 'review'].includes(checkpoint.state)) {
@@ -1181,14 +1184,59 @@ function showWizardBlocked(checkpoint, container) {
         message = 'No upgrade checkpoint was found. Complete the preparation step first.';
     }
     $(container).prepend($('<div>').addClass('text-danger').text(message)).removeClass('hidden');
+    offerWizardRestart(checkpoint, container);
     alertify.error('Upgrade paused', 5).dismissOthers();
+}
+
+function offerWizardRestart(checkpoint, container) {
+    $('#wizard_restart').remove();
+    if (!checkpoint || !/^[0-9a-f]{32}$/.test(checkpoint.restartRevision)) {
+        return;
+    }
+    var button = $('<button>', { id: 'wizard_restart', type: 'button', class: 'btn btn-warning mt-2' })
+        .text('Restart from the first script')
+        .on('click', function() {
+            if (!window.confirm('Restarting discards the saved progress and runs the migration scripts from the beginning. Before you continue, confirm that you have a usable pre-upgrade backup and have addressed the cause of any previous failure.')) {
+                return;
+            }
+            button.prop('disabled', true);
+            $('#but_launch, #but_next').prop('disabled', true);
+            $.post('upgrade_ajax.php', {
+                type: 'wizard_restart',
+                upgrade_csrf: $('#upgrade_csrf').val(),
+                revision: checkpoint.restartRevision,
+                no_maintenance_mode: $('#no_maintenance_mode').prop('checked') === true ? 1 : 0,
+            }, function(response, status, jqXHR) {
+                var result = upgradeParseAjaxResponse(response);
+                var next = result && result.checkpoint;
+                if (result && result.error === '' && next && next.state === 'ready'
+                    && ['conversion', 'manifest'].includes(next.phase)) {
+                    $('#step').val(next.phase === 'conversion' ? 3 : 4);
+                    document.install.submit();
+                    return;
+                }
+                $('#but_launch').prop('disabled', false);
+                upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', container, 'upgrade_ajax.php (restart)');
+            }, 'json').fail(function(jqXHR, textStatus) {
+                $('#but_launch').prop('disabled', false);
+                upgradeAjaxFailure(jqXHR, textStatus, container, 'upgrade_ajax.php (restart)');
+            });
+        });
+    $(container).append(button);
 }
 
 function manageUpgradeScripts(previous) {
     requestWizardCheckpoint(function(checkpoint) {
-        if (checkpoint.state === 'busy' && wizardStatusChecks++ < 5) {
+        wizardStatusChecks = 0;
+        if (checkpoint.state === 'busy') {
+            if ($('#wizard_waiting').length === 0) {
+                $('#step4_progress').append($('<div>', { id: 'wizard_waiting' }).text('Waiting for the running upgrade request to finish.'));
+            }
             setTimeout(function() { manageUpgradeScripts(previous); }, 2000);
-        } else if (checkpoint.state !== 'ready') {
+            return;
+        }
+        $('#wizard_waiting').remove();
+        if (checkpoint.state !== 'ready') {
             showWizardBlocked(checkpoint, '#step4_progress');
         } else if (previous && previous.revision === checkpoint.revision && wizardWriteRetries++ >= 1) {
             showWizardBlocked(checkpoint, '#step4_progress');
@@ -1203,6 +1251,7 @@ function manageUpgradeScripts(previous) {
         if (previous && jqXHR.status !== 403 && wizardStatusChecks++ < 5) {
             setTimeout(function() { manageUpgradeScripts(previous); }, 2000);
         } else {
+            $('#wizard_waiting').remove();
             $('#but_launch').prop('disabled', false);
             upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_scripts_manager.php (status)', true);
         }
@@ -1221,8 +1270,10 @@ function continueUpgrade(checkpoint) {
     } else if (checkpoint.phase === 'users') {
         updateProgressBar(checkpoint.total, checkpoint.total);
         migrateUsersToV3('step1', '', 'init', createRandomId(), 0, false, 0);
-    } else if (checkpoint.phase === 'finalize' || checkpoint.phase === 'complete') {
-        $('#but_next').data('target', checkpoint.phase === 'finalize' ? 5 : 6).prop('disabled', false);
+    } else if (['prepare', 'conversion', 'finalize', 'complete'].includes(checkpoint.phase)) {
+        var step = { prepare: 2, conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase];
+        $('#but_next').data('target', step).prop('disabled', false);
+        offerWizardRestart(checkpoint, '#step4_progress');
         alertify.success('The server confirmed the migration checkpoint.', 5).dismissOthers();
     } else {
         showWizardBlocked(checkpoint, '#step4_progress');

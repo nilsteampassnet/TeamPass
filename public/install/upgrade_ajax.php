@@ -318,11 +318,7 @@ if (empty($abspath) === false) {
 // Get Sessions
 $session_url_path = $superGlobal->get('url_path', 'SESSION');
 
-if (in_array($post_type, ['step2', 'step3', 'step5', 'wizard_users_done', 'perform_nestedtree_categories_population_3.0.0.18'], true)) {
-    require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
-    UpgradeWizardCheckpoint::authorize();
-    $wizard = UpgradeWizardCheckpoint::connect();
-}
+require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
 
 if (isset($post_type)) {
     switch ($post_type) {
@@ -631,7 +627,9 @@ if (isset($post_type)) {
             break;
 
             //==========================
+        case 'wizard_restart':
         case 'step2':
+            $wizard = UpgradeWizardCheckpoint::connectAuthorized();
             $res = '';
             if (!$wizard->acquire()) {
                 UpgradeWizardCheckpoint::stop(409, 'An upgrade request is still running.');
@@ -641,7 +639,23 @@ if (isset($post_type)) {
                 UpgradeWizardCheckpoint::stop(409, 'A command-line upgrade is unfinished. Resume or revert it from the command line first.');
             }
             $checkpoint = $wizard->read();
-            if ($checkpoint !== null && ($checkpoint['phase'] !== 'complete' || $wizard->compatible($checkpoint))) {
+            $restart = $post_type === 'wizard_restart';
+            $preservedMaintenance = null;
+            $restartLegacy = false;
+            if ($restart) {
+                $revision = $_POST['revision'] ?? '';
+                if ($checkpoint === null) {
+                    UpgradeWizardCheckpoint::stop(409, 'The upgrade checkpoint changed. Check its status before restarting.');
+                }
+                $restartRevision = $wizard->status($checkpoint)['restartRevision'];
+                if ($restartRevision === '' || !is_string($revision) || !hash_equals($restartRevision, $revision)) {
+                    UpgradeWizardCheckpoint::stop(409, 'The upgrade checkpoint changed. Check its status before restarting.');
+                }
+                if ($checkpoint['phase'] !== 'complete') {
+                    $preservedMaintenance = $checkpoint['maintenance'];
+                    $restartLegacy = $checkpoint['session'] !== '';
+                }
+            } elseif ($checkpoint !== null && ($checkpoint['phase'] !== 'complete' || $wizard->compatible($checkpoint))) {
                 if ($checkpoint['phase'] !== 'prepare' || !$wizard->compatible($checkpoint)) {
                     $resume = $wizard->status($checkpoint);
                     if ($resume['phase'] === 'complete' && $resume['state'] === 'ready') {
@@ -651,22 +665,24 @@ if (isset($post_type)) {
                     echo json_encode([['error' => '', 'index' => '', 'info' => 'The existing upgrade checkpoint was found.', 'checkpoint' => $resume]], JSON_THROW_ON_ERROR);
                     break;
                 }
-            } else {
-                $maintenance = '';
-                if ((int) $post_no_maintenance_mode !== 1) {
+            }
+            $dbVersion = (string) (mysqli_fetch_row(mysqli_query(
+                $db_link,
+                "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'teampass_version'"
+            ))[0] ?? '');
+            if ($restart || $checkpoint === null || $checkpoint['phase'] === 'complete') {
+                $maintenance = $preservedMaintenance ?? '';
+                if ($preservedMaintenance === null && (int) $post_no_maintenance_mode !== 1) {
                     $maintenance = (string) (mysqli_fetch_row(mysqli_query(
                         $db_link,
                         "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'maintenance_mode'"
                     ))[0] ?? '0') === '1' ? '1' : '0';
                 }
-                $dbVersion = (string) (mysqli_fetch_row(mysqli_query(
-                    $db_link,
-                    "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'teampass_version'"
-                ))[0] ?? '');
                 $previous = $checkpoint;
-                $checkpoint = $wizard->prepare($maintenance, version_compare($dbVersion, '3.2.2', '<'));
+                $checkpoint = $wizard->prepare($maintenance, $restartLegacy || version_compare($dbVersion, '3.2.2', '<'));
                 $wizard->save($checkpoint, $previous === null);
             }
+            unset($_SESSION['setup_permissions_ready'], $_SESSION['setup_permissions_csrf']);
             //decrypt the password
             // AES Counter Mode implementation
             require_once './libs/aesctr.php';
@@ -707,27 +723,30 @@ if (isset($post_type)) {
             $superGlobal->put('utf8_enabled', $cpmIsUTF8[0], 'SESSION');
 
             // Retrying preparation preserves the maintenance value captured before its first write.
-            unset($_SESSION['setup_permissions_ready'], $_SESSION['setup_permissions_csrf']);
             if ($checkpoint['maintenance'] !== '') {
                 $maintenanceRow = mysqli_fetch_row(mysqli_query(
                     $db_link,
                     "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'maintenance_mode'"
                 ));
-                mysqli_query(
+                $maintenanceUpdate = mysqli_query(
                     $db_link,
                     is_array($maintenanceRow) === true
                         ? "UPDATE `" . $pre . "misc` SET `valeur` = '1' WHERE type = 'admin' AND intitule = 'maintenance_mode'"
                         : "INSERT INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`) VALUES ('admin', 'maintenance_mode', '1')"
                 );
+                if ($maintenanceUpdate === false) {
+                    throw new RuntimeException('Could not enable maintenance mode: ' . mysqli_error($db_link));
+                }
             }
 
-            $_SESSION['upgrade_needs_conversion'] = (int) $cpmIsUTF8[0] !== 1 && $checkpoint['session'] !== '';
+            $_SESSION['upgrade_needs_conversion'] = (int) $cpmIsUTF8[0] !== 1 && version_compare($dbVersion, '2.1.26', '<');
             $checkpoint = $wizard->advance($checkpoint, $_SESSION['upgrade_needs_conversion'] ? 'conversion' : 'manifest');
             echo json_encode([['error' => '', 'index' => '', 'info' => $res, 'checkpoint' => $wizard->status($checkpoint)]], JSON_THROW_ON_ERROR);
             break;
 
             //==========================
         case 'step3':
+            $wizard = UpgradeWizardCheckpoint::connectAuthorized();
             $wizard->track($wizard->claim('upgrade_ajax.php', 'step3'), 'manifest');
 
             //rename tables
@@ -781,6 +800,7 @@ if (isset($post_type)) {
 
             //=============================
         case 'step5':
+            $wizard = UpgradeWizardCheckpoint::connectAuthorized();
             $checkpoint = $wizard->claim('upgrade_ajax.php', 'step5');
             $wizard->track($checkpoint, 'complete');
 
@@ -1294,6 +1314,7 @@ if (isset($post_type)) {
             break;
 
         case 'perform_nestedtree_categories_population_3.0.0.18':
+            $wizard = UpgradeWizardCheckpoint::connectAuthorized();
             $wizard->track($wizard->claim('upgrade_ajax.php', UpgradeWizardCheckpoint::CATEGORY_OPERATION), 'users');
             include_once 'upgrade_operations.php';
             installHandleFoldersCategories(
@@ -1306,6 +1327,7 @@ if (isset($post_type)) {
             break;
 
         case 'wizard_users_done':
+            $wizard = UpgradeWizardCheckpoint::connectAuthorized();
             $checkpoint = $wizard->claim(UpgradeWizardCheckpoint::USERS_SCRIPT, 'user migration', true);
             $checkpoint = $wizard->advance($checkpoint, 'finalize');
             echo json_encode([['error' => '', 'checkpoint' => $wizard->status($checkpoint)]], JSON_THROW_ON_ERROR);

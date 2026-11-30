@@ -15,27 +15,48 @@ const page = readFileSync(resolve(__dirname, '../../public/install/upgrade.php')
 function loadWizard() {
     const functions = [
         'requestWizardCheckpoint', 'showWizardBlocked', 'manageUpgradeScripts', 'continueUpgrade',
-        'runUpdate', 'upgradeParseAjaxResponse', 'upgradeAjaxFailure',
+        'offerWizardRestart', 'runUpdate', 'upgradeParseAjaxResponse', 'upgradeAjaxFailure',
     ].map((name) => page.match(new RegExp(`^function ${name}\\([^]*?^}`, 'm'))[0]);
     let notice;
     const statusRequests = [];
     const writes = [];
+    const timers = [];
+    let restartClick;
+    let confirmRestart = false;
+    let submitted = false;
+    let step;
+    let target;
+    let content = '';
     let userMigrations = 0;
     const view = {
         length: 1,
-        html() { return this; },
+        html(value) { if (value === undefined) return content; content = value; return this; },
         text() { return this; },
         removeClass() { return this; },
         addClass() { return this; },
         prepend() { return this; },
         append() { return this; },
         prop() { return this; },
+        remove() { return this; },
+        data(name, value) { target = value; return this; },
         val() { return ''; },
     };
-    const jquery = (selector) => selector === '<div>' ? {
-        text(value) { return { ...view, html: () => value.replaceAll('<', '&lt;') }; },
-        addClass() { return this; },
-    } : view;
+    const jquery = (selector) => {
+        if (selector === '<div>') {
+            return {
+                ...view,
+                text(value) { return { ...view, html: () => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;') }; },
+            };
+        }
+        if (selector === '<button>') {
+            return { ...view, on(event, callback) { restartClick = callback; return this; } };
+        }
+        if (selector === '#upgrade_csrf') return { val: () => 'csrf' };
+        if (selector === '#upgrade_status_proof') return { val: () => 'status-proof' };
+        if (selector === '#step') return { val: (value) => { step = value; } };
+        if (selector === '#wizard_waiting') return { ...view, length: 0 };
+        return view;
+    };
     jquery.post = (file, data, success) => {
         const write = { file, data, success };
         writes.push(write);
@@ -57,11 +78,18 @@ function loadWizard() {
         getTime: () => '',
         updateProgressBar() {},
         migrateUsersToV3() { userMigrations++; },
+        window: { confirm: () => confirmRestart },
+        document: { install: { submit: () => { submitted = true; } } },
+        setTimeout: (callback) => timers.push(callback),
         wizardStatusChecks: 0,
         wizardWriteRetries: 0,
     });
     runInContext(functions.join('\n'), context);
-    return { context, notice: () => notice, statusRequests, writes, userMigrations: () => userMigrations };
+    return {
+        context, notice: () => notice, content: () => content, statusRequests, writes, timers,
+        userMigrations: () => userMigrations, clickRestart(confirm) { confirmRestart = confirm; restartClick(); },
+        nextPage: () => submitted ? step : undefined, nextTarget: () => target,
+    };
 }
 
 const migration = {
@@ -97,6 +125,41 @@ test('a known CSRF configuration failure shows a specific diagnosis without disp
     assert.match(wizard.notice(), /could not refresh its CSRF configuration/);
     assert.match(wizard.notice(), /HTTP 500/);
     assert.doesNotMatch(wizard.notice(), /internal configuration path/);
+    assert.doesNotMatch(wizard.content(), /internal configuration path/);
+});
+
+test('one running request is polled past the transport retry limit without submitting a second write', () => {
+    const wizard = loadWizard();
+    wizard.context.manageUpgradeScripts();
+    for (let count = 0; count < 7; count++) {
+        assert.equal(wizard.statusRequests[count].options.data.upgrade_status_proof, 'status-proof');
+        wizard.statusRequests[count].success([{ state: 'busy' }]);
+        assert.equal(wizard.writes.length, 0);
+        wizard.timers.shift()();
+    }
+    wizard.statusRequests[7].success([migration]);
+    assert.equal(wizard.writes.length, 1);
+});
+
+test('review offers an explicit restart tied to the checkpoint revision', () => {
+    const wizard = loadWizard();
+    wizard.context.showWizardBlocked({ ...migration, state: 'review', restartRevision: migration.revision }, '#progress');
+    wizard.clickRestart(false);
+    assert.equal(wizard.writes.length, 0);
+    wizard.clickRestart(true);
+    assert.equal(wizard.writes[0].data.type, 'wizard_restart');
+    assert.equal(wizard.writes[0].data.revision, migration.revision);
+    assert.equal(wizard.writes[0].data.upgrade_csrf, 'csrf');
+    wizard.writes[0].success([{ error: '', checkpoint: { ...migration, phase: 'conversion' } }]);
+    assert.equal(wizard.nextPage(), 3);
+});
+
+test('the wizard can return to preparation if a restart stopped there', () => {
+    const wizard = loadWizard();
+    wizard.context.manageUpgradeScripts();
+    wizard.statusRequests[0].success([{ ...migration, phase: 'prepare' }]);
+    assert.equal(wizard.nextTarget(), 2);
+    assert.equal(wizard.writes.length, 0);
 });
 
 test('only a successful category update starts the user migration', () => {

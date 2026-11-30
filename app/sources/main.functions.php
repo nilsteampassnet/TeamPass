@@ -88,12 +88,17 @@ if (PHP_SAPI !== 'cli' || !defined('TEAMPASS_FUNCTIONS_ONLY') || TEAMPASS_FUNCTI
     header('Cache-Control: no-cache, must-revalidate');
 
     loadClasses('DB');
-    $session = SessionManager::getSession();
+    // Installer status checks the advisory lock before reading the session or settings.
+    $deferUpgradeState = defined('TEAMPASS_UPGRADE_STATUS')
+        && teampassNetworkAclRequestIsExempt((string) ($_SERVER['SCRIPT_FILENAME'] ?? ''), false);
+    if (!$deferUpgradeState) {
+        $session = SessionManager::getSession();
 
-    $configManager = new ConfigManager();
-    $SETTINGS = $configManager->getAllSettings();
-    if (PHP_SAPI !== 'cli') {
-        teampassEnforceNetworkAccess($SETTINGS);
+        $configManager = new ConfigManager();
+        $SETTINGS = $configManager->getAllSettings();
+        if (PHP_SAPI !== 'cli') {
+            teampassEnforceNetworkAccess($SETTINGS);
+        }
     }
 }
 

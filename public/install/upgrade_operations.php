@@ -494,9 +494,7 @@ function sanitizeLegacySettingEntities(string $pre): int
     try {
         tpRepairLegacySettingEntities($db_link, $pre . 'misc');
     } catch (Throwable $e) {
-        error_log('TeamPass setting migration failed: ' . get_class($e));
-        echo '[{"finish":"1","error":"Could not migrate the legacy setting values."}]';
-        exit;
+        error_log('TEAMPASS Error - sanitizeLegacySettingEntities failed: ' . $e->getMessage());
     }
 
     return 1;

@@ -405,7 +405,7 @@ function upgradeCliCheck(array $options, array $SETTINGS): int
  *
  * @return int Exit code
  */
-function upgradeCliRun(array $options, array &$SETTINGS): int
+function upgradeCliRun(array $options, array &$SETTINGS, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $paths = tpUpgradeCliPaths();
     $runLock = upgradeCliLockRuns($paths);
@@ -428,6 +428,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         return TP_UPGRADE_CLI_EXIT_OK;
     }
     if ($report['status'] === 'release_record_stale') {
+        $upgradeLock->requireLock();
         if (tpUpgradeCliRecordVersion((string) TP_VERSION) === false) {
             $logger->error('record', 'The release could not be recorded');
             return TP_UPGRADE_CLI_EXIT_BLOCKED;
@@ -447,6 +448,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
     if (upgradeCliConfirm($options, $logger, 'Users will be disconnected and TeamPass placed in maintenance. Continue?') === false) {
         return TP_UPGRADE_CLI_EXIT_USAGE;
     }
+    $upgradeLock->requireLock();
 
     $journal = [
         'run_id' => $runId,
@@ -478,6 +480,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         if ($tasksLock === null) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'quiesce', 'The background tasks handler is still running', TP_UPGRADE_CLI_EXIT_BLOCKED);
         }
+        $upgradeLock->requireLock();
         if ($journal['maintenance_before'] !== '1') {
             tpUpgradeCliSetMaintenance('1');
             // The web server caches the settings for up to 60 s (ConfigManager APCu).
@@ -520,10 +523,11 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         }
     } catch (Throwable $exception) {
         // Nothing in the schema changed yet: give the instance back as it was.
+        $upgradeLock->requireLock();
         return upgradeCliAbort($journal, $SETTINGS, $logger, $options, (string) $journal['phase'], 'Unexpected error: ' . $exception->getMessage(), TP_UPGRADE_CLI_EXIT_BACKUP_FAILED);
     }
 
-    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger);
+    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger, $upgradeLock);
     $tasksLock->release();
     $runLock->release();
 
@@ -540,11 +544,13 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
  *
  * @return int Exit code
  */
-function upgradeCliMigrateSafely(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger): int
+function upgradeCliMigrateSafely(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock): int
 {
     try {
-        return upgradeCliMigrate($journal, $options, $SETTINGS, $logger);
+        return upgradeCliMigrate($journal, $options, $SETTINGS, $logger, $upgradeLock);
     } catch (Throwable $exception) {
+        // Losing the lock also prevents an automatic restore. The journal stays resumable.
+        $upgradeLock->requireLock();
         // Every step is done once the verification starts: an error of the check itself must not
         // revert a complete upgrade. "resume" skips the done steps and only verifies again.
         $resumable = (string) $journal['phase'] === 'verify';
@@ -612,7 +618,7 @@ function upgradeCliAbort(array &$journal, array $SETTINGS, TpUpgradeCliLogger $l
  *
  * @return int Exit code
  */
-function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger): int
+function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $journal['phase'] = 'migrate';
     tpUpgradeCliJournalSave($journal);
@@ -622,6 +628,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
         if ($step['status'] === 'done') {
             continue;
         }
+        $upgradeLock->requireLock();
         if (tpUpgradeCliStopRequested() === true) {
             return upgradeCliFail($journal, $options, $SETTINGS, $logger, 'migrate', $step['name'], 'Interrupted by the operator', true);
         }
@@ -631,6 +638,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
         tpUpgradeCliJournalSave($journal);
 
         $result = tpUpgradeCliRunStep($step, $logger);
+        $upgradeLock->requireLock();
         $journal['steps'][$index]['duration_ms'] = $result['duration_ms'];
         if ($result['ok'] === true && $step['kind'] === 'script' && tpUpgradeCliRecordVersion($step['version']) === false) {
             $result = ['ok' => false, 'error' => 'Version ' . $step['version'] . ' could not be recorded', 'duration_ms' => $result['duration_ms']];
@@ -649,6 +657,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
     }
 
     // Verify. Recording TP_VERSION again is idempotent and covers a release without its own script.
+    $upgradeLock->requireLock();
     $journal['phase'] = 'verify';
     tpUpgradeCliJournalSave($journal);
     if (tpUpgradeCliRecordVersion((string) TP_VERSION) === false) {
@@ -860,7 +869,7 @@ function upgradeCliLoadRun(string $runId, array $allowed, TpUpgradeCliLogger $lo
  *
  * @return int Exit code
  */
-function upgradeCliResume(string $runId, array $options, array &$SETTINGS): int
+function upgradeCliResume(string $runId, array $options, array &$SETTINGS, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $paths = tpUpgradeCliPaths();
     $runLock = upgradeCliLockRuns($paths);
@@ -896,13 +905,14 @@ function upgradeCliResume(string $runId, array $options, array &$SETTINGS): int
         $logger->error('quiesce', 'The background tasks handler is still running');
         return TP_UPGRADE_CLI_EXIT_BLOCKED;
     }
+    $upgradeLock->requireLock();
     tpUpgradeCliSetMaintenance('1');
     tpUpgradeCliDisconnectAll();
     $journal['status'] = 'running';
     $journal['error'] = ['phase' => '', 'step' => '', 'message' => ''];
     $journal['log_file'] = $logger->path();
 
-    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger);
+    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger, $upgradeLock);
     $tasksLock->release();
     $runLock->release();
 
@@ -918,7 +928,7 @@ function upgradeCliResume(string $runId, array $options, array &$SETTINGS): int
  *
  * @return int Exit code
  */
-function upgradeCliRevertCommand(string $runId, array $options, array &$SETTINGS): int
+function upgradeCliRevertCommand(string $runId, array $options, array &$SETTINGS, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $paths = tpUpgradeCliPaths();
     $runLock = upgradeCliLockRuns($paths);
@@ -950,6 +960,7 @@ function upgradeCliRevertCommand(string $runId, array $options, array &$SETTINGS
         $logger->error('quiesce', 'The background tasks handler is still running');
         return TP_UPGRADE_CLI_EXIT_BLOCKED;
     }
+    $upgradeLock->requireLock();
     tpUpgradeCliSetMaintenance('1');
     $journal['log_file'] = $logger->path();
 
@@ -1050,23 +1061,23 @@ try {
 }
 
 try {
-    if (in_array($parsed['command'], ['run', 'resume', 'revert'], true)) {
-        $webUpgrade = UpgradeWizardCheckpoint::connect();
-        if (!$webUpgrade->acquire()) {
-            fwrite(STDERR, 'ERROR: another upgrade request is running' . PHP_EOL);
-            exit(TP_UPGRADE_CLI_EXIT_LOCKED);
-        }
-        $webCheckpoint = $webUpgrade->read();
-        if ($webCheckpoint !== null && $webCheckpoint['phase'] !== 'complete') {
-            fwrite(STDERR, 'ERROR: a web upgrade is unfinished. Resolve it in the wizard or restore its pre-upgrade backup first.' . PHP_EOL);
-            exit(TP_UPGRADE_CLI_EXIT_LOCKED);
-        }
+    if ($parsed['command'] === 'check') {
+        exit(upgradeCliCheck($parsed['options'], $SETTINGS));
+    }
+    $webUpgrade = UpgradeWizardCheckpoint::connect();
+    if (!$webUpgrade->acquire()) {
+        fwrite(STDERR, 'ERROR: another upgrade request is running' . PHP_EOL);
+        exit(TP_UPGRADE_CLI_EXIT_LOCKED);
+    }
+    $webCheckpoint = $webUpgrade->read();
+    if ($webCheckpoint !== null && $webCheckpoint['phase'] !== 'complete') {
+        fwrite(STDERR, 'ERROR: a web upgrade is unfinished. Complete it in the wizard. Use "Restart from the first script" if review is required, or restore the pre-upgrade backup. See docs/install/upgrade.md.' . PHP_EOL);
+        exit(TP_UPGRADE_CLI_EXIT_LOCKED);
     }
     $exitCode = match ($parsed['command']) {
-        'check' => upgradeCliCheck($parsed['options'], $SETTINGS),
-        'run' => upgradeCliRun($parsed['options'], $SETTINGS),
-        'resume' => upgradeCliResume($parsed['run_id'], $parsed['options'], $SETTINGS),
-        'revert' => upgradeCliRevertCommand($parsed['run_id'], $parsed['options'], $SETTINGS),
+        'run' => upgradeCliRun($parsed['options'], $SETTINGS, $webUpgrade),
+        'resume' => upgradeCliResume($parsed['run_id'], $parsed['options'], $SETTINGS, $webUpgrade),
+        'revert' => upgradeCliRevertCommand($parsed['run_id'], $parsed['options'], $SETTINGS, $webUpgrade),
         default => TP_UPGRADE_CLI_EXIT_USAGE,
     };
 } catch (Throwable $exception) {

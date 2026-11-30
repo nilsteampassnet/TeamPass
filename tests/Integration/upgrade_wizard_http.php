@@ -14,6 +14,7 @@ use Symfony\Component\Process\Process;
 
 $root = dirname(__DIR__, 2);
 $port = (int) getenv('TEAMPASS_WIZARD_TEST_PORT');
+$dbPassword = (string) getenv('TEAMPASS_WIZARD_TEST_PASSWORD');
 $settingsFile = $root . '/app/config/settings.php';
 if ($port < 1024 || !extension_loaded('curl') || file_exists($settingsFile)) {
     throw new RuntimeException('Use a disposable checkout and set TEAMPASS_WIZARD_TEST_PORT to an isolated local MariaDB instance.');
@@ -30,11 +31,16 @@ require $root . '/app/sources/upgrade_wizard.php';
 
 $database = 'tp_wizard_test_' . bin2hex(random_bytes(6));
 $password = 'Synthetic-only-Password!';
-$db = new mysqli('127.0.0.1', 'root', '', '', $port);
+$db = new mysqli('127.0.0.1', 'root', $dbPassword, '', $port);
 $keyPath = TEAMPASS_SECRETS . '/wizard-fixture.key';
 $server = null;
+$peer = null;
+$holder = null;
+$router = $root . '/.wizard-test-router.php';
+$signal = $root . '/.wizard-test-lock';
 $createdDatabase = false;
-if (file_exists($keyPath)) {
+$passed = false;
+if (file_exists($keyPath) || file_exists($router) || file_exists($signal)) {
     throw new RuntimeException('Use a disposable checkout without an existing wizard fixture key.');
 }
 
@@ -45,6 +51,31 @@ function wizardTest(bool $condition, string $description): void
     }
 }
 
+/** Start an HTTP worker so concurrent requests exercise the real PHP session handler. */
+function wizardStartServer(string $root, ?string $router = null): array
+{
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    $address = stream_socket_get_name($socket, false);
+    fclose($socket);
+    $args = [PHP_BINARY, '-d', 'disable_functions=exec', '-S', $address, '-t', 'public'];
+    if ($router !== null) {
+        $args[] = $router;
+    }
+    $server = new Process($args, $root);
+    $server->start();
+    for ($attempt = 0; $attempt < 100; ++$attempt) {
+        $probe = @stream_socket_client('tcp://' . $address, timeout: 0.1);
+        if (is_resource($probe)) {
+            fclose($probe);
+
+            return [$server, $address];
+        }
+        usleep(20000);
+    }
+    $server->stop();
+    throw new RuntimeException('The test HTTP worker did not start: ' . $server->getErrorOutput());
+}
+
 try {
     $db->query("CREATE DATABASE `{$database}` CHARACTER SET utf8mb4");
     $createdDatabase = true;
@@ -53,7 +84,7 @@ try {
     DB::$host = '127.0.0.1';
     DB::$port = $port;
     DB::$user = 'root';
-    DB::$password = '';
+    DB::$password = $dbPassword;
     DB::$dbName = $database;
     DB::$encoding = 'utf8mb4';
 
@@ -64,6 +95,7 @@ try {
     $code = str_replace('new PasswordManager', 'new \\TeampassClasses\\PasswordManager\\PasswordManager', $code);
     eval($code);
     define('DB_PREFIX', 'wizard_test_');
+    define('DB_NAME', $database);
     foreach (installAllowedActions('step5') as $action) {
         if (in_array($action, ['utf8', 'migrateToUtf8mb4', 'checkAndSetInnoDBEngine'], true)) {
             continue;
@@ -92,28 +124,16 @@ try {
         mkdir(TEAMPASS_SECRETS, 0700);
     }
     file_put_contents($keyPath, Key::createNewRandomKey()->saveToAsciiSafeString());
-    $settings = ['DB_HOST' => '127.0.0.1', 'DB_PORT' => $port, 'DB_USER' => 'root', 'DB_PASSWD' => '',
+    $settings = ['DB_HOST' => '127.0.0.1', 'DB_PORT' => $port, 'DB_USER' => 'root', 'DB_PASSWD' => $dbPassword,
         'DB_NAME' => $database, 'DB_PREFIX' => DB_PREFIX, 'DB_ENCODING' => 'utf8mb4', 'DB_SSL' => false,
-        'DB_CONNECT_OPTIONS' => [], 'SECUREFILE' => basename($keyPath), 'UPGRADE_SEND_EMAILS' => false];
+        'DB_CONNECT_OPTIONS' => [], 'SECUREFILE' => basename($keyPath)];
     $config = "<?php\n";
     foreach ($settings as $name => $value) {
         $config .= 'define(' . var_export($name, true) . ', ' . var_export($value, true) . ");\n";
     }
     file_put_contents($settingsFile, $config);
 
-    $socket = stream_socket_server('tcp://127.0.0.1:0');
-    $address = stream_socket_get_name($socket, false);
-    fclose($socket);
-    $server = new Process([PHP_BINARY, '-d', 'disable_functions=exec', '-S', $address, '-t', 'public'], $root);
-    $server->start();
-    for ($attempt = 0; $attempt < 100; ++$attempt) {
-        $probe = @stream_socket_client('tcp://' . $address, timeout: 0.1);
-        if (is_resource($probe)) {
-            fclose($probe);
-            break;
-        }
-        usleep(20000);
-    }
+    [$server, $address] = wizardStartServer($root);
 
     $curl = curl_init();
     curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEFILE => '', CURLOPT_TIMEOUT => 30]);
@@ -128,7 +148,7 @@ try {
 
         return [(int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE), (string) $body];
     };
-    $login = static function () use ($http, $password): array {
+    $login = static function () use ($http, $password, &$proof): array {
         $http('upgrade.php');
         [$status, $body] = $http('upgrade_ajax.php', ['type' => 'step0', 'login' => 'admin',
             'pwd' => base64_encode(aesctr::encrypt($password, 'cpm', 128))]);
@@ -136,6 +156,9 @@ try {
         wizardTest($status === 200 && ($result['error'] ?? null) === '', 'Wizard sign-in failed');
         [$status, $body] = $http('upgrade.php', ['step' => '1', 'infotmp' => $result['info']]);
         wizardTest($status === 200 && preg_match('/id="upgrade_csrf" value="([a-f0-9]{64})"/', $body, $match) === 1, 'No wizard CSRF token');
+        wizardTest(preg_match('/id="upgrade_status_proof" value="([0-9]+\.[a-f0-9]{64})"/', $body, $proofMatch) === 1,
+            'No wizard status proof');
+        $proof = $proofMatch[1];
 
         return [$match[1], $result['info']];
     };
@@ -143,7 +166,10 @@ try {
     [, $anonymousReview] = $http('upgrade.php?step=6');
     wizardTest(!str_contains($anonymousReview, 'id="setup-permissions-data"'), 'An unauthenticated visitor reached the permission review');
     [$csrf, $info] = $login();
-    $send = static function (string $file, array $post = [], int $expected = 200) use ($http, &$csrf): array {
+    $send = static function (string $file, array $post = [], int $expected = 200) use ($http, &$csrf, &$proof): array {
+        if ($file === 'upgrade_scripts_manager.php') {
+            $post += ['upgrade_status_proof' => $proof];
+        }
         [$status, $body] = $http($file, ['upgrade_csrf' => $csrf] + $post);
         $result = json_decode($body, true)[0] ?? null;
         wizardTest($status === $expected && is_array($result), "Unexpected {$file} response for " . ($post['type'] ?? 'status') . " (HTTP {$status})");
@@ -159,18 +185,100 @@ try {
             'start' => $step['start'], 'total' => $step['start'], 'nb' => 1000, 'info' => $info], $expected);
     };
 
-    $prepare = $send('upgrade_ajax.php', ['type' => 'step2', 'fullurl' => 'https://wizard.example.test']);
+    $preparation = ['type' => 'step2', 'fullurl' => 'https://wizard.example.test'];
+    $setting = static function (string $name, string $value) use ($misc): void {
+        DB::insertUpdate($misc, ['type' => 'admin', 'intitule' => $name, 'valeur' => $value], ['valeur' => $value]);
+    };
+    $setting('utf8_enabled', '0');
+    foreach (['2.1.25' => 'conversion', '2.1.26' => 'manifest', '3.2.1' => 'manifest'] as $version => $phase) {
+        $setting('teampass_version', $version);
+        wizardTest($send('upgrade_ajax.php', $preparation)['checkpoint']['phase'] === $phase, 'UTF-8 conversion changed for ' . $version);
+        DB::delete($misc, UpgradeWizardCheckpoint::ROW);
+        $setting('maintenance_mode', '0');
+    }
+    $setting('utf8_enabled', '1');
+    $setting('teampass_version', '3.2.3');
+    $send('upgrade_ajax.php', $preparation + ['no_maintenance_mode' => 1]);
+    wizardTest($saved()['maintenance'] === '' && (string) DB::queryFirstField(
+        "SELECT valeur FROM {$misc} WHERE intitule = 'maintenance_mode' AND type = 'admin'"
+    ) === '0', 'Preparation ignored the maintenance opt-out');
+    DB::delete($misc, UpgradeWizardCheckpoint::ROW);
+    $prepare = $send('upgrade_ajax.php', $preparation);
     wizardTest(($prepare['checkpoint']['phase'] ?? null) === 'manifest' && $saved()['maintenance'] === '0', 'Preparation failed to save its checkpoint');
-    wizardTest($http('upgrade_scripts_manager.php', ['upgrade_csrf' => 'wrong'])[0] === 403, 'Status ignored CSRF');
+    $originalPlan = $saved();
+    $store(array_replace($originalPlan, ['session' => str_repeat('1', 64), 'pending' => true, 'attempts' => 1]));
+    $legacyReview = $send('upgrade_scripts_manager.php');
+    $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $legacyReview['restartRevision']]);
+    wizardTest(strlen($saved()['session']) === 64 && $saved()['session'] !== str_repeat('1', 64),
+        'Restart lost the legacy session requirement after the recorded database version changed');
+    $store($originalPlan);
+    wizardTest($http('upgrade_scripts_manager.php', ['upgrade_csrf' => str_repeat('0', 64), 'upgrade_status_proof' => $proof])[0] === 403, 'Status ignored CSRF');
+    $send('upgrade_scripts_manager.php', ['upgrade_status_proof' => 'invalid'], 403);
     $cli = new Process([PHP_BINARY, 'app/scripts/upgrade-cli.php', 'run', '--yes'], $root);
-    wizardTest($cli->run() === 60 && str_contains($cli->getErrorOutput(), 'web upgrade is unfinished'), 'CLI did not respect the web checkpoint');
+    wizardTest($cli->run() === 60 && str_contains($cli->getErrorOutput(), 'Restart from the first script'), 'CLI did not point to web checkpoint recovery');
 
     $initial = $send('upgrade_scripts_manager.php');
-    $connection = new mysqli('127.0.0.1', 'root', '', $database, $port);
-    $lock = 'tp-upgrade-' . substr(hash('sha256', $database . "\0" . DB_PREFIX), 0, 48);
-    $connection->execute_query('SELECT GET_LOCK(?, 0)', [$lock]);
+    $connection = new mysqli('127.0.0.1', 'root', $dbPassword, $database, $port);
+    $lock = new UpgradeWizardCheckpoint($connection, require $root . '/public/install/upgrade_manifest.php');
+    wizardTest($lock->acquire(), 'Could not acquire the fixture advisory lock');
+    $lock->requireLock();
     wizardTest($send('upgrade_scripts_manager.php')['state'] === 'busy', 'Status did not detect a running upgrade');
+    $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $initial['revision']], 409);
+    // Reproduce the server closing the advisory-lock connection, as after wait_timeout.
+    $db->query('KILL CONNECTION ' . (int) $connection->thread_id);
+    $lostLock = false;
+    try {
+        $lock->requireLock();
+    } catch (RuntimeException $error) {
+        $lostLock = str_contains($error->getMessage(), 'shared upgrade lock was lost');
+    }
+    wizardTest($lostLock, 'A timed-out lock connection was accepted before a migration');
     $connection->close();
+
+    file_put_contents($router, <<<'PHP'
+<?php
+if ($_SERVER['REQUEST_URI'] !== '/wizard-test-lock') {
+    return false;
+}
+require __DIR__ . '/app/sources/main.functions.php';
+loadClasses();
+\TeampassClasses\SessionManager\SessionManager::getSession();
+require __DIR__ . '/app/sources/upgrade_wizard.php';
+$checkpoint = UpgradeWizardCheckpoint::connect();
+if (($_SESSION['user_granted'] ?? '') !== '1' || !$checkpoint->acquire()) {
+    http_response_code(409);
+    return;
+}
+$db = new mysqli(DB_HOST, DB_USER, DB_PASSWD, DB_NAME, DB_PORT);
+$db->query('LOCK TABLES `' . prefixTable('misc') . '` WRITE');
+$signal = __DIR__ . '/.wizard-test-lock';
+touch($signal);
+$deadline = microtime(true) + 12;
+while (file_exists($signal) && microtime(true) < $deadline) {
+    clearstatcache(true, $signal);
+    usleep(20000);
+}
+echo 'released';
+PHP);
+    [$peer, $peerAddress] = wizardStartServer($root, $router);
+    $cookies = curl_getinfo($curl, CURLINFO_COOKIELIST);
+    $cookie = array_values(array_filter($cookies, static fn (string $value): bool => str_contains($value, "\t" . session_name() . "\t")));
+    wizardTest(count($cookie) === 1, 'The browser did not receive the wizard session cookie');
+    $sessionCookie = explode("\t", $cookie[0]);
+    $holder = new Process([PHP_BINARY, '-r',
+        'echo file_get_contents($argv[1], false, stream_context_create(["http" => ["header" => "Cookie: " . $argv[2]]]));',
+        'http://' . $peerAddress . '/wizard-test-lock', $sessionCookie[5] . '=' . $sessionCookie[6]], $root);
+    $holder->start();
+    for ($attempt = 0; $attempt < 150 && !is_file($signal); ++$attempt) {
+        clearstatcache(true, $signal);
+        usleep(20000);
+    }
+    wizardTest(is_file($signal), 'The concurrent HTTP worker did not acquire both locks');
+    $started = microtime(true);
+    wizardTest($send('upgrade_scripts_manager.php')['state'] === 'busy' && microtime(true) - $started < 5,
+        'Status waited for the active migration session instead of reporting busy');
+    unlink($signal);
+    wizardTest($holder->wait() === 0 && $holder->getOutput() === 'released', 'The concurrent HTTP worker did not finish');
 
     // Discard the successful response as a browser would after losing it to a proxy.
     $apply($initial);
@@ -178,20 +286,36 @@ try {
     wizardTest($next['index'] === $initial['index'] + 1, 'Server did not retain a completed request');
     $apply($initial, 409);
     wizardTest($send('upgrade_scripts_manager.php')['revision'] === $next['revision'], 'A duplicate request advanced the migration');
+    $oldProof = $proof;
     [$csrf, $info] = $login();
     wizardTest($send('upgrade_scripts_manager.php')['revision'] === $next['revision'], 'Reauthentication lost the migration checkpoint');
+    $send('upgrade_scripts_manager.php', ['upgrade_status_proof' => $oldProof], 403);
 
     $pending = $saved();
     $pending['pending'] = true;
     $pending['attempts'] = 1;
     $store($pending);
-    wizardTest($send('upgrade_scripts_manager.php')['state'] === 'review', 'Unverified legacy step was offered for replay');
+    $reviewCheckpoint = $send('upgrade_scripts_manager.php');
+    wizardTest($reviewCheckpoint['state'] === 'review' && $reviewCheckpoint['restartRevision'] === $next['revision'],
+        'Unverified legacy step did not offer an explicit restart');
     $apply($next, 409);
-    $pending['pending'] = false;
-    $pending['attempts'] = 0;
-    $store($pending);
+    $restart = ['type' => 'wizard_restart', 'revision' => $reviewCheckpoint['restartRevision']];
+    wizardTest($http('upgrade_ajax.php', $restart + ['upgrade_csrf' => 'invalid'])[0] === 403, 'Restart ignored CSRF');
+    $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $initial['revision']], 409);
+    $reset = $send('upgrade_ajax.php', $restart)['checkpoint'];
+    wizardTest($reset['phase'] === 'manifest' && $reset['index'] === 0 && $saved()['maintenance'] === '0',
+        'The restart skipped preparation or lost the initial maintenance setting');
+    $send('upgrade_ajax.php', $restart, 409);
+    $apply($initial, 409);
 
-    $step = $next;
+    $store(array_replace($saved(), ['plan' => str_repeat('0', 64), 'pending' => true, 'attempts' => 1]));
+    $mismatch = $send('upgrade_ajax.php', $preparation)['checkpoint'];
+    wizardTest($mismatch['state'] === 'review' && $mismatch['revision'] === '', 'Different plan was allowed to continue');
+    $reset = $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $mismatch['restartRevision']])['checkpoint'];
+    wizardTest($reset['index'] === 0 && $saved()['plan'] !== str_repeat('0', 64) && $saved()['maintenance'] === '0',
+        'Restart did not adopt the deployed plan or preserve maintenance');
+
+    $step = $reset;
     while ($step['phase'] === 'manifest' && $step['file'] !== 'upgrade_run_3.2.4.php') {
         $result = $apply($step);
         wizardTest(isset($result['checkpoint']), 'A migration returned no checkpoint for ' . $step['file'] . ' / ' . $step['operation']);
@@ -210,7 +334,16 @@ try {
     $result = $apply($step);
     wizardTest(isset($result['checkpoint']), 'The verified OAuth2 replay did not complete');
     wizardTest($db->query("SHOW INDEX FROM `{$users}` WHERE Key_name = 'oauth2_identity' AND Non_unique = 0")->num_rows === 1, 'OAuth2 replay did not add its unique index');
-    $categories = $apply($result['checkpoint'])['checkpoint'];
+    $setting('email_from_name', 'Soci&eacute;t&eacute;');
+    $db->query("CREATE TRIGGER wizard_fail_cosmetic_setting BEFORE UPDATE ON `{$misc}` FOR EACH ROW
+        BEGIN IF OLD.intitule = 'email_from_name' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Wizard cosmetic fixture'; END IF; END");
+    try {
+        $categories = $apply($result['checkpoint'])['checkpoint'];
+        wizardTest($categories['phase'] === 'categories', 'A cosmetic migration failure blocked the upgrade');
+        wizardTest(str_contains($server->getErrorOutput(), 'sanitizeLegacySettingEntities failed: '), 'The cosmetic failure was not logged');
+    } finally {
+        $db->query('DROP TRIGGER wizard_fail_cosmetic_setting');
+    }
     $usersStep = $apply($categories)['checkpoint'];
     wizardTest($usersStep['phase'] === 'users', 'Categories did not produce a single confirmed success');
     $send('upgrade_ajax.php', ['type' => 'wizard_users_done', 'revision' => $usersStep['revision']], 409);
@@ -258,7 +391,7 @@ try {
     wizardTest((string) DB::queryFirstField("SELECT valeur FROM {$misc} WHERE intitule = 'maintenance_mode' AND type = 'admin'") === '0', 'Initial maintenance value was not restored');
     $completed = $saved();
     // A new wizard session has authorization but lacks the permission flag issued by step 5.
-    $login();
+    [$csrf, $info] = $login();
     [$reviewStatus, $review] = $http('upgrade.php?step=6');
     wizardTest($reviewStatus === 200 && preg_match('~id="setup-permissions-data" type="application/json">(.*?)</script>~s', $review, $reviewData) === 1,
         'The completed database checkpoint did not open the permission review in a new session');
@@ -268,14 +401,32 @@ try {
         'The permission review authorization was not saved to the session');
     wizardTest($saved() === $completed, 'Opening the permission review changed the completed upgrade checkpoint');
     $store(array_replace($completed, ['plan' => str_repeat('0', 64)]));
+    [$stalePermissionStatus] = $http('permissions.php', ['flow' => 'upgrade', 'action' => 'probe'], ['X-CSRF-Token: ' . $permissionToken]);
+    wizardTest($stalePermissionStatus === 403, 'A previous permission grant survived a changed upgrade plan');
     [, $staleReview] = $http('upgrade.php', ['step' => '6']);
     wizardTest(!str_contains($staleReview, 'id="setup-permissions-data"'), 'A stale session grant opened the permission review for a different upgrade plan');
     $store($completed);
-    echo "Wizard status, locking, lost response, reauthentication, verified replay and finalization passed.\n";
+    $resumeComplete = $send('upgrade_ajax.php', $preparation)['checkpoint'];
+    wizardTest($resumeComplete['phase'] === 'complete' && $resumeComplete['restartRevision'] === $completed['revision'],
+        'The completed upgrade did not offer a restart');
+    $setting('maintenance_mode', '1');
+    $resetCompleted = $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $completed['revision']])['checkpoint'];
+    wizardTest($resetCompleted['phase'] === 'manifest' && $resetCompleted['index'] === 0 && $saved()['maintenance'] === '1',
+        'Restart after completion did not use the current maintenance setting');
+    $passed = true;
+    echo "Wizard status, concurrent sessions, restart, verified replay and finalization passed.\n";
 } finally {
+    if (is_file($signal)) {
+        unlink($signal);
+    }
+    $holder?->stop();
+    $peer?->stop();
+    if (is_file($router)) {
+        unlink($router);
+    }
     if ($server !== null) {
         $server->stop();
-        if (isset($step) && (!isset($finalize) || $saved()['phase'] !== 'complete')) {
+        if (!$passed) {
             fwrite(STDERR, $server->getErrorOutput());
         }
     }

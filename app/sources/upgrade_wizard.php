@@ -55,6 +55,20 @@ final class UpgradeWizardCheckpoint
         return (int) $value === 1;
     }
 
+    /** Check that the original connection still owns the lock before doing more writes. */
+    public function requireLock(): void
+    {
+        try {
+            $result = $this->query('SELECT IS_USED_LOCK(?) = CONNECTION_ID()', [self::lockName()]);
+            if ($result instanceof mysqli_result && (int) ($result->fetch_row()[0] ?? 0) === 1) {
+                return;
+            }
+        } catch (RuntimeException) {
+            // An idle timeout or connection failure can release the advisory lock.
+        }
+        throw new RuntimeException('The shared upgrade lock was lost. Check the database connection before resuming.');
+    }
+
     /** Read the checkpoint, refusing ambiguous or unreadable state. */
     public function read(): ?array
     {
@@ -156,6 +170,7 @@ final class UpgradeWizardCheckpoint
             'state' => $review ? 'review' : 'ready',
             'phase' => $state['phase'],
             'revision' => $review ? '' : $state['revision'],
+            'restartRevision' => $review || $state['phase'] === 'complete' ? $state['revision'] : '',
             'file' => $file,
             'operation' => $operation,
             'index' => $state['index'],
@@ -202,6 +217,56 @@ final class UpgradeWizardCheckpoint
             || !is_string($token) || $token === '' || !is_string($submitted) || !hash_equals($token, $submitted)) {
             self::stop(403, 'The upgrade session is invalid. Sign in to the upgrade wizard again.');
         }
+    }
+
+    /**
+     * Sign a probe for the busy state, which must be readable while PHP has locked
+     * the encrypted session. Detailed status and every write still require the session.
+     */
+    public static function statusProof(): string
+    {
+        $token = $_SESSION['upgrade_csrf'] ?? '';
+        if (($_SESSION['user_granted'] ?? '') !== '1' || !is_string($token) || $token === '' || session_id() === '') {
+            return '';
+        }
+        $expires = time() + 86400;
+
+        return $expires . '.' . self::signStatusProof(session_id(), $token, (string) $expires);
+    }
+
+    /** Validate the probe against the original session cookie without opening the session. */
+    public static function authorizeStatusProbe(): void
+    {
+        header('Content-Type: application/json; charset=UTF-8');
+        header('Cache-Control: no-store');
+        $sessionId = $_COOKIE[session_name()] ?? '';
+        $token = $_POST['upgrade_csrf'] ?? '';
+        $proof = $_POST['upgrade_status_proof'] ?? '';
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_string($sessionId) || $sessionId === ''
+            || !is_string($token) || preg_match('/\A[a-f0-9]{64}\z/', $token) !== 1
+            || !is_string($proof) || preg_match('/\A([0-9]{10})\.([a-f0-9]{64})\z/', $proof, $parts) !== 1
+            || (int) $parts[1] < time()
+            || !hash_equals(self::signStatusProof($sessionId, $token, $parts[1]), $parts[2])) {
+            self::stop(403, 'The upgrade session is invalid. Sign in to the upgrade wizard again.');
+        }
+    }
+
+    private static function signStatusProof(string $sessionId, string $token, string $expires): string
+    {
+        $key = file_get_contents(TEAMPASS_SECRETS . '/' . SECUREFILE);
+        if ($key === false || $key === '') {
+            throw new RuntimeException('Cannot read the upgrade status signing key');
+        }
+
+        return hash_hmac('sha256', "teampass-upgrade-status\0" . $sessionId . "\0" . $token . "\0" . $expires, $key);
+    }
+
+    /** Open a checkpoint connection for a write authorized by the current installer session. */
+    public static function connectAuthorized(): self
+    {
+        self::authorize();
+
+        return self::connect();
     }
 
     /** Use a separate connection so legacy scripts can close theirs before reporting success. */
