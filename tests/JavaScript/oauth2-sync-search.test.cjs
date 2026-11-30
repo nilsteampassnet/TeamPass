@@ -41,6 +41,13 @@ function harness (directoryUsers, defer = false) {
       return { length: rows.length, each: callback => rows.forEach((row, i) => callback(i, row)) }
     }
     if (selector === '#row-ldap-body .ldap-user-row') return { length: 0, each: () => {} }
+    if (selector.includes(', ')) {
+      const matches = selector.split(', ').map($)
+      return {
+        addClass: name => matches.forEach(element => element.addClass(name)),
+        removeClass: name => matches.forEach(element => element.removeClass(name))
+      }
+    }
     if (!elements.has(selector)) elements.set(selector, { value: '', hidden: true })
     const state = elements.get(selector)
     return {
@@ -124,6 +131,8 @@ function harness (directoryUsers, defer = false) {
     .replace(/<\?php echo \$session->get\('key'\); \?>/g, 'key')
     .replace(/<\?php echo json_encode\(\$lang->get\('(\w+)'\)[^?]*\?>/g, (_, key) => JSON.stringify(key))
     .replace(/<\?php echo \$lang->get\('(\w+)'\); \?>/g, '$1')
+  const openSync = section(users, "        } else if ($(this).data('action') === 'oauth2-sync') {", "        } else if ($(this).data('action') === 'close') {")
+    .replace(/^.*\{\n/, 'function openOAuth2Sync() {\n') + '}\n'
 
   const context = vm.createContext({
     $, document,
@@ -136,12 +145,13 @@ function harness (directoryUsers, defer = false) {
   })
   vm.runInContext(section(helpers, 'const HTML_ESCAPES =', '/* Extend String') +
     section(helpers, 'const storageEntities =', '/**\n * Run DOMPurify') +
-    section(users, 'function filterDirectoryUsersTable(', '//Launch the datatables pluggin') + render, context)
+    section(users, 'function filterDirectoryUsersTable(', '//Launch the datatables pluggin') + render + openSync, context)
 
   return {
     context,
     elements,
     requests,
+    open: context.openOAuth2Sync,
     refresh: context.refreshListUsersOAuth2,
     setFilter (id, checked) {
       assert.ok(filterIds.includes(id))
@@ -334,4 +344,29 @@ test('OAuth2 hides disabled and guest accounts by default and keeps the filters 
   assert.deepEqual(scope(), ['1', '1', '0'])
   page.refresh()
   assert.deepEqual(scope(), ['1', '1', '0'])
+})
+
+test('OAuth2 loads on opening and restores the table and active filters on reopening', () => {
+  const page = harness([], true)
+  page.open()
+  assert.equal(page.requests.length, 1)
+  assert.equal(page.requests[0].payload.hide_disabled, '1')
+  assert.equal(page.requests[0].payload.hide_guests, '1')
+  page.requests[0].resolve()
+
+  page.setFilter('hide-guests', false)
+  page.elements.set('#oauth2-new-role', { hidden: false })
+  for (const id of ['#oauth2-users-search-wrapper', '#oauth2-users-filters', '#oauth2-users-table']) {
+    page.elements.get(id).hidden = true
+  }
+  page.open()
+
+  assert.equal(page.requests.length, 3)
+  assert.equal(page.requests[1].aborted, true)
+  assert.equal(page.requests[2].payload.hide_guests, '0')
+  assert.equal(page.elements.get('#oauth2-new-role').hidden, true)
+  for (const id of ['#row-oauth2', '#oauth2-users-search-wrapper', '#oauth2-users-filters', '#oauth2-users-table']) {
+    assert.equal(page.elements.get(id).hidden, false, id)
+  }
+  page.requests[2].resolve()
 })
