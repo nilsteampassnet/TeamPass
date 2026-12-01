@@ -164,7 +164,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: openssl, mysqli, mbstring, curl, zip, gmp
+          extensions: openssl, mysqli, mbstring, curl, zip, gmp, bcmath, xml
           coverage: none
       - name: Exercise real transactions and concurrent recipients
         env:
@@ -214,7 +214,7 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/device_pairing_database.php
 
-      - name: Exercise web upgrade checkpoints and recovery over HTTP
+      - name: Exercise web upgrade checkpoints and CLI rollback
         env:
           TEAMPASS_WIZARD_TEST_PORT: '3306'
           TEAMPASS_WIZARD_TEST_PASSWORD: test-only-password
