@@ -720,7 +720,6 @@ if (isset($post_type)) {
                 $res .= $siteUrl['previous'] === ''
                     ? 'Site URL saved: ' . $siteUrl['current']
                     : 'Site URL updated from ' . $siteUrl['previous'] . ' to ' . $siteUrl['current'];
-                $res = str_replace(array('\\', '"'), array('\\\\', '\\"'), $res);
             }
 
             //Get some infos from DB

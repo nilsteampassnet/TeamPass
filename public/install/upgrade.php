@@ -773,7 +773,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
         $upgradeComplete = $checkpoint !== null && $checkpoint['phase'] === 'complete'
             && !$checkpoint['pending'] && $wizard->compatible($checkpoint);
     } catch (Throwable $error) {
-        error_log('TeamPass could not verify completion for the permission review: ' . get_class($error));
+        error_log('TeamPass could not verify completion for the permission review: ' . get_class($error) . ': ' . $error->getMessage());
     }
     if ($upgradeComplete && ($_SESSION['setup_permissions_ready'] ?? '') !== $permissionsFlow) {
         // Rebuild the grant in the active wizard session when returning to the final page.

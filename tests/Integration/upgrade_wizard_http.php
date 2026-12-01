@@ -206,8 +206,12 @@ try {
         "SELECT valeur FROM {$misc} WHERE intitule = 'maintenance_mode' AND type = 'admin'"
     ) === '0', 'Preparation ignored the maintenance opt-out');
     DB::delete($misc, UpgradeWizardCheckpoint::ROW);
+    $previousSiteUrl = 'https://old.example.test/path\\with"quotes"';
+    $setting('cpassman_url', $previousSiteUrl);
     $prepare = $send('upgrade_ajax.php', $preparation);
     wizardTest(($prepare['checkpoint']['phase'] ?? null) === 'manifest' && $saved()['maintenance'] === '0', 'Preparation failed to save its checkpoint');
+    wizardTest($prepare['info'] === 'Site URL updated from ' . $previousSiteUrl . ' to ' . $preparation['fullurl'],
+        'The site URL message escaped quotes or backslashes twice');
     $originalPlan = $saved();
     $store(array_replace($originalPlan, ['session' => str_repeat('1', 64), 'pending' => true, 'attempts' => 1]));
     $legacyReview = $send('upgrade_scripts_manager.php');
@@ -381,7 +385,20 @@ PHP);
         }
         $finalize = $send('upgrade_scripts_manager.php');
     }
-    $send('upgrade_ajax.php', ['type' => 'step5', 'revision' => $finalize['revision'], 'url_path' => 'https://wizard.example.test']);
+    $finalizeRequest = ['type' => 'step5', 'revision' => $finalize['revision'], 'url_path' => 'https://wizard.example.test'];
+    $readyToFinalize = $saved();
+    $db->query("CREATE TRIGGER wizard_change_final_version BEFORE UPDATE ON `{$misc}` FOR EACH ROW
+        BEGIN IF OLD.intitule = 'teampass_version_full' THEN SET NEW.valeur = '0.0.0'; END IF; END");
+    try {
+        $verificationFailure = $send('upgrade_ajax.php', $finalizeRequest, 500);
+        wizardTest(($verificationFailure['error'] ?? '') === 'Could not confirm the upgrade checkpoint.'
+            && str_contains($server->getErrorOutput(), 'RuntimeException: Database version does not match the upgrade target'),
+            'The finalization error lost its exception message or exposed it in the HTTP response');
+    } finally {
+        $db->query('DROP TRIGGER wizard_change_final_version');
+        $store($readyToFinalize);
+    }
+    $send('upgrade_ajax.php', $finalizeRequest);
     if (PHP_OS_FAMILY !== 'Windows') {
         clearstatcache(true, $csrfConfig);
         wizardTest(str_contains((string) file_get_contents($csrfConfig), 'https://wizard.example.test/assets/lib/csrfp/csrfprotector.js'), 'The read-only CSRF configuration was not replaced');
