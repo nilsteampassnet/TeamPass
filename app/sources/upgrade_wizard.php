@@ -19,12 +19,28 @@ final class UpgradeWizardCheckpoint
     public const ROW = "type = 'upgrade' AND intitule = 'web_checkpoint'";
 
     private string $table;
-    private string $plan;
+    /** @var list<array{string, string}>|null */
+    private ?array $manifest = null;
+    private ?string $plan = null;
 
-    /** @param list<array{string, string}> $manifest Ordered migration steps. */
-    public function __construct(private mysqli $db, private array $manifest)
+    /** A lock or checkpoint read also works after the installer has been removed. */
+    public function __construct(private mysqli $db)
     {
         $this->table = '`' . str_replace('`', '``', prefixTable('misc')) . '`';
+    }
+
+    /** @return list<array{string, string}> Ordered web migration steps. */
+    private function manifest(): array
+    {
+        return $this->manifest ??= require TEAMPASS_ROOT . '/public/install/upgrade_manifest.php';
+    }
+
+    private function plan(): string
+    {
+        if ($this->plan !== null) {
+            return $this->plan;
+        }
+        $manifest = $this->manifest();
         $files = array_unique([...array_column($manifest, 0), 'upgrade_ajax.php', self::USERS_SCRIPT]);
         $hashes = [];
         foreach ($files as $file) {
@@ -34,7 +50,7 @@ final class UpgradeWizardCheckpoint
             }
             $hashes[$file] = $hash;
         }
-        $this->plan = hash('sha256', json_encode([TP_VERSION, TP_VERSION_MINOR, UPGRADE_MIN_DATE, $manifest, $hashes], JSON_THROW_ON_ERROR));
+        return $this->plan = hash('sha256', json_encode([TP_VERSION, TP_VERSION_MINOR, UPGRADE_MIN_DATE, $manifest, $hashes], JSON_THROW_ON_ERROR));
     }
 
     /** Read or claim the same per-installation lock used by the command-line upgrade. */
@@ -115,7 +131,7 @@ final class UpgradeWizardCheckpoint
             self::stop(409, 'The settings table must use InnoDB for a resumable upgrade.');
         }
         return [
-            'plan' => $this->plan,
+            'plan' => $this->plan(),
             'revision' => bin2hex(random_bytes(16)),
             'phase' => 'prepare',
             'index' => 0,
@@ -133,7 +149,7 @@ final class UpgradeWizardCheckpoint
     /** Check that both the deployed plan and any required legacy session still match. */
     public function compatible(array $state): bool
     {
-        return hash_equals($this->plan, $state['plan'])
+        return hash_equals($this->plan(), $state['plan'])
             && ($state['phase'] === 'complete' || $state['session'] === '' || hash_equals($state['session'], self::sessionMarker()));
     }
 
@@ -149,7 +165,7 @@ final class UpgradeWizardCheckpoint
         return match ($state['phase']) {
             'prepare' => ['upgrade_ajax.php', 'step2'],
             'conversion' => ['upgrade_ajax.php', 'step3'],
-            'manifest' => $this->manifest[$state['index']] ?? ['', 'unknown migration'],
+            'manifest' => $this->manifest()[$state['index']] ?? ['', 'unknown migration'],
             'categories' => ['upgrade_ajax.php', self::CATEGORY_OPERATION],
             'users', 'users_active' => [self::USERS_SCRIPT, 'user migration'],
             'finalize' => ['upgrade_ajax.php', 'step5'],
@@ -176,7 +192,7 @@ final class UpgradeWizardCheckpoint
             'index' => $state['index'],
             'start' => $state['start'],
             'batch' => $state['batch'],
-            'total' => count($this->manifest),
+            'total' => count($this->manifest()),
         ];
     }
 
@@ -188,7 +204,7 @@ final class UpgradeWizardCheckpoint
                 ++$state['index'];
                 $state['batch'] = 1;
                 $state['start'] = 0;
-                if ($state['index'] === count($this->manifest)) {
+                if ($state['index'] === count($this->manifest())) {
                     $phase = 'categories';
                 }
             } else {
@@ -276,7 +292,7 @@ final class UpgradeWizardCheckpoint
         $db->set_charset(DB_ENCODING);
         $db->autocommit(true);
 
-        return new self($db, require TEAMPASS_ROOT . '/public/install/upgrade_manifest.php');
+        return new self($db);
     }
 
     /** Stop the request with a generic diagnostic and no response body from the migration script. */

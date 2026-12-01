@@ -219,7 +219,7 @@ try {
 
     $initial = $send('upgrade_scripts_manager.php');
     $connection = new mysqli('127.0.0.1', 'root', $dbPassword, $database, $port);
-    $lock = new UpgradeWizardCheckpoint($connection, require $root . '/public/install/upgrade_manifest.php');
+    $lock = new UpgradeWizardCheckpoint($connection);
     wizardTest($lock->acquire(), 'Could not acquire the fixture advisory lock');
     $lock->requireLock();
     wizardTest($send('upgrade_scripts_manager.php')['state'] === 'busy', 'Status did not detect a running upgrade');
@@ -423,6 +423,19 @@ PHP);
     $resetCompleted = $send('upgrade_ajax.php', $preparation)['checkpoint'];
     wizardTest($resetCompleted['phase'] === 'manifest' && $resetCompleted['index'] === 0 && $saved()['maintenance'] === '1',
         'Restart after completion did not use the current maintenance setting');
+
+    $store($completed);
+    $installer = $root . '/public/install';
+    $removedInstaller = $root . '/public/install-wizard-fixture';
+    wizardTest(!file_exists($removedInstaller) && rename($installer, $removedInstaller), 'Could not stage installer removal in the fixture');
+    try {
+        $revert = new Process([PHP_BINARY, 'app/scripts/upgrade-cli.php', 'revert', '20000101T000000-00000000', '--yes'], $root);
+        wizardTest($revert->run() === 2 && str_contains($revert->getOutput() . $revert->getErrorOutput(), 'Unknown run 20000101T000000-00000000'),
+            'CLI revert could not reach its journal after the installer was removed');
+    } finally {
+        wizardTest(rename($removedInstaller, $installer), 'Could not restore the fixture installer directory');
+    }
+
     $passed = true;
     echo "Wizard status, concurrent sessions, restart, verified replay and finalization passed.\n";
 } finally {
