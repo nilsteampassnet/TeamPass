@@ -1029,21 +1029,21 @@ $(function(){
             $("#res_"+currentStep).html("").addClass("hidden");
         }
 
-        var upgradeRequest = {
+        const upgradeRequest = {
             url: "upgrade_ajax.php",
             type : "POST",
             dataType : "json",
             data : postData,
             success : function(response, status, jqXHR){
                 $('#but_launch').prop('disabled', false);
-                var data = upgradeParseAjaxResponse(response);
+                const data = upgradeParseAjaxResponse(response);
                 if (data === false || typeof data.error !== 'string') {
                     upgradeAjaxFailure(jqXHR, 'parsererror', '#res_' + currentStep, 'upgrade_ajax.php (' + currentStep + ')');
                     return;
                 }
                 // manage error
                 if (data.error !== "") {
-                    var errorText = $('<div>').text(data.error).html();
+                    const errorText = $('<div>').text(data.error).html();
                     $('#but_next').prop('disabled', true);
 
                     if (currentStep === 'step1' && data.checks) {
@@ -1106,12 +1106,12 @@ $(function(){
                     } else if (currentStep === 'step2') {
 
                         $('#res_step2').text(data.info).removeClass('hidden');
-                        var checkpoint = data.checkpoint;
+                        const checkpoint = data.checkpoint;
                         if (!checkpoint || checkpoint.state !== 'ready') {
                             showWizardBlocked(checkpoint, '#res_step2');
                             return;
                         }
-                        var nextStep = { conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase] || 4;
+                        const nextStep = { conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase] || 4;
                         $('#but_next').data('target', nextStep);
                         offerWizardRestart(checkpoint, '#res_step2');
                     } else if (currentStep === 'step3') {
@@ -1158,9 +1158,9 @@ $(function(){
 
         if (currentStep === 'step3' || currentStep === 'step5') {
             $('#but_launch').prop('disabled', true);
-            var readyPhase = currentStep === 'step3' ? 'conversion' : 'finalize';
-            var completedPhase = currentStep === 'step3' ? 'manifest' : 'complete';
-            var resultContainer = '#res_' + currentStep;
+            const readyPhase = currentStep === 'step3' ? 'conversion' : 'finalize';
+            const completedPhase = currentStep === 'step3' ? 'manifest' : 'complete';
+            const resultContainer = '#res_' + currentStep;
             return requestWizardCheckpoint(function(checkpoint) {
                 if (checkpoint.state === 'ready' && checkpoint.phase === completedPhase) {
                     $(resultContainer).text('The server confirmed that this step completed.').removeClass('hidden');
@@ -1204,7 +1204,7 @@ function requestWizardCheckpoint(onSuccess, onFailure, container = '#res_step5')
         timeout: 5000,
         data: { upgrade_csrf: $('#upgrade_csrf').val(), upgrade_status_proof: $('#upgrade_status_proof').val() },
     }).done(function(response, status, jqXHR) {
-        var checkpoint = upgradeParseAjaxResponse(response);
+        const checkpoint = upgradeParseAjaxResponse(response);
         if (checkpoint && ['ready', 'busy', 'idle', 'review'].includes(checkpoint.state)) {
             onSuccess(checkpoint);
         } else {
@@ -1224,11 +1224,11 @@ function showWizardBlocked(checkpoint, container) {
     if (container === '#step4_progress' || container === '#res_step3' || container === '#res_step5') {
         $('#but_launch').val('Check upgrade status');
     }
-    var message = 'The server could not confirm a safe next step. Check the upgrade and PHP logs before proceeding.';
+    let message = 'The server could not confirm a safe next step. Check the upgrade and PHP logs before proceeding.';
     if (checkpoint && checkpoint.state === 'busy') {
         message = 'An upgrade request is still running. Check the status again in a moment.';
     } else if (checkpoint && checkpoint.state === 'review') {
-        var context = checkpoint.file ? checkpoint.file + ' (' + checkpoint.operation + ', batch ' + checkpoint.batch + ')' : checkpoint.operation;
+        const context = checkpoint.file ? checkpoint.file + ' (' + checkpoint.operation + ', batch ' + checkpoint.batch + ')' : checkpoint.operation;
         message = 'Review required for ' + context + '. The step was not replayed.';
     } else if (checkpoint && checkpoint.state === 'idle') {
         message = 'No upgrade checkpoint was found. Complete the preparation step first.';
@@ -1239,14 +1239,14 @@ function showWizardBlocked(checkpoint, container) {
 }
 
 function offerWizardRestart(checkpoint, container) {
-    var action = checkpoint && /^[0-9a-f]{32}$/.test(checkpoint.restartRevision)
+    const action = checkpoint && /^[0-9a-f]{32}$/.test(checkpoint.restartRevision)
         ? { revision: checkpoint.restartRevision, container: container } : null;
     $('#wizard_restart').data('action', action).toggleClass('d-none', !action).prop('disabled', !action);
 }
 
 function restartWizardUpgrade() {
-    var button = $('#wizard_restart');
-    var action = button.data('action');
+    const button = $('#wizard_restart');
+    const action = button.data('action');
     if (!action) {
         return;
     }
@@ -1259,8 +1259,8 @@ function restartWizardUpgrade() {
         revision: action.revision,
         no_maintenance_mode: $('#no_maintenance_mode').prop('checked') === true ? 1 : 0,
     }, function(response, status, jqXHR) {
-        var result = upgradeParseAjaxResponse(response);
-        var next = result && result.checkpoint;
+        const result = upgradeParseAjaxResponse(response);
+        const next = result && result.checkpoint;
         if (result && result.error === '' && next && next.state === 'ready'
             && ['conversion', 'manifest'].includes(next.phase)) {
             $('#step').val(next.phase === 'conversion' ? 3 : 4);
@@ -1322,7 +1322,7 @@ function continueUpgrade(checkpoint) {
         updateProgressBar(checkpoint.total, checkpoint.total);
         migrateUsersToV3('step1', '', 'init', createRandomId(), 0, false, 0);
     } else if (['prepare', 'conversion', 'finalize', 'complete'].includes(checkpoint.phase)) {
-        var step = { prepare: 2, conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase];
+        const step = { prepare: 2, conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase];
         $('#but_next').data('target', step).prop('disabled', false);
         offerWizardRestart(checkpoint, '#step4_progress');
         alertify.success('The server confirmed the migration checkpoint.', 5).dismissOthers();
@@ -1342,8 +1342,8 @@ var usersList = [],
     */
 function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_finished, tp_user_done)
 {
-    var count_in_loop = <?php echo (int) NUMBER_ITEMS_IN_BATCH;?>,
-        userSteps = {};
+    const count_in_loop = <?php echo (int) NUMBER_ITEMS_IN_BATCH;?>;
+    let userSteps = {};
 
 
     // Decode data
@@ -1525,7 +1525,7 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
             tp_user_done : tp_user_done,
         },
         function(data, status, jqXHR) {
-            var result = upgradeParseAjaxResponse(data);
+            const result = upgradeParseAjaxResponse(data);
             if (result === false || result.error !== '' || !['0', '1'].includes(result.finish) || !acceptWizardUserCheckpoint(result)) {
                 $('#user_' + rand_number).text('User migration interrupted');
                 upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_run_3.0.0_users.php (' + step + ')', true);
@@ -1602,7 +1602,7 @@ function sendPwdToUsers(usersList, init, cpt, total)
             userInfo : window.btoa(JSON.stringify(userInfo))
         },
         function(data, status, jqXHR) {
-            var result = upgradeParseAjaxResponse(data);
+            const result = upgradeParseAjaxResponse(data);
             if (result === false || result.error !== '' || result.finish !== '1' || !acceptWizardUserCheckpoint(result)) {
                 upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_run_3.0.0_users.php (send_pwd_by_email)', true);
                 return;
@@ -1631,7 +1631,7 @@ function sendPwdToUsers(usersList, init, cpt, total)
 }
 
 function acceptWizardUserCheckpoint(result) {
-    var checkpoint = result.checkpoint;
+    const checkpoint = result.checkpoint;
     if (!checkpoint || checkpoint.phase !== 'users_active' || !/^[0-9a-f]{32}$/.test(checkpoint.revision)) {
         $('#but_launch').prop('disabled', false);
         return false;
@@ -1646,7 +1646,7 @@ function finishWizardUsers() {
         upgrade_csrf: $('#upgrade_csrf').val(),
         revision: $('#wizard_revision').val(),
     }, function(response, status, jqXHR) {
-        var result = upgradeParseAjaxResponse(response);
+        const result = upgradeParseAjaxResponse(response);
         if (result && result.error === '' && result.checkpoint && result.checkpoint.phase === 'finalize') {
             continueUpgrade(result.checkpoint);
         } else {
@@ -1660,8 +1660,8 @@ function finishWizardUsers() {
 }
 
 function runUpdate(checkpoint) {
-    var context = checkpoint.file + ' (' + checkpoint.operation + ', batch ' + checkpoint.batch + ')';
-    var progress = $('<span>').text('Running');
+    const context = checkpoint.file + ' (' + checkpoint.operation + ', batch ' + checkpoint.batch + ')';
+    const progress = $('<span>').text('Running');
     $('#step4_progress').prepend($('<div>').text(getTime() + ' - ' + context + ' ').append(progress));
 
     $.post(checkpoint.file, {
@@ -1674,7 +1674,7 @@ function runUpdate(checkpoint) {
         upgrade_csrf: $('#upgrade_csrf').val(),
         revision: checkpoint.revision,
     }, function(response, status, jqXHR) {
-        var result = upgradeParseAjaxResponse(response);
+        const result = upgradeParseAjaxResponse(response);
         if (!result || typeof result.error !== 'string' || (result.error === '' && !result.checkpoint)) {
             interrupted(jqXHR, 'parsererror');
         } else if (result.error !== '') {
@@ -1818,8 +1818,8 @@ function upgradeParseAjaxResponse(parsed)
  */
 function upgradeAjaxFailure(jqXHR, textStatus, containerSelector, context, prepend)
 {
-    var status = jqXHR ? jqXHR.status : 0;
-    var detail;
+    const status = jqXHR ? jqXHR.status : 0;
+    let detail;
     switch (textStatus) {
         case 'timeout': detail = 'The request timed out.'; break;
         case 'abort': detail = 'The request was cancelled.'; break;
@@ -1827,21 +1827,21 @@ function upgradeAjaxFailure(jqXHR, textStatus, containerSelector, context, prepe
         case 'applicationerror': detail = 'TeamPass reported an error.'; break;
         default: detail = status ? 'The request failed.' : 'No HTTP response was available.';
     }
-    var response = upgradeParseAjaxResponse(jqXHR && jqXHR.responseJSON);
+    const response = upgradeParseAjaxResponse(jqXHR && jqXHR.responseJSON);
     if (response && response.code === 'csrf_configuration') {
         detail = 'TeamPass could not refresh its CSRF configuration. Check that PHP can read the configuration and write to its directory.';
     }
-    var message = context + ' — ' + detail + (status ? ' HTTP ' + status + '.' : '')
+    const message = context + ' — ' + detail + (status ? ' HTTP ' + status + '.' : '')
         + ' The outcome may be unknown. Check the web server and PHP error logs.';
-    var escapedMessage = $('<div>').text(message).html();
-    var html = '<i class="fa-solid fa-exclamation-triangle mr-2"></i>' + escapedMessage;
+    const escapedMessage = $('<div>').text(message).html();
+    let html = '<i class="fa-solid fa-exclamation-triangle mr-2"></i>' + escapedMessage;
 
     alertify
         .error('<i class="fas fa-exclamation-triangle mr-2"></i>' + escapedMessage, 10)
         .dismissOthers();
 
     if (containerSelector && $(containerSelector).length > 0) {
-        var excerpt = '';
+        let excerpt = '';
         if (status && !context.includes('(step0)') && $('#upgrade_csrf').val() && (!response || response.code !== 'csrf_configuration')) {
             if (response) {
                 excerpt = typeof response.diagnostic === 'string' ? response.diagnostic : response.error;
