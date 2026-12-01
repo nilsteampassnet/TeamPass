@@ -597,7 +597,7 @@ final class UpgradeWizardCheckpoint
             } catch (Throwable $error) {
                 ob_clean();
                 http_response_code(500);
-                error_log('TeamPass upgrade checkpoint write failed: ' . get_class($error));
+                error_log('TeamPass upgrade checkpoint write failed: ' . get_class($error) . ': ' . $error->getMessage());
                 echo '[{"error":"Could not confirm the upgrade checkpoint."}]';
             }
         });

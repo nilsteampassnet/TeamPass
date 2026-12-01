@@ -45,6 +45,6 @@ try {
     $state = $wizard->read();
     echo json_encode([$state === null ? ['state' => 'idle'] : $wizard->status($state)], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    error_log('TeamPass upgrade checkpoint read failed: ' . get_class($error));
+    error_log('TeamPass upgrade checkpoint read failed: ' . get_class($error) . ': ' . $error->getMessage());
     UpgradeWizardCheckpoint::stop(500, 'Could not read the upgrade checkpoint.');
 }

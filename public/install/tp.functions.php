@@ -47,7 +47,7 @@ if (PHP_SAPI !== 'cli' && (str_starts_with($wizardScript, 'upgrade_run_') || $wi
             $wizard->track($wizard->claim($wizardScript, is_string($wizardType) ? $wizardType : ''), 'manifest', true);
         }
     } catch (Throwable $error) {
-        error_log('TeamPass could not claim the upgrade checkpoint: ' . get_class($error));
+        error_log('TeamPass could not claim the upgrade checkpoint: ' . get_class($error) . ': ' . $error->getMessage());
         UpgradeWizardCheckpoint::stop(500, 'Could not claim the upgrade checkpoint.');
     }
 }
