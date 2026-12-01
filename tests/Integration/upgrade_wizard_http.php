@@ -451,6 +451,17 @@ PHP);
 
         return $value === null ? null : (int) $value;
     };
+    $killOwner = static function () use ($db, $owner): void {
+        $id = $owner();
+        wizardTest($id !== null, 'The fixture has no lock owner to disconnect');
+        $db->query('KILL CONNECTION ' . $id);
+        // MariaDB may acknowledge KILL before the other connection releases its locks.
+        $deadline = microtime(true) + 5;
+        while ($owner() !== null && microtime(true) < $deadline) {
+            usleep(20000);
+        }
+        wizardTest($owner() === null, 'The disconnected fixture session kept its database lock');
+    };
     $cliConnection = new mysqli(DB_HOST, DB_USER, $dbPassword, DB_NAME, DB_PORT);
     $cliConnection->query('SET SESSION wait_timeout = 2');
     $cliConnectionId = $cliConnection->thread_id;
@@ -477,7 +488,7 @@ PHP);
     ] as $case) {
         $cliLock = UpgradeWizardCheckpoint::connect();
         wizardTest($cliLock->acquireForCli(), 'Could not acquire the CLI lock for the checkpoint replay test');
-        $db->query('KILL CONNECTION ' . (int) $owner());
+        $killOwner();
         $store($case['state']);
         $failure = '';
         try {
@@ -491,7 +502,7 @@ PHP);
 
     $cliLock = UpgradeWizardCheckpoint::connect();
     wizardTest($cliLock->acquireForCli(), 'Could not acquire the CLI lock before the competing request test');
-    $db->query('KILL CONNECTION ' . (int) $owner());
+    $killOwner();
     wizardTest((int) $db->execute_query('SELECT GET_LOCK(?, 5)', [$lockName])->fetch_row()[0] === 1,
         'The competing request could not claim the lock');
     try {
@@ -525,8 +536,11 @@ PHP);
         wizardTest(rename($removedInstaller, $installer), 'Could not restore the fixture installer directory');
     }
 
+    require __DIR__ . '/../Fixtures/upgrade_cli_rollback_database.php';
+    wizardTestCliRollback($root, $keyPath, $db);
+
     $passed = true;
-    echo "Wizard status, concurrent sessions, restart, verified replay, finalization and CLI lock recovery passed.\n";
+    echo "Wizard recovery, shared locks and manual and automatic CLI rollback passed.\n";
 } finally {
     if (is_file($signal)) {
         unlink($signal);

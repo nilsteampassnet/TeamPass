@@ -153,7 +153,87 @@ function tpBackupRestoreSqlMode(string $mode): string
     return implode(',', array_unique(array_merge($flags, ['NO_AUTO_VALUE_ON_ZERO', 'STRICT_ALL_TABLES'])));
 }
 
-/** Validate the entire dump, its embedded release/schema and its original master-key proof. */
+/**
+ * Import an already validated dump while the caller owns the database and background-task locks.
+ *
+ * @param array{tables: list<string>, rows: array<string, int>} $inventory
+ * @param bool $importStarted Set immediately before the first statement can modify the database.
+ * @param callable(int, int): void|null $progress Receives statements executed and expected.
+ */
+function tpBackupImportRestoreSql(string $path, array $inventory, bool &$importStarted, ?callable $progress = null): int
+{
+    DB::query('SET SESSION sql_mode=%s', tpBackupRestoreSqlMode((string) DB::queryFirstField('SELECT @@SESSION.sql_mode')));
+    DB::query('SET SESSION FOREIGN_KEY_CHECKS=0');
+    $pendingInserts = 0;
+    $executed = 0;
+    try {
+        $total = array_sum($inventory['rows']) + 2 * count($inventory['tables']);
+        foreach (tpRecoverySqlStatements($path) as $statement) {
+            $info = tpRecoverySqlStatementInfo($statement, prefixTable(''));
+            if ($info['type'] !== 'insert' && $pendingInserts > 0) {
+                DB::commit();
+                $pendingInserts = 0;
+            }
+            if ($info['type'] === 'insert') {
+                if ($pendingInserts === 0) {
+                    DB::startTransaction();
+                }
+                $pendingInserts++;
+            }
+            try {
+                $importStarted = true;
+                DB::query($statement);
+            } catch (Throwable $exception) {
+                // Driver errors can quote archived SQL values.
+                throw new TeamPassRecoveryException('SQL_IMPORT_FAILED');
+            }
+            if ($pendingInserts >= 500) {
+                DB::commit();
+                $pendingInserts = 0;
+            }
+            $executed++;
+            if ($progress !== null) {
+                $progress($executed, $total);
+            }
+        }
+        if ($pendingInserts > 0) {
+            DB::commit();
+            $pendingInserts = 0;
+        }
+    } finally {
+        if ($pendingInserts > 0) {
+            DB::rollback();
+        }
+        DB::query('SET SESSION FOREIGN_KEY_CHECKS=1');
+    }
+    foreach ($inventory['rows'] as $table => $expected) {
+        if ((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', $table) !== $expected) {
+            throw new TeamPassRecoveryException('DATABASE_ROW_COUNT_MISMATCH');
+        }
+    }
+
+    return $executed;
+}
+
+/** Verify that the archived system-user key belongs to this installation. */
+function tpBackupRestoreMasterValidator(): Closure
+{
+    $key = \Defuse\Crypto\Key::loadFromAsciiSafeString((string) file_get_contents(TEAMPASS_SECRETS . '/' . SECUREFILE));
+
+    return static function (string $ciphertext) use ($key): bool {
+        try {
+            return \Defuse\Crypto\Crypto::decrypt($ciphertext, $key) !== '';
+        } catch (Throwable $exception) {
+            return false;
+        }
+    };
+}
+
+/**
+ * Validate the entire dump, its embedded release/schema and its original master-key proof.
+ *
+ * @return array{tables: list<string>, rows: array<string, int>, settings: array<string, string>}
+ */
 function tpBackupInspectRestoreSql(
     string $path,
     string $prefix,
@@ -188,7 +268,7 @@ function tpBackupInspectRestoreSql(
             $row = array_combine($names, $values);
             if ($info['table'] === $prefix . 'misc' && ($row['type'] ?? '') === 'admin') {
                 $name = (string) ($row['intitule'] ?? '');
-                if (in_array($name, ['teampass_version', 'teampass_version_full', 'teampass_schema_level'], true)) {
+                if (in_array($name, ['teampass_version', 'teampass_version_full', 'teampass_schema_level', 'upgrade_timestamp'], true)) {
                     $settings[$name] = (string) ($row['valeur'] ?? '');
                 }
             } elseif ($info['table'] === $prefix . 'users' && (int) ($row['id'] ?? 0) === $systemUserId && $masterValidator !== null) {
@@ -196,7 +276,7 @@ function tpBackupInspectRestoreSql(
             }
         }
     });
-    $sourceVersion = $settings['teampass_version_full'] ?? $settings['teampass_version'] ?? '';
+    $sourceVersion = ($settings['teampass_version_full'] ?? '') ?: ($settings['teampass_version'] ?? '');
     $releaseLine = static fn (string $version): string => implode('.', array_slice(explode('.', $version), 0, 3));
     $embeddedSchema = $settings['teampass_schema_level'] ?? ($manifest['teampass']['schema_level'] ?? '');
     // Database release markers record the last migration, not necessarily the files
@@ -211,21 +291,14 @@ function tpBackupInspectRestoreSql(
     if ($masterValidator !== null && !$masterVerified) {
         throw new TeamPassRecoveryException('MASTER_KEY_DATABASE_MISMATCH');
     }
-    return $inventory;
+    return ['tables' => $inventory['tables'], 'rows' => $inventory['rows'], 'settings' => $settings];
 }
 
 /** Validate a restore against the running instance without changing application data. */
 function tpBackupPreflightRestoreSql(string $path, array $manifest = []): array
 {
-    $key = \Defuse\Crypto\Key::loadFromAsciiSafeString((string) file_get_contents(TEAMPASS_SECRETS . '/' . SECUREFILE));
     $inventory = tpBackupInspectRestoreSql($path, prefixTable(''), tpGetSchemaLevel(), tpGetTpFilesVersion(), $manifest,
-        static function (string $ciphertext) use ($key): bool {
-            try {
-                return \Defuse\Crypto\Crypto::decrypt($ciphertext, $key) !== '';
-            } catch (Throwable $exception) {
-                return false;
-            }
-        }, (int) TP_USER_ID);
+        tpBackupRestoreMasterValidator(), (int) TP_USER_ID);
     foreach (DB::query('SHOW TABLES') as $row) {
         $table = (string) reset($row);
         if (str_starts_with($table, prefixTable('')) && !in_array($table, $inventory['tables'], true)) {

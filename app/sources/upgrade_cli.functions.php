@@ -749,78 +749,145 @@ function tpUpgradeCliVerifyBackup(string $file, array $inventory, array &$SETTIN
  * @param array<string, mixed> $journal  Journal of the run
  * @param array                $SETTINGS Settings, reloaded from the restored database
  * @param TpUpgradeCliLogger   $logger   Logger
+ * @param UpgradeWizardCheckpoint $upgradeLock Shared upgrade lock
  *
  * restore_started is false when the revert gave up before restore.php ran: the database was not
  * touched and is still as the upgrade left it.
  *
  * @return array{success: bool, restore_started: bool, warnings: list<string>, dropped: list<string>, restore_exit_code: int, message: string}
  */
-function tpUpgradeCliRevert(array $journal, array &$SETTINGS, TpUpgradeCliLogger $logger): array
+function tpUpgradeCliRevert(array $journal, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock): array
 {
     $result = ['success' => false, 'restore_started' => false, 'warnings' => [], 'dropped' => [], 'restore_exit_code' => 0, 'message' => ''];
     $file = (string) $journal['backup']['file'];
-
-    $authorization = tpRestoreAuthorizationCreate(
-        0,
-        'upgrade-cli',
-        $file,
-        '',
-        basename($file),
-        0,
-        '',
-        '',
-        ['source' => 'upgrade_cli', 'run_id' => $journal['run_id']],
-        3600,
-        $SETTINGS
-    );
-    if (empty($authorization['success'])) {
-        $result['message'] = 'Cannot authorize the restore: ' . (string) ($authorization['message'] ?? 'unknown error');
+    $temporary = tpBackupRestoreTempPath('sql');
+    if ($temporary === '') {
+        $result['message'] = 'No temporary file available to restore the backup.';
         return $result;
     }
 
-    $logger->info('revert', 'Restoring ' . basename($file) . ' (restore log under ' . rtrim((string) ($SETTINGS['path_to_files_folder'] ?? ''), '/') . '/restore_cli_logs)...');
-    $scriptsDir = dirname(__DIR__) . '/scripts';
-    $result['restore_started'] = true;
-    $process = tpUpgradeCliRunPhp(
-        [$scriptsDir . '/restore.php', '--file=' . $file, '--auth-token=' . (string) $authorization['token'], '--force-disconnect'],
-        $scriptsDir,
-        static function (string $stream, string $line) use ($logger): void {
-            // Progress only: restore.php writes its own detailed log.
-            if (str_starts_with($line, 'Progress:') === true) {
-                $logger->info('revert', $line);
-            } else {
-                $logger->debug('revert', 'restore.php ' . $stream . ': ' . $line);
+    // The operator's process already owns the background-task lock. Keep it through import
+    // and cleanup, and take the same database lock as classic restore and backup capture.
+    $databaseLock = tpBackupDatabaseLockName();
+    $reconnectAfter = DB::$reconnect_after;
+    DB::$reconnect_after = 0;
+    $ownsLock = false;
+    $holdCreated = false;
+    try {
+        $resume = tpUpgradeCliReadRollbackHold($journal);
+        $result['restore_started'] = $resume !== null;
+        if ((string) DB::queryFirstField('SELECT GET_LOCK(%s, 0)', $databaseLock) !== '1') {
+            $result['message'] = 'Another backup or database restore is running.';
+            return $result;
+        }
+        $ownsLock = true;
+        DB::query('SET SESSION wait_timeout = GREATEST(@@SESSION.wait_timeout, 86400)');
+        $expectedHash = (string) $journal['backup']['sha256'];
+        tpBackupAssertRestoreFileUnchanged($file, $expectedHash);
+        $master = \Defuse\Crypto\Key::loadFromAsciiSafeString((string) file_get_contents(TEAMPASS_SECRETS . '/' . SECUREFILE));
+        $candidates = $resume === null
+            ? tpGetBackupScriptPasskeyCandidates($SETTINGS, false)
+            : array_map(static fn (string $candidate): string => \Defuse\Crypto\Crypto::decrypt($candidate, $master), $resume['key_candidates']);
+        $decrypted = tpDefuseDecryptWithCandidates($file, $temporary, $candidates);
+        if (!$decrypted['success']) {
+            throw new TeamPassRecoveryException('DECRYPT_FAILED');
+        }
+        $from = $journal['from'];
+        $release = (string) ($from['version_full'] ?: $from['version']);
+        $inventory = tpBackupInspectRestoreSql($temporary, prefixTable(''), (string) $from['schema_level'], $release,
+            [], tpBackupRestoreMasterValidator(), (int) TP_USER_ID);
+        $settings = $inventory['settings'];
+        if (($settings['teampass_version'] ?? '') !== $from['version']
+            || ($settings['teampass_version_full'] ?? '') !== $from['version_full']
+            || (int) ($settings['upgrade_timestamp'] ?? 0) !== $from['upgrade_timestamp']) {
+            throw new TeamPassRecoveryException('DATABASE_VERSION_METADATA_MISMATCH');
+        }
+        if (array_diff($inventory['tables'], array_keys($journal['inventory'])) !== []
+            || array_diff(array_keys($journal['inventory']), $inventory['tables']) !== []) {
+            throw new TeamPassRecoveryException('SQL_REQUIRED_TABLE_MISSING');
+        }
+        foreach (tpUpgradeCliInventoryDiff($journal['inventory'], $inventory['rows']) as $table => $counts) {
+            $result['warnings'][] = $table . ': ' . $counts[0] . ' rows recorded before backup, ' . $counts[1] . ' in the archive';
+        }
+
+        tpBackupAssertRestoreFileUnchanged($file, $expectedHash);
+        $upgradeLock->requireLock();
+        if ($resume === null) {
+            tpBackupWriteRestoreJournal([
+                'version' => 1,
+                'token_hash' => tpUpgradeCliRollbackBinding($journal),
+                'payload' => ['upgrade_run' => $journal['run_id']],
+                'settings' => [],
+                'key_candidates' => [\Defuse\Crypto\Crypto::encrypt($decrypted['key_used'], $master)],
+            ]);
+            $holdCreated = true;
+            tpUpgradeCliSetMaintenance('1');
+            tpUpgradeCliDisconnectAll();
+        }
+        $logger->info('revert', 'Importing the verified pre-upgrade backup ' . basename($file));
+        $executed = tpBackupImportRestoreSql($temporary, $inventory, $result['restore_started']);
+        $logger->info('revert', 'SQL import completed (' . $executed . ' statements).');
+
+        foreach (tpUpgradeCliTablesToDrop(tpUpgradeCliListTables((string) DB_PREFIX), $journal['inventory'], (string) DB_PREFIX) as $table) {
+            DB::query('DROP TABLE IF EXISTS %b', $table);
+            $result['dropped'][] = $table;
+        }
+        tpBackupInvalidateRestoredState();
+        $SETTINGS = (new ConfigManager())->getAllSettings();
+        logEvents($SETTINGS, 'admin_action', 'dataBase restore', '0', 'upgrade-cli', basename($file));
+        $result['success'] = true;
+    } catch (Throwable $exception) {
+        // Keep driver messages and archived values out of the upgrade log.
+        $result['message'] = $exception instanceof TeamPassRecoveryException ? $exception->reason : 'The rollback could not finish.';
+        if ($result['restore_started']) {
+            $result['restore_exit_code'] = 50;
+        }
+    } finally {
+        if ($result['success'] || ($holdCreated && !$result['restore_started'])) {
+            if (!@unlink(tpBackupRestoreGuardPath())) {
+                $result['success'] = false;
+                $result['restore_started'] = true;
+                $result['restore_exit_code'] = 50;
+                $result['message'] = 'Could not release the persistent restore hold.';
             }
         }
-    );
-    $result['restore_exit_code'] = $process['exit_code'];
-    if ($process['exit_code'] !== 0) {
-        $result['message'] = 'restore.php failed with exit code ' . $process['exit_code'];
-        return $result;
+        tpBackupCleanupRestoreFile($temporary);
+        if ($ownsLock) {
+            try {
+                DB::queryFirstField('SELECT RELEASE_LOCK(%s)', $databaseLock);
+            } catch (Throwable $exception) {
+                $logger->warn('revert', 'Could not release the database backup lock.');
+            }
+        }
+        DB::$reconnect_after = $reconnectAfter;
     }
-
-    ConfigManager::invalidateCache();
-    $SETTINGS = (new ConfigManager())->getAllSettings();
-
-    foreach (tpUpgradeCliTablesToDrop(tpUpgradeCliListTables((string) DB_PREFIX), $journal['inventory'], (string) DB_PREFIX) as $table) {
-        DB::query('DROP TABLE IF EXISTS %b', $table);
-        $result['dropped'][] = $table;
-    }
-
-    $state = tpUpgradeCliReadDbState();
-    if ($state['db_version'] !== (string) $journal['from']['version']
-        || $state['upgrade_timestamp'] !== (int) $journal['from']['upgrade_timestamp']
-    ) {
-        $result['message'] = 'The restored database does not hold the pre-upgrade version';
-        return $result;
-    }
-
-    foreach (tpUpgradeCliInventoryDiff($journal['inventory'], tpUpgradeCliTableInventory((string) DB_PREFIX)) as $table => $counts) {
-        $result['warnings'][] = $table . ': ' . $counts[0] . ' rows expected, ' . ($counts[1] === null ? 'table missing' : $counts[1] . ' found');
-    }
-    $result['success'] = true;
 
     return $result;
+}
+
+/** Bind the restore hold to this instance, this upgrade run and this exact archive. */
+function tpUpgradeCliRollbackBinding(array $journal): string
+{
+    $key = file_get_contents(TEAMPASS_SECRETS . '/' . SECUREFILE);
+    if ($key === false || $key === '') {
+        throw new TeamPassRecoveryException('RESTORE_RESUME_UNAVAILABLE');
+    }
+
+    return hash_hmac('sha256', "upgrade-cli-revert\0" . $journal['run_id'] . "\0" . $journal['backup']['sha256'], $key);
+}
+
+/** Load the matching private hold before reading the potentially partial database. */
+function tpUpgradeCliReadRollbackHold(array $journal): ?array
+{
+    if (!tpBackupRestoreIsInProgress()) {
+        return null;
+    }
+    $hold = tpBackupReadRestoreJournal(tpUpgradeCliRollbackBinding($journal));
+    if (($hold['payload']['upgrade_run'] ?? null) !== $journal['run_id']) {
+        throw new TeamPassRecoveryException('RESTORE_RESUME_UNAVAILABLE');
+    }
+
+    return $hold;
 }
 
 /**

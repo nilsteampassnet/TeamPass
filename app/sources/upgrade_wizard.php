@@ -11,6 +11,8 @@ declare(strict_types=1);
 use TeampassClasses\SessionManager\SessionManager;
 use TeampassClasses\ConfigManager\ConfigManager;
 
+require_once __DIR__ . '/restore_guard.php';
+
 /** A database-backed checkpoint for the browser upgrade, tied to the plan that created it. */
 final class UpgradeWizardCheckpoint
 {
@@ -63,7 +65,7 @@ final class UpgradeWizardCheckpoint
     }
 
     /** Hold the lock until the checkpoint and the operation's final result have been recorded. */
-    public function acquire(): bool
+    public function acquire(bool $resumeRestore = false): bool
     {
         $result = $this->query('SELECT GET_LOCK(?, 0)', [self::lockName()]);
         $value = $result instanceof mysqli_result ? $result->fetch_row()[0] ?? null : null;
@@ -71,15 +73,27 @@ final class UpgradeWizardCheckpoint
             throw new RuntimeException('Cannot acquire the upgrade lock');
         }
 
-        return (int) $value === 1;
+        if ((int) $value !== 1) {
+            return false;
+        }
+        if (!$resumeRestore && tpBackupRestoreIsInProgress()) {
+            $this->query('SELECT RELEASE_LOCK(?)', [self::lockName()]);
+            return false;
+        }
+
+        return true;
     }
 
     /** Protect long CLI operations and remember the web checkpoint before running them. */
-    public function acquireForCli(): bool
+    public function acquireForCli(bool $resumeRestore = false): bool
     {
         $this->extendIdleTimeout();
-        if (!$this->acquire()) {
+        if (!$this->acquire($resumeRestore)) {
             return false;
+        }
+        if ($resumeRestore && tpBackupRestoreIsInProgress()) {
+            // The import may have replaced misc. The caller has validated the local restore hold.
+            return true;
         }
         try {
             $this->cliCheckpointRevision = $this->completedCheckpointRevision();
@@ -412,7 +426,7 @@ final class UpgradeWizardCheckpoint
     public function claim(string $file, string $operation, bool $confirmUsers = false): array
     {
         if (!$this->acquire()) {
-            self::stop(409, 'An upgrade request is still running.');
+            self::stop(409, 'An upgrade or database restore is in progress.');
         }
         $state = $this->read();
         $revision = $_POST['revision'] ?? '';
