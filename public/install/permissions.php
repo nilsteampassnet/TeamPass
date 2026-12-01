@@ -47,6 +47,18 @@ try {
         http_response_code(403);
         throw new RuntimeException('SETUP_SESSION_REQUIRED');
     }
+    if ($flow === 'upgrade') {
+        require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+        $wizard = UpgradeWizardCheckpoint::connect();
+        if (!$wizard->acquire()) {
+            throw new RuntimeException('SETUP_OPERATION_BUSY');
+        }
+        $checkpoint = $wizard->read();
+        if (($checkpoint['phase'] ?? null) !== 'complete' || !$wizard->compatible($checkpoint)) {
+            http_response_code(403);
+            throw new RuntimeException('SETUP_SESSION_REQUIRED');
+        }
+    }
     $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
     if (!in_array($action, ['audit', 'finalize'], true)) {
         http_response_code(400);
@@ -72,7 +84,8 @@ try {
             DB::delete(prefixTable('misc'), 'type=%s AND intitule=%s', 'install', 'clear_install_folder');
         }
         unset($_SESSION['setup_permissions_ready'], $_SESSION['setup_permissions_csrf'],
-            $_SESSION['upgrade_previous_maintenance'], $_SESSION['user_granted'], $_SESSION['install_settings_sha256']);
+            $_SESSION['upgrade_csrf'], $_SESSION['upgrade_needs_conversion'], $_SESSION['user_granted'],
+            $_SESSION['install_settings_sha256']);
     }
     echo json_encode(['success' => true, 'review' => $review, 'finalized' => $action === 'finalize',
         'cleanup' => tpSetupPermissionsCleanupCommand(TEAMPASS_ROOT, PHP_OS_FAMILY, $review['manual_reason'])], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);

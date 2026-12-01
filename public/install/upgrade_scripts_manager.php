@@ -26,38 +26,25 @@
  * @see       https://www.teampass.net
  */
 
-use TeampassClasses\SessionManager\SessionManager;
-set_time_limit(600);
+// This endpoint opens the session only once it knows a migration is not holding it.
+define('TEAMPASS_UPGRADE_STATUS', true);
+require_once __DIR__ . '/../sources/main.functions.php';
+require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
 
-require_once './libs/SecureHandler.php';
-require_once '../sources/main.functions.php';
-
-// init
-loadClasses();
-$session = SessionManager::getSession();
-
-error_reporting(E_ERROR | E_PARSE);
-$_SESSION['db_encoding'] = 'utf8';
-$_SESSION['CPM'] = 1;
-require_once TEAMPASS_ROOT . '/app/config/include.php';
-
-// Prepare POST variables
-$post_file_number = filter_input(INPUT_POST, 'file_number', FILTER_SANITIZE_NUMBER_INT);
-
-// The manifest is shared with the command-line upgrade (app/scripts/upgrade-cli.php).
-$scripts_list = require __DIR__ . '/upgrade_manifest.php';
-$param = '';
-
-$total_scripts = count($scripts_list);
-
-// test if finished
-if (intval($post_file_number) >= $total_scripts) {
-    $finished = 1;
-    $scriptname = '';
-    $parameter = '';
-} else {
-    $finished = 0;
-    $scriptname = $scripts_list[$post_file_number][0];
-    $parameter = $scripts_list[$post_file_number][1];
+try {
+    UpgradeWizardCheckpoint::authorizeStatusProbe();
+    $wizard = UpgradeWizardCheckpoint::connect();
+    // A write acquires the session before the upgrade lock. Check the database first
+    // so a long-running writer can be reported without opening its PHP session.
+    if (!$wizard->acquire()) {
+        echo '[{"state":"busy"}]';
+        return;
+    }
+    UpgradeWizardCheckpoint::authorize();
+    session_write_close();
+    $state = $wizard->read();
+    echo json_encode([$state === null ? ['state' => 'idle'] : $wizard->status($state)], JSON_THROW_ON_ERROR);
+} catch (Throwable $error) {
+    error_log('TeamPass upgrade checkpoint read failed: ' . get_class($error) . ': ' . $error->getMessage());
+    UpgradeWizardCheckpoint::stop(500, 'Could not read the upgrade checkpoint.');
 }
-echo '[{"finish":"'.$finished.'", "scriptname":"'.$scriptname.'", "parameter":"'.$parameter.'", "total":'.$total_scripts.'}]';

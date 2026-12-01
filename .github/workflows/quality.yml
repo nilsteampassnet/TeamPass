@@ -214,6 +214,18 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/device_pairing_database.php
 
+      - name: Exercise web upgrade checkpoints and recovery over HTTP
+        env:
+          TEAMPASS_WIZARD_TEST_PORT: '3306'
+          TEAMPASS_WIZARD_TEST_PASSWORD: test-only-password
+        run: |
+          set -euo pipefail
+          wizard_checkout=$(mktemp -d)
+          trap 'rm -rf -- "$wizard_checkout"' EXIT
+          git archive HEAD | tar -x -C "$wizard_checkout"
+          cd "$wizard_checkout"
+          php tests/Integration/upgrade_wizard_http.php
+
       - name: Restore, upgrade and activate encrypted disaster recovery packages
         env:
           TEAMPASS_RECOVERY_TEST_PORT: '3306'
