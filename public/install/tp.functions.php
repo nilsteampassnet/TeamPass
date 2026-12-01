@@ -32,6 +32,49 @@ use Defuse\Crypto\Exception as CryptoException;
 use Elegant\Sanitizer\Sanitizer;
 use voku\helper\AntiXSS;
 
+// The legacy migration files are also CLI entry points. HTTP calls must claim the current
+// wizard checkpoint before any of those scripts can write to the database.
+$wizardScript = basename((string) ($_SERVER['SCRIPT_FILENAME'] ?? ''));
+if (PHP_SAPI !== 'cli' && (str_starts_with($wizardScript, 'upgrade_run_') || $wizardScript === 'upgrade_operations.php')) {
+    require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+    UpgradeWizardCheckpoint::authorize();
+    try {
+        $wizard = UpgradeWizardCheckpoint::connect();
+        if ($wizardScript === UpgradeWizardCheckpoint::USERS_SCRIPT && isset($_POST['step'])) {
+            $wizard->track($wizard->claim($wizardScript, 'user migration'), 'users_active');
+        } else {
+            $wizardType = filter_input(INPUT_POST, 'type', FILTER_UNSAFE_RAW);
+            $wizard->track($wizard->claim($wizardScript, is_string($wizardType) ? $wizardType : ''), 'manifest', true);
+        }
+    } catch (Throwable $error) {
+        error_log('TeamPass could not claim the upgrade checkpoint: ' . get_class($error) . ': ' . $error->getMessage());
+        UpgradeWizardCheckpoint::stop(500, 'Could not claim the upgrade checkpoint.');
+    }
+}
+
+/** Write a private CSRF configuration and publish it atomically within its directory. */
+function writeUpgradeCsrfConfiguration(string $path, string $contents): bool
+{
+    $directory = realpath(dirname($path));
+    if ($directory === false || is_link($path)) {
+        return false;
+    }
+    $temporary = @tempnam($directory, '.upgrade-csrf-');
+    if ($temporary === false) {
+        return false;
+    }
+    try {
+        return dirname($temporary) === $directory
+            && @chmod($temporary, 0600)
+            && @file_put_contents($temporary, $contents) === strlen($contents)
+            && @rename($temporary, $path);
+    } finally {
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
 // new SECUREFILE - 3.0.0.23
 function handleSecurefileConstant(): ?array
 {

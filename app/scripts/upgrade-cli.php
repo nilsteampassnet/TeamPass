@@ -43,8 +43,10 @@ if (PHP_SAPI !== 'cli') {
     exit(2);
 }
 
+define('TEAMPASS_FUNCTIONS_ONLY', true);
 require_once __DIR__ . '/../config/include.php';
 require_once __DIR__ . '/../sources/upgrade_cli.functions.php';
+require_once __DIR__ . '/../sources/upgrade_wizard.php';
 
 set_time_limit(0);
 
@@ -404,7 +406,7 @@ function upgradeCliCheck(array $options, array $SETTINGS): int
  *
  * @return int Exit code
  */
-function upgradeCliRun(array $options, array &$SETTINGS): int
+function upgradeCliRun(array $options, array &$SETTINGS, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $paths = tpUpgradeCliPaths();
     $runLock = upgradeCliLockRuns($paths);
@@ -427,6 +429,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         return TP_UPGRADE_CLI_EXIT_OK;
     }
     if ($report['status'] === 'release_record_stale') {
+        $upgradeLock->requireLock();
         if (tpUpgradeCliRecordVersion((string) TP_VERSION) === false) {
             $logger->error('record', 'The release could not be recorded');
             return TP_UPGRADE_CLI_EXIT_BLOCKED;
@@ -446,6 +449,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
     if (upgradeCliConfirm($options, $logger, 'Users will be disconnected and TeamPass placed in maintenance. Continue?') === false) {
         return TP_UPGRADE_CLI_EXIT_USAGE;
     }
+    $upgradeLock->requireLock();
 
     $journal = [
         'run_id' => $runId,
@@ -474,6 +478,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
     try {
         // Quiesce: no background task, maintenance visible to the web server, nobody connected.
         $tasksLock = tpUpgradeCliAcquireTasksLock((int) ($options['wait-tasks'] ?? 600), $logger);
+        $upgradeLock->requireLock();
         if ($tasksLock === null) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'quiesce', 'The background tasks handler is still running', TP_UPGRADE_CLI_EXIT_BLOCKED);
         }
@@ -483,6 +488,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
             $logger->info('quiesce', 'Maintenance mode on; waiting 60 s for the web server to see it...');
             for ($second = 0; $second < 60; $second++) {
                 if (tpUpgradeCliStopRequested() === true) {
+                    $upgradeLock->requireLock();
                     return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'quiesce', 'Interrupted by the operator', TP_UPGRADE_CLI_EXIT_USAGE);
                 }
                 sleep(1);
@@ -490,6 +496,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         } else {
             $logger->info('quiesce', 'Maintenance mode already on');
         }
+        $upgradeLock->requireLock();
         $disconnected = tpUpgradeCliDisconnectAll();
         $logger->info('quiesce', 'Disconnected ' . $disconnected['web'] . ' web user(s) and ' . $disconnected['api'] . ' API client(s)');
 
@@ -499,6 +506,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         tpUpgradeCliJournalSave($journal);
         $logger->info('backup', 'Backing up ' . count($journal['inventory']) . ' tables...');
         $backup = tpUpgradeCliCreateBackup($SETTINGS, $journal);
+        $upgradeLock->requireLock();
         if ($backup['success'] === false) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'backup', 'Backup failed: ' . $backup['message'], TP_UPGRADE_CLI_EXIT_BACKUP_FAILED);
         }
@@ -507,6 +515,7 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         $logger->info('backup', 'Backup created: ' . $backup['file'] . ' (' . tpUpgradeCliFormatBytes($backup['size_bytes']) . ')');
 
         $verification = tpUpgradeCliVerifyBackup($backup['file'], $journal['inventory'], $SETTINGS);
+        $upgradeLock->requireLock();
         if ($verification['success'] === false) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'backup', 'Backup verification failed: ' . $verification['message'], TP_UPGRADE_CLI_EXIT_BACKUP_FAILED);
         }
@@ -519,10 +528,11 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
         }
     } catch (Throwable $exception) {
         // Nothing in the schema changed yet: give the instance back as it was.
+        $upgradeLock->requireLock();
         return upgradeCliAbort($journal, $SETTINGS, $logger, $options, (string) $journal['phase'], 'Unexpected error: ' . $exception->getMessage(), TP_UPGRADE_CLI_EXIT_BACKUP_FAILED);
     }
 
-    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger);
+    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger, $upgradeLock);
     $tasksLock->release();
     $runLock->release();
 
@@ -539,15 +549,17 @@ function upgradeCliRun(array $options, array &$SETTINGS): int
  *
  * @return int Exit code
  */
-function upgradeCliMigrateSafely(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger): int
+function upgradeCliMigrateSafely(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock): int
 {
     try {
-        return upgradeCliMigrate($journal, $options, $SETTINGS, $logger);
+        return upgradeCliMigrate($journal, $options, $SETTINGS, $logger, $upgradeLock);
     } catch (Throwable $exception) {
+        // Losing the lock also prevents an automatic restore. The journal stays resumable.
+        $upgradeLock->requireLock();
         // Every step is done once the verification starts: an error of the check itself must not
         // revert a complete upgrade. "resume" skips the done steps and only verifies again.
         $resumable = (string) $journal['phase'] === 'verify';
-        return upgradeCliFail($journal, $options, $SETTINGS, $logger, (string) $journal['phase'], '', 'Unexpected error: ' . $exception->getMessage(), $resumable);
+        return upgradeCliFail($journal, $options, $SETTINGS, $logger, $upgradeLock, (string) $journal['phase'], '', 'Unexpected error: ' . $exception->getMessage(), $resumable);
     }
 }
 
@@ -611,7 +623,7 @@ function upgradeCliAbort(array &$journal, array $SETTINGS, TpUpgradeCliLogger $l
  *
  * @return int Exit code
  */
-function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger): int
+function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $journal['phase'] = 'migrate';
     tpUpgradeCliJournalSave($journal);
@@ -621,8 +633,9 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
         if ($step['status'] === 'done') {
             continue;
         }
+        $upgradeLock->requireLock();
         if (tpUpgradeCliStopRequested() === true) {
-            return upgradeCliFail($journal, $options, $SETTINGS, $logger, 'migrate', $step['name'], 'Interrupted by the operator', true);
+            return upgradeCliFail($journal, $options, $SETTINGS, $logger, $upgradeLock, 'migrate', $step['name'], 'Interrupted by the operator', true);
         }
 
         $logger->info('migrate', '[' . ($index + 1) . '/' . $total . '] ' . $step['name'] . '...');
@@ -630,6 +643,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
         tpUpgradeCliJournalSave($journal);
 
         $result = tpUpgradeCliRunStep($step, $logger);
+        $upgradeLock->requireLock();
         $journal['steps'][$index]['duration_ms'] = $result['duration_ms'];
         if ($result['ok'] === true && $step['kind'] === 'script' && tpUpgradeCliRecordVersion($step['version']) === false) {
             $result = ['ok' => false, 'error' => 'Version ' . $step['version'] . ' could not be recorded', 'duration_ms' => $result['duration_ms']];
@@ -638,7 +652,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
             $journal['steps'][$index]['status'] = 'failed';
             $journal['steps'][$index]['error'] = $result['error'];
             tpUpgradeCliJournalSave($journal);
-            return upgradeCliFail($journal, $options, $SETTINGS, $logger, 'migrate', $step['name'], $result['error'], false);
+            return upgradeCliFail($journal, $options, $SETTINGS, $logger, $upgradeLock, 'migrate', $step['name'], $result['error'], false);
         }
 
         $journal['steps'][$index]['status'] = 'done';
@@ -648,10 +662,11 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
     }
 
     // Verify. Recording TP_VERSION again is idempotent and covers a release without its own script.
+    $upgradeLock->requireLock();
     $journal['phase'] = 'verify';
     tpUpgradeCliJournalSave($journal);
     if (tpUpgradeCliRecordVersion((string) TP_VERSION) === false) {
-        return upgradeCliFail($journal, $options, $SETTINGS, $logger, 'verify', '', 'Version ' . TP_VERSION . ' could not be recorded', false);
+        return upgradeCliFail($journal, $options, $SETTINGS, $logger, $upgradeLock, 'verify', '', 'Version ' . TP_VERSION . ' could not be recorded', false);
     }
     ConfigManager::invalidateCache();
     $SETTINGS = (new ConfigManager())->getAllSettings();
@@ -667,7 +682,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
         $problems[] = 'upgrade_timestamp or teampass_schema_level is below UPGRADE_MIN_DATE';
     }
     if ($problems !== []) {
-        return upgradeCliFail($journal, $options, $SETTINGS, $logger, 'verify', '', 'Verification failed: ' . implode('; ', $problems), false);
+        return upgradeCliFail($journal, $options, $SETTINGS, $logger, $upgradeLock, 'verify', '', 'Verification failed: ' . implode('; ', $problems), false);
     }
 
     $installer = (string) @file_get_contents(dirname(__DIR__, 2) . '/public/install/install-steps/run.step5.php');
@@ -712,7 +727,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
  *
  * @return int Exit code
  */
-function upgradeCliFail(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, string $phase, string $step, string $message, bool $resumable): int
+function upgradeCliFail(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock, string $phase, string $step, string $message, bool $resumable): int
 {
     $logger->error($phase, ($step !== '' ? $step . ': ' : '') . $message);
     $journal['error'] = ['phase' => $phase, 'step' => $step, 'message' => $message];
@@ -732,7 +747,7 @@ function upgradeCliFail(array &$journal, array $options, array &$SETTINGS, TpUpg
         return TP_UPGRADE_CLI_EXIT_STOPPED;
     }
 
-    return upgradeCliRevertRun($journal, $options, $SETTINGS, $logger);
+    return upgradeCliRevertRun($journal, $options, $SETTINGS, $logger, $upgradeLock);
 }
 
 /**
@@ -745,18 +760,21 @@ function upgradeCliFail(array &$journal, array $options, array &$SETTINGS, TpUpg
  *
  * @return int Exit code
  */
-function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger): int
+function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, TpUpgradeCliLogger $logger, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $previousStatus = (string) $journal['status'];
     $journal['status'] = 'reverting';
     $journal['phase'] = 'revert';
-    tpUpgradeCliJournalSave($journal);
+    if (!tpUpgradeCliJournalSave($journal)) {
+        $logger->error('revert', 'Unable to save the upgrade journal. Check storage permissions before retrying.');
+        return tpBackupRestoreIsInProgress() ? TP_UPGRADE_CLI_EXIT_REVERT_FAILED : TP_UPGRADE_CLI_EXIT_STOPPED;
+    }
 
     try {
-        $result = tpUpgradeCliRevert($journal, $SETTINGS, $logger);
+        $result = tpUpgradeCliRevert($journal, $SETTINGS, $logger, $upgradeLock);
     } catch (Throwable $exception) {
         // Where it failed is unknown: assume the database was touched.
-        $result = ['success' => false, 'restore_started' => true, 'warnings' => [], 'dropped' => [], 'restore_exit_code' => 0, 'message' => 'Unexpected error: ' . $exception->getMessage()];
+        $result = ['success' => false, 'restore_started' => true, 'warnings' => [], 'dropped' => [], 'restore_exit_code' => 50, 'message' => 'Unexpected rollback error.'];
     }
     $journal['revert'] = ['restore_exit_code' => $result['restore_exit_code'], 'dropped_tables' => $result['dropped'], 'warnings' => $result['warnings']];
 
@@ -769,7 +787,7 @@ function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, 
         tpUpgradeCliJournalSave($journal);
         $logger->error('revert', 'Revert not started: ' . $result['message']);
         upgradeCliReport('stopped', $journal, $SETTINGS, $logger, $options, 'Revert not started: ' . $result['message'], [
-            'TeamPass stays in maintenance; the revert did not touch the database.',
+            'The rollback did not change the database schema.',
             'Fix the cause (see the log), then: php app/scripts/upgrade-cli.php resume ' . $journal['run_id'],
             'Or restore the pre-upgrade backup: php app/scripts/upgrade-cli.php revert ' . $journal['run_id'],
         ]);
@@ -792,7 +810,10 @@ function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, 
     }
 
     $journal['status'] = 'reverted';
-    tpUpgradeCliJournalSave($journal);
+    if (!tpUpgradeCliJournalSave($journal)) {
+        $logger->error('revert', 'The database was restored, but the result could not be saved in the upgrade journal.');
+        return TP_UPGRADE_CLI_EXIT_REVERT_FAILED;
+    }
     foreach ($result['dropped'] as $table) {
         $logger->info('revert', 'Dropped ' . $table . ', created by the failed upgrade');
     }
@@ -806,7 +827,8 @@ function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, 
         $SETTINGS,
         $logger,
         $options,
-        'The upgrade failed (' . $journal['error']['message'] . ') and the database was restored to ' . $from . '.',
+        ($journal['error']['message'] === '' ? '' : 'The upgrade failed (' . $journal['error']['message'] . '). ')
+            . 'The database was restored to ' . $from . '.',
         array_merge(
             ['The files are still ' . $journal['to']['version_full'] . ' and TeamPass stays in maintenance.'],
             tpUpgradeCliRevertNextAction((string) $journal['from']['version_full'], is_dir(dirname(__DIR__, 2) . '/.git')),
@@ -859,7 +881,7 @@ function upgradeCliLoadRun(string $runId, array $allowed, TpUpgradeCliLogger $lo
  *
  * @return int Exit code
  */
-function upgradeCliResume(string $runId, array $options, array &$SETTINGS): int
+function upgradeCliResume(string $runId, array $options, array &$SETTINGS, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $paths = tpUpgradeCliPaths();
     $runLock = upgradeCliLockRuns($paths);
@@ -895,13 +917,14 @@ function upgradeCliResume(string $runId, array $options, array &$SETTINGS): int
         $logger->error('quiesce', 'The background tasks handler is still running');
         return TP_UPGRADE_CLI_EXIT_BLOCKED;
     }
+    $upgradeLock->requireLock();
     tpUpgradeCliSetMaintenance('1');
     tpUpgradeCliDisconnectAll();
     $journal['status'] = 'running';
     $journal['error'] = ['phase' => '', 'step' => '', 'message' => ''];
     $journal['log_file'] = $logger->path();
 
-    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger);
+    $exitCode = upgradeCliMigrateSafely($journal, $options, $SETTINGS, $logger, $upgradeLock);
     $tasksLock->release();
     $runLock->release();
 
@@ -917,7 +940,7 @@ function upgradeCliResume(string $runId, array $options, array &$SETTINGS): int
  *
  * @return int Exit code
  */
-function upgradeCliRevertCommand(string $runId, array $options, array &$SETTINGS): int
+function upgradeCliRevertCommand(string $runId, array $options, array &$SETTINGS, UpgradeWizardCheckpoint $upgradeLock): int
 {
     $paths = tpUpgradeCliPaths();
     $runLock = upgradeCliLockRuns($paths);
@@ -949,10 +972,10 @@ function upgradeCliRevertCommand(string $runId, array $options, array &$SETTINGS
         $logger->error('quiesce', 'The background tasks handler is still running');
         return TP_UPGRADE_CLI_EXIT_BLOCKED;
     }
-    tpUpgradeCliSetMaintenance('1');
+    $upgradeLock->requireLock();
     $journal['log_file'] = $logger->path();
 
-    $exitCode = upgradeCliRevertRun($journal, $options, $SETTINGS, $logger);
+    $exitCode = upgradeCliRevertRun($journal, $options, $SETTINGS, $logger, $upgradeLock);
     $tasksLock->release();
     $runLock->release();
 
@@ -1038,22 +1061,52 @@ if ($parsed['command'] === 'status') {
 }
 
 try {
+    // Load the instance configuration and key path before querying application tables.
     loadClasses('DB');
-    // A run leaves its connection idle for minutes (backup verification, maintenance wait,
-    // operator prompts): reconnect rather than hit a server or proxy idle timeout (#5450).
+    // Upgrade steps can leave this connection idle. Rollback disables reconnect while it owns a lock.
     DB::$reconnect_after = 10;
-    $SETTINGS = (new ConfigManager())->getAllSettings();
+} catch (Throwable $exception) {
+    fwrite(STDERR, 'ERROR: cannot load the TeamPass database configuration.' . PHP_EOL);
+    exit(TP_UPGRADE_CLI_EXIT_BLOCKED);
+}
+
+$resumeRestore = tpBackupRestoreIsInProgress();
+if ($resumeRestore) {
+    if ($parsed['command'] !== 'revert') {
+        fwrite(STDERR, 'ERROR: a database restore is pending. Finish it before starting or resuming an upgrade.' . PHP_EOL);
+        exit(TP_UPGRADE_CLI_EXIT_BLOCKED);
+    }
+    try {
+        $run = tpUpgradeCliJournalLoad($parsed['run_id']);
+        if ($run === null || tpUpgradeCliReadRollbackHold($run) === null) {
+            throw new TeamPassRecoveryException('RESTORE_RESUME_UNAVAILABLE');
+        }
+    } catch (Throwable $exception) {
+        fwrite(STDERR, 'ERROR: the pending restore does not belong to this upgrade run.' . PHP_EOL);
+        exit(TP_UPGRADE_CLI_EXIT_BLOCKED);
+    }
+}
+
+try {
+    $SETTINGS = $resumeRestore ? [] : (new ConfigManager())->getAllSettings();
 } catch (Throwable $exception) {
     fwrite(STDERR, 'ERROR: cannot read the TeamPass database: ' . $exception->getMessage() . PHP_EOL);
     exit(TP_UPGRADE_CLI_EXIT_BLOCKED);
 }
 
 try {
+    if ($parsed['command'] === 'check') {
+        exit(upgradeCliCheck($parsed['options'], $SETTINGS));
+    }
+    $webUpgrade = UpgradeWizardCheckpoint::connect();
+    if (!$webUpgrade->acquireForCli($resumeRestore)) {
+        fwrite(STDERR, 'ERROR: another upgrade request or database restore is in progress.' . PHP_EOL);
+        exit(TP_UPGRADE_CLI_EXIT_LOCKED);
+    }
     $exitCode = match ($parsed['command']) {
-        'check' => upgradeCliCheck($parsed['options'], $SETTINGS),
-        'run' => upgradeCliRun($parsed['options'], $SETTINGS),
-        'resume' => upgradeCliResume($parsed['run_id'], $parsed['options'], $SETTINGS),
-        'revert' => upgradeCliRevertCommand($parsed['run_id'], $parsed['options'], $SETTINGS),
+        'run' => upgradeCliRun($parsed['options'], $SETTINGS, $webUpgrade),
+        'resume' => upgradeCliResume($parsed['run_id'], $parsed['options'], $SETTINGS, $webUpgrade),
+        'revert' => upgradeCliRevertCommand($parsed['run_id'], $parsed['options'], $SETTINGS, $webUpgrade),
         default => TP_UPGRADE_CLI_EXIT_USAGE,
     };
 } catch (Throwable $exception) {

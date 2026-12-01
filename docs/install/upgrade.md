@@ -150,6 +150,25 @@ On a hardened non-Docker installation, first grant the [temporary configuration 
 
 The wizard enables maintenance mode while it runs and restores the previous value at the end of step 5, unless you tick *Don't activate the Maintenance mode*. The final permission review does not retain maintenance mode. Correct the proposed permission findings, check again and finalize before removing `public/install` with the command displayed. Unsupported audits require an explicit, recorded manual ACL/deployment review. If the database upgrade stops on an error, maintenance remains enabled; finish the authorized database upgrade before reopening the instance. If your hosting model prevents the permission review from passing, see [File system permissions](file-permissions.md); `public/install` must still be removed manually.
 
+If a request loses its response, the wizard checks the database checkpoint before sending another migration request. While another request holds the upgrade lock, the status check reports that the upgrade is busy without waiting for the other request's PHP session. The migration page polls for progress and continues from the next confirmed batch after the request finishes. If the browser closes, sign in to the wizard again and follow the preparation step to find the existing checkpoint. Keep the same tab and session for upgrades that migrate legacy user keys or send one-time codes.
+
+If the wizard displays **Review required**, keep the instance in maintenance and check the named script or batch in the web server and PHP logs. An interrupted script may have changed part of the database. The wizard automatically retries a batch only when it can verify that replay is safe or that the batch has yet to start.
+
+After you address the cause and verify your pre-upgrade backup, select **Restart from the first script** and confirm. This replaces the saved checkpoint and starts preparation for the files currently deployed, so it also works after deploying a fixed release over an interrupted upgrade. The wizard preserves the maintenance mode recorded before the interrupted run. The preparation step also offers a restart after a completed upgrade of the same version. If the database is inconsistent and you cannot resolve it, restore the pre-upgrade database and file backups before running the wizard again.
+
+If the wizard itself cannot load, stop all web and command-line upgrade processes, keep the instance in maintenance, and check that you have a usable backup. In the TeamPass database, record the original maintenance value and clear the web checkpoint. Replace `teampass_` with your configured table prefix.
+
+```sql
+SELECT JSON_UNQUOTE(JSON_EXTRACT(valeur, '$.maintenance')) AS maintenance_before
+FROM teampass_misc
+WHERE type = 'upgrade' AND intitule = 'web_checkpoint';
+
+DELETE FROM teampass_misc
+WHERE type = 'upgrade' AND intitule = 'web_checkpoint';
+```
+
+Finish the upgrade before reopening the instance. Restore the recorded maintenance setting afterward if needed. The command-line upgrade stops when it finds an unfinished web checkpoint and directs you to the same recovery procedure.
+
 ---
 
 ### Step 4c — Command-line upgrade
@@ -189,6 +208,12 @@ sudo -u www-data php app/scripts/upgrade-cli.php resume <run-id>    # continue a
 sudo -u www-data php app/scripts/upgrade-cli.php revert <run-id>    # restore its pre-upgrade backup
 ```
 
+If the rollback is interrupted during import, TeamPass stays closed for recovery.
+Run `revert` again with the same run ID and the original pre-upgrade backup in
+place. The import restarts from that verified backup, including when part of
+the settings table has already been replaced. Keep the instance in maintenance
+until the previous release's files are in place.
+
 | Exit code | Meaning |
 |---|---|
 | 0 | Up to date, or upgrade completed |
@@ -196,7 +221,7 @@ sudo -u www-data php app/scripts/upgrade-cli.php revert <run-id>    # restore it
 | 10 | `check`: an upgrade is waiting |
 | 20 | Blocked by a check — nothing changed |
 | 30 | Backup failed — nothing changed |
-| 40 | Upgrade failed, database restored (maintenance on) |
+| 40 | Database restored to its pre-upgrade state (maintenance on) |
 | 41 | Upgrade failed or interrupted, resumable (maintenance on) |
 | 50 | Restore failed (maintenance on) |
 | 60 | Another run is in progress, or an unfinished run must be resumed or reverted first |
