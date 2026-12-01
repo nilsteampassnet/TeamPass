@@ -477,16 +477,17 @@ function upgradeCliRun(array $options, array &$SETTINGS, UpgradeWizardCheckpoint
     try {
         // Quiesce: no background task, maintenance visible to the web server, nobody connected.
         $tasksLock = tpUpgradeCliAcquireTasksLock((int) ($options['wait-tasks'] ?? 600), $logger);
+        $upgradeLock->requireLock();
         if ($tasksLock === null) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'quiesce', 'The background tasks handler is still running', TP_UPGRADE_CLI_EXIT_BLOCKED);
         }
-        $upgradeLock->requireLock();
         if ($journal['maintenance_before'] !== '1') {
             tpUpgradeCliSetMaintenance('1');
             // The web server caches the settings for up to 60 s (ConfigManager APCu).
             $logger->info('quiesce', 'Maintenance mode on; waiting 60 s for the web server to see it...');
             for ($second = 0; $second < 60; $second++) {
                 if (tpUpgradeCliStopRequested() === true) {
+                    $upgradeLock->requireLock();
                     return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'quiesce', 'Interrupted by the operator', TP_UPGRADE_CLI_EXIT_USAGE);
                 }
                 sleep(1);
@@ -494,6 +495,7 @@ function upgradeCliRun(array $options, array &$SETTINGS, UpgradeWizardCheckpoint
         } else {
             $logger->info('quiesce', 'Maintenance mode already on');
         }
+        $upgradeLock->requireLock();
         $disconnected = tpUpgradeCliDisconnectAll();
         $logger->info('quiesce', 'Disconnected ' . $disconnected['web'] . ' web user(s) and ' . $disconnected['api'] . ' API client(s)');
 
@@ -503,6 +505,7 @@ function upgradeCliRun(array $options, array &$SETTINGS, UpgradeWizardCheckpoint
         tpUpgradeCliJournalSave($journal);
         $logger->info('backup', 'Backing up ' . count($journal['inventory']) . ' tables...');
         $backup = tpUpgradeCliCreateBackup($SETTINGS, $journal);
+        $upgradeLock->requireLock();
         if ($backup['success'] === false) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'backup', 'Backup failed: ' . $backup['message'], TP_UPGRADE_CLI_EXIT_BACKUP_FAILED);
         }
@@ -511,6 +514,7 @@ function upgradeCliRun(array $options, array &$SETTINGS, UpgradeWizardCheckpoint
         $logger->info('backup', 'Backup created: ' . $backup['file'] . ' (' . tpUpgradeCliFormatBytes($backup['size_bytes']) . ')');
 
         $verification = tpUpgradeCliVerifyBackup($backup['file'], $journal['inventory'], $SETTINGS);
+        $upgradeLock->requireLock();
         if ($verification['success'] === false) {
             return upgradeCliAbort($journal, $SETTINGS, $logger, $options, 'backup', 'Backup verification failed: ' . $verification['message'], TP_UPGRADE_CLI_EXIT_BACKUP_FAILED);
         }
@@ -1065,13 +1069,8 @@ try {
         exit(upgradeCliCheck($parsed['options'], $SETTINGS));
     }
     $webUpgrade = UpgradeWizardCheckpoint::connect();
-    if (!$webUpgrade->acquire()) {
+    if (!$webUpgrade->acquireForCli()) {
         fwrite(STDERR, 'ERROR: another upgrade request is running' . PHP_EOL);
-        exit(TP_UPGRADE_CLI_EXIT_LOCKED);
-    }
-    $webCheckpoint = $webUpgrade->read();
-    if ($webCheckpoint !== null && $webCheckpoint['phase'] !== 'complete') {
-        fwrite(STDERR, 'ERROR: a web upgrade is unfinished. Complete it in the wizard. Use "Restart from the first script" if review is required, or restore the pre-upgrade backup. See docs/install/upgrade.md.' . PHP_EOL);
         exit(TP_UPGRADE_CLI_EXIT_LOCKED);
     }
     $exitCode = match ($parsed['command']) {
