@@ -22,6 +22,9 @@ final class UpgradeWizardCheckpoint
     /** @var list<array{string, string}>|null */
     private ?array $manifest = null;
     private ?string $plan = null;
+    private bool $recoverCliLock = false;
+    private ?string $cliCheckpointRevision = null;
+    private ?RuntimeException $lockFailure = null;
 
     /** A lock or checkpoint read also works after the installer has been removed. */
     public function __construct(private mysqli $db)
@@ -71,18 +74,86 @@ final class UpgradeWizardCheckpoint
         return (int) $value === 1;
     }
 
-    /** Check that the original connection still owns the lock before doing more writes. */
+    /** Protect long CLI operations and remember the web checkpoint before running them. */
+    public function acquireForCli(): bool
+    {
+        $this->extendIdleTimeout();
+        if (!$this->acquire()) {
+            return false;
+        }
+        try {
+            $this->cliCheckpointRevision = $this->completedCheckpointRevision();
+        } catch (Throwable $error) {
+            $this->db->close();
+            throw $error;
+        }
+        $this->recoverCliLock = true;
+
+        return true;
+    }
+
+    /** Check ownership before writing, recovering a dropped CLI connection when safe. */
     public function requireLock(): void
     {
+        if ($this->lockFailure !== null) {
+            throw $this->lockFailure;
+        }
         try {
             $result = $this->query('SELECT IS_USED_LOCK(?) = CONNECTION_ID()', [self::lockName()]);
             if ($result instanceof mysqli_result && (int) ($result->fetch_row()[0] ?? 0) === 1) {
                 return;
             }
         } catch (RuntimeException) {
-            // An idle timeout or connection failure can release the advisory lock.
+            // A proxy can drop the connection and release its lock even with a long session timeout.
+        }
+        if ($this->recoverCliLock) {
+            try {
+                $this->reconnectCliLock();
+                return;
+            } catch (Throwable $error) {
+                // A failed recovery must also stop the CLI's automatic rollback path.
+                $this->lockFailure = new RuntimeException('The shared upgrade lock was lost: ' . $error->getMessage(), previous: $error);
+                throw $this->lockFailure;
+            }
         }
         throw new RuntimeException('The shared upgrade lock was lost. Check the database connection before resuming.');
+    }
+
+    private function extendIdleTimeout(): void
+    {
+        if ($this->db->query('SET SESSION wait_timeout = GREATEST(@@SESSION.wait_timeout, 86400)') === false) {
+            throw new RuntimeException('Cannot extend the idle timeout for the shared upgrade lock.');
+        }
+    }
+
+    private function completedCheckpointRevision(): ?string
+    {
+        $state = $this->read();
+        if ($state !== null && $state['phase'] !== 'complete') {
+            throw new RuntimeException('A web upgrade is unfinished. Complete it in the wizard. Use "Restart from the first script" if review is required, or restore the pre-upgrade backup. See docs/install/upgrade.md.');
+        }
+
+        return $state['revision'] ?? null;
+    }
+
+    private function reconnectCliLock(): void
+    {
+        $previous = $this->db;
+        $this->db = self::openDatabaseConnection();
+        try {
+            $this->extendIdleTimeout();
+            if (!$this->acquire()) {
+                throw new RuntimeException('Another upgrade request is running.');
+            }
+            if ($this->completedCheckpointRevision() !== $this->cliCheckpointRevision) {
+                throw new RuntimeException('The web upgrade checkpoint changed. Check the current upgrade state before resuming.');
+            }
+        } catch (Throwable $error) {
+            $this->db->close();
+            $this->db = $previous;
+            throw $error;
+        }
+        $previous->close();
     }
 
     /** Read the checkpoint, refusing ambiguous or unreadable state. */
@@ -288,11 +359,16 @@ final class UpgradeWizardCheckpoint
     /** Use a separate connection so legacy scripts can close theirs before reporting success. */
     public static function connect(): self
     {
+        return new self(self::openDatabaseConnection());
+    }
+
+    private static function openDatabaseConnection(): mysqli
+    {
         $db = new mysqli(DB_HOST, DB_USER, defuseReturnDecrypted(DB_PASSWD), DB_NAME, (int) DB_PORT);
         $db->set_charset(DB_ENCODING);
         $db->autocommit(true);
 
-        return new self($db);
+        return $db;
     }
 
     /** Stop the request with a generic diagnostic and no response body from the migration script. */

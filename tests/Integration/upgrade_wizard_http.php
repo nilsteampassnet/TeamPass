@@ -129,6 +129,9 @@ try {
         'DB_CONNECT_OPTIONS' => [], 'SECUREFILE' => basename($keyPath)];
     $config = "<?php\n";
     foreach ($settings as $name => $value) {
+        if (!defined($name)) {
+            define($name, $value);
+        }
         $config .= 'define(' . var_export($name, true) . ', ' . var_export($value, true) . ");\n";
     }
     file_put_contents($settingsFile, $config);
@@ -425,6 +428,75 @@ PHP);
         'Restart after completion did not use the current maintenance setting');
 
     $store($completed);
+    $lockName = UpgradeWizardCheckpoint::lockName();
+    $owner = static function () use ($db, $lockName): ?int {
+        $value = $db->execute_query('SELECT IS_USED_LOCK(?)', [$lockName])->fetch_row()[0];
+
+        return $value === null ? null : (int) $value;
+    };
+    $cliConnection = new mysqli(DB_HOST, DB_USER, $dbPassword, DB_NAME, DB_PORT);
+    $cliConnection->query('SET SESSION wait_timeout = 2');
+    $cliConnectionId = $cliConnection->thread_id;
+    $cliLock = new UpgradeWizardCheckpoint($cliConnection);
+    wizardTest($cliLock->acquireForCli(), 'Could not acquire the CLI lock with a short timeout');
+    wizardTest((int) $cliConnection->query('SELECT @@SESSION.wait_timeout')->fetch_row()[0] >= 86400,
+        'The CLI did not extend the lock connection idle timeout');
+    sleep(4);
+    $cliLock->requireLock();
+    wizardTest($owner() === $cliConnectionId, 'The CLI lock connection did not survive the original timeout');
+
+    // Let the server expire the connection once more, as a proxy could during a long subprocess.
+    $cliConnection->query('SET SESSION wait_timeout = 2');
+    sleep(4);
+    wizardTest($owner() === null, 'The fixture connection did not expire');
+    $cliLock->requireLock();
+    $recovered = $owner();
+    wizardTest($recovered !== null && $recovered !== $cliConnectionId, 'The CLI did not safely take the lock again');
+    unset($cliLock);
+
+    foreach ([
+        ['state' => array_replace($completed, ['phase' => 'manifest']), 'message' => 'web upgrade is unfinished'],
+        ['state' => array_replace($completed, ['revision' => bin2hex(random_bytes(16))]), 'message' => 'web upgrade checkpoint changed'],
+    ] as $case) {
+        $cliLock = UpgradeWizardCheckpoint::connect();
+        wizardTest($cliLock->acquireForCli(), 'Could not acquire the CLI lock for the checkpoint replay test');
+        $db->query('KILL CONNECTION ' . (int) $owner());
+        $store($case['state']);
+        $failure = '';
+        try {
+            $cliLock->requireLock();
+        } catch (RuntimeException $error) {
+            $failure = $error->getMessage();
+        }
+        wizardTest(str_contains($failure, $case['message']) && $owner() === null, 'CLI recovery ignored changes to the web checkpoint');
+        $store($completed);
+    }
+
+    $cliLock = UpgradeWizardCheckpoint::connect();
+    wizardTest($cliLock->acquireForCli(), 'Could not acquire the CLI lock before the competing request test');
+    $db->query('KILL CONNECTION ' . (int) $owner());
+    wizardTest((int) $db->execute_query('SELECT GET_LOCK(?, 5)', [$lockName])->fetch_row()[0] === 1,
+        'The competing request could not claim the lock');
+    try {
+        $failure = '';
+        try {
+            $cliLock->requireLock();
+        } catch (RuntimeException $error) {
+            $failure = $error->getMessage();
+        }
+        wizardTest(str_contains($failure, 'Another upgrade request is running.') && $owner() === $db->thread_id,
+            'CLI recovery ignored a competing upgrade request');
+    } finally {
+        $db->execute_query('SELECT RELEASE_LOCK(?)', [$lockName]);
+    }
+    $retryFailure = '';
+    try {
+        $cliLock->requireLock();
+    } catch (RuntimeException $error) {
+        $retryFailure = $error->getMessage();
+    }
+    wizardTest($retryFailure === $failure && $owner() === null, 'A failed recovery let the CLI enter automatic rollback');
+
     $installer = $root . '/public/install';
     $removedInstaller = $root . '/public/install-wizard-fixture';
     wizardTest(!file_exists($removedInstaller) && rename($installer, $removedInstaller), 'Could not stage installer removal in the fixture');
@@ -437,7 +509,7 @@ PHP);
     }
 
     $passed = true;
-    echo "Wizard status, concurrent sessions, restart, verified replay and finalization passed.\n";
+    echo "Wizard status, concurrent sessions, restart, verified replay, finalization and CLI lock recovery passed.\n";
 } finally {
     if (is_file($signal)) {
         unlink($signal);
