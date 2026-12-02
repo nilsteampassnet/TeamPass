@@ -104,6 +104,18 @@ class ApiIdempotencyModel
         return hash_hmac('sha256', $encoded, $this->hmacSecret);
     }
 
+    /** Check whether this scoped key may be a replay without acquiring a reservation. */
+    public function hasReservation(int $userId, string $operation, string $key): bool
+    {
+        return $this->findRecord($userId, $operation, $this->keyHash($key)) !== null;
+    }
+
+    /** Derive the stored index key from the validated client header. */
+    private function keyHash(string $key): string
+    {
+        return hash_hmac('sha256', self::validateKey($key), $this->hmacSecret);
+    }
+
     /**
      * Reserve an idempotency identity or return the existing request outcome.
      *
@@ -121,8 +133,7 @@ class ApiIdempotencyModel
             throw new InvalidArgumentException('Invalid idempotency scope.');
         }
 
-        $key = self::validateKey($key);
-        $keyHash = hash_hmac('sha256', $key, $this->hmacSecret);
+        $keyHash = $this->keyHash($key);
         $requestFingerprint = $this->fingerprint($intent);
 
         for ($attempt = 0; $attempt < 3; $attempt++) {

@@ -116,24 +116,42 @@ final class ItemAttachmentModel
     ): array {
         $userId = (int) $userData['id'];
         $this->requireItem($itemId, $userId, $settings, true);
-        $source = itemAttachmentPrivateStream();
+        $input = $this->inspectUploadName($upload['name']);
+        $idempotency = new ApiIdempotencyModel();
+        $limit = itemAttachmentUploadLimit($settings);
+        $oversized = $limit > 0 && $upload['length'] > $limit;
+        if ($oversized && !$idempotency->hasReservation($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT, $key)) {
+            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
+        }
+
+        // An oversized request can only replay an earlier result. Hash its
+        // bytes directly and reserve disk staging for files we might publish.
+        $source = $oversized ? null : itemAttachmentPrivateStream();
         try {
-            $input = $this->inspectUpload($upload, $source);
-            return $this->publishUpload($itemId, $source, $input, $key, $userData, $settings);
+            $input += $this->fingerprintUpload($upload, $source);
+            return $this->publishUpload($itemId, $source, $input, $key, $userData, $settings, $idempotency);
         } finally {
-            fclose($source);
+            if ($source !== null) {
+                fclose($source);
+            }
         }
     }
 
     /**
      * Resolve the idempotency key before enforcing current policy on a new write.
      *
-     * @param resource $source
+     * @param resource|null $source
      */
-    private function publishUpload(int $itemId, $source, array $input, string $key, array $userData, array $settings): array
-    {
+    private function publishUpload(
+        int $itemId,
+        $source,
+        array $input,
+        string $key,
+        array $userData,
+        array $settings,
+        ApiIdempotencyModel $idempotency
+    ): array {
         $userId = (int) $userData['id'];
-        $idempotency = new ApiIdempotencyModel();
         $reservation = $idempotency->reserve($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT, $key, [
             'item_id' => $itemId,
             'name' => $input['name'],
@@ -161,7 +179,10 @@ final class ItemAttachmentModel
         $partial = $marker = $destination = null;
         $transaction = $commitAttempted = $published = false;
         try {
-            $this->requireUploadPolicy($input, $settings);
+            if ($source === null) {
+                throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
+            }
+            $this->requireUploadPolicy($input['extension'], $settings);
             $root = itemAttachmentStorageRoot($settings);
             $directory = itemAttachmentPendingDirectory($root, true);
             if ($directory === null) {
@@ -247,15 +268,9 @@ final class ItemAttachmentModel
         return $response + ['replayed' => false];
     }
 
-    /**
-     * Bound and fingerprint the exact request bytes independently of attachment policy.
-     *
-     * @param array{stream: resource, name: string, length: int} $upload
-     * @param resource $source
-     */
-    private function inspectUpload(array $upload, $source): array
+    /** Validate and prepare filename metadata before consuming the upload body. */
+    private function inspectUploadName(string $name): array
     {
-        $name = $upload['name'];
         if (in_array(trim($name), ['', '.', '..'], true) || strlen($name) > 255
             || preg_match('//u', $name) !== 1 || preg_match('/[\x00-\x1f\x7f]/', $name) === 1
             || strpbrk($name, "/\\") !== false) {
@@ -268,7 +283,21 @@ final class ItemAttachmentModel
         if (strlen($extension) > 10) {
             throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
         }
-        $size = @stream_copy_to_stream($upload['stream'], $source, $upload['length']);
+        return ['name' => $name, 'stored_name' => 'b64-name:' . base64_encode($name), 'extension' => $extension];
+    }
+
+    /**
+     * Read and fingerprint the exact request bytes, retaining them only for a possible new write.
+     *
+     * @param array{stream: resource, name: string, length: int} $upload
+     * @param resource|null $source
+     */
+    private function fingerprintUpload(array $upload, $source): array
+    {
+        $hash = hash_init('sha256');
+        $size = $source === null
+            ? hash_update_stream($hash, $upload['stream'], $upload['length'])
+            : @stream_copy_to_stream($upload['stream'], $source, $upload['length']);
         if ($size === false) {
             throw new ItemAttachmentStorageException('Cannot stage the request body');
         }
@@ -278,27 +307,20 @@ final class ItemAttachmentModel
         if ($size === 0) {
             throw new ItemAttachmentApiRefusal(422, 'The attachment is empty.');
         }
-        $hash = hash_init('sha256');
-        if (!rewind($source) || hash_update_stream($hash, $source) !== $size || !rewind($source)) {
+        if ($source !== null && (!rewind($source) || hash_update_stream($hash, $source) !== $size || !rewind($source))) {
             throw new ItemAttachmentStorageException('Cannot fingerprint the request body');
         }
-        return [
-            'name' => $name, 'stored_name' => 'b64-name:' . base64_encode($name),
-            'extension' => $extension, 'size' => $size, 'sha256' => hash_final($hash),
-        ];
+        return ['size' => $size, 'sha256' => hash_final($hash)];
     }
 
     /** Apply current TeamPass limits only to new attachment writes. */
-    private function requireUploadPolicy(array $input, array $settings): void
+    private function requireUploadPolicy(string $extension, array $settings): void
     {
         $limit = itemAttachmentUploadLimit($settings);
         if ($limit <= 0) {
             throw new ItemAttachmentApiRefusal(503, 'The attachment upload limit is not configured.');
         }
-        if ($input['size'] > $limit) {
-            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
-        }
-        if (!itemAttachmentExtensionAllowed($input['extension'], $settings)) {
+        if (!itemAttachmentExtensionAllowed($extension, $settings)) {
             throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
         }
     }

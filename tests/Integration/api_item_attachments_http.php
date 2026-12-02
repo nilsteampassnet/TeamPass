@@ -432,8 +432,38 @@ try {
     [, $replayedWithNewLimit] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file),
         'Completed replay after size policy tightened');
     attachmentCheck($created === $replayedWithNewLimit, 'Size policy changed a committed replay');
+    $differentBytes = $work . '/different-bytes';
+    file_put_contents($differentBytes, substr_replace($bytes, 'X', 0, 1));
+    attachmentExpect(409, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip',
+        ['path' => $differentBytes, 'name' => $name]), 'An oversized replay must still verify the bytes');
     attachmentExpect(413, attachmentRequest($base, 'POST', $route . '101', $writer, 'new-after-size-change', $file),
         'New upload after size policy tightened');
+
+    // At the application boundary the real model must reject a fresh oversized upload
+    // before consuming any bytes, even if the HTTP server has buffered the body.
+    require_once $root . '/app/api/Model/ApiIdempotencyModel.php';
+    require_once $root . '/app/api/Model/ItemAttachmentModel.php';
+    $oversizedInput = fopen('php://memory', 'w+b');
+    attachmentCheck(is_resource($oversizedInput), 'Cannot open the synthetic input stream');
+    try {
+        attachmentCheck(fwrite($oversizedInput, $bytes) === strlen($bytes) && rewind($oversizedInput), 'Cannot prepare synthetic input');
+        $uploadSettings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
+        try {
+            (new ItemAttachmentModel())->upload(
+                101,
+                ['stream' => $oversizedInput, 'name' => $name, 'length' => strlen($bytes)],
+                'unread-oversized-upload',
+                ['id' => 41, 'username' => 'attachment-test-41'],
+                $uploadSettings
+            );
+            throw new RuntimeException('An oversized upload with a new key was accepted');
+        } catch (ItemAttachmentApiRefusal $e) {
+            attachmentCheck($e->getCode() === 413 && ftell($oversizedInput) === 0, 'The oversized body was consumed before being rejected');
+        }
+    } finally {
+        fclose($oversizedInput);
+    }
+
     DB::update(prefixTable('misc'), ['valeur' => '1mb'], 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
     DB::update(prefixTable('misc'), ['valeur' => 'pdf'], 'type = %s AND intitule = %s', 'admin', 'upload_docext');
     [, $replayedWithNewExtensions] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file),

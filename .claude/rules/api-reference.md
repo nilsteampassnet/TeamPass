@@ -318,6 +318,9 @@ Use the item ID returned by `POST /api/item/create`. Calculate SHA-256 on the or
 file and independently on the downloaded response body. The API preserves file bytes
 including images. The instance size and extension settings apply to new writes.
 Proxy and PHP body limits also apply to replays. Empty files return `422`.
+A new upload above the TeamPass size limit is rejected before the application
+copies its body to temporary storage. A matching replay after a limit reduction
+is still verified against the actual bytes and uses no application staging file.
 
 Before the initial upload, list the item's attachments and save the response header
 `X-TeamPass-Recovery-Generation` (initially `initial`). Send that value on the upload
