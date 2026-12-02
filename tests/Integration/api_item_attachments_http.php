@@ -43,6 +43,7 @@ if ($raceWorker) {
     $pauseQuery = match ($mode) {
         'list' => 'SELECT id, name, extension, size FROM ' . prefixTable('files'),
         'move' => 'SELECT credential.id, sharekey.share_key, sharekey.increment_id',
+        'private-move' => 'SELECT id_tree, perso FROM ' . prefixTable('items'),
     };
     $paused = false;
     DB::addHook('pre_run', static function (array $statement) use ($pauseQuery, $signal, &$paused): void {
@@ -66,6 +67,9 @@ if ($raceWorker) {
         require $root . '/app/api/Model/ItemAttachmentModel.php';
         $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
         echo json_encode((new ItemAttachmentModel())->listForItem($itemId, $userId, $settings), JSON_THROW_ON_ERROR);
+    } elseif ($mode === 'private-move') {
+        moveSharedItemToPersonalFolderSynchronously($itemId, 10, 21, $userId);
+        echo '{"state":"moved"}';
     } else {
         $session = DB::queryFirstRow(
             'SELECT encrypted_private_key, session_aes_key FROM %b WHERE user_id = %i ORDER BY id DESC LIMIT 1',
@@ -153,7 +157,8 @@ function attachmentServer(string $root, string $work, string $postLimit = '2M', 
 }
 
 /** Build a request that can also participate in a concurrent test. */
-function attachmentRequest(string $base, string $method, string $target, ?string $jwt = null, ?string $key = null, mixed $parts = null): CurlHandle
+function attachmentRequest(string $base, string $method, string $target, ?string $jwt = null, ?string $key = null, mixed $parts = null,
+    ?string $generation = null): CurlHandle
 {
     $headers = ['Expect:'];
     if ($jwt !== null) {
@@ -161,6 +166,9 @@ function attachmentRequest(string $base, string $method, string $target, ?string
     }
     if ($key !== null) {
         $headers[] = 'Idempotency-Key: ' . $key;
+    }
+    if ($generation !== null) {
+        $headers[] = 'X-TeamPass-Recovery-Generation: ' . $generation;
     }
     if (is_array($parts) && isset($parts['path'])) {
         $headers[] = 'Content-Type: application/octet-stream';
@@ -230,6 +238,7 @@ function attachmentTables(): array
             encryption_version INT DEFAULT 3, UNIQUE KEY (object_id, user_id)',
         'categories_items' => 'id INT PRIMARY KEY, item_id INT, encryption_type VARCHAR(32)',
         'sharekeys_fields' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
+        'sharekeys_logs' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT',
         'sharekeys_webauthn' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT',
@@ -328,7 +337,8 @@ try {
         DB::insert(prefixTable('roles_values'), ['role_id' => $role, 'folder_id' => 10, 'type' => $type]);
     }
     foreach ([[101, 10, ''], [102, 10, '41'], [103, 21, ''], [104, 10, ''], [105, 10, ''],
-        [106, 10, ''], [107, 30, ''], [108, 10, '41,42'], [109, 21, ''], [110, 10, '']] as [$id, $folder, $restricted]) {
+        [106, 10, ''], [107, 30, ''], [108, 10, '41,42'], [109, 21, ''], [110, 10, ''], [111, 10, ''],
+        [112, 10, '']] as [$id, $folder, $restricted]) {
         DB::insert(prefixTable('items'), ['id' => $id, 'id_tree' => $folder, 'label' => 'Synthetic item ' . $id, 'restricted_to' => $restricted]);
     }
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 102, 'role_id' => 2]);
@@ -598,6 +608,63 @@ try {
     [, $afterMoveBytes] = attachmentExpect(200,
         attachmentRequest($base, 'GET', $download . '109&file_id=' . $concurrentUploadId, $reader), 'Download after retried move');
     attachmentCheck(hash('sha256', $bytes) === hash('sha256', $afterMoveBytes), 'Move changed attachment bytes');
+
+    foreach ([null, '', '0'] as $unfinished) {
+        DB::insert(prefixTable('background_tasks'), ['item_id' => 111, 'finished_at' => $unfinished]);
+        [, , $busyHeaders] = attachmentExpect(409, attachmentRequest($base, 'POST', $route . '111', $writer, 'pending-item', $file),
+            'An unfinished item task must block a new attachment');
+        attachmentCheck(stripos($busyHeaders, 'Retry-After: 2') !== false, 'An unfinished task must report the retry interval');
+        DB::update(prefixTable('background_tasks'), ['finished_at' => (string) time()], 'item_id = %i', 111);
+    }
+    $exactName = ' leading and trailing.txt ';
+    $exactFile = ['path' => $source, 'name' => $exactName];
+    [, , $initialHeaders] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '111', $writer), 'Initial vault generation');
+    attachmentCheck(stripos($initialHeaders, 'X-TeamPass-Recovery-Generation: initial') !== false, 'Initial generation is missing');
+    [, $exactUpload] = attachmentExpect(201,
+        attachmentRequest($base, 'POST', $route . '111', $writer, 'pending-item', $exactFile, 'initial'),
+        'Completed item tasks no longer block upload');
+    $exactId = json_decode($exactUpload, true)['id'];
+    attachmentExpect(409, attachmentRequest($base, 'POST', $route . '111', $writer, 'pending-item',
+        ['path' => $source, 'name' => trim($exactName)]), 'Changing only filename spaces changes the upload intent');
+    [, $exactList] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '111', $writer), 'Exact filename listing');
+    attachmentCheck(json_decode($exactList, true)[0]['name'] === $exactName, 'The listing removed filename spaces');
+    [, $exactBytes, $exactHeaders] = attachmentExpect(200,
+        attachmentRequest($base, 'GET', $download . '111&file_id=' . $exactId, $writer), 'Download exact filename');
+    attachmentCheck($exactBytes === $bytes && str_contains($exactHeaders, rawurlencode($exactName)), 'The download changed the name or bytes');
+
+    $justUploadedId = null;
+    $privateMove = attachmentRace($work, 'private-move', 112, 41, function () use ($base, $route, $writer, $file, &$justUploadedId): void {
+        [, $response] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '112', $writer, 'before-narrowing', $file),
+            'Upload while the shared-to-personal move prepares to acquire the lock');
+        $justUploadedId = (int) json_decode($response, true)['id'];
+    });
+    attachmentCheck($privateMove === ['state' => 'moved'], 'Shared-to-personal move failed');
+    $recipients = array_map('intval', DB::queryFirstColumn(
+        'SELECT user_id FROM %b WHERE object_id = %i', prefixTable('sharekeys_files'), $justUploadedId
+    ));
+    sort($recipients);
+    $expectedRecipients = [(int) TP_USER_ID, 41];
+    sort($expectedRecipients);
+    attachmentCheck($recipients === $expectedRecipients, 'The move retained foreign keys or removed the recovery key');
+    [, $privateBytes] = attachmentExpect(200, attachmentRequest($base, 'GET', $download . '112&file_id=' . $justUploadedId, $writer),
+        'Read the just-uploaded file after the personal move');
+    attachmentCheck($privateBytes === $bytes, 'Moving an item to personal storage changed its attachment bytes');
+
+    $restoredGeneration = bin2hex(random_bytes(16));
+    DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration]);
+    [, , $conflictHeaders] = attachmentExpect(409,
+        attachmentRequest($base, 'POST', $route . '111', $writer, 'pending-item', $exactFile, 'initial'),
+        'Refuse retry with pre-restore generation after replay journal invalidation');
+    attachmentCheck(stripos($conflictHeaders, 'X-TeamPass-Recovery-Generation: ' . $restoredGeneration) !== false,
+        'Generation conflict must expose the current generation');
+    attachmentExpect(409, attachmentRequest($base, 'POST', $route . '111', $writer, 'pending-item', $exactFile),
+        'An upload without a generation cannot create a duplicate after recovery');
+    [, $afterRestore] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '111', $writer), 'List during recovery reconciliation');
+    attachmentCheck(count(json_decode($afterRestore, true)) === 1 && json_decode($afterRestore, true)[0]['id'] === $exactId,
+        'The restore retry created a duplicate attachment');
+    attachmentExpect(201, attachmentRequest($base, 'POST', $route . '111', $writer, 'post-restore', $file, $restoredGeneration),
+        'A reconciled client can resume writing in the current vault generation');
 } catch (Throwable $e) {
     foreach ($servers as $server) {
         fwrite(STDERR, (string) file_get_contents($server['errors']));

@@ -255,16 +255,16 @@ final class ItemAttachmentModel
      */
     private function inspectUpload(array $upload, $source): array
     {
-        $name = trim($upload['name']);
-        $dot = strrpos($name, '.');
-        $hasExtension = $dot !== false && $dot > 0 && $dot < strlen($name) - 1;
-        $extension = $hasExtension ? substr($name, $dot + 1) : '';
-        $stem = $hasExtension ? substr($name, 0, $dot) : $name;
-        if ($stem === '' || $stem === '.' || $stem === '..' || strlen($name) > 255
-            || preg_match('//u', $name) !== 1 || preg_match('/[\x00-\x1f\x7f]/', $upload['name']) === 1
+        $name = $upload['name'];
+        if (in_array(trim($name), ['', '.', '..'], true) || strlen($name) > 255
+            || preg_match('//u', $name) !== 1 || preg_match('/[\x00-\x1f\x7f]/', $name) === 1
             || strpbrk($name, "/\\") !== false) {
             throw new ItemAttachmentApiRefusal(422, 'Invalid attachment name.');
         }
+        $extensionName = rtrim($name, ' ');
+        $dot = strrpos($extensionName, '.');
+        $hasExtension = $dot !== false && $dot > 0 && $dot < strlen($extensionName) - 1;
+        $extension = $hasExtension ? substr($extensionName, $dot + 1) : '';
         if (strlen($extension) > 10) {
             throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
         }
@@ -283,7 +283,7 @@ final class ItemAttachmentModel
             throw new ItemAttachmentStorageException('Cannot fingerprint the request body');
         }
         return [
-            'name' => $name, 'stored_name' => 'b64:' . base64_encode($stem) . ($extension === '' ? '' : '.' . $extension),
+            'name' => $name, 'stored_name' => 'b64-name:' . base64_encode($name),
             'extension' => $extension, 'size' => $size, 'sha256' => hash_final($hash),
         ];
     }
@@ -338,11 +338,7 @@ final class ItemAttachmentModel
                 throw new ItemAttachmentApiRefusal(409, 'Another user is editing the item.', max(1, $remaining));
             }
         }
-        $pending = DB::queryFirstField(
-            'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = %s LIMIT 1',
-            $itemId, ''
-        );
-        if ($pending !== null) {
+        if (itemHasPendingBackgroundTask($itemId)) {
             throw new ItemAttachmentApiRefusal(409, 'The item is still being processed.', 2);
         }
     }

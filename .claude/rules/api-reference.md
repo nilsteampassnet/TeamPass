@@ -319,9 +319,19 @@ file and independently on the downloaded response body. The API preserves file b
 including images. The instance size and extension settings apply to new writes.
 Proxy and PHP body limits also apply to replays. Empty files return `422`.
 
-Retry the complete upload with the same account, item, key, filename and bytes. Use a
-fresh JWT if necessary. A completed retry in the configured offline synchronization
-window returns the original `201`, ID and `Location` with `Idempotency-Replayed: true`.
+Before the initial upload, list the item's attachments and save the response header
+`X-TeamPass-Recovery-Generation` (initially `initial`). Send that value on the upload
+and preserve it on every retry. Recovery clears the replay journal and changes the
+generation. The previous generation returns `409` with the current generation, so
+verify the item identity and reconcile attachment names and SHA-256 values before
+starting a new upload with the new generation. Once the first recovery has taken
+place, an upload without this header also returns `409`.
+
+Retry the complete upload with the same account, item, key, generation, exact filename
+and bytes. Leading and trailing filename spaces are preserved. Use a fresh JWT if
+necessary. A completed retry in the same generation and the configured offline
+synchronization window returns the original `201`, ID and `Location` with
+`Idempotency-Replayed: true`.
 A conflict with `Retry-After` can be retried after that delay. A conflict caused by a
 different request under the same key requires a different key. Current access is
 required on replays, and a replay of a removed attachment returns `404`.

@@ -105,10 +105,15 @@ class OpenApiContractTest extends TestCase
 
     public function testAttachmentUploadAcceptsOneBinaryBodyWithNamedHeaders(): void
     {
-        $upload = $this->getSpec()['paths']['/item/attachments']['post'];
+        $attachments = $this->getSpec()['paths']['/item/attachments'];
+        $upload = $attachments['post'];
         self::assertSame(['application/octet-stream'], array_keys($upload['requestBody']['content']));
-        self::assertSame(['Idempotency-Key', 'X-Attachment-Name'], array_column($upload['parameters'], 'name'));
-        self::assertSame([true, true], array_column($upload['parameters'], 'required'));
+        $generation = 'X-TeamPass-Recovery-Generation';
+        self::assertSame(['Idempotency-Key', 'X-Attachment-Name', $generation], array_column($upload['parameters'], 'name'));
+        self::assertSame([true, true, false], array_column($upload['parameters'], 'required'));
+        foreach ([$attachments['get']['responses']['200'], $upload['responses']['201'], $upload['responses']['409']] as $response) {
+            self::assertArrayHasKey($generation, $response['headers']);
+        }
     }
 
     public function testEveryDocumentedPathMapsToAControllerAction(): void

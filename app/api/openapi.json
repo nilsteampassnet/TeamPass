@@ -714,6 +714,11 @@
                 "responses": {
                     "200": {
                         "description": "Attachment metadata, or an empty array",
+                        "headers": {
+                            "X-TeamPass-Recovery-Generation": {
+                                "$ref": "#/components/headers/X-TeamPass-Recovery-Generation"
+                            }
+                        },
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -780,7 +785,7 @@
             "post": {
                 "operationId": "itemAttachmentUpload",
                 "summary": "Attach one file to an existing item",
-                "description": "Requires the API update permission and current edit access to the item. Send the original bytes as a single binary body with a known Content-Length. Files are stored encrypted and kept byte-for-byte, including images. PHP and web server limits apply to all requests. TeamPass extension and size settings apply to new writes. After a lost response, resend the same bytes, name and key with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry returns the original attachment ID if the item is still writable and the attachment still exists.",
+                "description": "Requires the API update permission and current edit access to the item. Send the original bytes as a single binary body with a known Content-Length. Files are stored encrypted and kept byte-for-byte, including images. PHP and web server limits apply to all requests. TeamPass extension and size settings apply to new writes. Before an upload that may be retried, read and save the X-TeamPass-Recovery-Generation response header from the attachment list. After a lost response, resend the same bytes, exact name, key and saved generation with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry in the same generation returns the original attachment ID if the item is still writable and the attachment still exists. Recovery clears the replay journal. A stale generation returns 409 and the current generation. Verify the current item and its attachment SHA-256 values before starting a new upload after recovery.",
                 "parameters": [
                     {
                         "name": "Idempotency-Key",
@@ -798,12 +803,22 @@
                         "name": "X-Attachment-Name",
                         "in": "header",
                         "required": true,
-                        "description": "Original UTF-8 filename encoded with raw percent encoding, as produced by PHP rawurlencode or Python urllib.parse.quote with safe=''. Encode spaces as %20.",
+                        "description": "Original UTF-8 filename encoded with raw percent encoding, as produced by PHP rawurlencode or Python urllib.parse.quote with safe=''. Encode spaces as %20. Leading and trailing spaces are preserved and are part of the idempotency fingerprint.",
                         "schema": {
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 765,
                             "pattern": "^(?:[a-zA-Z0-9._~-]|%[0-9a-fA-F]{2})+$"
+                        }
+                    },
+                    {
+                        "name": "X-TeamPass-Recovery-Generation",
+                        "in": "header",
+                        "required": false,
+                        "description": "Generation observed before the first attempt. Preserve it for every retry. A mismatch prevents the write and returns 409. The header may only be omitted before the first recovery.",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(initial|[0-9a-f]{32})$"
                         }
                     }
                 ],
@@ -823,6 +838,9 @@
                     "201": {
                         "description": "Attachment created or an existing upload replayed",
                         "headers": {
+                            "X-TeamPass-Recovery-Generation": {
+                                "$ref": "#/components/headers/X-TeamPass-Recovery-Generation"
+                            },
                             "Location": {
                                 "description": "Path-absolute reference to the attachment download.",
                                 "schema": {
@@ -871,7 +889,7 @@
                         "$ref": "#/components/responses/MethodNotAllowed"
                     },
                     "409": {
-                        "description": "The key was used with a different upload, or the upload or item is busy. Transient conflicts include Retry-After.",
+                        "description": "The vault recovery generation differs or is required, the key was used with a different upload, or the upload or item is busy. Transient conflicts include Retry-After.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -880,6 +898,9 @@
                             }
                         },
                         "headers": {
+                            "X-TeamPass-Recovery-Generation": {
+                                "$ref": "#/components/headers/X-TeamPass-Recovery-Generation"
+                            },
                             "Retry-After": {
                                 "description": "How many seconds to wait before resending.",
                                 "schema": {
@@ -2454,6 +2475,13 @@
                 "description": "Total number of matching entries before pagination",
                 "schema": {
                     "type": "integer"
+                }
+            },
+            "X-TeamPass-Recovery-Generation": {
+                "description": "Current vault recovery generation. The value is initial before the first recovery.",
+                "schema": {
+                    "type": "string",
+                    "pattern": "^(initial|[0-9a-f]{32})$"
                 }
             },
             "Idempotency-Replayed": {

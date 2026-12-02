@@ -47,11 +47,20 @@ class ItemController extends BaseController
             $settings = $this->attachmentSettings($userData, $method === 'POST' ? 'allowed_to_update' : 'allowed_to_read');
             $itemId = $this->attachmentQueryId($request, 'id');
             $model = new ItemAttachmentModel();
+            $generation = (string) ($settings['recovery_generation'] ?? '');
+            $generation = $generation === '' ? 'initial' : $generation;
+            header('X-TeamPass-Recovery-Generation: ' . $generation);
             if ($method === 'GET') {
                 $files = $model->listForItem($itemId, (int) $userData['id'], $settings);
                 $this->markApiFunctionalActivity($userData);
                 $this->sendOutput(json_encode($files, JSON_THROW_ON_ERROR), ['Content-Type: application/json', $this->statusLine(200)]);
                 return;
+            }
+
+            $expectedGeneration = $request->headers->get('X-TeamPass-Recovery-Generation');
+            if (($expectedGeneration === null && $generation !== 'initial')
+                || ($expectedGeneration !== null && !hash_equals($generation, $expectedGeneration))) {
+                throw new ItemAttachmentApiRefusal(409, 'The vault was restored. Verify the current attachments before retrying.');
             }
 
             try {

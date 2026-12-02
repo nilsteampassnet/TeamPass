@@ -10863,6 +10863,19 @@ function restrictItemSharekeysToOwnerIfPersonal(int $itemId): bool
     return true;
 }
 
+/** Report item processing using the same unfinished states as the task worker. */
+function itemHasPendingBackgroundTask(int $itemId): bool
+{
+    return DB::queryFirstField(
+        'SELECT 1 FROM ' . prefixTable('background_tasks') . '
+        WHERE item_id = %i AND (finished_at IS NULL OR finished_at = %s OR finished_at = %s)
+        LIMIT 1',
+        $itemId,
+        '',
+        '0'
+    ) !== null;
+}
+
 /**
  * Tell whether a user holds a sharekey on an item and on each of its encrypted objects.
  *

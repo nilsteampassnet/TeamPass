@@ -149,6 +149,13 @@ function itemAttachmentOpen(array $file, array $keys, array $settings)
 /** Decode the historical display name without treating a slash in base64 as a path separator. */
 function itemAttachmentDisplayName(string $storedName, string $extension): string
 {
+    if (str_starts_with($storedName, 'b64-name:')) {
+        $name = base64_decode(substr($storedName, strlen('b64-name:')), true);
+        return is_string($name) && !in_array(trim($name), ['', '.', '..'], true)
+            && preg_match('//u', $name) === 1 && preg_match('/[\x00-\x1f\x7f]/', $name) === 0
+            && strpbrk($name, "/\\") === false ? $name : 'attachment';
+    }
+
     $suffix = $extension === '' ? '' : '.' . $extension;
     $stem = $suffix !== '' && str_ends_with($storedName, $suffix)
         ? substr($storedName, 0, -strlen($suffix))
@@ -174,7 +181,7 @@ function itemAttachmentDisplayName(string $storedName, string $extension): strin
 /** Build a safe disposition with a UTF-8 filename and an ASCII fallback. */
 function itemAttachmentContentDisposition(string $name): string
 {
-    $extension = preg_match('/\.[A-Za-z0-9]{1,10}\z/', $name, $match) === 1 ? $match[0] : '';
+    $extension = preg_match('/\.[A-Za-z0-9]{1,10}\z/', rtrim($name, ' '), $match) === 1 ? $match[0] : '';
     return HeaderUtils::makeDisposition('attachment', $name, 'attachment' . $extension);
 }
 

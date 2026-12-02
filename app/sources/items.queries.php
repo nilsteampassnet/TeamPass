@@ -9196,14 +9196,7 @@ function createEditionLock(int $itemId, int $userId, int $timestamp): void
  */
 function isProcessOnGoing(int $itemId): bool
 {
-    // Check if there's an ongoing background encryption process for the item
-    $ongoingProcess = DB::queryFirstRow(
-        'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = "" LIMIT 1', 
-        $itemId
-    );
-
-    // Return true if an ongoing process is found, otherwise false
-    return $ongoingProcess ? true : false;
+    return itemHasPendingBackgroundTask($itemId);
 }
 
 /**
