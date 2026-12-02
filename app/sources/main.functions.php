@@ -10930,6 +10930,59 @@ function userHoldsEveryItemSharekey(int $itemId, int $userId): bool
 }
 
 /**
+ * Lock the shared item before examining its keys. The caller must already be in
+ * the move transaction and must have authorized both the item and destination.
+ */
+function lockSharedItemForPersonalMove(int $itemId, int $sourceFolderId, int $targetFolderId, int $ownerId): void
+{
+    $item = DB::queryFirstRow(
+        'SELECT id_tree, perso FROM ' . prefixTable('items') . ' WHERE id = %i AND inactif = 0 FOR UPDATE',
+        $itemId
+    );
+    $source = getFolderIdentityWithPersonalFlag($sourceFolderId);
+    if ($item === null || (int) $item['id_tree'] !== $sourceFolderId || (int) $item['perso'] !== 0
+        || $source === null || $source['personal_folder'] !== 0) {
+        throw new RuntimeException('The source item changed while preparing the move.');
+    }
+
+    $personalOwner = DB::queryFirstField(
+        'SELECT root.title FROM ' . prefixTable('nested_tree') . ' AS folder
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS root
+            ON root.personal_folder = 1 AND root.parent_id = 0
+            AND folder.nleft >= root.nleft AND folder.nright <= root.nright
+        WHERE folder.id = %i',
+        $targetFolderId
+    );
+    if ((string) $personalOwner !== (string) $ownerId) {
+        throw new InvalidArgumentException('The destination is outside the owner\'s personal tree.');
+    }
+
+    if (!userHoldsEveryItemSharekey($itemId, $ownerId)) {
+        throw new UnexpectedValueException('The personal folder owner is missing one or more item sharekeys.');
+    }
+}
+
+/**
+ * Move an authorized shared item to its owner's personal tree and narrow its
+ * sharekeys in the same transaction, serialized with attachment publication.
+ */
+function moveSharedItemToPersonalFolderSynchronously(int $itemId, int $sourceFolderId, int $targetFolderId, int $ownerId): void
+{
+    DB::startTransaction();
+    try {
+        lockSharedItemForPersonalMove($itemId, $sourceFolderId, $targetFolderId, $ownerId);
+        DB::update(prefixTable('items'), [
+            'id_tree' => $targetFolderId, 'perso' => 1, 'updated_at' => time(),
+        ], 'id = %i', $itemId);
+        deleteForeignItemSharekeys($itemId, $ownerId);
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+}
+
+/**
  * Insert a new record in a table with an "is_current" flag.
  * This function ensures that only one record per user has the "is_current" flag set to true.
  * 
