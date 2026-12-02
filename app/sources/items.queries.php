@@ -4053,6 +4053,38 @@ switch ($inputData['type']) {
         );
         break;
 
+    // Load only the current attachment cards without recording a new item view.
+    case 'refreshItemAttachments':
+        $sessionKey = $session->get('key');
+        if (!is_string($sessionKey) || $sessionKey === '' || !hash_equals($sessionKey, (string) $inputData['key'])) {
+            echo (string) prepareExchangedData(['error' => true], 'encode');
+            break;
+        }
+
+        require_once __DIR__ . '/item_attachment_access.php';
+        DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        DB::startTransaction();
+        try {
+            $item = DB::queryFirstRow(
+                'SELECT id, id_tree, perso, restricted_to FROM ' . prefixTable('items') . ' WHERE id = %i AND inactif = 0',
+                (int) $inputData['id']
+            );
+            $access = $item === null ? ['read' => false] : itemAttachmentAccess($item, (int) $session->get('user-id'), $SETTINGS);
+            $response = ['error' => !$access['read']];
+            if ($item !== null && $access['read']) {
+                if (!$session->get('user-key_tmp')) {
+                    $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
+                }
+                $response['attachments'] = getItemAttachmentCards((int) $item['id'], (string) $session->get('user-key_tmp'));
+            }
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollback();
+            $response = ['error' => true];
+        }
+        echo (string) prepareExchangedData($response, 'encode');
+        break;
+
     /*
      * CASE
      * Display History of the selected Item
@@ -4157,35 +4189,7 @@ switch ($inputData['type']) {
             // generate 2d key
             $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
 
-            // Prepare files listing
-            $attachments = [];
-            
-            // launch query
-            $rows = DB::query(
-                'SELECT id, name, file, extension, size
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i AND confirmed = 1',
-                $inputData['id']
-            );
-            foreach ($rows as $record) {
-                $filename = basename(strval($record['name']), '.' . strval($record['extension']));
-                $filename = isBase64($filename) === true ? base64_decode($filename) : $filename;
-
-                array_push(
-                    $attachments,
-                    array(
-                        'icon' => fileFormatImage(strtolower(strval($record['extension']))),
-                        'filename' => $filename,
-                        'extension' => $record['extension'],
-                        'size' => formatSizeUnits(intval($record['size'])),
-                        'is_image' => in_array(strtolower(strval($record['extension'])), TP_IMAGE_FILE_EXT) === true ? 1 : 0,
-                        'id' => $record['id'],
-                        'key' => $session->get('user-key_tmp'),
-                        'internalFilename' => basename(strval($record['name']), '.' . strval($record['extension'])),
-                    )
-                );
-            }
-            $returnArray['attachments'] = $attachments;
+            $returnArray['attachments'] = getItemAttachmentCards((int) $inputData['id'], (string) $session->get('user-key_tmp'));
 
             // Passkeys attached to the item: metadata only, never key material. Labels come from
             // the relying party's page and are escaped by the client.
@@ -6443,6 +6447,13 @@ switch ($inputData['type']) {
             $inputData['itemId']
         );
 
+        $sourceFolder = $dataSource === null ? null : getFolderIdentityWithPersonalFlag((int) $dataSource['id_tree']);
+        if ($sourceFolder === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_item_not_found')], 'encode');
+            break;
+        }
+        $dataSource['personal_folder'] = $sourceFolder['personal_folder'];
+
         // Check that user can delete on old folder
         $checkRights = getCurrentAccessRights(
             $session->get('user-id'),
@@ -6493,16 +6504,12 @@ switch ($inputData['type']) {
         }
 
         // get data about new folder
-        $dataDestination = DB::queryFirstRow(
-            'SELECT personal_folder, title
-            FROM ' . prefixTable('nested_tree') . '
-            WHERE id = %i',
-            $inputData['folderId']
-        );
+        $dataDestination = getFolderIdentityWithPersonalFlag((int) $inputData['folderId']);
 
         // Check that user can access this folder
         if (
-            in_array($dataSource['id_tree'], $session->get('user-accessible_folders')) === false
+            $dataDestination === null
+            || in_array($dataSource['id_tree'], $session->get('user-accessible_folders')) === false
             || in_array($inputData['folderId'], $session->get('user-accessible_folders')) === false
             //|| (int) $dataSource['personal_folder'] === (int) $dataDestination['personal_folder']
         ) {
@@ -6549,74 +6556,22 @@ switch ($inputData['type']) {
             // ---
             // ---
         } elseif (intval($dataSource['personal_folder']) === 0 && intval($dataDestination['personal_folder']) === 1) {
-            // Source is public and destination is personal
-            // Decrypt and remove all sharekeys (items, fields, files)
-            // Encrypt only for the user
-
-            // Remove all item sharekeys items
-            DB::delete(
-                prefixTable('sharekeys_items'),
-                'object_id = %i AND user_id NOT IN %ls',
-                $inputData['itemId'],
-                [$session->get('user-id'), TP_USER_ID]
-            );
-
-            // Remove all item sharekeys fields
-            // Get fields for this Item
-            $rows = DB::query(
-                'SELECT id
-                FROM ' . prefixTable('categories_items') . '
-                WHERE item_id = %i',
-                $inputData['itemId']
-            );
-            foreach ($rows as $field) {
-                DB::delete(
-                    prefixTable('sharekeys_fields'),
-                    'object_id = %i AND user_id NOT IN %ls',
-                    $field['id'],
-                    [$session->get('user-id'), TP_USER_ID]
+            try {
+                moveSharedItemToPersonalFolderSynchronously(
+                    (int) $inputData['itemId'],
+                    (int) $dataSource['id_tree'],
+                    (int) $inputData['folderId'],
+                    (int) $session->get('user-id')
                 );
+            } catch (Throwable $exception) {
+                echo (string) prepareExchangedData([
+                    'error' => true,
+                    'message' => $lang->get($exception instanceof UnexpectedValueException
+                        ? 'error_move_missing_sharekey'
+                        : 'error_item_currently_being_updated'),
+                ], 'encode');
+                break;
             }
-
-            // Remove all item sharekeys files
-            // Get FILES for this Item
-            $rows = DB::query(
-                'SELECT id
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i',
-                $inputData['itemId']
-            );
-            foreach ($rows as $attachment) {
-                DB::delete(
-                    prefixTable('sharekeys_files'),
-                    'object_id = %i AND user_id NOT IN %ls',
-                    $attachment['id'],
-                    [$session->get('user-id'), TP_USER_ID]
-                );
-            }
-
-            // Remove all passkey sharekeys but the owner's and the recovery one
-            DB::query(
-                'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-                WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
-                AND user_id NOT IN %ls',
-                $inputData['itemId'],
-                [$session->get('user-id'), TP_USER_ID]
-            );
-
-            // update pw
-            DB::update(
-                prefixTable('items'),
-                array(
-                    'id_tree' => $inputData['folderId'],
-                    'perso' => 1,
-                    'updated_at' => time(),
-                ),
-                'id=%i',
-                $inputData['itemId']
-            );
-            // ---
-            // ---
         } elseif (intval($dataSource['personal_folder']) === 1 && intval($dataDestination['personal_folder']) === 1) {
             // If previous is personal folder and new is personal folder too => no key exist on item
             // just update is needed. Item key is the same
@@ -6772,10 +6727,12 @@ switch ($inputData['type']) {
         // relations are resolved once instead of per item.
         $laprBlockedItems = 0;
         $laprRelationsForMove = [];
-        if ((int) DB::queryFirstField(
-            'SELECT personal_folder FROM ' . prefixTable('nested_tree') . ' WHERE id = %i',
-            $inputData['folderId']
-        ) === 1) {
+        $dataDestination = getFolderIdentityWithPersonalFlag((int) $inputData['folderId']);
+        if ($dataDestination === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to_access_this_folder')], 'encode');
+            break;
+        }
+        if ($dataDestination['personal_folder'] === 1) {
             $laprRelationsForMove = laprGetItemRelations(
                 array_map('intval', array_filter(explode(';', $post_item_ids), 'strlen')),
                 $SETTINGS
@@ -6793,9 +6750,11 @@ switch ($inputData['type']) {
                     WHERE i.id=%i',
                     $item_id
                 );
-                if ($dataSource === null) {
+                $sourceFolder = $dataSource === null ? null : getFolderIdentityWithPersonalFlag((int) $dataSource['id_tree']);
+                if ($sourceFolder === null) {
                     continue;
                 }
+                $dataSource['personal_folder'] = $sourceFolder['personal_folder'];
 
                 // Check that user can access both source and destination folders
                 if (
@@ -6835,12 +6794,6 @@ switch ($inputData['type']) {
                     continue;
                 }
 
-                // get data about new folder
-                $dataDestination = DB::queryFirstRow(
-                    'SELECT personal_folder, title FROM ' . prefixTable('nested_tree') . ' WHERE id = %i',
-                    $inputData['folderId']
-                );
-
                 // previous is non personal folder and new too
                 if (
                     intval($dataSource['personal_folder']) === 0
@@ -6862,75 +6815,17 @@ switch ($inputData['type']) {
                 } elseif (
                     intval($dataSource['personal_folder']) === 0 && intval($dataDestination['personal_folder']) === 1
                 ) {
-                    // Source is public and destination is personal
-                    // Decrypt and remove all sharekeys (items, fields, files)
-                    // Encrypt only for the user
-
-                    // Remove all item sharekeys items
-                    DB::delete(
-                        prefixTable('sharekeys_items'),
-                        'object_id = %i AND user_id NOT IN %ls',
-                        $item_id,
-                        [$session->get('user-id'), TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-                    );
-
-                    // Remove all item sharekeys fields
-                    // Get fields for this Item
-                    $rows = DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('categories_items') . '
-                        WHERE item_id = %i',
-                        $item_id
-                    );
-                    foreach ($rows as $field) {
-                        DB::delete(
-                            prefixTable('sharekeys_fields'),
-                            'object_id = %i AND user_id != %i',
-                            $field['id'],
-                            $session->get('user-id')
+                    try {
+                        moveSharedItemToPersonalFolderSynchronously(
+                            (int) $item_id,
+                            (int) $dataSource['id_tree'],
+                            (int) $inputData['folderId'],
+                            (int) $session->get('user-id')
                         );
+                    } catch (Throwable $exception) {
+                        $failedItems++;
+                        continue;
                     }
-
-                    // Remove all item sharekeys files
-                    // Get FILES for this Item
-                    $rows = DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('files') . '
-                        WHERE id_item = %i',
-                        $item_id
-                    );
-                    foreach ($rows as $attachment) {
-                        DB::delete(
-                            prefixTable('sharekeys_files'),
-                            'object_id = %i AND user_id != %i',
-                            $attachment['id'],
-                            $session->get('user-id')
-                        );
-                    }
-
-                    // Remove all passkey sharekeys but the owner's and the recovery one
-                    DB::query(
-                        'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-                        WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
-                        AND user_id NOT IN %ls',
-                        $item_id,
-                        [$session->get('user-id'), TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-                    );
-
-                    // update pw
-                    DB::update(
-                        prefixTable('items'),
-                        array(
-                            'id_tree' => $inputData['folderId'],
-                            'perso' => 1,
-                            'updated_at' => time(),
-                        ),
-                        'id = %i',
-                        $item_id
-                    );
-                    // ---
-                    // ---
-                    // ---
                 } elseif (
                     intval($dataSource['personal_folder']) === 1
                     && intval($dataDestination['personal_folder']) === 1
@@ -9043,36 +8938,16 @@ function getItemRestrictedUsersList(int $itemId, int $userId): bool
         'SELECT restricted_to FROM ' . prefixTable('items') . ' WHERE id = %i',
         $itemId
     );
-    $restrictedUsers = [];
-    if (!empty($itemData['restricted_to'])) {
-        $restrictedUsers = array_map('intval', array_filter(explode(';', $itemData['restricted_to'])));
-    }
-
-    // Fetch role-level restrictions
     $restrictedRoles = DB::queryFirstColumn(
         'SELECT role_id FROM ' . prefixTable('restriction_to_roles') . ' WHERE item_id = %i',
         $itemId
     );
-
-    // No restrictions at all → open access
-    if (empty($restrictedUsers) && empty($restrictedRoles)) {
-        return true;
-    }
-
-    // User is explicitly listed
-    if (in_array($userId, $restrictedUsers, true)) {
-        return true;
-    }
-
-    // User has at least one of the restricted roles
-    if (!empty($restrictedRoles)) {
-        $userRoles = array_map('intval', array_filter(explode(';', $session->get('user-roles') ?? '')));
-        if (!empty(array_intersect($restrictedRoles, $userRoles))) {
-            return true;
-        }
-    }
-
-    return false;
+    return itemRestrictionAllows(
+        $itemData['restricted_to'] ?? null,
+        $restrictedRoles,
+        $userId,
+        itemRestrictionParseIdList($session->get('user-roles') ?? '')
+    );
 }
 
 /**
@@ -9324,14 +9199,7 @@ function createEditionLock(int $itemId, int $userId, int $timestamp): void
  */
 function isProcessOnGoing(int $itemId): bool
 {
-    // Check if there's an ongoing background encryption process for the item
-    $ongoingProcess = DB::queryFirstRow(
-        'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = "" LIMIT 1', 
-        $itemId
-    );
-
-    // Return true if an ongoing process is found, otherwise false
-    return $ongoingProcess ? true : false;
+    return itemHasPendingBackgroundTask($itemId);
 }
 
 /**
@@ -9433,14 +9301,7 @@ function getRoleBasedAccess($session, int $treeId): array
         $resolvedType = evaluateFolderAccesLevel($type, $resolvedType);
     }
 
-    switch ($resolvedType) {
-        case 'W':    return [true,  true,  true];  // full write: edit + delete + create
-        case 'ND':   return [true,  false, true];  // no delete, can create
-        case 'NE':   return [false, true,  true];  // no edit, can create
-        case 'NDNE': return [false, false, true];  // no edit, no delete, can create
-        case 'R':    return [false, false, false]; // read only: no create either
-        default:     return [false, false, false];
-    }
+    return itemAccessRoleCapabilities($resolvedType);
 }
 
 /**
@@ -9466,6 +9327,31 @@ function getAccessResponse(bool $error, bool $access, bool $edit, bool $delete, 
         'edition_locked' => $editionLocked['status'] ?? false,
         'edition_locked_delay' => $editionLocked['delay'] ?? null,
     ];
+}
+
+/** Return the attachment card fields of an item the caller has authorized. */
+function getItemAttachmentCards(int $itemId, string $downloadKey): array
+{
+    $files = DB::query(
+        'SELECT id, name, extension, size FROM ' . prefixTable('files') . ' WHERE id_item = %i AND confirmed = 1 ORDER BY id',
+        $itemId
+    );
+    return array_map(static function (array $file) use ($downloadKey): array {
+        $name = (string) $file['name'];
+        $extension = (string) $file['extension'];
+        $internalName = basename($name, '.' . $extension);
+        return [
+            'icon' => fileFormatImage(strtolower($extension)),
+            'filename' => isBase64($internalName) ? base64_decode($internalName) : $internalName,
+            'displayName' => itemAttachmentDisplayName($name, $extension),
+            'extension' => $extension,
+            'size' => formatSizeUnits((int) $file['size']),
+            'is_image' => in_array(strtolower($extension), TP_IMAGE_FILE_EXT, true) ? 1 : 0,
+            'id' => $file['id'],
+            'key' => $downloadKey,
+            'internalFilename' => $internalName,
+        ];
+    }, $files);
 }
 
 /**

@@ -2422,6 +2422,14 @@ class ItemModel
                     DB::startTransaction();
                 }
                 try {
+                    if ($restrictSharekeysToOwner === true) {
+                        lockSharedItemForPersonalMove(
+                            $itemId,
+                            (int) $currentItem['id_tree'],
+                            (int) $updateData['id_tree'],
+                            (int) $userData['id']
+                        );
+                    }
                     DB::update(
                         prefixTable('items'),
                         $updateData,

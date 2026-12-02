@@ -34,7 +34,15 @@ class ItemRestrictionLogicTest extends TestCase
     {
         self::assertTrue(itemRestrictionAllows(null, [], 42, []));
         self::assertTrue(itemRestrictionAllows('', [], 42, []));
-        self::assertTrue(itemRestrictionAllows('   ', [], 42, [7]));
+    }
+
+    public function testMalformedStoredRestrictionDoesNotBecomeUnrestricted(): void
+    {
+        foreach (['41,42', 'invalid', '0', '   ', ';;'] as $value) {
+            self::assertFalse(itemRestrictionAllows($value, [], 43, []));
+        }
+        self::assertTrue(itemRestrictionAllows('41;invalid', [], 41, []));
+        self::assertTrue(itemRestrictionAllows('invalid', [7], 43, [7]));
     }
 
     public function testListedUserPassesTheRestriction(): void
@@ -87,7 +95,7 @@ class ItemRestrictionLogicTest extends TestCase
         $sql = itemRestrictionSqlPredicate(42, [5, 6], 'i', 'teampass_restriction_to_roles');
 
         // 1. no restriction at all
-        self::assertStringContainsString("COALESCE(i.restricted_to, '') = ''", $sql);
+        self::assertStringContainsString('COALESCE(OCTET_LENGTH(i.restricted_to), 0) = 0', $sql);
         self::assertStringContainsString('NOT EXISTS', $sql);
         // 2. the caller is listed, matched on a delimited list so 4 never matches 42
         self::assertStringContainsString("CONCAT(';', COALESCE(i.restricted_to, ''), ';')", $sql);

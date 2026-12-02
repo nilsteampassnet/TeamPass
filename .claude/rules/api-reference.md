@@ -306,6 +306,40 @@ neither those values, the request body nor the raw key is persisted.
 
 ---
 
+### Item attachments
+
+| Route | Request and result | Permission |
+|---|---|---|
+| `POST /api/item/attachments?id=N` | One `application/octet-stream` body with a known `Content-Length`, a required `Idempotency-Key` and the percent-encoded UTF-8 name in `X-Attachment-Name`. Returns `201` with `id`, `item_id`, and the download `Location`. | API update and current item edit access. |
+| `GET /api/item/attachments?id=N` | Returns confirmed files as an array of `{id, name, size}`, with byte sizes. | API read and current item read access. |
+| `GET /api/item/attachment?id=N&file_id=M` | Returns the original bytes with `Content-Disposition` and `Cache-Control: no-store`. | API read, current item read access, and a usable sharekey for encrypted files. |
+
+Use the item ID returned by `POST /api/item/create`. Calculate SHA-256 on the original
+file and independently on the downloaded response body. The API preserves file bytes
+including images. The instance size and extension settings apply to new writes.
+Proxy and PHP body limits also apply to replays. Empty files return `422`.
+A new upload is rejected before TeamPass copies its body to temporary storage if
+it exceeds the configured limit (`413`) or if the limit is missing, invalid or zero
+(`503`). When the size policy now blocks a previously accepted upload, a replay
+still verifies the actual bytes without creating an application staging file.
+
+Before the initial upload, list the item's attachments and save the response header
+`X-TeamPass-Recovery-Generation` (initially `initial`). Send that value on the upload
+and preserve it on every retry. Recovery clears the replay journal and changes the
+generation. The previous generation returns `409` with the current generation, so
+verify the item identity and reconcile attachment names and SHA-256 values before
+starting a new upload with the new generation. Once the first recovery has taken
+place, an upload without this header also returns `409`.
+
+Retry the complete upload with the same account, item, key, generation, exact filename
+and bytes. Leading and trailing filename spaces are preserved. Use a fresh JWT if
+necessary. A completed retry in the same generation and the configured offline
+synchronization window returns the original `201`, ID and `Location` with
+`Idempotency-Replayed: true`.
+A conflict with `Retry-After` can be retried after that delay. A conflict caused by a
+different request under the same key requires a different key. Current access is
+required on replays, and a replay of a removed attachment returns `404`.
+
 ### `PUT /api/item/update`
 
 Update an existing item. **Only PUT is accepted** — POST returns 405.

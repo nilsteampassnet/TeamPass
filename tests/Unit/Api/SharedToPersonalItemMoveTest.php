@@ -18,7 +18,7 @@ class SharedToPersonalItemMoveTest extends TestCase
         $source = file_get_contents(__DIR__ . '/../../..' . $relativePath);
         self::assertIsString($source);
 
-        return $source;
+        return str_replace("\r\n", "\n", $source);
     }
 
     private function section(string $source, string $startMarker, string $endMarker): string
@@ -42,16 +42,19 @@ class SharedToPersonalItemMoveTest extends TestCase
         $check = strpos($update, 'userHoldsEveryItemSharekey($itemId');
         $folderChange = strpos($update, "\$updateData['id_tree'] = \$newFolderId;\n                    \$updateData['perso']");
         $begin = strpos($update, 'DB::startTransaction();');
+        $lock = strpos($update, 'lockSharedItemForPersonalMove(', (int) $begin);
         $write = strpos($update, 'prefixTable(\'items\'),', (int) $begin);
         $purge = strpos($update, 'deleteForeignItemSharekeys($itemId');
         $commit = strpos($update, 'DB::commit();', (int) $purge);
         $rollback = strpos($update, 'DB::rollback();', (int) $commit);
 
-        foreach (['check' => $check, 'folder change' => $folderChange, 'transaction' => $begin, 'write' => $write, 'purge' => $purge, 'commit' => $commit, 'rollback' => $rollback] as $label => $position) {
+        foreach (['check' => $check, 'folder change' => $folderChange, 'transaction' => $begin, 'lock' => $lock,
+            'write' => $write, 'purge' => $purge, 'commit' => $commit, 'rollback' => $rollback] as $label => $position) {
             self::assertIsInt($position, $label . ' must exist');
         }
         self::assertLessThan($folderChange, $check, 'The key check must run before the move is prepared');
-        self::assertLessThan($write, $begin);
+        self::assertLessThan($lock, $begin);
+        self::assertLessThan($write, $lock);
         self::assertLessThan($purge, $write, 'Keys are purged only once the item row is written');
         self::assertLessThan($commit, $purge);
         self::assertLessThan($rollback, $commit);

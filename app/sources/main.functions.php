@@ -71,6 +71,7 @@ require_once __DIR__ . '/sharekeys_repair_logic.php';
 require_once __DIR__ . '/main_queries_logic.php';
 require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
+require_once __DIR__ . '/item_attachment_storage.php';
 // Directory access shared by the login and by the LDAP settings page test.
 require_once __DIR__ . '/ldap.functions.php';
 require_once __DIR__ . '/password_strength.functions.php';
@@ -5659,6 +5660,43 @@ function fileDelete(string $file, array $SETTINGS): void
     }
 }
 
+/** Convert a PHP or TeamPass size with an explicit unit into bytes. */
+function tpIniSizeToBytes(string $value): int
+{
+    $value = trim($value);
+    if ($value === '') {
+        return 0;
+    }
+
+    $value = strtolower($value);
+
+    // Accept "10mb" (Teampass) or "10M" (php.ini)
+    if (preg_match('/^(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g|tb|t)?$/', $value, $m) !== 1) {
+        return 0;
+    }
+
+    $num = (float) $m[1];
+    $unit = (string) ($m[2] ?? 'b');
+
+    switch ($unit) {
+        case 't':
+        case 'tb':
+            return (int) round($num * 1024 * 1024 * 1024 * 1024);
+        case 'g':
+        case 'gb':
+            return (int) round($num * 1024 * 1024 * 1024);
+        case 'm':
+        case 'mb':
+            return (int) round($num * 1024 * 1024);
+        case 'k':
+        case 'kb':
+            return (int) round($num * 1024);
+        case 'b':
+        default:
+            return (int) round($num);
+    }
+}
+
 /**
  * Permits to extract the file extension.
  *
@@ -7369,40 +7407,29 @@ function updateMigrationStatistics(string $sharekeyTable): void
  * @param string $fileInName File name
  * @param string $fileInPath Path to file
  *
- * @return array
+ * @return array{fileHash: string, objectKey: string}
  */
 function encryptFile(string $fileInName, string $fileInPath): array
 {
-    if (defined('FILE_BUFFER_SIZE') === false) {
-        define('FILE_BUFFER_SIZE', 128 * 1024);
+    $reference = bin2hex(random_bytes(16));
+    $source = $fileInPath . '/' . $fileInName;
+    $destination = $fileInPath . '/' . TP_FILE_PREFIX . $reference;
+    $partial = $destination . '.part';
+
+    $objectKey = itemAttachmentEncryptPart($source, $partial);
+    if (!@rename($partial, $destination)) {
+        @unlink($partial);
+        throw new RuntimeException('Cannot publish encrypted attachment');
     }
 
-    // Create AES cipher using CryptoManager (phpseclib v3)
-    $cipher = \TeampassClasses\CryptoManager\CryptoManager::createAESCipher('cbc');
+    if (!@unlink($source)) {
+        @unlink($destination);
+        throw new RuntimeException('Cannot remove attachment plaintext');
+    }
 
-    // Generate an object key
-    $objectKey = uniqidReal(32);
-    // Set it as password
-    $cipher->setIV(str_repeat("\0", 16));
-    $cipher->setPassword($objectKey);
-    // Prevent against out of memory
-    $cipher->enableContinuousBuffer();
-
-    // Encrypt the file content
-    $filePath = filter_var($fileInPath . '/' . $fileInName, FILTER_SANITIZE_URL);
-    $fileContent = file_get_contents($filePath);
-    $plaintext = $fileContent;
-    $ciphertext = $cipher->encrypt($plaintext);
-
-    // Save new file
-    // deepcode ignore InsecureHash: is simply used to get a unique name
-    $hash = uniqid('', true);
-    $fileOut = $fileInPath . '/' . TP_FILE_PREFIX . $hash;
-    file_put_contents($fileOut, $ciphertext);
-    unlink($fileInPath . '/' . $fileInName);
     return [
-        'fileHash' => base64_encode($hash),
-        'objectKey' => base64_encode($objectKey),
+        'fileHash' => base64_encode($reference),
+        'objectKey' => $objectKey,
     ];
 }
 
@@ -7831,7 +7858,7 @@ function movePersonalItemToSharedFolderSynchronously(
     // Phase 1 — read-only preparation, deliberately outside the transaction.
     // -----------------------------------------------------------------------------------
     $item = DB::queryFirstRow(
-        'SELECT id, id_tree, label, updated_at, pw
+        'SELECT id, id_tree, label, updated_at, pw, revision
         FROM ' . prefixTable('items') . '
         WHERE id = %i',
         $itemId
@@ -8021,7 +8048,7 @@ function movePersonalItemToSharedFolderSynchronously(
         // Lock the item row alone. Joining nested_tree here would also lock the folder row
         // and needlessly block unrelated folder operations for the whole fan-out.
         $lockedItem = DB::queryFirstRow(
-            'SELECT id_tree, updated_at, pw
+            'SELECT id_tree, updated_at, pw, revision
             FROM ' . prefixTable('items') . '
             WHERE id = %i
             FOR UPDATE',
@@ -8033,10 +8060,12 @@ function movePersonalItemToSharedFolderSynchronously(
 
         // Another request moved the item or rotated its object keys while phase 1 was running:
         // the keys in hand may already be stale, so abort rather than distribute them.
+        // Attachment writes advance the revision independently of updated_at.
         // `updated_at` has a one-second resolution, hence the ciphertext comparison as well:
         // rotating the object key always rewrites `pw`, even within the same second.
         if (
             (int) $lockedItem['id_tree'] !== (int) $item['id_tree']
+            || (int) $lockedItem['revision'] !== (int) $item['revision']
             || (string) $lockedItem['updated_at'] !== (string) $item['updated_at']
             || (string) $lockedItem['pw'] !== (string) $item['pw']
         ) {
@@ -10834,6 +10863,19 @@ function restrictItemSharekeysToOwnerIfPersonal(int $itemId): bool
     return true;
 }
 
+/** Report item processing using the same unfinished states as the task worker. */
+function itemHasPendingBackgroundTask(int $itemId): bool
+{
+    return DB::queryFirstField(
+        'SELECT 1 FROM ' . prefixTable('background_tasks') . '
+        WHERE item_id = %i AND (finished_at IS NULL OR finished_at = %s OR finished_at = %s)
+        LIMIT 1',
+        $itemId,
+        '',
+        '0'
+    ) !== null;
+}
+
 /**
  * Tell whether a user holds a sharekey on an item and on each of its encrypted objects.
  *
@@ -10898,6 +10940,59 @@ function userHoldsEveryItemSharekey(int $itemId, int $userId): bool
     );
 
     return (int) $missingPasskeyKeys === 0;
+}
+
+/**
+ * Lock the shared item before examining its keys. The caller must already be in
+ * the move transaction and must have authorized both the item and destination.
+ */
+function lockSharedItemForPersonalMove(int $itemId, int $sourceFolderId, int $targetFolderId, int $ownerId): void
+{
+    $item = DB::queryFirstRow(
+        'SELECT id_tree, perso FROM ' . prefixTable('items') . ' WHERE id = %i AND inactif = 0 FOR UPDATE',
+        $itemId
+    );
+    $source = getFolderIdentityWithPersonalFlag($sourceFolderId);
+    if ($item === null || (int) $item['id_tree'] !== $sourceFolderId || (int) $item['perso'] !== 0
+        || $source === null || $source['personal_folder'] !== 0) {
+        throw new RuntimeException('The source item changed while preparing the move.');
+    }
+
+    $personalOwner = DB::queryFirstField(
+        'SELECT root.title FROM ' . prefixTable('nested_tree') . ' AS folder
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS root
+            ON root.personal_folder = 1 AND root.parent_id = 0
+            AND folder.nleft >= root.nleft AND folder.nright <= root.nright
+        WHERE folder.id = %i',
+        $targetFolderId
+    );
+    if ((string) $personalOwner !== (string) $ownerId) {
+        throw new InvalidArgumentException('The destination is outside the owner\'s personal tree.');
+    }
+
+    if (!userHoldsEveryItemSharekey($itemId, $ownerId)) {
+        throw new UnexpectedValueException('The personal folder owner is missing one or more item sharekeys.');
+    }
+}
+
+/**
+ * Move an authorized shared item to its owner's personal tree and narrow its
+ * sharekeys in the same transaction, serialized with attachment publication.
+ */
+function moveSharedItemToPersonalFolderSynchronously(int $itemId, int $sourceFolderId, int $targetFolderId, int $ownerId): void
+{
+    DB::startTransaction();
+    try {
+        lockSharedItemForPersonalMove($itemId, $sourceFolderId, $targetFolderId, $ownerId);
+        DB::update(prefixTable('items'), [
+            'id_tree' => $targetFolderId, 'perso' => 1, 'updated_at' => time(),
+        ], 'id = %i', $itemId);
+        deleteForeignItemSharekeys($itemId, $ownerId);
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
 }
 
 /**
@@ -12482,6 +12577,7 @@ function tpNotifyLocalPasswordExpiry(
  * @param string $label The item label
  * @param string $userLogin The user who performed the action
  * @param int|null $excludeUserId User to exclude from notification
+ * @param bool $invalidateFolderOnly Send a folder refresh without item metadata
  * @return bool True if event was queued
  */
 function emitItemEvent(
@@ -12490,8 +12586,13 @@ function emitItemEvent(
     int $folderId,
     string $label,
     string $userLogin,
-    ?int $excludeUserId = null
+    ?int $excludeUserId = null,
+    bool $invalidateFolderOnly = false
 ): bool {
+    if ($invalidateFolderOnly) {
+        return emitWebSocketEvent('folder_items_changed', 'folder', $folderId, ['folder_id' => $folderId], $excludeUserId);
+    }
+
     $eventType = 'item_' . $action;
 
     $payload = [

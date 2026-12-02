@@ -136,3 +136,19 @@ function itemAccessFolderAllowsDelete(
 
     return in_array($accessType, ['W', 'NE'], true);
 }
+
+/**
+ * Translate a resolved folder role into edit, delete and create capabilities.
+ *
+ * @return array{bool, bool, bool}
+ */
+function itemAccessRoleCapabilities(string $resolvedType): array
+{
+    return match ($resolvedType) {
+        'W' => [true, true, true],
+        'ND' => [true, false, true],
+        'NE' => [false, true, true],
+        'NDNE' => [false, false, true],
+        default => [false, false, false],
+    };
+}
