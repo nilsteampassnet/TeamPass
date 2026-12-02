@@ -119,14 +119,14 @@ final class ItemAttachmentModel
         $input = $this->inspectUploadName($upload['name']);
         $idempotency = new ApiIdempotencyModel();
         $limit = itemAttachmentUploadLimit($settings);
-        $oversized = $limit > 0 && $upload['length'] > $limit;
-        if ($oversized && !$idempotency->hasReservation($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT, $key)) {
-            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
+        $blockedByLimit = $limit <= 0 || $upload['length'] > $limit;
+        if ($blockedByLimit && !$idempotency->hasReservation($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT, $key)) {
+            throw $this->uploadLimitRefusal($limit);
         }
 
-        // An oversized request can only replay an earlier result. Hash its
-        // bytes directly and reserve disk staging for files we might publish.
-        $source = $oversized ? null : itemAttachmentPrivateStream();
+        // A request blocked by the current limit can only replay an earlier
+        // result. Hash those bytes directly without staging them on disk.
+        $source = $blockedByLimit ? null : itemAttachmentPrivateStream();
         try {
             $input += $this->fingerprintUpload($upload, $source);
             return $this->publishUpload($itemId, $source, $input, $key, $userData, $settings, $idempotency);
@@ -180,9 +180,11 @@ final class ItemAttachmentModel
         $transaction = $commitAttempted = $published = false;
         try {
             if ($source === null) {
-                throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
+                throw $this->uploadLimitRefusal(itemAttachmentUploadLimit($settings));
             }
-            $this->requireUploadPolicy($input['extension'], $settings);
+            if (!itemAttachmentExtensionAllowed($input['extension'], $settings)) {
+                throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
+            }
             $root = itemAttachmentStorageRoot($settings);
             $directory = itemAttachmentPendingDirectory($root, true);
             if ($directory === null) {
@@ -313,16 +315,12 @@ final class ItemAttachmentModel
         return ['size' => $size, 'sha256' => hash_final($hash)];
     }
 
-    /** Apply current TeamPass limits only to new attachment writes. */
-    private function requireUploadPolicy(string $extension, array $settings): void
+    /** Report an unavailable size policy or a file exceeding a valid limit. */
+    private function uploadLimitRefusal(int $limit): ItemAttachmentApiRefusal
     {
-        $limit = itemAttachmentUploadLimit($settings);
-        if ($limit <= 0) {
-            throw new ItemAttachmentApiRefusal(503, 'The attachment upload limit is not configured.');
-        }
-        if (!itemAttachmentExtensionAllowed($extension, $settings)) {
-            throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
-        }
+        return $limit <= 0
+            ? new ItemAttachmentApiRefusal(503, 'The attachment upload limit is not configured.')
+            : new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
     }
 
     /** Recheck API rights after receiving a potentially long request body. */

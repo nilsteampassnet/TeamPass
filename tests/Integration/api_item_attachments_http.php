@@ -439,32 +439,52 @@ try {
     attachmentExpect(413, attachmentRequest($base, 'POST', $route . '101', $writer, 'new-after-size-change', $file),
         'New upload after size policy tightened');
 
-    // At the application boundary the real model must reject a fresh oversized upload
-    // before consuming any bytes, even if the HTTP server has buffered the body.
+    // At the application boundary the real model must reject a fresh upload
+    // before consuming bytes, even if the HTTP server has buffered the body.
     require_once $root . '/app/api/Model/ApiIdempotencyModel.php';
     require_once $root . '/app/api/Model/ItemAttachmentModel.php';
     $oversizedInput = fopen('php://memory', 'w+b');
     attachmentCheck(is_resource($oversizedInput), 'Cannot open the synthetic input stream');
     try {
         attachmentCheck(fwrite($oversizedInput, $bytes) === strlen($bytes) && rewind($oversizedInput), 'Cannot prepare synthetic input');
-        $uploadSettings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
-        try {
-            (new ItemAttachmentModel())->upload(
-                101,
-                ['stream' => $oversizedInput, 'name' => $name, 'length' => strlen($bytes)],
-                'unread-oversized-upload',
-                ['id' => 41, 'username' => 'attachment-test-41'],
-                $uploadSettings
-            );
-            throw new RuntimeException('An oversized upload with a new key was accepted');
-        } catch (ItemAttachmentApiRefusal $e) {
-            attachmentCheck($e->getCode() === 413 && ftell($oversizedInput) === 0, 'The oversized body was consumed before being rejected');
+        foreach (['lowered' => '0.1mb', 'invalid' => 'invalid', 'zero' => '0', 'missing' => null] as $case => $limitValue) {
+            $expectedStatus = $case === 'lowered' ? 413 : 503;
+            if ($limitValue === null) {
+                DB::delete(prefixTable('misc'), 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
+            } else {
+                DB::update(prefixTable('misc'), ['valeur' => $limitValue], 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
+            }
+            $uploadSettings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
+            try {
+                (new ItemAttachmentModel())->upload(
+                    101,
+                    ['stream' => $oversizedInput, 'name' => $name, 'length' => strlen($bytes)],
+                    'unread-' . $case . '-limit',
+                    ['id' => 41, 'username' => 'attachment-test-41'],
+                    $uploadSettings
+                );
+                throw new RuntimeException('A new upload was accepted with the ' . $case . ' limit');
+            } catch (ItemAttachmentApiRefusal $e) {
+                attachmentCheck($e->getCode() === $expectedStatus && ftell($oversizedInput) === 0,
+                    'Wrong refusal or the body was consumed with the ' . $case . ' limit');
+            }
+            if ($case !== 'lowered') {
+                attachmentExpect(503, attachmentRequest($base, 'POST', $route . '101', $writer, 'new-' . $case . '-limit', $file),
+                    'New upload with ' . $case . ' limit');
+                [, $sameUpload, $sameHeaders] = attachmentExpect(201,
+                    attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file),
+                    'Committed replay with ' . $case . ' limit');
+                attachmentCheck($created === $sameUpload && stripos($sameHeaders, 'Idempotency-Replayed: true') !== false,
+                    'A ' . $case . ' limit changed a committed replay');
+                attachmentExpect(409, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip',
+                    ['path' => $differentBytes, 'name' => $name]), 'Replay with different bytes and ' . $case . ' limit');
+            }
         }
     } finally {
         fclose($oversizedInput);
     }
 
-    DB::update(prefixTable('misc'), ['valeur' => '1mb'], 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'upload_maxfilesize', 'valeur' => '1mb']);
     DB::update(prefixTable('misc'), ['valeur' => 'pdf'], 'type = %s AND intitule = %s', 'admin', 'upload_docext');
     [, $replayedWithNewExtensions] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file),
         'Completed replay after extension policy tightened');
