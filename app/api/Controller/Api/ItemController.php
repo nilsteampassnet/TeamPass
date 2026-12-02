@@ -47,7 +47,12 @@ class ItemController extends BaseController
             $settings = $this->attachmentSettings($userData, $method === 'POST' ? 'allowed_to_update' : 'allowed_to_read');
             $itemId = $this->attachmentQueryId($request, 'id');
             $model = new ItemAttachmentModel();
-            $generation = (string) ($settings['recovery_generation'] ?? '');
+            // CLI recovery cannot invalidate the settings cache in every PHP-FPM pool.
+            $generation = (string) DB::queryFirstField(
+                'SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s LIMIT 1',
+                'admin',
+                'recovery_generation'
+            );
             $generation = $generation === '' ? 'initial' : $generation;
             header('X-TeamPass-Recovery-Generation: ' . $generation);
             if ($method === 'GET') {
