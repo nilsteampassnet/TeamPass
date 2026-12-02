@@ -95,8 +95,9 @@ if (function_exists('itemRestrictionParseIdList') === false) {
         $restrictedUsers = itemRestrictionParseIdList($restrictedTo);
         $restrictedRoles = array_values(array_unique(array_map('intval', $itemRestrictedRoleIds)));
 
-        // No restriction of any kind -> open to every folder member.
-        if (count($restrictedUsers) === 0 && count($restrictedRoles) === 0) {
+        // Only an empty stored value is unrestricted. A list containing only
+        // malformed IDs must not fall through to unrestricted folder access.
+        if (($restrictedTo === null || $restrictedTo === '') && $restrictedRoles === []) {
             return true;
         }
 
@@ -158,7 +159,7 @@ if (function_exists('itemRestrictionParseIdList') === false) {
         // Everything interpolated below is an int-cast id or a validated identifier. The LIKE
         // pattern carries no MeekroDB placeholder ('%;' and ';%' are not in its parameter map).
         return '('
-            . '(COALESCE(' . $itemAlias . '.restricted_to, \'\') = \'\''
+            . '(COALESCE(OCTET_LENGTH(' . $itemAlias . '.restricted_to), 0) = 0'
             . ' AND NOT EXISTS (SELECT 1 FROM ' . $restrictionTable . ' AS tp_any_restricted_role'
             . ' WHERE tp_any_restricted_role.item_id = ' . $itemAlias . '.id))'
             . ' OR CONCAT(\';\', COALESCE(' . $itemAlias . '.restricted_to, \'\'), \';\')'
