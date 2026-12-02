@@ -16,25 +16,45 @@ function folderChangeHandler(path) {
 }
 
 for (const path of ['app/includes/js/teampass-websocket-init.js', 'public/assets/js/teampass-websocket-init.js']) {
-  test(`Attachment events refresh the current view without replacing unsaved edits in ${path}`, () => {
+  test(`Attachment events refresh only the viewed attachment cards in ${path}`, () => {
     let receive
     let activeEdit = true
+    let scheduled
     const updated = []
-    runInNewContext(folderChangeHandler(path), {
+    const state = {
       tpWs: { on: (event, handler) => { receive = handler } },
       currentFolderId: 7,
-      refreshItemsList: () => updated.push('list'),
-      store: { get: () => ({ id: '39' }) },
+      activeItemView: { itemId: 39, folderId: 7 },
+      attachmentRefreshTimer: null,
+      attachmentRefreshSequence: 0,
+      setTimeout: fn => { scheduled = fn; return 1 },
+      clearTimeout: () => { scheduled = undefined },
       $: () => ({ hasClass: () => !activeEdit }),
-      window: { refreshItemDetails: id => updated.push(id) }
-    })
+      window: { refreshViewedItemAttachments: (id, current) => updated.push({ id, current }) }
+    }
+    function flush() {
+      const callback = scheduled
+      scheduled = undefined
+      callback?.()
+    }
+    runInNewContext(folderChangeHandler(path), state)
 
     receive({ folder_id: 8 })
-    assert.deepEqual(updated, [])
+    assert.equal(scheduled, undefined)
     receive({ folder_id: 7 })
-    assert.deepEqual(updated, ['list'])
+    flush()
+    assert.deepEqual(updated, [])
+
     activeEdit = false
     receive({ folder_id: 7 })
-    assert.deepEqual(updated, ['list', 'list', 39])
+    receive({ folder_id: 7 })
+    flush()
+    assert.deepEqual(updated.map(entry => entry.id), [39])
+    assert.equal(updated[0].current(), true)
+    state.activeItemView = { itemId: 40, folderId: 7 }
+    assert.equal(updated[0].current(), false)
+    state.activeItemView = null
+    receive({ folder_id: 7 })
+    assert.equal(scheduled, undefined)
   })
 }

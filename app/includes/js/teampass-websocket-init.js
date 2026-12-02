@@ -108,6 +108,8 @@
   // Current folder tracking
   var currentFolderId = null
   var activeItemView = null
+  var attachmentRefreshTimer = null
+  var attachmentRefreshSequence = 0
   var activeKbView = null
   var kbSubscriptionRequested = false
 
@@ -230,15 +232,26 @@
     })
 
     tpWs.on('folder_items_changed', function(data) {
-      if (parseInt(data.folder_id) !== parseInt(currentFolderId)) {
+      var view = activeItemView
+      var folderId = Number(data.folder_id)
+      if (!view || folderId !== Number(currentFolderId) || folderId !== Number(view.folderId) ||
+        typeof window.refreshViewedItemAttachments !== 'function') {
         return
       }
-      refreshItemsList()
-      var currentItem = typeof store !== 'undefined' ? store.get('teampassItem') : null
-      var isEditing = typeof $ !== 'undefined' && !$('.form-item').hasClass('hidden')
-      if (currentItem && parseInt(currentItem.id) > 0 && !isEditing && typeof window.refreshItemDetails === 'function') {
-        window.refreshItemDetails(parseInt(currentItem.id))
+      var sequence = ++attachmentRefreshSequence
+      function viewIsCurrent() {
+        return activeItemView === view && folderId === Number(currentFolderId) &&
+          sequence === attachmentRefreshSequence && $('.form-item').hasClass('hidden')
       }
+      if (attachmentRefreshTimer !== null) {
+        clearTimeout(attachmentRefreshTimer)
+      }
+      attachmentRefreshTimer = setTimeout(function() {
+        attachmentRefreshTimer = null
+        if (viewIsCurrent()) {
+          window.refreshViewedItemAttachments(view.itemId, viewIsCurrent)
+        }
+      }, 150)
     })
 
     tpWs.on('item_deleted', function(data) {
