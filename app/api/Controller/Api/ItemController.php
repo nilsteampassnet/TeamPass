@@ -26,7 +26,6 @@ declare(strict_types=1);
  */
 
 use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
-use Symfony\Component\HttpFoundation\File\UploadedFile;
 use TeampassClasses\ConfigManager\ConfigManager;
 
 require_once __DIR__ . '/../../Model/ItemAttachmentModel.php';
@@ -61,7 +60,11 @@ class ItemController extends BaseController
                 throw new ItemAttachmentApiRefusal(400, $e->getMessage());
             }
             $upload = $this->attachmentUpload($request);
-            $result = $model->upload($itemId, $upload, $key, $userData, $settings);
+            try {
+                $result = $model->upload($itemId, $upload, $key, $userData, $settings);
+            } finally {
+                fclose($upload['stream']);
+            }
             $requestPath = '/' . ltrim((string) parse_url($request->getRequestUri(), PHP_URL_PATH), '/');
             $location = preg_replace('~/attachments/?$~', '/attachment', $requestPath);
             $headers = ['Content-Type: application/json', $this->statusLine(201),
@@ -155,22 +158,40 @@ class ItemController extends BaseController
         return $id;
     }
 
-    /** Read one multipart file and detect bodies rejected by PHP before parsing. */
-    private function attachmentUpload(symfonyRequest $request): UploadedFile
+    /**
+     * Read the metadata of a single binary body. PHP's multipart parser may
+     * collapse repeated scalar field names before the application sees them.
+     *
+     * @return array{stream: resource, name: string, length: int}
+     */
+    private function attachmentUpload(symfonyRequest $request): array
     {
         $contentType = explode(';', (string) $request->headers->get('Content-Type'), 2)[0];
-        if (strtolower(trim($contentType)) !== 'multipart/form-data') {
-            throw new ItemAttachmentApiRefusal(415, 'A multipart/form-data upload is required.');
+        $encoding = strtolower(trim((string) $request->headers->get('Content-Encoding', 'identity')));
+        if (strtolower(trim($contentType)) !== 'application/octet-stream' || $encoding !== 'identity') {
+            throw new ItemAttachmentApiRefusal(415, 'An unencoded application/octet-stream body is required.');
         }
-        $postLimit = tpIniSizeToBytes((string) ini_get('post_max_size'));
-        if ($postLimit > 0 && (int) $request->headers->get('Content-Length', '0') > $postLimit) {
-            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the request body limit.');
+        $encodedName = (string) $request->headers->get('X-Attachment-Name', '');
+        if (strlen($encodedName) > 765 || preg_match('/\A(?:[a-zA-Z0-9._~-]|%[0-9a-fA-F]{2})+\z/', $encodedName) !== 1) {
+            throw new ItemAttachmentApiRefusal(400, 'A percent-encoded X-Attachment-Name header is required.');
         }
-        $files = $request->files->all();
-        if (count($files) !== 1 || !(($files['file'] ?? null) instanceof UploadedFile) || $request->request->count() !== 0) {
-            throw new ItemAttachmentApiRefusal(400, 'Send exactly one file in the multipart field named file.');
+
+        $limit = 2147483647;
+        foreach (['post_max_size', 'upload_max_filesize'] as $setting) {
+            $bytes = tpIniSizeToBytes((string) ini_get($setting));
+            if ($bytes > 0) {
+                $limit = min($limit, $bytes);
+            }
         }
-        return $files['file'];
+        $contentLength = $request->headers->get('Content-Length');
+        if ($contentLength === null || !ctype_digit($contentLength)) {
+            throw new ItemAttachmentApiRefusal(400, 'A valid Content-Length header is required.');
+        }
+        $length = (int) $contentLength;
+        if ($length > $limit) {
+            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the PHP upload limit.');
+        }
+        return ['stream' => $request->getContent(true), 'name' => rawurldecode($encodedName), 'length' => $length];
     }
 
     /** Return a safe problem response without logging filenames, contents or keys. */

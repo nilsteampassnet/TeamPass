@@ -780,7 +780,7 @@
             "post": {
                 "operationId": "itemAttachmentUpload",
                 "summary": "Attach one file to an existing item",
-                "description": "Requires the API update permission and current edit access to the item. Files are stored encrypted and kept byte-for-byte, including images. TeamPass extension and size settings and PHP/web server limits apply. After a lost response, retry the same file and key with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry returns the original attachment ID if the item is still writable and the attachment still exists. Keep the key and bytes unchanged when retrying.",
+                "description": "Requires the API update permission and current edit access to the item. Send the original bytes as a single binary body with a known Content-Length. Files are stored encrypted and kept byte-for-byte, including images. PHP and web server limits apply to all requests. TeamPass extension and size settings apply to new writes. After a lost response, resend the same bytes, name and key with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry returns the original attachment ID if the item is still writable and the attachment still exists.",
                 "parameters": [
                     {
                         "name": "Idempotency-Key",
@@ -793,25 +793,28 @@
                             "maxLength": 128,
                             "pattern": "^[!-~]+$"
                         }
+                    },
+                    {
+                        "name": "X-Attachment-Name",
+                        "in": "header",
+                        "required": true,
+                        "description": "Original UTF-8 filename encoded with raw percent encoding, as produced by PHP rawurlencode or Python urllib.parse.quote with safe=''. Encode spaces as %20.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 765,
+                            "pattern": "^(?:[a-zA-Z0-9._~-]|%[0-9a-fA-F]{2})+$"
+                        }
                     }
                 ],
                 "requestBody": {
                     "required": true,
                     "content": {
-                        "multipart/form-data": {
+                        "application/octet-stream": {
                             "schema": {
-                                "type": "object",
-                                "required": [
-                                    "file"
-                                ],
-                                "properties": {
-                                    "file": {
-                                        "type": "string",
-                                        "format": "binary",
-                                        "description": "The single non-empty source file."
-                                    }
-                                },
-                                "additionalProperties": false
+                                "type": "string",
+                                "format": "binary",
+                                "description": "The non-empty source file as raw bytes."
                             }
                         }
                     }
@@ -887,7 +890,7 @@
                         }
                     },
                     "413": {
-                        "description": "The uploaded file or multipart body exceeds the allowed size.",
+                        "description": "The uploaded file exceeds the allowed size.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {
@@ -897,7 +900,7 @@
                         }
                     },
                     "415": {
-                        "description": "Multipart form data is required or the attachment extension is not allowed.",
+                        "description": "An unencoded binary body is required or the attachment extension is not allowed.",
                         "content": {
                             "application/problem+json": {
                                 "schema": {

@@ -22,15 +22,28 @@ final class ItemAttachmentStorageException extends RuntimeException
  */
 function itemAttachmentEncryptPart(string $source, string $partial): string
 {
-    $objectKey = uniqidReal(32);
     $input = @fopen($source, 'rb');
     if ($input === false) {
         throw new ItemAttachmentStorageException('Cannot open attachment plaintext');
     }
 
+    try {
+        return itemAttachmentEncryptStreamToPart($input, $partial);
+    } finally {
+        fclose($input);
+    }
+}
+
+/**
+ * Encrypt a readable stream into an exclusively created partial file.
+ *
+ * @param resource $input
+ */
+function itemAttachmentEncryptStreamToPart($input, string $partial): string
+{
+    $objectKey = uniqidReal(32);
     $output = @fopen($partial, 'xb');
     if ($output === false) {
-        fclose($input);
         throw new ItemAttachmentStorageException('Cannot open attachment storage');
     }
 
@@ -41,7 +54,6 @@ function itemAttachmentEncryptPart(string $source, string $partial): string
                 throw new ItemAttachmentStorageException('Cannot flush attachment storage');
             }
         } finally {
-            fclose($input);
             fclose($output);
         }
     } catch (Throwable $e) {
@@ -49,6 +61,24 @@ function itemAttachmentEncryptPart(string $source, string $partial): string
         throw $e;
     }
     return base64_encode($objectKey);
+}
+
+/**
+ * Open a private temporary stream. Unlink it immediately on Unix so terminating
+ * the worker cannot leave an addressable plaintext file.
+ *
+ * @return resource
+ */
+function itemAttachmentPrivateStream()
+{
+    $stream = tmpfile();
+    if ($stream === false) {
+        throw new ItemAttachmentStorageException('Cannot open a private attachment stream');
+    }
+    if (DIRECTORY_SEPARATOR === '/') {
+        @unlink(stream_get_meta_data($stream)['uri']);
+    }
+    return $stream;
 }
 
 /**
@@ -103,14 +133,7 @@ function itemAttachmentOpen(array $file, array $keys, array $settings)
         if ($key === false || $key === '') {
             throw new ItemAttachmentStorageException('cannot_decrypt');
         }
-        $output = tmpfile();
-        if ($output === false) {
-            throw new RuntimeException('Cannot open a private attachment stream');
-        }
-        // On Unix, keep only the open descriptor so an interrupted request cannot leave plaintext on disk.
-        if (DIRECTORY_SEPARATOR === '/') {
-            @unlink(stream_get_meta_data($output)['uri']);
-        }
+        $output = itemAttachmentPrivateStream();
         CryptoManager::decryptAttachmentToStream($input, $output, $key);
         return $output;
     } catch (Throwable $e) {

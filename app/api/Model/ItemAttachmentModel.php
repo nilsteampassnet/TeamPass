@@ -7,8 +7,6 @@ declare(strict_types=1);
  * This file is part of TeamPass, distributed under the GPL-3.0 license.
  */
 
-use Symfony\Component\HttpFoundation\File\UploadedFile;
-
 require_once __DIR__ . '/../../sources/item_attachment_access.php';
 require_once __DIR__ . '/../../sources/item_attachment_storage.php';
 
@@ -53,12 +51,11 @@ final class ItemAttachmentModel
      */
     public function listForItem(int $itemId, int $userId, array $settings): array
     {
-        $this->requireItem($itemId, $userId, $settings);
-        $rows = DB::query(
+        $rows = $this->readAuthorized($itemId, $userId, $settings, static fn (): array => DB::query(
             'SELECT id, name, extension, size FROM ' . prefixTable('files') . '
             WHERE id_item = %i AND confirmed = 1 ORDER BY id',
             $itemId
-        );
+        ));
         return array_map(static fn (array $file): array => [
             'id' => (int) $file['id'],
             'name' => itemAttachmentDisplayName((string) $file['name'], (string) $file['extension']),
@@ -69,31 +66,73 @@ final class ItemAttachmentModel
     /** Resolve a confirmed file on the authorized item and retrieve only this caller's sharekey. */
     public function findForDownload(int $itemId, int $fileId, int $userId, array $settings): array
     {
-        $this->requireItem($itemId, $userId, $settings);
-        $file = DB::queryFirstRow(
+        $file = $this->readAuthorized($itemId, $userId, $settings, static fn (): ?array => DB::queryFirstRow(
             'SELECT f.name, f.extension, f.file, f.status, s.share_key, s.increment_id AS sharekey_id
             FROM ' . prefixTable('files') . ' AS f
             LEFT JOIN ' . prefixTable('sharekeys_files') . ' AS s ON s.object_id = f.id AND s.user_id = %i
             WHERE f.id_item = %i AND f.id = %i AND f.confirmed = 1',
             $userId, $itemId, $fileId
-        );
+        ));
         if ($file === null) {
             throw new ItemAttachmentApiRefusal(404, 'Attachment not found.');
         }
         return $file;
     }
 
-    /** Upload one file and return the new or replayed resource identifier. */
+    /**
+     * Read rights and file rows from one snapshot even if the instance defaults to READ COMMITTED.
+     * Disk I/O and network streaming occur after the transaction ends.
+     *
+     * @template T
+     * @param Closure(): T $read
+     * @return T
+     */
+    private function readAuthorized(int $itemId, int $userId, array $settings, Closure $read, bool $write = false): mixed
+    {
+        DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        DB::startTransaction();
+        try {
+            $this->requireItem($itemId, $userId, $settings, $write);
+            $result = $read();
+            DB::commit();
+            return $result;
+        } catch (Throwable $e) {
+            DB::rollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * Upload one file and return the new or replayed resource identifier.
+     *
+     * @param array{stream: resource, name: string, length: int} $upload
+     */
     public function upload(
         int $itemId,
-        UploadedFile $upload,
+        array $upload,
         string $key,
         array $userData,
         array $settings
     ): array {
         $userId = (int) $userData['id'];
         $this->requireItem($itemId, $userId, $settings, true);
-        $input = $this->inspectUpload($upload, $settings);
+        $source = itemAttachmentPrivateStream();
+        try {
+            $input = $this->inspectUpload($upload, $source);
+            return $this->publishUpload($itemId, $source, $input, $key, $userData, $settings);
+        } finally {
+            fclose($source);
+        }
+    }
+
+    /**
+     * Resolve the idempotency key before enforcing current policy on a new write.
+     *
+     * @param resource $source
+     */
+    private function publishUpload(int $itemId, $source, array $input, string $key, array $userData, array $settings): array
+    {
+        $userId = (int) $userData['id'];
         $idempotency = new ApiIdempotencyModel();
         $reservation = $idempotency->reserve($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT, $key, [
             'item_id' => $itemId,
@@ -103,7 +142,11 @@ final class ItemAttachmentModel
         ]);
         if ($reservation['state'] === 'replay') {
             $fileId = (int) $reservation['resource_id'];
-            if (!$this->hasConfirmedFile($itemId, $fileId)) {
+            $exists = $this->readAuthorized($itemId, $userId, $settings, function () use ($itemId, $fileId, $userId): bool {
+                $this->requireApiUpdate($userId);
+                return $this->hasConfirmedFile($itemId, $fileId);
+            }, true);
+            if (!$exists) {
                 throw new ItemAttachmentApiRefusal(404, 'Attachment not found.');
             }
             return ['id' => $fileId, 'item_id' => $itemId, 'replayed' => true];
@@ -118,6 +161,7 @@ final class ItemAttachmentModel
         $partial = $marker = $destination = null;
         $transaction = $commitAttempted = $published = false;
         try {
+            $this->requireUploadPolicy($input, $settings);
             $root = itemAttachmentStorageRoot($settings);
             $directory = itemAttachmentPendingDirectory($root, true);
             if ($directory === null) {
@@ -125,19 +169,14 @@ final class ItemAttachmentModel
             }
             $nonce = bin2hex(random_bytes(8));
             $stage = $directory . DIRECTORY_SEPARATOR . $nonce . '.part';
-            $objectKey = itemAttachmentEncryptPart($input['path'], $stage);
+            $objectKey = itemAttachmentEncryptStreamToPart($source, $stage);
             $partial = $stage;
 
             DB::startTransaction();
             $transaction = true;
             $idempotency->lockReservation($reservation);
             $item = $this->requireItem($itemId, $userId, $settings, true, true);
-            if ((int) DB::queryFirstField(
-                'SELECT allowed_to_update FROM ' . prefixTable('api') . ' WHERE user_id = %i AND enabled = 1',
-                $userId
-            ) !== 1) {
-                throw new ItemAttachmentApiRefusal(403, 'The account cannot update items.');
-            }
+            $this->requireApiUpdate($userId);
             $this->requireAvailableEditor($itemId, $userId);
 
             $fileId = $this->insertFile($itemId, $input);
@@ -208,50 +247,71 @@ final class ItemAttachmentModel
         return $response + ['replayed' => false];
     }
 
-    /** Enforce upload policy on the actual PHP temporary file and fingerprint its bytes. */
-    private function inspectUpload(UploadedFile $upload, array $settings): array
+    /**
+     * Bound and fingerprint the exact request bytes independently of attachment policy.
+     *
+     * @param array{stream: resource, name: string, length: int} $upload
+     * @param resource $source
+     */
+    private function inspectUpload(array $upload, $source): array
     {
-        if (in_array($upload->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
-            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the upload limit.');
-        }
-        if (!$upload->isValid()) {
-            throw new ItemAttachmentApiRefusal(400, 'The attachment upload is incomplete or invalid.');
-        }
-        $path = $upload->getPathname();
-        $size = @filesize($path);
-        if ($size === false) {
-            throw new ItemAttachmentApiRefusal(400, 'The uploaded file is unavailable.');
-        }
-        if ($size === 0) {
-            throw new ItemAttachmentApiRefusal(422, 'The attachment is empty.');
-        }
-        $limit = itemAttachmentUploadLimit($settings);
-        if ($limit <= 0) {
-            throw new ItemAttachmentApiRefusal(503, 'The attachment upload limit is not configured.');
-        }
-        if ($size > $limit) {
-            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the upload limit.');
-        }
-        $name = trim($upload->getClientOriginalName());
+        $name = trim($upload['name']);
         $dot = strrpos($name, '.');
         $hasExtension = $dot !== false && $dot > 0 && $dot < strlen($name) - 1;
         $extension = $hasExtension ? substr($name, $dot + 1) : '';
         $stem = $hasExtension ? substr($name, 0, $dot) : $name;
         if ($stem === '' || $stem === '.' || $stem === '..' || strlen($name) > 255
-            || preg_match('//u', $name) !== 1 || preg_match('/[\x00-\x1f\x7f]/', $name) === 1) {
+            || preg_match('//u', $name) !== 1 || preg_match('/[\x00-\x1f\x7f]/', $upload['name']) === 1
+            || strpbrk($name, "/\\") !== false) {
             throw new ItemAttachmentApiRefusal(422, 'Invalid attachment name.');
         }
-        if (strlen($extension) > 10 || !itemAttachmentExtensionAllowed($extension, $settings)) {
+        if (strlen($extension) > 10) {
             throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
         }
-        $sha256 = @hash_file('sha256', $path);
-        if ($sha256 === false) {
-            throw new ItemAttachmentApiRefusal(400, 'The uploaded file is unavailable.');
+        $size = @stream_copy_to_stream($upload['stream'], $source, $upload['length']);
+        if ($size === false) {
+            throw new ItemAttachmentStorageException('Cannot stage the request body');
+        }
+        if ($size !== $upload['length'] || fgetc($upload['stream']) !== false) {
+            throw new ItemAttachmentApiRefusal(400, 'The attachment size does not match Content-Length.');
+        }
+        if ($size === 0) {
+            throw new ItemAttachmentApiRefusal(422, 'The attachment is empty.');
+        }
+        $hash = hash_init('sha256');
+        if (!rewind($source) || hash_update_stream($hash, $source) !== $size || !rewind($source)) {
+            throw new ItemAttachmentStorageException('Cannot fingerprint the request body');
         }
         return [
             'name' => $name, 'stored_name' => 'b64:' . base64_encode($stem) . ($extension === '' ? '' : '.' . $extension),
-            'extension' => $extension, 'path' => $path, 'size' => $size, 'sha256' => $sha256,
+            'extension' => $extension, 'size' => $size, 'sha256' => hash_final($hash),
         ];
+    }
+
+    /** Apply current TeamPass limits only to new attachment writes. */
+    private function requireUploadPolicy(array $input, array $settings): void
+    {
+        $limit = itemAttachmentUploadLimit($settings);
+        if ($limit <= 0) {
+            throw new ItemAttachmentApiRefusal(503, 'The attachment upload limit is not configured.');
+        }
+        if ($input['size'] > $limit) {
+            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
+        }
+        if (!itemAttachmentExtensionAllowed($input['extension'], $settings)) {
+            throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
+        }
+    }
+
+    /** Recheck API rights after receiving a potentially long request body. */
+    private function requireApiUpdate(int $userId): void
+    {
+        if ((int) DB::queryFirstField(
+            'SELECT allowed_to_update FROM ' . prefixTable('api') . ' WHERE user_id = %i AND enabled = 1',
+            $userId
+        ) !== 1) {
+            throw new ItemAttachmentApiRefusal(403, 'The account cannot update items.');
+        }
     }
 
     /** Replays never resurrect a file removed by a later item mutation. */

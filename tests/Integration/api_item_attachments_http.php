@@ -13,7 +13,8 @@ use TeampassClasses\CryptoManager\CryptoManager;
 
 $root = realpath(getenv('TEAMPASS_ATTACHMENT_TEST_ROOT') ?: dirname(__DIR__, 2));
 $database = (string) getenv('TEAMPASS_TEST_DB');
-if ($root === false || is_file($root . '/app/config/settings.php')
+$raceWorker = ($argv[1] ?? '') === 'race-worker';
+if ($root === false || (!$raceWorker && is_file($root . '/app/config/settings.php'))
     || preg_match('/\Ateampass_test_[a-z0-9_]+\z/', $database) !== 1 || !extension_loaded('curl')) {
     throw new RuntimeException('Use cURL, a disposable source checkout, and a teampass_test_* database.');
 }
@@ -32,8 +33,97 @@ function attachmentCheck(bool $condition, string $message): void
     }
 }
 
+if ($raceWorker) {
+    loadClasses('DB');
+    attachmentCheck(DB_NAME === $database && preg_match('/\Aattachment_[a-f0-9]{8}_\z/', DB_PREFIX) === 1,
+        'The concurrency worker requires the disposable attachment fixture');
+    [$mode, $itemId, $userId, $signal] = array_slice($argv, 2);
+    $itemId = (int) $itemId;
+    $userId = (int) $userId;
+    $pauseQuery = match ($mode) {
+        'list' => 'SELECT id, name, extension, size FROM ' . prefixTable('files'),
+        'move' => 'SELECT credential.id, sharekey.share_key, sharekey.increment_id',
+    };
+    $paused = false;
+    DB::addHook('pre_run', static function (array $statement) use ($pauseQuery, $signal, &$paused): void {
+        if ($paused || !str_starts_with($statement['query'], $pauseQuery)) {
+            return;
+        }
+        $paused = true;
+        attachmentCheck(touch($signal . '.ready'), 'Cannot signal the concurrency test');
+        $deadline = microtime(true) + 20;
+        do {
+            clearstatcache();
+            if (is_file($signal . '.continue')) {
+                return;
+            }
+            usleep(10000);
+        } while (microtime(true) < $deadline);
+        throw new RuntimeException('Timed out waiting for the concurrent change');
+    });
+
+    if ($mode === 'list') {
+        require $root . '/app/api/Model/ItemAttachmentModel.php';
+        $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
+        echo json_encode((new ItemAttachmentModel())->listForItem($itemId, $userId, $settings), JSON_THROW_ON_ERROR);
+    } else {
+        $session = DB::queryFirstRow(
+            'SELECT encrypted_private_key, session_aes_key FROM %b WHERE user_id = %i ORDER BY id DESC LIMIT 1',
+            prefixTable('api_sessions'), $userId
+        );
+        $privateKey = decrypt_with_session_key($session['encrypted_private_key'], base64_decode($session['session_aes_key'], true));
+        attachmentCheck(is_string($privateKey), 'Missing fixture private key');
+        try {
+            $move = movePersonalItemToSharedFolderSynchronously($itemId, 10, $userId, $privateKey);
+            echo json_encode(['state' => 'moved', 'files_count' => $move['files_count']], JSON_THROW_ON_ERROR);
+        } catch (RuntimeException $exception) {
+            echo json_encode(['state' => 'conflict', 'detail' => $exception->getMessage()], JSON_THROW_ON_ERROR);
+        }
+    }
+    exit;
+}
+
+/** Pause a production operation at a DB query and commit a change on another connection. */
+function attachmentRace(string $work, string $mode, int $itemId, int $userId, Closure $interleave): array
+{
+    $signal = $work . '/race-' . bin2hex(random_bytes(6));
+    $worker = proc_open([PHP_BINARY, __FILE__, 'race-worker', $mode, (string) $itemId, (string) $userId, $signal], [
+        0 => ['pipe', 'r'], 1 => ['file', $signal . '.out', 'w'], 2 => ['file', $signal . '.err', 'w'],
+    ], $pipes, null, null, ['bypass_shell' => true]);
+    attachmentCheck(is_resource($worker), 'Cannot launch race worker');
+    fclose($pipes[0]);
+    try {
+        $deadline = microtime(true) + 10;
+        do {
+            clearstatcache();
+            if (is_file($signal . '.ready')) {
+                break;
+            }
+            usleep(10000);
+        } while (proc_get_status($worker)['running'] && microtime(true) < $deadline);
+        attachmentCheck(is_file($signal . '.ready'), 'Race worker did not reach the expected query: ' . file_get_contents($signal . '.err'));
+        $interleave();
+        attachmentCheck(touch($signal . '.continue'), 'Cannot resume race worker');
+        $deadline = microtime(true) + 10;
+        do {
+            $status = proc_get_status($worker);
+            if (!$status['running']) {
+                break;
+            }
+            usleep(10000);
+        } while (microtime(true) < $deadline);
+        attachmentCheck(!$status['running'] && $status['exitcode'] === 0, 'Race worker failed: ' . file_get_contents($signal . '.err'));
+        return json_decode((string) file_get_contents($signal . '.out'), true, 512, JSON_THROW_ON_ERROR);
+    } finally {
+        if (proc_get_status($worker)['running']) {
+            proc_terminate($worker, 9);
+        }
+        proc_close($worker);
+    }
+}
+
 /** Start an independent production router on a transient loopback port. */
-function attachmentServer(string $root, string $work): array
+function attachmentServer(string $root, string $work, string $postLimit = '2M', string $fileLimit = '1200K'): array
 {
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     attachmentCheck(is_resource($socket), 'Cannot allocate a loopback port');
@@ -43,7 +133,7 @@ function attachmentServer(string $root, string $work): array
     $environment = getenv();
     unset($environment['PHP_CLI_SERVER_WORKERS'], $environment['TEAMPASS_DEBUG']);
     $process = proc_open([
-        PHP_BINARY, '-d', 'upload_max_filesize=1200K', '-d', 'post_max_size=2M',
+        PHP_BINARY, '-d', 'upload_max_filesize=' . $fileLimit, '-d', 'post_max_size=' . $postLimit,
         '-d', 'display_errors=0', '-d', 'apc.enable_cli=0', '-S', $address, '-t', 'public',
     ], [0 => ['pipe', 'r'], 1 => ['file', $errors, 'a'], 2 => ['file', $errors, 'a']],
         $pipes, $root, $environment, ['bypass_shell' => true]);
@@ -71,6 +161,16 @@ function attachmentRequest(string $base, string $method, string $target, ?string
     }
     if ($key !== null) {
         $headers[] = 'Idempotency-Key: ' . $key;
+    }
+    if (is_array($parts) && isset($parts['path'])) {
+        $headers[] = 'Content-Type: application/octet-stream';
+        if (isset($parts['name'])) {
+            $headers[] = 'X-Attachment-Name: ' . rawurlencode($parts['name']);
+        }
+        $parts = file_get_contents($parts['path']);
+    } elseif (is_array($parts) && isset($parts['content_type'])) {
+        $headers[] = 'Content-Type: ' . $parts['content_type'];
+        $parts = $parts['body'];
     }
     $handle = curl_init($base . $target);
     curl_setopt_array($handle, [
@@ -121,11 +221,17 @@ function attachmentTables(): array
         'roles_values' => 'role_id INT, folder_id INT, type VARCHAR(4)',
         'restriction_to_roles' => 'item_id INT, role_id INT',
         'items' => 'id INT PRIMARY KEY, id_tree INT, label VARCHAR(100), perso INT DEFAULT 0, restricted_to VARCHAR(255) DEFAULT "",
-            inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0',
+            inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT',
         'files' => 'id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, name TEXT, size INT, extension VARCHAR(10), type VARCHAR(255),
             file VARCHAR(50), status VARCHAR(50), confirmed INT, KEY (id_item, confirmed)',
         'sharekeys_files' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT,
             encryption_version INT DEFAULT 3, UNIQUE KEY (object_id, user_id)',
+        'sharekeys_items' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT,
+            encryption_version INT DEFAULT 3, UNIQUE KEY (object_id, user_id)',
+        'categories_items' => 'id INT PRIMARY KEY, item_id INT, encryption_type VARCHAR(32)',
+        'sharekeys_fields' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
+        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT',
+        'sharekeys_webauthn' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT',
         'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30)',
         'log_items' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, id_user INT, date INT, action VARCHAR(32),
@@ -221,7 +327,8 @@ try {
         DB::insert(prefixTable('roles_title'), ['id' => $role]);
         DB::insert(prefixTable('roles_values'), ['role_id' => $role, 'folder_id' => 10, 'type' => $type]);
     }
-    foreach ([[101, 10, ''], [102, 10, '41'], [103, 21, ''], [104, 10, ''], [105, 10, ''], [106, 10, ''], [107, 30, '']] as [$id, $folder, $restricted]) {
+    foreach ([[101, 10, ''], [102, 10, '41'], [103, 21, ''], [104, 10, ''], [105, 10, ''],
+        [106, 10, ''], [107, 30, ''], [108, 10, '41,42'], [109, 21, ''], [110, 10, '']] as [$id, $folder, $restricted]) {
         DB::insert(prefixTable('items'), ['id' => $id, 'id_tree' => $folder, 'label' => 'Synthetic item ' . $id, 'restricted_to' => $restricted]);
     }
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 102, 'role_id' => 2]);
@@ -232,14 +339,14 @@ try {
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
-    [$servers[], $secondBase] = attachmentServer($root, $work);
+    [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);
     file_put_contents($source, $bytes);
-    $file = ['file' => new CURLFile($source, 'application/octet-stream', $name)];
+    $file = ['path' => $source, 'name' => $name];
     $oversize = $work . '/oversize';
     $empty = $work . '/empty';
     file_put_contents($oversize, str_repeat('x', 1048577));
@@ -255,20 +362,26 @@ try {
     attachmentExpect(400, attachmentRequest($base, 'POST', $route . '101', $writer, 'bad key', $file), 'Invalid idempotency key');
     attachmentExpect(400, attachmentRequest($base, 'GET', $route . '0', $writer), 'Invalid item identifier');
     attachmentExpect(415, attachmentRequest($base, 'POST', $route . '101', $writer, 'media', 'file=invalid'), 'Wrong media type');
+    attachmentExpect(400, attachmentRequest($base, 'POST', $route . '101', $writer, 'name', ['path' => $source]), 'Missing name header');
+    attachmentExpect(422, attachmentRequest($base, 'POST', $route . '101', $writer, 'name',
+        ['path' => $source, 'name' => 'folder/test.txt']), 'Name with a path component');
     attachmentExpect(415, attachmentRequest($base, 'POST', $route . '101', $writer, 'extension',
-        ['file' => new CURLFile($source, 'application/octet-stream', 'synthetic.bin')]), 'Forbidden extension');
-    attachmentExpect(400, attachmentRequest($base, 'POST', $route . '101', $writer, 'multi', $file + ['extra' => $file['file']]), 'Multiple parts');
+        ['path' => $source, 'name' => 'synthetic.bin']), 'Forbidden extension');
+    $multipart = "--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"one.txt\"\r\n\r\nfirst\r\n"
+        . "--fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"two.txt\"\r\n\r\nsecond\r\n--fixture--\r\n";
+    attachmentExpect(415, attachmentRequest($base, 'POST', $route . '101', $writer, 'multi',
+        ['content_type' => 'multipart/form-data; boundary=fixture', 'body' => $multipart]), 'Duplicate multipart file names');
     attachmentExpect(422, attachmentRequest($base, 'POST', $route . '101', $writer, 'empty',
-        ['file' => new CURLFile($empty, 'application/octet-stream', 'empty.txt')]), 'Zero-byte upload');
-    $large = ['file' => new CURLFile($oversize, 'application/octet-stream', 'large.txt')];
+        ['path' => $empty, 'name' => 'empty.txt']), 'Zero-byte upload');
+    $large = ['path' => $oversize, 'name' => 'large.txt'];
     attachmentExpect(413, attachmentRequest($base, 'POST', $route . '101', $writer, 'large', $large), 'TeamPass upload limit');
     file_put_contents($oversize, str_repeat('x', 1300 * 1024));
     attachmentExpect(413, attachmentRequest($base, 'POST', $route . '101', $writer, 'large', $large), 'PHP file limit');
-    file_put_contents($oversize, str_repeat('x', 2 * 1024 * 1024));
-    attachmentExpect(413, attachmentRequest($base, 'POST', $route . '101', $writer, 'large', $large), 'PHP body limit');
+    attachmentExpect(413, attachmentRequest($secondBase, 'POST', $route . '101', $writer, 'large', $large), 'PHP body limit');
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '101', $reader, 'reader', $file), 'No-edit role');
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '101', $readOnly, 'readonly', $file), 'Read-only account');
     attachmentExpect(404, attachmentRequest($base, 'GET', $route . '101', $administrator), 'Administrator without item access');
+    attachmentExpect(404, attachmentRequest($base, 'GET', $route . '108', $other), 'Malformed stored restriction');
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('files')) === 0, 'Refusals created an attachment');
 
     [, $created, $headers] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file), 'Upload');
@@ -305,18 +418,36 @@ try {
     $reauthorized = attachmentToken(41, $signingKey, '10,20,21');
     [, $replayed, $replayHeaders] = attachmentExpect(201, attachmentRequest($secondBase, 'POST', $route . '101', $reauthorized, 'round-trip', $file), 'Lost response replay');
     attachmentCheck($created === $replayed && stripos($replayHeaders, 'Idempotency-Replayed: true') !== false, 'Replay returned a different result');
+    DB::update(prefixTable('misc'), ['valeur' => '0.1mb'], 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
+    [, $replayedWithNewLimit] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file),
+        'Completed replay after size policy tightened');
+    attachmentCheck($created === $replayedWithNewLimit, 'Size policy changed a committed replay');
+    attachmentExpect(413, attachmentRequest($base, 'POST', $route . '101', $writer, 'new-after-size-change', $file),
+        'New upload after size policy tightened');
+    DB::update(prefixTable('misc'), ['valeur' => '1mb'], 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
+    DB::update(prefixTable('misc'), ['valeur' => 'pdf'], 'type = %s AND intitule = %s', 'admin', 'upload_docext');
+    [, $replayedWithNewExtensions] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file),
+        'Completed replay after extension policy tightened');
+    attachmentCheck($created === $replayedWithNewExtensions, 'Extension policy changed a committed replay');
+    attachmentExpect(415, attachmentRequest($base, 'POST', $route . '101', $writer, 'new-after-extension-change', $file),
+        'New upload after extension policy tightened');
+    DB::update(prefixTable('misc'), ['valeur' => 'txt'], 'type = %s AND intitule = %s', 'admin', 'upload_docext');
     file_put_contents($source, str_repeat('y', strlen($bytes)));
     attachmentExpect(409, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file), 'Different bytes under the same key');
     file_put_contents($source, $bytes);
     attachmentExpect(409, attachmentRequest($base, 'POST', $route . '104', $writer, 'round-trip', $file), 'Different item under the same key');
     attachmentExpect(409, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip',
-        ['file' => new CURLFile($source, 'application/octet-stream', 'different-name.txt')]), 'Different name under the same key');
+        ['path' => $source, 'name' => 'different-name.txt']), 'Different name under the same key');
     foreach (['files', 'log_items', 'items_revisions', 'websocket_events', 'api_idempotency'] as $table) {
         attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable($table)) === 1, 'Replay repeated side effects in ' . $table);
     }
 
     [, $restrictedBody] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '102', $writer, 'restricted', $file), 'Restricted item owner upload');
     $restrictedFile = json_decode($restrictedBody, true)['id'];
+    $event = DB::queryFirstRow('SELECT event_type, payload FROM %b ORDER BY increment_id DESC LIMIT 1', prefixTable('websocket_events'));
+    $eventPayload = json_decode($event['payload'], true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck($event['event_type'] === 'folder_items_changed' && $eventPayload['folder_id'] === 10
+        && array_keys($eventPayload) === ['folder_id', 'server_timestamp'], 'Folder event revealed restricted item or author metadata');
     attachmentExpect(200, attachmentRequest($base, 'GET', $download . '102&file_id=' . $restrictedFile, $reader), 'Access via an AD role restriction');
     attachmentExpect(404, attachmentRequest($base, 'GET', $download . '102&file_id=' . $restrictedFile, $other), 'Missing item restriction despite a sharekey');
     attachmentExpect(404, attachmentRequest($base, 'POST', $route . '102', $other, 'restricted-denied', $file), 'Restricted upload');
@@ -441,6 +572,32 @@ try {
     DB::update(prefixTable('api'), ['allowed_to_update' => 0], 'user_id = %i', 45);
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '107', $readOnly, 'personal-update-revoked', $file),
         'API update permission revoked even on a personal item');
+
+    $visibleBeforeRevocation = attachmentRace($work, 'list', 110, 42, static function () use ($base, $route, $writer, $file): void {
+        DB::update(prefixTable('items'), ['restricted_to' => '41'], 'id = %i', 110);
+        attachmentExpect(201, attachmentRequest($base, 'POST', $route . '110', $writer, 'after-revocation', $file),
+            'Upload after the concurrent restriction change');
+    });
+    attachmentCheck($visibleBeforeRevocation === [], 'Earlier authorization disclosed a later attachment');
+    attachmentExpect(404, attachmentRequest($base, 'GET', $route . '110', $reader), 'Fresh request after concurrent revocation');
+
+    $ownerPublic = DB::queryFirstField('SELECT public_key FROM %b WHERE id = %i', prefixTable('users'), 41);
+    DB::insert(prefixTable('sharekeys_items'), ['object_id' => 109, 'user_id' => 41,
+        'share_key' => encryptUserObjectKey(base64_encode(random_bytes(16)), $ownerPublic)]);
+    $concurrentUploadId = null;
+    $move = attachmentRace($work, 'move', 109, 41, static function () use ($base, $route, $writer, $file, &$concurrentUploadId): void {
+        [, $response] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '109', $writer, 'during-move', $file),
+            'Upload during personal-to-shared move preparation');
+        $concurrentUploadId = json_decode($response, true)['id'];
+    });
+    attachmentCheck($move['state'] === 'conflict' && str_contains($move['detail'], 'modified by another request'),
+        'Personal-to-shared move accepted a stale attachment key list');
+    attachmentExpect(404, attachmentRequest($base, 'GET', $route . '109', $reader), 'Conflicting move keeps the item personal');
+    $retriedMove = attachmentRace($work, 'move', 109, 41, static function (): void {});
+    attachmentCheck($retriedMove === ['state' => 'moved', 'files_count' => 1], 'Retried move did not redistribute attachment keys');
+    [, $afterMoveBytes] = attachmentExpect(200,
+        attachmentRequest($base, 'GET', $download . '109&file_id=' . $concurrentUploadId, $reader), 'Download after retried move');
+    attachmentCheck(hash('sha256', $bytes) === hash('sha256', $afterMoveBytes), 'Move changed attachment bytes');
 } catch (Throwable $e) {
     foreach ($servers as $server) {
         fwrite(STDERR, (string) file_get_contents($server['errors']));

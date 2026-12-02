@@ -310,14 +310,14 @@ neither those values, the request body nor the raw key is persisted.
 
 | Route | Request and result | Permission |
 |---|---|---|
-| `POST /api/item/attachments?id=N` | One multipart field named `file` and a required `Idempotency-Key`. Returns `201` with `id`, `item_id`, and the download `Location`. | API update and current item edit access. |
+| `POST /api/item/attachments?id=N` | One `application/octet-stream` body with a known `Content-Length`, a required `Idempotency-Key` and the percent-encoded UTF-8 name in `X-Attachment-Name`. Returns `201` with `id`, `item_id`, and the download `Location`. | API update and current item edit access. |
 | `GET /api/item/attachments?id=N` | Returns confirmed files as an array of `{id, name, size}`, with byte sizes. | API read and current item read access. |
 | `GET /api/item/attachment?id=N&file_id=M` | Returns the original bytes with `Content-Disposition` and `Cache-Control: no-store`. | API read, current item read access, and a usable sharekey for encrypted files. |
 
 Use the item ID returned by `POST /api/item/create`. Calculate SHA-256 on the original
 file and independently on the downloaded response body. The API preserves file bytes
-including images. The instance size and extension settings apply along with the proxy
-and PHP limits. Empty files return `422`.
+including images. The instance size and extension settings apply to new writes.
+Proxy and PHP body limits also apply to replays. Empty files return `422`.
 
 Retry the complete upload with the same account, item, key, filename and bytes. Use a
 fresh JWT if necessary. A completed retry in the configured offline synchronization
