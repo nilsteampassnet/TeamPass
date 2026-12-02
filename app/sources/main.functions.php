@@ -7858,7 +7858,7 @@ function movePersonalItemToSharedFolderSynchronously(
     // Phase 1 — read-only preparation, deliberately outside the transaction.
     // -----------------------------------------------------------------------------------
     $item = DB::queryFirstRow(
-        'SELECT id, id_tree, label, updated_at, pw
+        'SELECT id, id_tree, label, updated_at, pw, revision
         FROM ' . prefixTable('items') . '
         WHERE id = %i',
         $itemId
@@ -8048,7 +8048,7 @@ function movePersonalItemToSharedFolderSynchronously(
         // Lock the item row alone. Joining nested_tree here would also lock the folder row
         // and needlessly block unrelated folder operations for the whole fan-out.
         $lockedItem = DB::queryFirstRow(
-            'SELECT id_tree, updated_at, pw
+            'SELECT id_tree, updated_at, pw, revision
             FROM ' . prefixTable('items') . '
             WHERE id = %i
             FOR UPDATE',
@@ -8060,10 +8060,12 @@ function movePersonalItemToSharedFolderSynchronously(
 
         // Another request moved the item or rotated its object keys while phase 1 was running:
         // the keys in hand may already be stale, so abort rather than distribute them.
+        // Attachment writes advance the revision independently of updated_at.
         // `updated_at` has a one-second resolution, hence the ciphertext comparison as well:
         // rotating the object key always rewrites `pw`, even within the same second.
         if (
             (int) $lockedItem['id_tree'] !== (int) $item['id_tree']
+            || (int) $lockedItem['revision'] !== (int) $item['revision']
             || (string) $lockedItem['updated_at'] !== (string) $item['updated_at']
             || (string) $lockedItem['pw'] !== (string) $item['pw']
         ) {
