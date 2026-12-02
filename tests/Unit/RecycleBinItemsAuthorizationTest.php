@@ -400,7 +400,8 @@ final class RecycleBinItemsAuthorizationTest extends TestCase
         self::assertSame([], Trace::$purged);
         self::assertCount(1, DB::$counts);
         self::assertStringContainsString('WHERE i.id_tree IN %li AND i.inactif = %i', DB::$counts[0]);
-        self::assertMatchesRegularExpression('/AND NOT \\(\\(COALESCE\\(i\\.restricted_to/', DB::$counts[0]);
+        $visibleItem = itemRestrictionSqlPredicate(self::MANAGER['user-id'], [3], 'i', 'restriction_to_roles');
+        self::assertStringContainsString('AND NOT ' . $visibleItem, DB::$counts[0]);
     }
 
     /** Administrators purge restricted items with their folder, as before. */
