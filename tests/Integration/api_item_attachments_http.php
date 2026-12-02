@@ -136,9 +136,10 @@ function attachmentServer(string $root, string $work, string $postLimit = '2M', 
     $errors = $work . '/server-' . bin2hex(random_bytes(6)) . '.log';
     $environment = getenv();
     unset($environment['PHP_CLI_SERVER_WORKERS'], $environment['TEAMPASS_DEBUG']);
+    // Fixture settings are updated directly in the database, outside the server's APCu cache.
     $process = proc_open([
         PHP_BINARY, '-d', 'upload_max_filesize=' . $fileLimit, '-d', 'post_max_size=' . $postLimit,
-        '-d', 'display_errors=0', '-d', 'apc.enable_cli=0', '-S', $address, '-t', 'public',
+        '-d', 'display_errors=0', '-d', 'apc.enabled=0', '-S', $address, '-t', 'public',
     ], [0 => ['pipe', 'r'], 1 => ['file', $errors, 'a'], 2 => ['file', $errors, 'a']],
         $pipes, $root, $environment, ['bypass_shell' => true]);
     attachmentCheck(is_resource($process), 'Cannot launch the isolated API HTTP server');
@@ -454,6 +455,7 @@ try {
             } else {
                 DB::update(prefixTable('misc'), ['valeur' => $limitValue], 'type = %s AND intitule = %s', 'admin', 'upload_maxfilesize');
             }
+            TeampassClasses\ConfigManager\ConfigManager::invalidateCache();
             $uploadSettings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
             try {
                 (new ItemAttachmentModel())->upload(
