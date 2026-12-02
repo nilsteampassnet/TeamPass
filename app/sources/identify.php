@@ -1070,6 +1070,8 @@ function identifyFinishLogin(
         }
         $old_key = $sessionData['old_key'];
         $returnKeys = $sessionData['returnKeys'];
+        // Opening the keys may have put the account in a new state (#5494)
+        $userInfo['special'] = $session->get('user-special');
 
         // The sign-in has succeeded (MFA included): bind an OAuth2 account to its identity
         oauth2PersistSessionIdentity($SETTINGS, (int) $userInfo['id'], $username);
@@ -1239,6 +1241,8 @@ function buildUserSession(
 
     // Save old key for response encryption
     $old_key = $session->get('key');
+    // Session as it was before the sign-in, put back if the user's keys cannot be opened
+    $attributesBeforeSignIn = $session->all();
 
     // Good practice: reset PHPSESSID and key after successful authentication
     $session->migrate();
@@ -1308,6 +1312,10 @@ function buildUserSession(
         try {
             $returnKeys = prepareUserEncryptionKeys($userInfo, $passwordClear, $SETTINGS);
         } catch (Exception $e) {
+            // The sign-in stops here. Without this, the error is encrypted with the new key, which
+            // the page does not have ("Malformed UTF-8 data"), and the account data stored above
+            // stays in the session (#5494).
+            $session->replace($attributesBeforeSignIn);
             return [
                 'error' => true,
                 'message' => $e->getMessage(),
@@ -1330,7 +1338,8 @@ function buildUserSession(
         empty($userInfo['api_key']) === false && !empty($privateKeyForApiDecrypt) ? base64_decode(decryptUserObjectKey($userInfo['api_key'], $privateKeyForApiDecrypt)) : '',
     );
     
-    $session->set('user-special', $userInfo['special']);
+    // Opening the keys may have put the account in a new state (#5494)
+    $session->set('user-special', $returnKeys['update_keys_in_db']['special'] ?? $userInfo['special']);
     $session->set('user-auth_type', $userInfo['auth_type']);
 
     // Check feedback regarding user password validity
@@ -1862,11 +1871,6 @@ function prepareUserEncryptionKeys($userInfo, $passwordClear, array $SETTINGS = 
         $encryptionVersion
     );
 
-    // What phpseclib version is used?
-    if ($encryptionVersion !== $decryptResult['version_used']) {
-        $updateData['encryption_version'] = $decryptResult['version_used'];
-    }
-
     // Check for migration errors
     if ($decryptResult['migration_error'] === true) {
         // Decryption failed - try transparent recovery as fallback
@@ -1884,8 +1888,33 @@ function prepareUserEncryptionKeys($userInfo, $passwordClear, array $SETTINGS = 
             }
         }
 
+        // A directory account: the directory has just verified this password, so the key is
+        // still encrypted with an earlier one. Sign in without the key and ask for that earlier
+        // password in the re-encryption dialog, as handleExternalPasswordChange() does after a
+        // password change. Throwing left the account with no way out (#5494).
+        if (($userInfo['auth_type'] ?? '') === 'ldap') {
+            logEvents(
+                $SETTINGS,
+                'user_connection',
+                'ldap_private_key_not_opening',
+                (string) $userInfo['id'],
+                'User: ' . $userInfo['login'] . ' - manual re-encryption required via modal'
+            );
+
+            return [
+                'public_key' => $userInfo['public_key'],
+                'private_key_clear' => '',
+                'update_keys_in_db' => ['special' => 'recrypt-private-key'],
+            ];
+        }
+
         // No recovery possible - throw exception to trigger normal error handling
         throw new Exception('Failed to decrypt private key');
+    }
+
+    // What phpseclib version is used?
+    if ($encryptionVersion !== $decryptResult['version_used']) {
+        $updateData['encryption_version'] = $decryptResult['version_used'];
     }
 
     $privateKeyClear = $decryptResult['private_key_clear'];

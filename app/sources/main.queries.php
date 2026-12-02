@@ -347,7 +347,8 @@ function passwordHandler(string $post_type, array $dataReceived, array $SETTINGS
             return changeUserLDAPAuthenticationPassword(
                 (int) $session->get('user-id'),
                 $dataReceived['previous_password'],
-                $userPassword
+                $userPassword,
+                $SETTINGS
             );
 
         /*
@@ -3909,13 +3910,15 @@ function changeUserAuthenticationPassword(
  * @param int    $post_user_id      User ID
  * @param string $post_previous_pwd  Previous (old) LDAP password used to decrypt the stored private key
  * @param string $post_current_pwd   Current (new) LDAP password used to re-encrypt the private key
+ * @param array  $SETTINGS           Teampass settings (recovery backup key derivation)
  *
  * @return string JSON-encoded response
  */
 function changeUserLDAPAuthenticationPassword(
     int $post_user_id,
     string $post_previous_pwd,
-    string $post_current_pwd
+    string $post_current_pwd,
+    array $SETTINGS
 ): string {
     $session = SessionManager::getSession();
     $lang = new Language($session->get('user-language') ?? 'english');
@@ -3967,7 +3970,8 @@ function changeUserLDAPAuthenticationPassword(
         // NOTE: $privateKey is base64_encode(PEM) — we must decode it to raw PEM bytes
         // before encrypting, consistent with how backups are created everywhere else.
         $userSeed        = bin2hex(openssl_random_pseudo_bytes(32));
-        $privateKeyBackup = encryptPrivateKeyBackup(base64_decode($privateKey), $userSeed, $userData['public_key']);
+        // With the settings: the iteration count is configurable, and the sign-in derives with it
+        $privateKeyBackup = encryptPrivateKeyBackup(base64_decode($privateKey), $userSeed, $userData['public_key'], $SETTINGS);
         $serverSecret   = getServerSecret();
         $integrityHash  = generateKeyIntegrityHash($userSeed, $userData['public_key'], $serverSecret);
 
