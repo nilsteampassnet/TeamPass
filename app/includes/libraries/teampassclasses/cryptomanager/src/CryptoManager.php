@@ -667,6 +667,41 @@ class CryptoManager
     }
 
     /**
+     * Encrypt an item attachment with the existing CBC format using bounded buffers.
+     *
+     * @param resource $input Readable plaintext stream
+     * @param resource $output Writable ciphertext stream
+     * @param string $objectKey Raw attachment key
+     */
+    public static function encryptAttachmentToStream($input, $output, string $objectKey): void
+    {
+        $cipher = self::createAESCipher('cbc');
+        $cipher->setIV(str_repeat("\0", 16));
+        $cipher->setPassword($objectKey);
+        $cipher->enableContinuousBuffer();
+        $cipher->disablePadding();
+
+        $bufferSize = 128 * 1024;
+        do {
+            $plaintext = stream_get_contents($input, $bufferSize);
+            if ($plaintext === false || (strlen($plaintext) < $bufferSize && !feof($input))) {
+                throw new \RuntimeException('Cannot read attachment plaintext');
+            }
+
+            // A whole buffer may exactly end the input. Pad an empty final buffer in that case.
+            $isFinalBuffer = strlen($plaintext) < $bufferSize;
+            if ($isFinalBuffer) {
+                $cipher->enablePadding();
+            }
+
+            $ciphertext = $cipher->encrypt($plaintext);
+            if (@fwrite($output, $ciphertext) !== strlen($ciphertext)) {
+                throw new \RuntimeException('Cannot write attachment ciphertext');
+            }
+        } while (!$isFinalBuffer);
+    }
+
+    /**
      * Decrypt an item attachment into a private temporary stream using bounded buffers.
      *
      * @param resource $input Seekable encrypted file

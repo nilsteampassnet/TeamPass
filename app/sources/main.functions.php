@@ -7369,39 +7369,53 @@ function updateMigrationStatistics(string $sharekeyTable): void
  * @param string $fileInName File name
  * @param string $fileInPath Path to file
  *
- * @return array
+ * @return array{fileHash: string, objectKey: string}
  */
 function encryptFile(string $fileInName, string $fileInPath): array
 {
-    if (defined('FILE_BUFFER_SIZE') === false) {
-        define('FILE_BUFFER_SIZE', 128 * 1024);
+    $objectKey = uniqidReal(32);
+    $reference = bin2hex(random_bytes(16));
+    $source = $fileInPath . '/' . $fileInName;
+    $destination = $fileInPath . '/' . TP_FILE_PREFIX . $reference;
+    $partial = $destination . '.part';
+
+    $input = @fopen($source, 'rb');
+    if ($input === false) {
+        throw new RuntimeException('Cannot open attachment plaintext');
     }
 
-    // Create AES cipher using CryptoManager (phpseclib v3)
-    $cipher = \TeampassClasses\CryptoManager\CryptoManager::createAESCipher('cbc');
+    $output = @fopen($partial, 'xb');
+    if ($output === false) {
+        fclose($input);
+        throw new RuntimeException('Cannot open attachment storage');
+    }
 
-    // Generate an object key
-    $objectKey = uniqidReal(32);
-    // Set it as password
-    $cipher->setIV(str_repeat("\0", 16));
-    $cipher->setPassword($objectKey);
-    // Prevent against out of memory
-    $cipher->enableContinuousBuffer();
+    try {
+        try {
+            CryptoManager::encryptAttachmentToStream($input, $output, $objectKey);
+            if (!fflush($output) || !fsync($output)) {
+                throw new RuntimeException('Cannot flush attachment storage');
+            }
+        } finally {
+            fclose($input);
+            fclose($output);
+        }
 
-    // Encrypt the file content
-    $filePath = filter_var($fileInPath . '/' . $fileInName, FILTER_SANITIZE_URL);
-    $fileContent = file_get_contents($filePath);
-    $plaintext = $fileContent;
-    $ciphertext = $cipher->encrypt($plaintext);
+        if (!@rename($partial, $destination)) {
+            throw new RuntimeException('Cannot publish encrypted attachment');
+        }
+    } catch (Throwable $e) {
+        @unlink($partial);
+        throw $e;
+    }
 
-    // Save new file
-    // deepcode ignore InsecureHash: is simply used to get a unique name
-    $hash = uniqid('', true);
-    $fileOut = $fileInPath . '/' . TP_FILE_PREFIX . $hash;
-    file_put_contents($fileOut, $ciphertext);
-    unlink($fileInPath . '/' . $fileInName);
+    if (!@unlink($source)) {
+        @unlink($destination);
+        throw new RuntimeException('Cannot remove attachment plaintext');
+    }
+
     return [
-        'fileHash' => base64_encode($hash),
+        'fileHash' => base64_encode($reference),
         'objectKey' => base64_encode($objectKey),
     ];
 }

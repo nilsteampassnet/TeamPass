@@ -115,7 +115,6 @@ $fileName = $request->request->filter('name', '', FILTER_SANITIZE_FULL_SPECIAL_C
 // token check
 if (null === $post_user_token) {
     handleAttachmentError('No user token found.', 110);
-    exit();
 } else {
     // Check post_max_size
     $POST_MAX_SIZE = ini_get('post_max_size');
@@ -132,7 +131,6 @@ if (null === $post_user_token) {
     // CHeck if file size is too big
     if ($post_fileSize > $maxSize && $maxSize > 0) {
         handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
-        die();
     }
     if (WIP === true) error_log('POST_MAX_SIZE: ' . $POST_MAX_SIZE." - CONTENT_LENGTH: ".$_SERVER['CONTENT_LENGTH']." - UNIT: ".$unit." - MAX: ".$maxSize." - MULTIPLIER: ".$multiplier." - FILE_SIZE: ".$post_fileSize);
     
@@ -179,7 +177,6 @@ if (null === $post_user_token) {
             // no more files to upload, kill session
             $session->remove($post_user_token);
             handleAttachmentError('No user token found.', 110);
-            die();
         }
 
         // check if token is expired
@@ -205,7 +202,6 @@ if (null === $post_user_token) {
             // too old
             $session->remove($post_user_token);
             handleAttachmentError('User token expired.', 110);
-            die();
         }
     }
 
@@ -411,17 +407,23 @@ if (strpos($contentType, 'multipart') !== false) {
     }
 }
 
-// Check if file has been uploaded
-if (!$chunks || $chunk == $chunks - 1) {
-    // Strip the temp .part suffix off
-    rename("{$filePath}.part", $filePath);
-} else {
-    // continue uploading other chunks
+// Wait for the final chunk before taking ownership of the assembled staging file.
+if ($chunks && $chunk != $chunks - 1) {
     die();
 }
 
-// Encrypt the file if requested
-$newFile = encryptFile($fileName, $targetDir);
+$stagedName = 'attachment-' . bin2hex(random_bytes(16)) . '.part';
+$stagedPath = $targetDir . DIRECTORY_SEPARATOR . $stagedName;
+if (!@rename($filePath . '.part', $stagedPath)) {
+    handleAttachmentError('Could not stage the attachment.', 124, 500);
+}
+
+try {
+    $newFile = encryptFile($stagedName, $targetDir);
+} catch (Throwable) {
+    fileDelete($stagedPath, $SETTINGS);
+    handleAttachmentError('Could not store the attachment.', 124, 500);
+}
 $newID = 0;
 
 // Case ITEM ATTACHMENTS - Store to database
@@ -518,7 +520,7 @@ die('{"jsonrpc" : "2.0", "result" : null, "id" : "' . $newID . '"}');
  * @param integer $code    Code
  * 
  */
-function handleAttachmentError($message, $code, $http_code = 400)
+function handleAttachmentError($message, $code, $http_code = 400): never
 {
     // HTTP 40x code to avoid "success" in UI.
     http_response_code($http_code);
