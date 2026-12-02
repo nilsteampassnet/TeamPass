@@ -83,6 +83,59 @@ final class ItemAttachmentStorageTest extends TestCase
         self::assertStringContainsString("filename*=utf-8''", itemAttachmentContentDisposition($name . '.txt'));
     }
 
+    public function testWebFragmentsOfHomonymousFilesAreIsolatedAndBounded(): void
+    {
+        require_once __DIR__ . '/../../app/sources/item_attachment_storage.php';
+        $root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tp-web-parts-' . bin2hex(random_bytes(8));
+        self::assertTrue(mkdir($root, 0700));
+        $directory = itemAttachmentWebStagingDirectory($root, true);
+        self::assertNotNull($directory);
+
+        $first = $directory . DIRECTORY_SEPARATOR . itemAttachmentWebPartName('session-a', 'batch', ['one', 'same.txt']);
+        $second = $directory . DIRECTORY_SEPARATOR . itemAttachmentWebPartName('session-b', 'batch', ['one', 'same.txt']);
+        $third = $directory . DIRECTORY_SEPARATOR . itemAttachmentWebPartName('session-a', 'batch', ['two', 'same.txt']);
+        self::assertCount(3, array_unique([$first, $second, $third]));
+        $append = static function (string $path, string $bytes, int $offset): int {
+            $input = fopen('php://temp', 'w+b');
+            try {
+                fwrite($input, $bytes);
+                rewind($input);
+                return itemAttachmentAppendWebChunk($input, $path, $offset, strlen($bytes), 5);
+            } finally {
+                fclose($input);
+            }
+        };
+        try {
+            self::assertSame(2, $append($first, "\0a", 0));
+            self::assertSame(2, $append($second, "b\xFF", 0));
+            self::assertSame(1, $append($third, '0', 0));
+            self::assertSame(5, $append($first, '123', 2));
+            self::assertSame(3, $append($second, 'z', 2));
+            self::assertSame("\0a123", file_get_contents($first));
+            self::assertSame("b\xFFz", file_get_contents($second));
+            self::assertSame('0', file_get_contents($third));
+
+            try {
+                $append($second, 'abc', 3);
+                self::fail('An oversized assembly was accepted.');
+            } catch (LengthException) {
+                self::assertSame("b\xFFz", file_get_contents($second));
+            }
+            touch($second, time() - 300);
+            itemAttachmentPurgeWebStaging($root, time() - 60);
+            self::assertFileExists($first);
+            self::assertFileDoesNotExist($second);
+        } finally {
+            foreach ([$first, $second, $third] as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+            rmdir($directory);
+            rmdir($root);
+        }
+    }
+
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testTheWebStorageHelperPublishesOnlyTheCompleteCiphertext(): void

@@ -10,6 +10,8 @@ declare(strict_types=1);
 use TeampassClasses\CryptoManager\CryptoManager;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 
+const ITEM_ATTACHMENT_WEB_STAGING_DIR = '.web-item-attachments';
+
 /** Storage or decryption could not produce a readable attachment. */
 final class ItemAttachmentStorageException extends RuntimeException
 {
@@ -227,6 +229,65 @@ function itemAttachmentPendingDirectory(string $root, bool $create = false): ?st
         @mkdir($directory, 0700);
     }
     return !is_link($directory) && is_dir($directory) ? $directory : null;
+}
+
+/** Locate the private plaintext staging area for fragmented Web uploads. */
+function itemAttachmentWebStagingDirectory(string $root, bool $create = false): ?string
+{
+    $directory = $root . DIRECTORY_SEPARATOR . ITEM_ATTACHMENT_WEB_STAGING_DIR;
+    if ($create && !file_exists($directory)) {
+        @mkdir($directory, 0700);
+    }
+    return !is_link($directory) && is_dir($directory) ? $directory : null;
+}
+
+/** Derive a staging basename without using the visible filename as a global identifier. */
+function itemAttachmentWebPartName(string $sessionId, string $token, array $transfer): string
+{
+    return hash('sha256', serialize([$sessionId, $token, $transfer])) . '.part';
+}
+
+/**
+ * Append one complete Web upload fragment at the recorded byte position.
+ *
+ * @param resource $input
+ */
+function itemAttachmentAppendWebChunk($input, string $path, int $offset, int $size, int $limit): int
+{
+    if ($size > $limit - $offset) {
+        throw new LengthException('Attachment exceeds the configured upload limit');
+    }
+    if (is_link($path)) {
+        throw new ItemAttachmentStorageException('Invalid attachment assembly');
+    }
+    $output = @fopen($path, $offset === 0 ? 'wb' : 'r+b');
+    if ($output === false) {
+        throw new ItemAttachmentStorageException('Cannot open attachment assembly');
+    }
+    try {
+        if ((fstat($output)['size'] ?? -1) !== $offset || fseek($output, $offset) !== 0
+            || stream_copy_to_stream($input, $output, $size) !== $size || !fflush($output)) {
+            throw new ItemAttachmentStorageException('Cannot assemble attachment fragment');
+        }
+    } finally {
+        fclose($output);
+    }
+    return $offset + $size;
+}
+
+/** Remove abandoned Web fragments once their upload session can no longer resume them. */
+function itemAttachmentPurgeWebStaging(string $root, int $olderThan): void
+{
+    $directory = itemAttachmentWebStagingDirectory($root);
+    if ($directory === null) {
+        return;
+    }
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if (!$entry->isLink() && $entry->isFile() && $entry->getMTime() < $olderThan
+            && preg_match('/\A[0-9a-f]{64}\.part\z/', $entry->getFilename()) === 1) {
+            @unlink($entry->getPathname());
+        }
+    }
 }
 
 /** Return the basename used by the API for an allocated file row. */

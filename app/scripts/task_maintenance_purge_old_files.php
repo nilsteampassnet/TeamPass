@@ -107,14 +107,23 @@ function purgeTemporaryFiles(): void
             //delete file
             while (false !== ($f = readdir($dir))) {
                 if ($f !== '.' && $f !== '..') {
-                    if (strpos($f, '_delete.') > 0) {
-                        fileDelete($SETTINGS['path_to_upload_folder'] . '/' . $f, $SETTINGS);
+                    $path = $SETTINGS['path_to_upload_folder'] . '/' . $f;
+                    if (strpos($f, '_delete.') > 0
+                        || (str_ends_with($f, '.part') && is_file($path) && !is_link($path)
+                            && filemtime($path) < time() - 18000)) {
+                        fileDelete($path, $SETTINGS);
                     }
                 }
             }
             //Close dir
             closedir($dir);
         }
+    }
+
+    try {
+        itemAttachmentPurgeWebStaging((string) $SETTINGS['path_to_upload_folder'], time() - 18000);
+    } catch (Throwable $e) {
+        error_log('[TeamPass] Web attachment staging cleanup failed (' . get_class($e) . ')');
     }
 
     // Reconcile interrupted API attachment writes after their staging window.

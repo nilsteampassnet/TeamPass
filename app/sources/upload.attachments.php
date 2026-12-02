@@ -218,30 +218,26 @@ $targetDir = $SETTINGS['path_to_upload_folder'];
 // Permission check — done here, before the temp file is deleted below.
 // An attachment targets either an item the caller may edit, or the staging id of an
 // item they are creating, which must not designate an existing item (GHSA-r6r4-5mr3-rppm).
-if ($post_type_upload === 'item_attachments') {
-    if ((int) ($post_isNewItem ?? 0) === 1) {
-        if (empty($post_randomId) === true) {
-            handleAttachmentError('Not allowed to modify this item.', 403, 403);
-        }
-        DB::queryFirstRow(
-            'SELECT id FROM ' . prefixTable('items') . ' WHERE id = %i',
-            (int) $post_randomId
-        );
-        if (DB::count() > 0) {
-            handleAttachmentError('Not allowed to modify this item.', 403, 403);
-        }
-    } elseif (
-        empty($post_itemId) === true
-        || !userCanEditItem((int) $session->get('user-id'), (int) $post_itemId)
-    ) {
+if ($post_type_upload !== 'item_attachments') {
+    handleAttachmentError('Invalid attachment upload type.', 114);
+}
+if ((int) $post_isNewItem === 1) {
+    if (empty($post_randomId) === true) {
         handleAttachmentError('Not allowed to modify this item.', 403, 403);
     }
+    DB::queryFirstRow(
+        'SELECT id FROM ' . prefixTable('items') . ' WHERE id = %i',
+        (int) $post_randomId
+    );
+    if (DB::count() > 0) {
+        handleAttachmentError('Not allowed to modify this item.', 403, 403);
+    }
+} elseif (
+    empty($post_itemId) === true
+    || !userCanEditItem((int) $session->get('user-id'), (int) $post_itemId)
+) {
+    handleAttachmentError('Not allowed to modify this item.', 403, 403);
 }
-
-$cleanupTargetDir = true; // Remove old files
-$maxFileAge = 5 * 3600; // Temp file age in seconds
-$MAX_FILENAME_LENGTH = 260;
-$max_file_size_in_bytes = 2147483647; //2Go
 
 if (null !== $post_timezone) {
     date_default_timezone_set($post_timezone);
@@ -251,265 +247,184 @@ $configuredLimit = itemAttachmentUploadLimit($SETTINGS);
 if ($configuredLimit <= 0) {
     handleAttachmentError('Could not validate attachment size.', 124, 503);
 }
-// The declared size rejects ordinary oversized uploads early. The assembled size is checked below.
 if ($post_fileSize > $configuredLimit) {
     handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
 }
 
-// Validate the file size (Warning: the largest files supported by this code is 2GB)
-$file_size = @filesize($_FILES['file']['tmp_name']);
-if ($file_size === false || (int) $file_size > (int) $max_file_size_in_bytes) {
+$uploaded = $_FILES['file'] ?? [];
+$uploadError = $uploaded['error'] ?? null;
+if (in_array($uploadError, [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)) {
     handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
 }
-if ($file_size <= 0) {
+if ($uploadError !== UPLOAD_ERR_OK || !is_string($uploaded['tmp_name'] ?? null)
+    || !is_string($uploaded['name'] ?? null) || !is_uploaded_file($uploaded['tmp_name'])) {
+    handleAttachmentError('No valid uploaded fragment was received.', 121);
+}
+$fileSize = @filesize($uploaded['tmp_name']);
+if ($fileSize === false || $fileSize === 0) {
     handleAttachmentError('File size outside allowed lower bound', 112);
 }
-
-// Validate the upload
-if (!isset($_FILES['file'])) {
-    handleAttachmentError('No upload found in $_FILES for Filedata', 121);
-} elseif (isset($_FILES['file']['error']) && $_FILES['file']['error'] != 0) {
-    handleAttachmentError($_FILES['Filedata']['error'], 122);
-} elseif (!isset($_FILES['file']['tmp_name']) || !@is_uploaded_file($_FILES['file']['tmp_name'])) {
-    handleAttachmentError('Upload failed is_uploaded_file test.', 123);
-} elseif (!isset($_FILES['file']['name'])) {
-    handleAttachmentError('File has no name.', 113);
-}
-
-// Validate file name (for our purposes we'll just remove invalid characters)
-$file_name = preg_replace('[^A-Za-z0-9]', '', strtolower(basename($_FILES['file']['name'])));
-if (strlen($file_name) == 0 || strlen($file_name) > $MAX_FILENAME_LENGTH) {
-    handleAttachmentError('Invalid file name: ' . $file_name . '.', 114);
-}
-
-// Validate file extension
-$ext = strtolower(getFileExtension($_REQUEST['name']));
-
-if (!itemAttachmentExtensionAllowed($ext, $SETTINGS)) {
-    handleAttachmentError('Invalid file extension.', 115, 415);
-}
-
-// 5 minutes execution time
-set_time_limit(5 * 60);
-
-// Clean the fileName for security reasons
-$fileInfo = pathinfo($fileName);
-$fileName = base64_encode($fileInfo['filename']) . '.' . $fileInfo['extension'];
-$fileFullSize = 0;
-
-// Make sure the fileName is unique but only if chunking is disabled
-if ($chunks < 2 && file_exists($targetDir . DIRECTORY_SEPARATOR . $fileName)) {
-    $ext = strrpos($fileName, '.');
-    $fileNameA = substr($fileName, 0, $ext);
-    $fileNameB = substr($fileName, $ext);
-
-    $count = 1;
-    while (file_exists($targetDir . DIRECTORY_SEPARATOR . $fileNameA . '_' . $count . $fileNameB)) {
-        ++$count;
-    }
-
-    $fileName = $fileNameA . '_' . $count . $fileNameB;
-}
-
-$filePath = $targetDir . DIRECTORY_SEPARATOR . $fileName;
-
-// Create target dir
-if (file_exists($targetDir) === false) {
-    try {
-        mkdir($targetDir, 0750, true);
-    } catch (Exception $e) {
-        print_r($e);
-    }
-}
-
-// Remove old temp files
-if (is_dir($targetDir) && ($dir = opendir($targetDir))) {
-    while (($file = readdir($dir)) !== false) {
-        $tmpfilePath = $targetDir . DIRECTORY_SEPARATOR . $file;
-
-        // Remove temp file if it is older than the max age and is not the current file
-        if (
-            preg_match('/\.part$/', $file)
-            && (filemtime($tmpfilePath) < time() - $maxFileAge)
-            && ($tmpfilePath != "{$filePath}.part")
-        ) {
-            fileDelete($tmpfilePath, $SETTINGS);
-        }
-    }
-
-    closedir($dir);
-} else {
-    die('{"jsonrpc" : "2.0", "error" : {"code": 100, "message": "Failed to open temp directory."}, "id" : "id"}');
-}
-
-// Look for the content type header
-$contentType = $_SERVER['CONTENT_TYPE']
-    ?? $_SERVER['HTTP_CONTENT_TYPE']
-    ?? '';
-
-// Handle non multipart uploads older WebKit versions didn't support multipart in HTML5
-if (strpos($contentType, 'multipart') !== false) {
-    if (isset($_FILES['file']['tmp_name']) === true && is_uploaded_file($_FILES['file']['tmp_name']) === true) {
-        // Open temp file
-        $out = fopen("{$filePath}.part", $chunk == 0 ? 'wb' : 'ab');
-
-        if ($out !== false) {
-            // Read binary input stream and append it to temp file
-            $in = fopen($_FILES['file']['tmp_name'], 'rb');
-            $fileFullSize += (int) $_FILES['file']['size'];
-
-            if ($in !== false) {
-                while ($buff = fread($in, 4096)) {
-                    fwrite($out, $buff);
-                }
-            } else {
-                die('{"jsonrpc" : "2.0",
-                    "error" : {"code": 101, "message": "Failed to open input stream."},
-                    "id" : "id"}');
-            }
-            fclose($in);
-            fclose($out);
-
-            fileDelete($_FILES['file']['tmp_name'], $SETTINGS);
-        } else {
-            die('{"jsonrpc" : "2.0", "error" : {"code": 102, "message": "Failed to open output stream."}, "id" : "id"}');
-        }
-    } else {
-        die('{"jsonrpc" : "2.0", "error" : {"code": 103, "message": "Failed to move uploaded file."}, "id" : "id"}');
-    }
-} else {
-    // Open temp file
-    $out = fopen("{$filePath}.part", $chunk == 0 ? 'wb' : 'ab');
-
-    if ($out !== false) {
-        // Read binary input stream and append it to temp file
-        $in = fopen('php://input', 'rb');
-
-        if ($in !== false) {
-            while ($buff = fread($in, 4096)) {
-                fwrite($out, $buff);
-            }
-        } else {
-            die('{"jsonrpc" : "2.0", "error" : {"code": 101, "message": "Failed to open input stream."}, "id" : "id"}');
-        }
-        fclose($in);
-        fclose($out);
-    } else {
-        die('{"jsonrpc" : "2.0", "error" : {"code": 102, "message": "Failed to open output stream."}, "id" : "id"}');
-    }
-}
-
-// Wait for the final chunk before taking ownership of the assembled staging file.
-if ($chunks && $chunk != $chunks - 1) {
-    die();
-}
-
-$stagedName = 'attachment-' . bin2hex(random_bytes(16)) . '.part';
-$stagedPath = $targetDir . DIRECTORY_SEPARATOR . $stagedName;
-if (!@rename($filePath . '.part', $stagedPath)) {
-    handleAttachmentError('Could not stage the attachment.', 124, 500);
-}
-
-$actualFileSize = @filesize($stagedPath);
-if ($actualFileSize === false || $actualFileSize <= 0) {
-    fileDelete($stagedPath, $SETTINGS);
-    handleAttachmentError('Could not validate attachment size.', 124, 503);
-}
-if ($actualFileSize > $configuredLimit) {
-    fileDelete($stagedPath, $SETTINGS);
+if ($fileSize > $configuredLimit) {
     handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
 }
 
+$originalFileName = basename($uploaded['name']);
+if ($originalFileName === '' || strlen($originalFileName) > 260 || $fileName === '' || strlen($fileName) > 260) {
+    handleAttachmentError('Invalid file name.', 114);
+}
+$fileInfo = pathinfo($fileName);
+$fileInfo['extension'] = $fileInfo['extension'] ?? '';
+if (!itemAttachmentExtensionAllowed($fileInfo['extension'], $SETTINGS) || strlen($fileInfo['extension']) > 10) {
+    handleAttachmentError('Invalid file extension.', 115, 415);
+}
+$fileName = base64_encode($fileInfo['filename']) . ($fileInfo['extension'] === '' ? '' : '.' . $fileInfo['extension']);
+
+$chunk = (int) $chunk;
+$chunks = (int) $chunks;
+$uploadId = $request->request->all()['upload_id'] ?? '';
+if ($chunks < 0 || $chunk < 0 || $chunk >= max(1, $chunks)
+    || !is_string($uploadId) || ($uploadId !== '' && preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $uploadId) !== 1)) {
+    handleAttachmentError('Invalid attachment fragment.', 114);
+}
+
+set_time_limit(5 * 60);
+if (!is_dir($targetDir) && !@mkdir($targetDir, 0750, true) && !is_dir($targetDir)) {
+    handleAttachmentError('Could not open attachment storage.', 124, 503);
+}
+$stagingDirectory = itemAttachmentWebStagingDirectory($targetDir, true);
+if ($stagingDirectory === null) {
+    handleAttachmentError('Could not open attachment storage.', 124, 503);
+}
+if ($chunk === 0) {
+    try {
+        itemAttachmentPurgeWebStaging($targetDir, time() - 18000);
+    } catch (Throwable $e) {
+        error_log('[TeamPass] Web attachment staging cleanup failed (' . get_class($e) . ')');
+    }
+}
+
+$partName = itemAttachmentWebPartName($session->getId(), (string) $post_user_token, [
+    $uploadId, $fileName, $post_type_upload, (int) $post_isNewItem, (int) $post_itemId, (int) $post_randomId, $chunks,
+]);
+$stagedPath = $stagingDirectory . DIRECTORY_SEPARATOR . $partName;
+$progress = array_filter(
+    (array) $session->get('user-attachment-fragments'),
+    static fn (array $transfer): bool => $transfer['updated_at'] > time() - 18000
+);
+$transfer = $progress[$partName] ?? null;
+if ($chunk !== 0 && ($transfer === null || $transfer['next_chunk'] !== $chunk)) {
+    handleAttachmentError('The previous attachment fragment is missing.', 124, 409);
+}
+
+$input = @fopen($uploaded['tmp_name'], 'rb');
+if ($input === false) {
+    handleAttachmentError('Could not read the uploaded fragment.', 124, 500);
+}
 try {
-    $newFile = encryptFile($stagedName, $targetDir);
+    try {
+        $actualFileSize = itemAttachmentAppendWebChunk(
+            $input, $stagedPath, $chunk === 0 ? 0 : $transfer['size'], $fileSize, $configuredLimit
+        );
+    } finally {
+        fclose($input);
+    }
+} catch (Throwable $e) {
+    @unlink($stagedPath);
+    unset($progress[$partName]);
+    $session->set('user-attachment-fragments', $progress);
+    if ($e instanceof LengthException) {
+        handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
+    }
+    handleAttachmentError('Could not assemble the attachment.', 124, 500);
+}
+
+if ($chunk < $chunks - 1) {
+    $progress[$partName] = ['next_chunk' => $chunk + 1, 'size' => $actualFileSize, 'updated_at' => time()];
+    $session->set('user-attachment-fragments', $progress);
+    exit;
+}
+unset($progress[$partName]);
+$session->set('user-attachment-fragments', $progress);
+
+try {
+    $newFile = encryptFile(ITEM_ATTACHMENT_WEB_STAGING_DIR . '/' . $partName, $targetDir);
 } catch (Throwable) {
-    fileDelete($stagedPath, $SETTINGS);
+    @unlink($stagedPath);
     handleAttachmentError('Could not store the attachment.', 124, 500);
 }
-$newID = 0;
+$userId = (int) $session->get('user-id');
+$isNewItem = (int) $post_isNewItem === 1;
+$itemId = (int) ($isNewItem ? $post_randomId : $post_itemId);
+$personal = (int) $post_isPersonal === 1;
+$commitAttempted = false;
 
-// Case ITEM ATTACHMENTS - Store to database
-if (null !== $post_type_upload && $post_type_upload === 'item_attachments') {
-    // Check case of new item
-    if (
-        isset($post_isNewItem) === true
-        && (int) $post_isNewItem === 1
-        && empty($post_randomId) === false
-    ) {
-        $post_itemId = $post_randomId;
-    }
-
-    DB::insert(
-        prefixTable('files'),
-        array(
-            'id_item' => $post_itemId,
-            'name' => 'b64:' . $fileName,   // add "b64:" prefix to indicate that the file name is base64 encoded
-            'size' => $actualFileSize,
-            'extension' => $fileInfo['extension'],
-            'type' => $_FILES['file']['type'],
-            'file' => $newFile['fileHash'],
-            'status' => TP_ENCRYPTION_NAME,
-        )
-    );
-    $newID = DB::insertId();
-
-    // Only this session may attach the file to its item (GHSA-r6r4-5mr3-rppm)
-    $session->set(
-        'user-pending_attachments',
-        attachmentPendingRecord(
-            (array) ($session->get('user-pending_attachments') ?? []),
-            (int) $newID,
-            (int) $post_itemId
-        )
-    );
-
-    // Store the key for users
-    // Is this item a personal one?
-    if ((int) $post_isPersonal === 0) {
-        // It is not a personal item objectKey
-        // This is a public object
-        $users = DB::query(
-            'SELECT id, public_key
-            FROM ' . prefixTable('users') . '
-            WHERE id NOT IN ("' . OTV_USER_ID . '","' . SSH_USER_ID . '","' . API_USER_ID . '")
-            AND public_key != ""'
+require_once __DIR__ . '/item_attachment_access.php';
+try {
+    DB::startTransaction();
+    if (!$isNewItem) {
+        // Use the same parent lock as REST uploads and personal moves. Recheck
+        // access and take the key scope from the item, never from the form.
+        $item = DB::queryFirstRow(
+            'SELECT id, id_tree, perso, restricted_to FROM ' . prefixTable('items') . ' WHERE id = %i AND inactif = 0 FOR UPDATE',
+            $itemId
         );
-        foreach ($users as $user) {
-            // Insert in DB the new object key for this item by user
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_files'),
-                (int) $newID,
-                (int) $user['id'],
-                encryptUserObjectKey($newFile['objectKey'], $user['public_key'])
-            );
+        $access = $item === null ? ['edit' => false, 'personal' => false] : itemAttachmentAccess($item, $userId, $SETTINGS);
+        if (!$access['edit'] || itemHasPendingBackgroundTask($itemId)) {
+            throw new DomainException('The item cannot be edited.');
         }
-    } else {
-        insertOrUpdateSharekey(
-            prefixTable('sharekeys_files'),
-            (int) $newID,
-            (int) $session->get('user-id'),
-            encryptUserObjectKey($newFile['objectKey'], $session->get('user-public_key'))
-        );
+        $personal = $access['personal'];
     }
 
-    // Log upload into databse
-    if ($post_isNewItem === false || (int) $post_isNewItem !== 1) {
-        DB::insert(
-            prefixTable('log_items'),
-            array(
-                'id_item' => $post_itemId,
-                'date' => time(),
-                'id_user' => $session->get('user-id'),
-                'action' => 'at_modification',
-                'raison' => 'at_add_file : ' . $fileName . ':' . $newID,
-            )
-        );
+    DB::insert(prefixTable('files'), [
+        'id_item' => $itemId,
+        'name' => 'b64:' . $fileName,
+        'size' => $actualFileSize,
+        'extension' => $fileInfo['extension'],
+        'type' => (string) ($uploaded['type'] ?? 'application/octet-stream'),
+        'file' => $newFile['fileHash'],
+        'status' => TP_ENCRYPTION_NAME,
+    ]);
+    $newID = (int) DB::insertId();
 
-        // Same as the import paths: this log entry bypasses logItems(), so the attachment
-        // would otherwise be invisible to a synchronizing client.
-        bumpItemRevision((int) $post_itemId, 'updated', (int) $session->get('user-id'));
+    storeUsersShareKey('sharekeys_files', (int) $personal, $newID, $newFile['objectKey'], false, false, [], -1, $userId);
+    if (!DB::queryFirstField(
+        'SELECT share_key FROM ' . prefixTable('sharekeys_files') . ' WHERE object_id = %i AND user_id = %i',
+        $newID, $userId
+    )) {
+        throw new ItemAttachmentStorageException('The uploader could not encrypt the attachment.');
     }
+
+    if (!$isNewItem) {
+        DB::insert(prefixTable('log_items'), [
+            'id_item' => $itemId,
+            'date' => time(),
+            'id_user' => $userId,
+            'action' => 'at_modification',
+            'raison' => 'at_add_file : ' . $fileName . ':' . $newID,
+        ]);
+        if (bumpItemRevision($itemId, 'updated', $userId) <= 0) {
+            throw new ItemAttachmentStorageException('Could not allocate the item revision.');
+        }
+    }
+    $commitAttempted = true;
+    DB::commit();
+} catch (Throwable $e) {
+    DB::rollback();
+    if (!$commitAttempted) {
+        @unlink($targetDir . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . base64_decode($newFile['fileHash'], true));
+    }
+    if ($e instanceof DomainException) {
+        handleAttachmentError('Not allowed to modify this item.', 403, 403);
+    }
+    handleAttachmentError('Could not record the attachment.', 124, 500);
 }
+
+// Only this session can confirm the file after the storage transaction commits.
+$session->set('user-pending_attachments', attachmentPendingRecord(
+    (array) ($session->get('user-pending_attachments') ?? []),
+    $newID,
+    $itemId
+));
 
 // Return JSON-RPC response
 die('{"jsonrpc" : "2.0", "result" : null, "id" : "' . $newID . '"}');
