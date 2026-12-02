@@ -214,6 +214,12 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/device_pairing_database.php
 
+      - name: Check item attachment HTTP transfers and idempotent uploads
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/api_item_attachments_http.php
+
       - name: Restore, upgrade and activate encrypted disaster recovery packages
         env:
           TEAMPASS_RECOVERY_TEST_PORT: '3306'

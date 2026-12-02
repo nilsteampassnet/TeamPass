@@ -2815,42 +2815,6 @@ function tpGetOpcacheInfo(): array
     return $out;
 }
 
-function tpIniSizeToBytes(string $value): int
-{
-    $value = trim($value);
-    if ($value === '') {
-        return 0;
-    }
-
-    $value = strtolower($value);
-
-    // Accept "10mb" (Teampass) or "10M" (php.ini)
-    if (preg_match('/^(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g|tb|t)?$/', $value, $m) !== 1) {
-        return 0;
-    }
-
-    $num = (float) $m[1];
-    $unit = (string) ($m[2] ?? 'b');
-
-    switch ($unit) {
-        case 't':
-        case 'tb':
-            return (int) round($num * 1024 * 1024 * 1024 * 1024);
-        case 'g':
-        case 'gb':
-            return (int) round($num * 1024 * 1024 * 1024);
-        case 'm':
-        case 'mb':
-            return (int) round($num * 1024 * 1024);
-        case 'k':
-        case 'kb':
-            return (int) round($num * 1024);
-        case 'b':
-        default:
-            return (int) round($num);
-    }
-}
-
 function tpTableExists(string $tableName): bool
 {
     $count = (int) DB::queryFirstField(

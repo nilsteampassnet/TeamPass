@@ -117,6 +117,13 @@ function purgeTemporaryFiles(): void
         }
     }
 
+    // Reconcile interrupted API attachment writes after their staging window.
+    try {
+        itemAttachmentPurgePending($SETTINGS, time() - 86400);
+    } catch (Throwable $e) {
+        error_log('[TeamPass] Item attachment reconciliation failed (' . get_class($e) . ')');
+    }
+
     // Purge stale backup/externalized restore staging directories in system temp.
     // Nominal restore paths clean themselves; this catches interrupted CLI runs.
     if (function_exists('tpBackupPurgeOldTemporaryDirectories')) {

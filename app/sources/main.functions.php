@@ -71,6 +71,7 @@ require_once __DIR__ . '/sharekeys_repair_logic.php';
 require_once __DIR__ . '/main_queries_logic.php';
 require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
+require_once __DIR__ . '/item_attachment_storage.php';
 // Directory access shared by the login and by the LDAP settings page test.
 require_once __DIR__ . '/ldap.functions.php';
 require_once __DIR__ . '/password_strength.functions.php';
@@ -5659,6 +5660,43 @@ function fileDelete(string $file, array $SETTINGS): void
     }
 }
 
+/** Convert a PHP or TeamPass size with an explicit unit into bytes. */
+function tpIniSizeToBytes(string $value): int
+{
+    $value = trim($value);
+    if ($value === '') {
+        return 0;
+    }
+
+    $value = strtolower($value);
+
+    // Accept "10mb" (Teampass) or "10M" (php.ini)
+    if (preg_match('/^(\d+(?:\.\d+)?)\s*(b|kb|k|mb|m|gb|g|tb|t)?$/', $value, $m) !== 1) {
+        return 0;
+    }
+
+    $num = (float) $m[1];
+    $unit = (string) ($m[2] ?? 'b');
+
+    switch ($unit) {
+        case 't':
+        case 'tb':
+            return (int) round($num * 1024 * 1024 * 1024 * 1024);
+        case 'g':
+        case 'gb':
+            return (int) round($num * 1024 * 1024 * 1024);
+        case 'm':
+        case 'mb':
+            return (int) round($num * 1024 * 1024);
+        case 'k':
+        case 'kb':
+            return (int) round($num * 1024);
+        case 'b':
+        default:
+            return (int) round($num);
+    }
+}
+
 /**
  * Permits to extract the file extension.
  *
@@ -7373,40 +7411,15 @@ function updateMigrationStatistics(string $sharekeyTable): void
  */
 function encryptFile(string $fileInName, string $fileInPath): array
 {
-    $objectKey = uniqidReal(32);
     $reference = bin2hex(random_bytes(16));
     $source = $fileInPath . '/' . $fileInName;
     $destination = $fileInPath . '/' . TP_FILE_PREFIX . $reference;
     $partial = $destination . '.part';
 
-    $input = @fopen($source, 'rb');
-    if ($input === false) {
-        throw new RuntimeException('Cannot open attachment plaintext');
-    }
-
-    $output = @fopen($partial, 'xb');
-    if ($output === false) {
-        fclose($input);
-        throw new RuntimeException('Cannot open attachment storage');
-    }
-
-    try {
-        try {
-            CryptoManager::encryptAttachmentToStream($input, $output, $objectKey);
-            if (!fflush($output) || !fsync($output)) {
-                throw new RuntimeException('Cannot flush attachment storage');
-            }
-        } finally {
-            fclose($input);
-            fclose($output);
-        }
-
-        if (!@rename($partial, $destination)) {
-            throw new RuntimeException('Cannot publish encrypted attachment');
-        }
-    } catch (Throwable $e) {
+    $objectKey = itemAttachmentEncryptPart($source, $partial);
+    if (!@rename($partial, $destination)) {
         @unlink($partial);
-        throw $e;
+        throw new RuntimeException('Cannot publish encrypted attachment');
     }
 
     if (!@unlink($source)) {
@@ -7416,7 +7429,7 @@ function encryptFile(string $fileInName, string $fileInPath): array
 
     return [
         'fileHash' => base64_encode($reference),
-        'objectKey' => base64_encode($objectKey),
+        'objectKey' => $objectKey,
     ];
 }
 

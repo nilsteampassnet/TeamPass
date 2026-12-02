@@ -117,11 +117,7 @@ if (null === $post_user_token) {
     handleAttachmentError('No user token found.', 110);
 } else {
     // Check post_max_size
-    $POST_MAX_SIZE = ini_get('post_max_size');
-    $unit = strtoupper(substr(trim($POST_MAX_SIZE), -1)); // Assurez-vous de bien gérer les espaces éventuels
-    $units = ['G' => 1073741824, 'M' => 1048576, 'K' => 1024];
-    $multiplier = $units[$unit] ?? 1; // Vérifie si l'unité est dans le tableau, sinon 1
-    $maxSize = (int)$POST_MAX_SIZE * $multiplier;
+    $maxSize = tpIniSizeToBytes((string) ini_get('post_max_size'));
     
     // CHeck if the POST is too big
     if (!empty($_SERVER['CONTENT_LENGTH']) && (int)$_SERVER['CONTENT_LENGTH'] > $maxSize && $maxSize > 0) {
@@ -132,7 +128,6 @@ if (null === $post_user_token) {
     if ($post_fileSize > $maxSize && $maxSize > 0) {
         handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
     }
-    if (WIP === true) error_log('POST_MAX_SIZE: ' . $POST_MAX_SIZE." - CONTENT_LENGTH: ".$_SERVER['CONTENT_LENGTH']." - UNIT: ".$unit." - MAX: ".$maxSize." - MULTIPLIER: ".$multiplier." - FILE_SIZE: ".$post_fileSize);
     
     // delete expired tokens
     DB::delete(prefixTable('tokens'), 'end_timestamp < %i', time());
@@ -252,6 +247,15 @@ if (null !== $post_timezone) {
     date_default_timezone_set($post_timezone);
 }
 
+$configuredLimit = itemAttachmentUploadLimit($SETTINGS);
+if ($configuredLimit <= 0) {
+    handleAttachmentError('Could not validate attachment size.', 124, 503);
+}
+// The declared size rejects ordinary oversized uploads early. The assembled size is checked below.
+if ($post_fileSize > $configuredLimit) {
+    handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
+}
+
 // Validate the file size (Warning: the largest files supported by this code is 2GB)
 $file_size = @filesize($_FILES['file']['tmp_name']);
 if ($file_size === false || (int) $file_size > (int) $max_file_size_in_bytes) {
@@ -281,20 +285,8 @@ if (strlen($file_name) == 0 || strlen($file_name) > $MAX_FILENAME_LENGTH) {
 // Validate file extension
 $ext = strtolower(getFileExtension($_REQUEST['name']));
 
-// Check if we should enforce extensions
-if (($SETTINGS['upload_all_extensions_file'] ?? '0') !== '1') {
-    if (
-        in_array(
-            $ext,
-            explode(
-                ',',
-                $SETTINGS['upload_docext'] . ',' . $SETTINGS['upload_imagesext'] .
-                    ',' . $SETTINGS['upload_pkgext'] . ',' . $SETTINGS['upload_otherext']
-            )
-        ) === false
-    ) {
-        handleAttachmentError('Invalid file extension.', 115, 415);
-    }
+if (!itemAttachmentExtensionAllowed($ext, $SETTINGS)) {
+    handleAttachmentError('Invalid file extension.', 115, 415);
 }
 
 // 5 minutes execution time
@@ -418,6 +410,16 @@ if (!@rename($filePath . '.part', $stagedPath)) {
     handleAttachmentError('Could not stage the attachment.', 124, 500);
 }
 
+$actualFileSize = @filesize($stagedPath);
+if ($actualFileSize === false || $actualFileSize <= 0) {
+    fileDelete($stagedPath, $SETTINGS);
+    handleAttachmentError('Could not validate attachment size.', 124, 503);
+}
+if ($actualFileSize > $configuredLimit) {
+    fileDelete($stagedPath, $SETTINGS);
+    handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
+}
+
 try {
     $newFile = encryptFile($stagedName, $targetDir);
 } catch (Throwable) {
@@ -442,7 +444,7 @@ if (null !== $post_type_upload && $post_type_upload === 'item_attachments') {
         array(
             'id_item' => $post_itemId,
             'name' => 'b64:' . $fileName,   // add "b64:" prefix to indicate that the file name is base64 encoded
-            'size' => $post_fileSize,
+            'size' => $actualFileSize,
             'extension' => $fileInfo['extension'],
             'type' => $_FILES['file']['type'],
             'file' => $newFile['fileHash'],

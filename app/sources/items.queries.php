@@ -4176,6 +4176,7 @@ switch ($inputData['type']) {
                     array(
                         'icon' => fileFormatImage(strtolower(strval($record['extension']))),
                         'filename' => $filename,
+                        'displayName' => itemAttachmentDisplayName((string) $record['name'], (string) $record['extension']),
                         'extension' => $record['extension'],
                         'size' => formatSizeUnits(intval($record['size'])),
                         'is_image' => in_array(strtolower(strval($record['extension'])), TP_IMAGE_FILE_EXT) === true ? 1 : 0,
@@ -9043,36 +9044,16 @@ function getItemRestrictedUsersList(int $itemId, int $userId): bool
         'SELECT restricted_to FROM ' . prefixTable('items') . ' WHERE id = %i',
         $itemId
     );
-    $restrictedUsers = [];
-    if (!empty($itemData['restricted_to'])) {
-        $restrictedUsers = array_map('intval', array_filter(explode(';', $itemData['restricted_to'])));
-    }
-
-    // Fetch role-level restrictions
     $restrictedRoles = DB::queryFirstColumn(
         'SELECT role_id FROM ' . prefixTable('restriction_to_roles') . ' WHERE item_id = %i',
         $itemId
     );
-
-    // No restrictions at all → open access
-    if (empty($restrictedUsers) && empty($restrictedRoles)) {
-        return true;
-    }
-
-    // User is explicitly listed
-    if (in_array($userId, $restrictedUsers, true)) {
-        return true;
-    }
-
-    // User has at least one of the restricted roles
-    if (!empty($restrictedRoles)) {
-        $userRoles = array_map('intval', array_filter(explode(';', $session->get('user-roles') ?? '')));
-        if (!empty(array_intersect($restrictedRoles, $userRoles))) {
-            return true;
-        }
-    }
-
-    return false;
+    return itemRestrictionAllows(
+        $itemData['restricted_to'] ?? null,
+        $restrictedRoles,
+        $userId,
+        itemRestrictionParseIdList($session->get('user-roles') ?? '')
+    );
 }
 
 /**
@@ -9433,14 +9414,7 @@ function getRoleBasedAccess($session, int $treeId): array
         $resolvedType = evaluateFolderAccesLevel($type, $resolvedType);
     }
 
-    switch ($resolvedType) {
-        case 'W':    return [true,  true,  true];  // full write: edit + delete + create
-        case 'ND':   return [true,  false, true];  // no delete, can create
-        case 'NE':   return [false, true,  true];  // no edit, can create
-        case 'NDNE': return [false, false, true];  // no edit, no delete, can create
-        case 'R':    return [false, false, false]; // read only: no create either
-        default:     return [false, false, false];
-    }
+    return itemAccessRoleCapabilities($resolvedType);
 }
 
 /**

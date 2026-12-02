@@ -26,10 +26,165 @@ declare(strict_types=1);
  */
 
 use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use TeampassClasses\ConfigManager\ConfigManager;
+
+require_once __DIR__ . '/../../Model/ItemAttachmentModel.php';
 
 class ItemController extends BaseController
 {
+    /** List confirmed attachments or upload a single attachment on an existing item. */
+    public function attachmentsAction(array $userData): void
+    {
+        header('Cache-Control: no-store');
+        $request = symfonyRequest::createFromGlobals();
+        $method = $request->getMethod();
+        if (!in_array($method, ['GET', 'POST'], true)) {
+            $this->sendProblem(405, 'Method not supported.', ['Allow: GET, POST']);
+            return;
+        }
+
+        try {
+            $settings = $this->attachmentSettings($userData, $method === 'POST' ? 'allowed_to_update' : 'allowed_to_read');
+            $itemId = $this->attachmentQueryId($request, 'id');
+            $model = new ItemAttachmentModel();
+            if ($method === 'GET') {
+                $files = $model->listForItem($itemId, (int) $userData['id'], $settings);
+                $this->markApiFunctionalActivity($userData);
+                $this->sendOutput(json_encode($files, JSON_THROW_ON_ERROR), ['Content-Type: application/json', $this->statusLine(200)]);
+                return;
+            }
+
+            try {
+                $key = ApiIdempotencyModel::validateKey((string) $request->headers->get('Idempotency-Key', ''));
+            } catch (InvalidArgumentException $e) {
+                throw new ItemAttachmentApiRefusal(400, $e->getMessage());
+            }
+            $upload = $this->attachmentUpload($request);
+            $result = $model->upload($itemId, $upload, $key, $userData, $settings);
+            $requestPath = '/' . ltrim((string) parse_url($request->getRequestUri(), PHP_URL_PATH), '/');
+            $location = preg_replace('~/attachments/?$~', '/attachment', $requestPath);
+            $headers = ['Content-Type: application/json', $this->statusLine(201),
+                'Location: ' . $location . '?id=' . $itemId . '&file_id=' . $result['id']];
+            if ($result['replayed']) {
+                $headers[] = 'Idempotency-Replayed: true';
+            }
+            unset($result['replayed']);
+            $this->sendOutput(json_encode($result, JSON_THROW_ON_ERROR), $headers);
+        } catch (Throwable $e) {
+            $this->sendAttachmentFailure($e);
+        }
+    }
+
+    /** Download the exact bytes of a confirmed attachment authorized through its parent item. */
+    public function attachmentAction(array $userData): void
+    {
+        header('Cache-Control: no-store');
+        $request = symfonyRequest::createFromGlobals();
+        if ($request->getMethod() !== 'GET') {
+            $this->sendProblem(405, 'Method not supported.', ['Allow: GET']);
+            return;
+        }
+
+        $stream = null;
+        try {
+            $settings = $this->attachmentSettings($userData, 'allowed_to_read');
+            $itemId = $this->attachmentQueryId($request, 'id');
+            $fileId = $this->attachmentQueryId($request, 'file_id');
+            $file = (new ItemAttachmentModel())->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
+            $keys = [];
+            if (itemAttachmentIsEncrypted($file)) {
+                if (empty($file['share_key'])) {
+                    throw new ItemAttachmentApiRefusal(403, 'The account does not hold a key for this attachment.');
+                }
+                $keys = get_user_keys(
+                    (int) $userData['id'], (string) ($userData['key_tempo'] ?? ''),
+                    isset($userData['jti']) ? (string) $userData['jti'] : null
+                );
+                if ($keys === null) {
+                    throw new ItemAttachmentApiRefusal(401, 'Invalid session or user keys not found.');
+                }
+            }
+            $stream = itemAttachmentOpen($file, $keys, $settings);
+            $stat = fstat($stream);
+            if ($stat === false) {
+                throw new ItemAttachmentStorageException('Cannot determine attachment length');
+            }
+            $disposition = itemAttachmentContentDisposition(itemAttachmentDisplayName(
+                (string) $file['name'], (string) $file['extension']
+            ));
+            $this->markApiFunctionalActivity($userData);
+            $this->sendOutput('', [
+                $this->statusLine(200), 'Content-Type: application/octet-stream',
+                'Content-Length: ' . $stat['size'], 'Content-Disposition: ' . $disposition,
+            ]);
+            fpassthru($stream);
+        } catch (Throwable $e) {
+            if (!headers_sent()) {
+                $this->sendAttachmentFailure($e);
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
+    /** Check the API-wide switch and the operation-specific account permission. */
+    private function attachmentSettings(array $userData, string $permission): array
+    {
+        $settings = (new ConfigManager())->getAllSettings();
+        if ((int) ($settings['api'] ?? 0) !== 1) {
+            throw new ItemAttachmentApiRefusal(503, 'API usage is not allowed.');
+        }
+        if ((int) ($userData[$permission] ?? 0) !== 1) {
+            throw new ItemAttachmentApiRefusal(403, 'Access denied: insufficient permissions for this action.');
+        }
+        return $settings;
+    }
+
+    /** Parse a required positive identifier from the URL only. */
+    private function attachmentQueryId(symfonyRequest $request, string $field): int
+    {
+        $id = filter_var($request->query->all()[$field] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 2147483647],
+        ]);
+        if ($id === false) {
+            throw new ItemAttachmentApiRefusal(400, 'A valid ' . $field . ' query parameter is required.');
+        }
+        return $id;
+    }
+
+    /** Read one multipart file and detect bodies rejected by PHP before parsing. */
+    private function attachmentUpload(symfonyRequest $request): UploadedFile
+    {
+        $contentType = explode(';', (string) $request->headers->get('Content-Type'), 2)[0];
+        if (strtolower(trim($contentType)) !== 'multipart/form-data') {
+            throw new ItemAttachmentApiRefusal(415, 'A multipart/form-data upload is required.');
+        }
+        $postLimit = tpIniSizeToBytes((string) ini_get('post_max_size'));
+        if ($postLimit > 0 && (int) $request->headers->get('Content-Length', '0') > $postLimit) {
+            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the request body limit.');
+        }
+        $files = $request->files->all();
+        if (count($files) !== 1 || !(($files['file'] ?? null) instanceof UploadedFile) || $request->request->count() !== 0) {
+            throw new ItemAttachmentApiRefusal(400, 'Send exactly one file in the multipart field named file.');
+        }
+        return $files['file'];
+    }
+
+    /** Return a safe problem response without logging filenames, contents or keys. */
+    private function sendAttachmentFailure(Throwable $exception): void
+    {
+        if ($exception instanceof ItemAttachmentApiRefusal) {
+            $headers = $exception->retryAfter === null ? [] : ['Retry-After: ' . max(1, $exception->retryAfter)];
+            $this->sendProblem($exception->getCode(), $exception->getMessage(), $headers);
+            return;
+        }
+        error_log('[API] Item attachment operation failed (' . get_class($exception) . ')');
+        $this->sendProblem(500, 'The attachment operation could not be completed.');
+    }
+
 
     /**
      * Get user's private key from database

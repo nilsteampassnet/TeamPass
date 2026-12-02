@@ -73,6 +73,16 @@ final class ItemAttachmentStorageTest extends TestCase
         }
     }
 
+    public function testDisplayNamesPreserveEncodedUnicodeAndPunctuation(): void
+    {
+        require_once __DIR__ . '/../../app/sources/item_attachment_storage.php';
+        $name = 'R&D O\'Brien "notes" <2026> ℿ';
+        self::assertSame($name . '.txt', itemAttachmentDisplayName('b64:' . base64_encode($name) . '.txt', 'txt'));
+        self::assertSame('0.txt', itemAttachmentDisplayName('b64:MA==.txt', 'txt'));
+        self::assertSame('%220%22.txt', itemAttachmentDisplayName('b64:' . base64_encode('%220%22') . '.txt', 'txt'));
+        self::assertStringContainsString("filename*=utf-8''", itemAttachmentContentDisposition($name . '.txt'));
+    }
+
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testTheWebStorageHelperPublishesOnlyTheCompleteCiphertext(): void

@@ -694,7 +694,7 @@ require __DIR__ . '/icon.picker.js.php';
      * @return {string} HTML of the card
      */
     function itemAttachmentCardHtml(value, withDelete) {
-        const fileLabel = htmlEncode(decodeFilename(value.filename) + '.' + value.extension);
+        const fileLabel = htmlEncode(value.displayName ?? (decodeFilename(value.filename) + '.' + value.extension));
         return '<div class="tp-item-file' + (withDelete === true ? ' edit-attachment-div' : '') + '">' +
             '<span class="tp-item-file-icon"><i class="' + value.icon + '" aria-hidden="true"></i></span>' +
             '<div class="tp-item-file-body">' +
@@ -9404,7 +9404,7 @@ require __DIR__ . '/icon.picker.js.php';
             $('<input>', {type: 'checkbox', class: 'form-check-input', id: inputId, value})
                 .prop('checked', selected.has(value)).appendTo($row);
             $('<label>', {class: 'form-check-label text-break', for: inputId})
-                .text(decodeFilename(attachment.filename) + '.' + attachment.extension).appendTo($row);
+                .text(attachment.displayName ?? (decodeFilename(attachment.filename) + '.' + attachment.extension)).appendTo($row);
             $row.appendTo($list);
         });
         $('#secure-send-item-files').toggleClass('hidden', files.length === 0);
