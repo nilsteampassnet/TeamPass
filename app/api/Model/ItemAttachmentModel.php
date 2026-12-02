@@ -173,7 +173,10 @@ final class ItemAttachmentModel
             $reason = 'at_add_file : attachment-' . $fileId . '.bin:' . $fileId;
             logItems($settings, $itemId, (string) $item['label'], $userId, 'at_modification', $login, $reason,
                 emitSyslog: false, failOnDatabaseError: true);
-            $queued = emitItemEvent('updated', $itemId, (int) $item['id_tree'], (string) $item['label'], $login, $userId);
+            // Folder subscribers may be excluded by an item restriction. Invalidate
+            // the folder view without disclosing any item or author metadata.
+            $queued = emitItemEvent('updated', $itemId, (int) $item['id_tree'], (string) $item['label'], $login,
+                invalidateFolderOnly: true);
             if ((int) ($settings['websocket_enabled'] ?? 0) === 1 && !$queued) {
                 throw new RuntimeException('Cannot queue attachment item event');
             }

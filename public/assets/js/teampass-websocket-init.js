@@ -229,6 +229,18 @@
       }
     })
 
+    tpWs.on('folder_items_changed', function(data) {
+      if (parseInt(data.folder_id) !== parseInt(currentFolderId)) {
+        return
+      }
+      refreshItemsList()
+      var currentItem = typeof store !== 'undefined' ? store.get('teampassItem') : null
+      var isEditing = typeof $ !== 'undefined' && !$('.form-item').hasClass('hidden')
+      if (currentItem && parseInt(currentItem.id) > 0 && !isEditing && typeof window.refreshItemDetails === 'function') {
+        window.refreshItemDetails(parseInt(currentItem.id))
+      }
+    })
+
     tpWs.on('item_deleted', function(data) {
       if (parseInt(data.folder_id) === parseInt(currentFolderId)) {
         showNotification('warning', L.item_deleted, '"' + escapeHtml(data.label) + '" ' + L.item_deleted_by + ' ' + escapeHtml(data.deleted_by))

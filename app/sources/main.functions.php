@@ -12511,6 +12511,7 @@ function tpNotifyLocalPasswordExpiry(
  * @param string $label The item label
  * @param string $userLogin The user who performed the action
  * @param int|null $excludeUserId User to exclude from notification
+ * @param bool $invalidateFolderOnly Send a folder refresh without item metadata
  * @return bool True if event was queued
  */
 function emitItemEvent(
@@ -12519,8 +12520,13 @@ function emitItemEvent(
     int $folderId,
     string $label,
     string $userLogin,
-    ?int $excludeUserId = null
+    ?int $excludeUserId = null,
+    bool $invalidateFolderOnly = false
 ): bool {
+    if ($invalidateFolderOnly) {
+        return emitWebSocketEvent('folder_items_changed', 'folder', $folderId, ['folder_id' => $folderId], $excludeUserId);
+    }
+
     $eventType = 'item_' . $action;
 
     $payload = [
