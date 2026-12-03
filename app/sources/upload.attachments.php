@@ -110,7 +110,6 @@ $post_isPersonal = $request->request->filter('isPersonal', null, FILTER_SANITIZE
 $post_fileSize= $request->request->filter('file_size', null, FILTER_SANITIZE_NUMBER_INT);
 $chunk = $request->request->filter('chunk', 0, FILTER_SANITIZE_NUMBER_INT);
 $chunks = $request->request->filter('chunks', 0, FILTER_SANITIZE_NUMBER_INT);
-$fileName = $request->request->filter('name', '', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
 // token check
 if (null === $post_user_token) {
@@ -276,14 +275,20 @@ if (!isset($_FILES['file'])) {
     handleAttachmentError('File has no name.', 113);
 }
 
-// Validate file name (for our purposes we'll just remove invalid characters)
-$file_name = preg_replace('[^A-Za-z0-9]', '', strtolower(basename($_FILES['file']['name'])));
-if (strlen($file_name) == 0 || strlen($file_name) > $MAX_FILENAME_LENGTH) {
-    handleAttachmentError('Invalid file name: ' . $file_name . '.', 114);
+// The display name is metadata. Temporary paths must never use it directly.
+$originalName = attachmentBasename((string) $request->request->get('name', $_FILES['file']['name']));
+if (!mb_check_encoding($originalName, 'UTF-8') || trim($originalName) === ''
+    || $originalName === '.' || $originalName === '..' || mb_strlen($originalName, 'UTF-8') > $MAX_FILENAME_LENGTH) {
+    handleAttachmentError('Invalid file name.', 114);
 }
+$storedName = attachmentEncodeFilename($originalName);
 
 // Validate file extension
-$ext = strtolower(getFileExtension($_REQUEST['name']));
+$extension = pathinfo($originalName, PATHINFO_EXTENSION);
+if (mb_strlen($extension, 'UTF-8') > 10) {
+    handleAttachmentError('Invalid file extension.', 115, 415);
+}
+$ext = strtolower($extension);
 
 // Check if we should enforce extensions
 if (($SETTINGS['upload_all_extensions_file'] ?? '0') !== '1') {
@@ -304,26 +309,12 @@ if (($SETTINGS['upload_all_extensions_file'] ?? '0') !== '1') {
 // 5 minutes execution time
 set_time_limit(5 * 60);
 
-// Clean the fileName for security reasons
-$fileInfo = pathinfo($fileName);
-$fileName = base64_encode($fileInfo['filename']) . '.' . $fileInfo['extension'];
+// All chunks of this upload use the same path. Separate upload tokens isolate
+// simultaneous batches, including uploads with the same original filename.
+$temporaryName = hash('sha256', $post_user_token . ':' . $originalName);
 $fileFullSize = 0;
 
-// Make sure the fileName is unique but only if chunking is disabled
-if ($chunks < 2 && file_exists($targetDir . DIRECTORY_SEPARATOR . $fileName)) {
-    $ext = strrpos($fileName, '.');
-    $fileNameA = substr($fileName, 0, $ext);
-    $fileNameB = substr($fileName, $ext);
-
-    $count = 1;
-    while (file_exists($targetDir . DIRECTORY_SEPARATOR . $fileNameA . '_' . $count . $fileNameB)) {
-        ++$count;
-    }
-
-    $fileName = $fileNameA . '_' . $count . $fileNameB;
-}
-
-$filePath = $targetDir . DIRECTORY_SEPARATOR . $fileName;
+$filePath = $targetDir . DIRECTORY_SEPARATOR . $temporaryName;
 
 // Create target dir
 if (file_exists($targetDir) === false) {
@@ -414,14 +405,16 @@ if (strpos($contentType, 'multipart') !== false) {
 // Check if file has been uploaded
 if (!$chunks || $chunk == $chunks - 1) {
     // Strip the temp .part suffix off
-    rename("{$filePath}.part", $filePath);
+    if (!rename("{$filePath}.part", $filePath)) {
+        handleAttachmentError('Could not complete the file upload.', 102);
+    }
 } else {
     // continue uploading other chunks
     die();
 }
 
 // Encrypt the file if requested
-$newFile = encryptFile($fileName, $targetDir);
+$newFile = encryptFile($temporaryName, $targetDir);
 $newID = 0;
 
 // Case ITEM ATTACHMENTS - Store to database
@@ -439,9 +432,9 @@ if (null !== $post_type_upload && $post_type_upload === 'item_attachments') {
         prefixTable('files'),
         array(
             'id_item' => $post_itemId,
-            'name' => 'b64:' . $fileName,   // add "b64:" prefix to indicate that the file name is base64 encoded
+            'name' => $storedName,
             'size' => $post_fileSize,
-            'extension' => $fileInfo['extension'],
+            'extension' => $extension,
             'type' => $_FILES['file']['type'],
             'file' => $newFile['fileHash'],
             'status' => TP_ENCRYPTION_NAME,
@@ -497,7 +490,7 @@ if (null !== $post_type_upload && $post_type_upload === 'item_attachments') {
                 'date' => time(),
                 'id_user' => $session->get('user-id'),
                 'action' => 'at_modification',
-                'raison' => 'at_add_file : ' . $fileName . ':' . $newID,
+                'raison' => 'at_add_file : ' . $storedName . ':' . $newID,
             )
         );
 

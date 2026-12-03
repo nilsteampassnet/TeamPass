@@ -63,11 +63,9 @@ function secureSendItemAttachmentInputs(int $itemId, array $ids, array $sender, 
     }
     $files = [];
     foreach ($rows as $file) {
-        $extension = (string) $file['extension'];
-        $name = str_replace('b64:', '', basename((string) $file['name'], '.' . $extension));
-        $name = isBase64($name) ? (string) base64_decode($name, true) : $name;
+        $name = attachmentDecodeFilename((string) $file['name'], (string) $file['extension']);
         $files[] = [
-            'name' => secureSendAttachmentName($name . ($extension === '' ? '' : '.' . $extension)),
+            'name' => secureSendAttachmentName($name),
             'source_id' => (int) $file['id'],
             'open' => static fn () => secureSendOpenItemAttachment($file, $sender, $settings),
         ];
