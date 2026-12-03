@@ -3013,7 +3013,7 @@ switch ($inputData['type']) {
                 f.size AS size, f.type AS type, s.share_key AS share_key, s.increment_id AS increment_id
                 FROM ' . prefixTable('files') . ' AS f
                 INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
-                WHERE s.user_id = %i AND f.id_item = %i',
+                WHERE s.user_id = %i AND f.id_item = %i AND f.confirmed = 1',
                 $session->get('user-id'),
                 $inputData['itemId']
             );
