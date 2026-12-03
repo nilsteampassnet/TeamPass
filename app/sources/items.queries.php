@@ -47,6 +47,7 @@ require_once 'find.functions.php';
 require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/attachment_pending_storage.php';
 require_once __DIR__ . '/secure_send_access.php';
 require_once __DIR__ . '/secure_send_active.php';
 require_once __DIR__ . '/secure_send_snapshot.php';
@@ -796,30 +797,24 @@ switch ($inputData['type']) {
                 // the client and may designate any other item (GHSA-r6r4-5mr3-rppm)
                 if (empty($post_uploaded_file_id) === false) {
                     $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
-                    $stagedFileIds = attachmentPendingFileIds($pendingAttachments, (int) $post_uploaded_file_id);
-                    $rows = empty($stagedFileIds) === true ? [] : DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('files') . '
-                        WHERE id IN %li AND id_item = %i AND confirmed = 0',
-                        $stagedFileIds,
-                        (int) $post_uploaded_file_id
-                    );
-                    $session->set(
-                        'user-pending_attachments',
-                        attachmentPendingForget($pendingAttachments, (int) $post_uploaded_file_id)
-                    );
-                    foreach ($rows as $record) {
-                        // update item_id in files table
-                        DB::update(
-                            prefixTable('files'),
-                            array(
-                                'id_item' => $newID,
-                                'confirmed' => 1,
-                            ),
-                            'id=%i',
-                            $record['id']
+                    $requestedFileIds = $dataReceived['attachment_file_ids'] ?? null;
+                    if ($requestedFileIds !== null && (!is_array($requestedFileIds) || !array_is_list($requestedFileIds))) {
+                        $requestedFileIds = [];
+                    }
+                    $stagedFileIds = attachmentPendingFileIds($pendingAttachments, (int) $post_uploaded_file_id, $requestedFileIds);
+                    if ($stagedFileIds !== []) {
+                        DB::query(
+                            'UPDATE ' . prefixTable('files') . ' SET id_item = %i, confirmed = 1
+                            WHERE id IN %li AND id_item = %i AND confirmed = 0',
+                            $newID,
+                            $stagedFileIds,
+                            (int) $post_uploaded_file_id
                         );
                     }
+                    $session->set(
+                        'user-pending_attachments',
+                        array_diff_key($pendingAttachments, array_fill_keys($stagedFileIds, true))
+                    );
                 }
 
                 // Create new task for the new item
@@ -991,6 +986,13 @@ switch ($inputData['type']) {
                 ),
                 'encode'
             );
+            break;
+        }
+
+        $removedAttachmentIds = $dataReceived['removed_attachment_ids'] ?? [];
+        if (!is_array($removedAttachmentIds) || !array_is_list($removedAttachmentIds)
+            || array_filter($removedAttachmentIds, static fn (mixed $id): bool => !is_int($id) || $id <= 0) !== []) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('json_error_format')], 'encode');
             break;
         }
 
@@ -2568,6 +2570,32 @@ switch ($inputData['type']) {
                 }
             }
 
+            // Commit the attachment changes together before releasing the editor.
+            if ($removedAttachmentIds !== [] || !empty($dataReceived['attachment_file_ids'])) {
+                try {
+                    $attachmentChanges = saveItemAttachments(
+                        $SETTINGS,
+                        (int) $inputData['itemId'],
+                        (int) $session->get('user-id'),
+                        (string) $session->get('user-login'),
+                        (array) ($session->get('user-pending_attachments') ?? []),
+                        $dataReceived['attachment_file_ids'] ?? [],
+                        $removedAttachmentIds
+                    );
+                    $session->set('user-pending_attachments', $attachmentChanges['pending']);
+                    if ($attachmentChanges['removed'] > 0) {
+                        $arrayOfChanges[] = $lang->get('at_del_file');
+                    }
+                } catch (Throwable $e) {
+                    error_log('TEAMPASS could not save item attachments (' . get_class($e) . ')');
+                    echo (string) prepareExchangedData(
+                        ['error' => true, 'message' => $lang->get('item_attachments_save_failed')],
+                        'encode'
+                    );
+                    break;
+                }
+            }
+
             // generate 2d key
             $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
 
@@ -2985,7 +3013,7 @@ switch ($inputData['type']) {
                 f.size AS size, f.type AS type, s.share_key AS share_key, s.increment_id AS increment_id
                 FROM ' . prefixTable('files') . ' AS f
                 INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
-                WHERE s.user_id = %i AND f.id_item = %i',
+                WHERE s.user_id = %i AND f.id_item = %i AND f.confirmed = 1',
                 $session->get('user-id'),
                 $inputData['itemId']
             );
@@ -6131,9 +6159,9 @@ switch ($inputData['type']) {
 
         // Get some info before deleting
         $data = DB::queryFirstRow(
-            'SELECT name, id_item, file
+            'SELECT id_item
             FROM ' . prefixTable('files') . '
-            WHERE id = %i',
+            WHERE id = %i AND confirmed = 1',
             $fileId
         );
 
@@ -6173,39 +6201,25 @@ switch ($inputData['type']) {
             break;
         }
 
-        if (empty($data['id_item']) === false) {
-            // Delete from FILES table
-            DB::delete(
-                prefixTable('files'),
-                'id = %i',
-                $fileId
-            );
-
-            // Update the log
-            logItems(
+        try {
+            $attachmentChanges = saveItemAttachments(
                 $SETTINGS,
-                intval($data['id_item']),
-                $data['name'],
-                $session->get('user-id'),
-                'at_modification',
-                $session->get('user-login'),
-                'at_del_file : ' . strval($data['name'])
+                (int) $data['id_item'],
+                (int) $session->get('user-id'),
+                (string) $session->get('user-login'),
+                [],
+                [],
+                [(int) $fileId]
             );
-
-            // Delete sharekeys
-            DB::delete(
-                prefixTable('sharekeys_files'),
-                'object_id = %i',
-                $fileId
+        } catch (Throwable $e) {
+            error_log('TEAMPASS could not remove an item attachment (' . get_class($e) . ')');
+            echo (string) prepareExchangedData(
+                ['error' => true, 'message' => $lang->get('item_attachments_save_failed')],
+                'encode'
             );
-
-            // Delete file from server
-            $fileToDelete = $SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . base64_decode($data['file']);
-            $fileToDelete = realpath($fileToDelete);
-            if ($fileToDelete && strpos($fileToDelete, $SETTINGS['path_to_upload_folder']) === 0) {
-                fileDelete($fileToDelete, $SETTINGS);
-            }
-
+            break;
+        }
+        if ($attachmentChanges['removed'] > 0) {
             // Notify other folder members that the item was modified
             emitItemEvent(
                 'updated',
@@ -8315,92 +8329,48 @@ switch ($inputData['type']) {
             'decode'
         );
 
-        // prepare variables
-        $inputData['itemId'] = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
-
-        // For existing items, enforce edit permission before deleting pending files
-        $itemExists = false;
-        if ($inputData['itemId'] > 0) {
-            $itemRowDelete = DB::queryFirstRow(
-                'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
-                $inputData['itemId']
-            );
-            if (DB::count() > 0) {
-                $itemExists = true;
-                $deleteAccessRights = getCurrentAccessRights(
-                    (int) $session->get('user-id'),
-                    $inputData['itemId'],
-                    (int) $itemRowDelete['id_tree']
-                );
-                if ($deleteAccessRights['edit'] !== true) {
-                    echo (string) prepareExchangedData(
-                        array('error' => true, 'message' => $lang->get('error_no_edit_right')),
-                        'encode'
-                    );
-                    break;
-                }
-            }
+        $targetId = $dataReceived['item_id'] ?? 0;
+        $requestedFileIds = $dataReceived['file_ids'] ?? null;
+        if (!is_int($targetId) || $targetId <= 0 || !is_array($requestedFileIds) || !array_is_list($requestedFileIds)) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
         }
 
-        // Delete non confirmed files for this item
-        // And related logs
-        // An editor clears every upload left unsaved on the item. Any other id can only be the
-        // staging id of an item being created, whose files belong to the session that staged
-        // them (GHSA-r6r4-5mr3-rppm)
-        $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
-        if ($itemExists === true) {
-            $rows = DB::query(
-                'SELECT id, file AS filename
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i AND confirmed = %i',
-                $inputData['itemId'],
-                0
-            );
-        } else {
-            $stagedFileIds = attachmentPendingFileIds($pendingAttachments, $inputData['itemId']);
-            $rows = empty($stagedFileIds) === true ? [] : DB::query(
-                'SELECT id, file AS filename
-                FROM ' . prefixTable('files') . '
-                WHERE id IN %li AND id_item = %i AND confirmed = %i',
-                $stagedFileIds,
-                $inputData['itemId'],
-                0
-            );
-        }
-        $session->set(
-            'user-pending_attachments',
-            attachmentPendingForget($pendingAttachments, $inputData['itemId'])
+        // Check the real folder and edit right for an existing item. For a staging id,
+        // the session's pending map is the authorization.
+        $itemRowDelete = DB::queryFirstRow(
+            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
+            $targetId
         );
-        foreach ($rows as $file) {
-            // Delete file in DB
-            DB::delete(
-                prefixTable('files'),
-                'id = %i',
-                $file['id']
+        if ($itemRowDelete !== null) {
+            $deleteAccessRights = getCurrentAccessRights(
+                (int) $session->get('user-id'),
+                $targetId,
+                (int) $itemRowDelete['id_tree']
             );
-
-            // Delete file on server
-            unlink($SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . base64_decode($file['filename']));
-
-            // Delete related logs
-            $logFile = DB::query(
-                'SELECT increment_id, raison
-                FROM ' . prefixTable('log_items') . '
-                WHERE id_item = %i AND id_user = %i AND action = %s AND raison LIKE "at_add_file :%"',
-                $inputData['itemId'],
-                $session->get('user-id'),
-                'at_modification'
-            );
-            foreach ($logFile as $log) {
-                $tmp = explode(':', $log['raison']);
-                if (count($tmp) === 3 && intval($tmp[2]) === intval($file['id'])) {
-                    DB::delete(
-                        prefixTable('log_items'),
-                        'increment_id = %i',
-                        $log['increment_id']
-                    );
-                }
+            if ($deleteAccessRights['error'] || $deleteAccessRights['edit'] !== true) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_no_edit_right')], 'encode');
+                break;
             }
+        }
+
+        // Restrict removal to the files selected in this form and uploaded by this session.
+        $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
+        try {
+            foreach (attachmentPendingFileIds($pendingAttachments, $targetId, $requestedFileIds) as $fileId) {
+                discardPendingItemAttachment(
+                    $fileId,
+                    $targetId,
+                    (int) $session->get('user-id'),
+                    (string) ($SETTINGS['path_to_upload_folder'] ?? '')
+                );
+                unset($pendingAttachments[$fileId]);
+                $session->set('user-pending_attachments', $pendingAttachments);
+            }
+        } catch (Throwable $e) {
+            error_log('TEAMPASS could not discard a pending item attachment (' . get_class($e) . ')');
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
         }
 
         $data = array(
@@ -8443,7 +8413,7 @@ switch ($inputData['type']) {
 
         // Enforce edit permission before confirming attachments
         $itemRow = DB::queryFirstRow(
-            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
+            'SELECT id_tree, label FROM ' . prefixTable('items') . ' WHERE id = %i',
             $inputData['itemId']
         );
         if (DB::count() === 0) {
@@ -8458,7 +8428,7 @@ switch ($inputData['type']) {
             $inputData['itemId'],
             (int) $itemRow['id_tree']
         );
-        if ($confirmAccessRights['edit'] !== true) {
+        if ($confirmAccessRights['error'] || $confirmAccessRights['edit'] !== true) {
             echo (string) prepareExchangedData(
                 array('error' => true, 'message' => $lang->get('error_no_edit_right')),
                 'encode'
@@ -8466,23 +8436,23 @@ switch ($inputData['type']) {
             break;
         }
 
-        // Confirm attachments
-        // Only those this session uploaded for the item: any other unconfirmed row was not
-        // chosen by this editor (GHSA-r6r4-5mr3-rppm)
-        $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
-        $fileIdsToConfirm = attachmentPendingFileIds($pendingAttachments, $inputData['itemId']);
-        if (!empty($fileIdsToConfirm)) {
-            DB::query(
-                'UPDATE ' . prefixTable('files') . ' SET confirmed=1
-                WHERE id IN %li AND id_item = %i AND confirmed = 0',
-                $fileIdsToConfirm,
-                $inputData['itemId']
+        $confirmation = confirmPendingItemAttachments(
+            (array) ($session->get('user-pending_attachments') ?? []),
+            $inputData['itemId'],
+            $dataReceived['file_ids'] ?? []
+        );
+        $session->set('user-pending_attachments', $confirmation['pending']);
+        if ($confirmation['confirmed']) {
+            bumpItemRevision($inputData['itemId'], 'updated', (int) $session->get('user-id'));
+            emitItemEvent(
+                'updated',
+                $inputData['itemId'],
+                (int) $itemRow['id_tree'],
+                (string) $itemRow['label'],
+                (string) $session->get('user-login'),
+                (int) $session->get('user-id')
             );
         }
-        $session->set(
-            'user-pending_attachments',
-            attachmentPendingForget($pendingAttachments, $inputData['itemId'])
-        );
 
         $data = array(
             'error' => false,

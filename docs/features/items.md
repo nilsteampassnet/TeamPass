@@ -122,7 +122,10 @@ In the edit form, scroll to the **Files** section:
 
 1. Click **Choose file** or drag and drop a file onto the drop zone.
 2. The file uploads immediately.
-3. Save the item.
+3. Use **Remove attachment** on a newly uploaded file to discard it before saving.
+4. Save the item to keep the remaining files, or cancel the form to discard its pending uploads.
+
+To remove an attachment that was already saved, mark it for removal and save the item. Until then, you can undo the removal on the file card or cancel the form to keep it.
 
 ### Downloading an attachment
 
