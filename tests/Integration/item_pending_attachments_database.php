@@ -58,6 +58,42 @@ function check(bool $condition, string $failure): void
     }
 }
 
+/** Record a removal and revision on the same connection as the attachment transaction. */
+function logItems(
+    array $settings,
+    int $itemId,
+    string $label,
+    int $userId,
+    string $action,
+    string $login,
+    string $reason,
+    bool $emitSyslog,
+    bool $failOnDatabaseError
+): void {
+    check(DB::transactionDepth() > 0 && !$emitSyslog && $failOnDatabaseError, 'Attachment audit must be transactional');
+    if ($label === ($GLOBALS['attachment_test_fail_audit'] ?? null)) {
+        throw new RuntimeException('fixture audit failure');
+    }
+    DB::insert(prefixTable('log_items'), [
+        'id_item' => $itemId, 'id_user' => $userId, 'action' => $action, 'raison' => $reason,
+    ]);
+    bumpItemRevision($itemId, 'updated', $userId);
+}
+
+/** Update the fixture item's revision as part of the current transaction. */
+function bumpItemRevision(int $itemId, string $action, int $userId): int
+{
+    DB::query('UPDATE ' . prefixTable('items') . ' SET revision = revision + 1 WHERE id = %i', $itemId);
+    return (int) DB::queryFirstField('SELECT revision FROM ' . prefixTable('items') . ' WHERE id = %i', $itemId);
+}
+
+/** Verify the external event is emitted only after its database transaction commits. */
+function emitItemSyslog(array $settings, int $itemId, string $label, string $action, string $login, string $reason): void
+{
+    check(DB::transactionDepth() === 0, 'Attachment audit emitted before commit');
+    $GLOBALS['attachment_test_emitted'][] = $reason;
+}
+
 if (isset($argv[2])) {
     $directory = $argv[2];
     $connectionId = (string) DB::queryFirstField('SELECT CONNECTION_ID()');
@@ -71,10 +107,12 @@ check(mkdir($directory, 0700), 'Could not create fixture directory');
 $files = prefixTable('files');
 $keys = prefixTable('sharekeys_files');
 $logs = prefixTable('log_items');
+$items = prefixTable('items');
 $worker = null;
 $pipes = [];
 try {
-    DB::query("CREATE TABLE $files (id INT PRIMARY KEY, id_item INT, file VARCHAR(50), confirmed INT) ENGINE=InnoDB");
+    DB::query("CREATE TABLE $items (id INT PRIMARY KEY, revision INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+    DB::query("CREATE TABLE $files (id INT PRIMARY KEY, id_item INT, name VARCHAR(100), file VARCHAR(50), confirmed INT) ENGINE=InnoDB");
     DB::query("CREATE TABLE $keys (object_id INT, user_id INT) ENGINE=InnoDB");
     DB::query("CREATE TABLE $logs (id_item INT, id_user INT, action VARCHAR(32), raison VARCHAR(100)) ENGINE=InnoDB");
     $paths = [];
@@ -150,6 +188,49 @@ try {
     check(is_file($paths[4]) && (int) DB::queryFirstField("SELECT confirmed FROM $files WHERE id = 4") === 1,
         'Concurrent discard removed a confirmed attachment');
     echo "OK: pending attachment removal, retry, confirmation and row locking\n";
+
+    foreach ([42, 43] as $itemId) {
+        DB::insert($items, ['id' => $itemId]);
+    }
+    foreach ([[6, 42, true], [7, 42, true], [8, 43, true], [9, 42, false], [10, 42, false]] as [$fileId, $itemId, $confirmed]) {
+        $storedName = 'fixture-' . $fileId;
+        $paths[$fileId] = $directory . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $storedName;
+        file_put_contents($paths[$fileId], 'synthetic ciphertext');
+        DB::insert($files, [
+            'id' => $fileId, 'id_item' => $itemId, 'name' => "$fileId.pdf",
+            'file' => $fileId === 7 ? $storedName : base64_encode($storedName), 'confirmed' => (int) $confirmed,
+        ]);
+        DB::insert($keys, ['object_id' => $fileId, 'user_id' => 99]);
+    }
+    $settings = ['path_to_upload_folder' => $directory];
+    $pending = [9 => 42, 10 => 42];
+    $removeIds = [6, 7, 8, 10];
+    $GLOBALS['attachment_test_fail_audit'] = '7.pdf';
+    try {
+        saveItemAttachments($settings, 42, 99, 'fixture', $pending, [9], $removeIds);
+        throw new LogicException('A failed audit still committed the removal');
+    } catch (RuntimeException $error) {
+        check($error->getMessage() === 'fixture audit failure', 'Unexpected attachment save failure');
+    }
+    check(is_file($paths[6]) && is_file($paths[7]), 'A rolled-back removal lost its files');
+    check((int) DB::queryFirstField("SELECT COUNT(*) FROM $keys WHERE object_id IN (6, 7)") === 2, 'A rolled-back removal lost keys');
+    check((int) DB::queryFirstField("SELECT COUNT(*) FROM $logs WHERE raison LIKE 'at_del_file%'") === 0, 'A rolled-back removal kept audit rows');
+    check((int) DB::queryFirstField("SELECT revision FROM $items WHERE id = 42") === 0, 'A rolled-back removal changed the item revision');
+    check((int) DB::queryFirstField("SELECT confirmed FROM $files WHERE id = 9") === 0, 'A rolled-back save published an upload');
+    check(empty($GLOBALS['attachment_test_emitted']), 'A rolled-back removal was emitted externally');
+
+    unset($GLOBALS['attachment_test_fail_audit']);
+    $changes = saveItemAttachments($settings, 42, 99, 'fixture', $pending, [9], $removeIds);
+    check($changes === ['pending' => [10 => 42], 'removed' => 2], 'Save did not apply exactly the selected attachment changes');
+    check(!file_exists($paths[6]) && !file_exists($paths[7]) && is_file($paths[8]) && is_file($paths[10]),
+        'Save touched files outside the confirmed selection');
+    check((int) DB::queryFirstField("SELECT confirmed FROM $files WHERE id = 9") === 1, 'Save did not confirm the companion upload');
+    check((int) DB::queryFirstField("SELECT COUNT(*) FROM $keys WHERE object_id IN (6, 7)") === 0, 'Removed attachments retained sharekeys');
+    check((int) DB::queryFirstField("SELECT revision FROM $items WHERE id = 42") > 0, 'Committed removal did not change the item revision');
+    check(($GLOBALS['attachment_test_emitted'] ?? []) === ['at_del_file : 6.pdf', 'at_del_file : 7.pdf'], 'Committed removal emitted the wrong history');
+    $replay = saveItemAttachments($settings, 42, 99, 'fixture', $changes['pending'], [], $removeIds);
+    check($replay['removed'] === 0 && count($GLOBALS['attachment_test_emitted']) === 2, 'Replayed removal generated duplicate history');
+    echo "OK: saved removals, same-item scope, audit rollback, retry and companion upload\n";
 } finally {
     if (DB::transactionDepth() > 0) {
         DB::rollback();
@@ -158,7 +239,7 @@ try {
         proc_terminate($worker);
         proc_close($worker);
     }
-    foreach ([$files, $keys, $logs] as $table) {
+    foreach ([$files, $keys, $logs, $items] as $table) {
         DB::query("DROP TABLE IF EXISTS $table");
     }
     foreach (glob($directory . DIRECTORY_SEPARATOR . '*') ?: [] as $path) {

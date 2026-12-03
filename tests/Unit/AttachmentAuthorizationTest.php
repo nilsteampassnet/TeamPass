@@ -44,7 +44,7 @@ class AttachmentAuthorizationTest extends TestCase
 
     public function testDeleteAttachedFileRequiresTheEditRightBeforeDeleting(): void
     {
-        $block = $this->block('items.queries.php', "case 'delete_attached_file':", 'DB::delete(');
+        $block = $this->block('items.queries.php', "case 'delete_attached_file':", 'saveItemAttachments(');
 
         self::assertMatchesRegularExpression(
             '/\$deleteFileRights = getCurrentAccessRights\(\s*\(int\) \$session->get\(\'user-id\'\),'
@@ -85,10 +85,10 @@ class AttachmentAuthorizationTest extends TestCase
     {
         $block = $this->block(
             'items.queries.php',
-            '// Confirm the submitted attachments before unlocking',
+            '// Commit the attachment changes together before releasing the editor',
             '// Remove the edition lock'
         );
-        self::assertStringContainsString('confirmPendingItemAttachments(', $block);
+        self::assertStringContainsString('saveItemAttachments(', $block);
         self::assertStringContainsString("\$dataReceived['attachment_file_ids']", $block);
 
         $confirmation = $this->block(
@@ -98,6 +98,19 @@ class AttachmentAuthorizationTest extends TestCase
         );
         self::assertStringContainsString('attachmentPendingFileIds($pending, $itemId,', $confirmation);
         self::assertStringContainsString('WHERE id IN %li AND id_item = %i AND confirmed = 0', $confirmation);
+    }
+
+    public function testTheItemSaveRequiresEditionRightsBeforeCommittingAttachmentChanges(): void
+    {
+        $save = $this->block('items.queries.php', "case 'update_item':", '// Remove the edition lock after a successful save');
+        self::assertMatchesRegularExpression(
+            '/if \(\$checkRights\[\'error\'\] \|\| !\$checkRights\[\'edit\'\]\).*?break;'
+            . '.*?if \(\$editionLockForSave\[\'allowed\'\] !== true\).*?break;'
+            . '.*?saveItemAttachments\(/s',
+            $save
+        );
+        $storage = $this->source('attachment_pending_storage.php');
+        self::assertStringContainsString('WHERE id_item = %i AND confirmed = 1 AND id IN %li ORDER BY id FOR UPDATE', $storage);
     }
 
     public function testDiscardingPendingFilesRequiresTheEditRightAndSessionOwnership(): void

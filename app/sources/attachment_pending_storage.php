@@ -48,6 +48,98 @@ function confirmPendingItemAttachments(array $pending, int $itemId, mixed $reque
 }
 
 /**
+ * Apply the attachment portion of an authorized item save.
+ *
+ * A replay of already removed IDs is harmless. Only confirmed files of this
+ * item can be removed, and only the session's own uploads can be confirmed.
+ *
+ * @param list<int> $removeIds Confirmed file IDs submitted by the editor
+ * @return array{pending: array, removed: int}
+ */
+function saveItemAttachments(
+    array $settings,
+    int $itemId,
+    int $userId,
+    string $login,
+    array $pending,
+    mixed $requested,
+    array $removeIds
+): array {
+    DB::startTransaction();
+    try {
+        if (DB::queryFirstField('SELECT id FROM ' . prefixTable('items') . ' WHERE id = %i FOR UPDATE', $itemId) === null) {
+            throw new RuntimeException('Item disappeared during attachment save');
+        }
+        $removed = $removeIds === [] ? [] : DB::query(
+            'SELECT id, name, file FROM ' . prefixTable('files') . '
+            WHERE id_item = %i AND confirmed = 1 AND id IN %li ORDER BY id FOR UPDATE',
+            $itemId,
+            $removeIds
+        );
+        if ($removed !== []) {
+            $removedIds = array_column($removed, 'id');
+            DB::delete(prefixTable('sharekeys_files'), 'object_id IN %li', $removedIds);
+            DB::delete(prefixTable('files'), 'id_item = %i AND confirmed = 1 AND id IN %li', $itemId, $removedIds);
+            foreach ($removed as $file) {
+                logItems(
+                    $settings,
+                    $itemId,
+                    (string) $file['name'],
+                    $userId,
+                    'at_modification',
+                    $login,
+                    'at_del_file : ' . $file['name'],
+                    emitSyslog: false,
+                    failOnDatabaseError: true
+                );
+            }
+        }
+        $confirmation = confirmPendingItemAttachments($pending, $itemId, $requested);
+        if ($confirmation['confirmed'] && $removed === [] && bumpItemRevision($itemId, 'updated', $userId) <= 0) {
+            throw new RuntimeException('Unable to allocate the attachment revision');
+        }
+        DB::commit();
+    } catch (Throwable $e) {
+        if (DB::transactionDepth() > 0) {
+            DB::rollback();
+        }
+        throw $e;
+    }
+
+    foreach ($removed as $file) {
+        deleteRemovedItemAttachmentFile((string) $file['file'], (string) ($settings['path_to_upload_folder'] ?? ''));
+        emitItemSyslog($settings, $itemId, (string) $file['name'], 'at_modification', $login, 'at_del_file : ' . $file['name']);
+    }
+
+    return ['pending' => $confirmation['pending'], 'removed' => count($removed)];
+}
+
+/**
+ * Remove the bytes of a committed removal. The legacy and current storage
+ * names are tried in the same order as the authenticated download.
+ */
+function deleteRemovedItemAttachmentFile(string $storedName, string $uploadDirectory): void
+{
+    $directory = $uploadDirectory === '' ? false : realpath($uploadDirectory);
+    if ($directory === false || !is_dir($directory)) {
+        error_log('TEAMPASS could not locate the upload directory after an attachment removal');
+        return;
+    }
+    foreach ([$storedName, base64_decode($storedName, true)] as $name) {
+        if (!is_string($name) || preg_match('/\A[a-zA-Z0-9._=-]+\z/', $name) !== 1) {
+            continue;
+        }
+        $path = $directory . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $name;
+        if (!is_link($path) && is_file($path)) {
+            if (!@unlink($path) && !@rename($path, $path . '_delete.attachment')) {
+                error_log('TEAMPASS could not clean up a removed attachment file');
+            }
+            return;
+        }
+    }
+}
+
+/**
  * Remove an authorized pending upload and its upload-time records.
  *
  * The caller checks edit rights and selects file IDs held by the session.

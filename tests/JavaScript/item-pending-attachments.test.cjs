@@ -99,3 +99,52 @@ test('A failed removal leaves the file visible and can be retried', async () => 
   assert.equal(form.state.userUploadedFile, false)
   assert.equal(form.state.userDidAChange, true)
 })
+
+test('A confirmed file removal is an unsaved change and can be undone without a request', () => {
+  const changesStart = source.indexOf('function itemFormHasUnsavedChanges()')
+  const changesEnd = source.indexOf('/**', changesStart)
+  const handlerStart = source.indexOf('// Keep confirmed-file removals in the editor until the item is saved.')
+  const handlerEnd = source.indexOf('// Password line of a passkey item', handlerStart)
+  assert.ok(changesStart >= 0 && changesEnd > changesStart && handlerStart >= 0 && handlerEnd > handlerStart)
+
+  let click
+  const marked = new Map()
+  const state = vm.createContext({
+    $(selector) {
+      if (selector === '#form-item-attachments') {
+        return { on(event, target, handler) { click = handler } }
+      }
+      return { data: () => selector.id, id: selector.id }
+    },
+    itemFormSaving: false,
+    requestRunning: false,
+    userDidAChange: false,
+    userUploadedFile: false,
+    renderItemAttachmentRemoval(button, removing) { marked.set(button.id, removing) },
+    refreshItemFormAttachmentCount() {},
+    refreshItemFormUnsavedBadge() {}
+  })
+  vm.runInContext(
+    'const attachmentsMarkedForRemoval = new Set();\n'
+    + source.slice(changesStart, changesEnd) + source.slice(handlerStart, handlerEnd),
+    state
+  )
+
+  click.call({ id: 21 })
+  assert.equal(state.itemFormHasUnsavedChanges(), true)
+  assert.deepEqual(Array.from(vm.runInContext('attachmentsMarkedForRemoval', state)), [21])
+  assert.equal(marked.get(21), true)
+
+  state.itemFormSaving = true
+  click.call({ id: 22 })
+  assert.equal(marked.has(22), false)
+  state.itemFormSaving = false
+  click.call({ id: 22 })
+  click.call({ id: 21 })
+  assert.deepEqual(Array.from(vm.runInContext('attachmentsMarkedForRemoval', state)), [22])
+  assert.equal(state.itemFormHasUnsavedChanges(), true)
+  click.call({ id: 22 })
+  assert.equal(state.itemFormHasUnsavedChanges(), false)
+  assert.equal(marked.get(21), false)
+  assert.equal(marked.get(22), false)
+})
