@@ -3700,6 +3700,7 @@ return array(
     'item_attachments_drop_hint' => 'Déposez des fichiers ici ou cliquez pour parcourir',
     'item_attachments_max_size' => 'Jusqu’à %s par fichier',
     'item_attachments_uploaded_pending_save' => 'Envoyé, joint à l’enregistrement',
+    'item_attachments_remove_pending' => 'Retirer la pièce jointe',
     'item_attachments_upload_running' => 'Un envoi est déjà en cours. Ajoutez de nouveau ces fichiers une fois qu’il est terminé.',
     'icon_picker_search' => 'Rechercher une icône',
     'icon_picker_search_placeholder' => 'Rechercher en anglais : key, server, bank…',

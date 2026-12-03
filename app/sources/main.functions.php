@@ -10593,7 +10593,7 @@ function userHasAccessToFile(int $userId, int $fileId): bool
         'SELECT f.id_item, i.id_tree
         FROM ' . prefixTable('files') . ' as f
         INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = f.id_item
-        WHERE f.id = %i',
+        WHERE f.id = %i AND f.confirmed = 1',
         $fileId
     );
     if (DB::count() === 0) {

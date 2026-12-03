@@ -70,7 +70,7 @@ class AttachmentAuthorizationTest extends TestCase
         );
 
         self::assertStringContainsString(
-            'attachmentPendingFileIds($pendingAttachments, (int) $post_uploaded_file_id)',
+            'attachmentPendingFileIds($pendingAttachments, (int) $post_uploaded_file_id, $requestedFileIds)',
             $block
         );
         self::assertStringContainsString('WHERE id IN %li AND id_item = %i AND confirmed = 0', $block);
@@ -83,33 +83,36 @@ class AttachmentAuthorizationTest extends TestCase
 
     public function testConfirmAttachmentsOnlyConfirmsTheSessionUploads(): void
     {
-        $block = $this->block('items.queries.php', "case 'confirm_attachments':", '$data = array(');
+        $block = $this->block(
+            'items.queries.php',
+            '// Confirm the submitted attachments before unlocking',
+            '// Remove the edition lock'
+        );
+        self::assertStringContainsString('confirmPendingItemAttachments(', $block);
+        self::assertStringContainsString("\$dataReceived['attachment_file_ids']", $block);
 
-        self::assertMatchesRegularExpression(
-            '/\$fileIdsToConfirm = attachmentPendingFileIds\(\$pendingAttachments, \$inputData\[\'itemId\'\]\);/',
-            $block
+        $confirmation = $this->block(
+            'attachment_pending_storage.php',
+            'function confirmPendingItemAttachments(',
+            'function discardPendingItemAttachment('
         );
-        self::assertStringContainsString('WHERE id IN %li AND id_item = %i AND confirmed = 0', $block);
-        self::assertDoesNotMatchRegularExpression(
-            '/WHERE id_item = %i AND confirmed = %i\'/',
-            $block,
-            'Confirming every unconfirmed row publishes files planted by other users.'
-        );
+        self::assertStringContainsString('attachmentPendingFileIds($pending, $itemId,', $confirmation);
+        self::assertStringContainsString('WHERE id IN %li AND id_item = %i AND confirmed = 0', $confirmation);
     }
 
-    public function testDiscardingAStagingIdOnlyRemovesTheSessionFiles(): void
+    public function testDiscardingPendingFilesRequiresTheEditRightAndSessionOwnership(): void
     {
         $block = $this->block(
             'items.queries.php',
             "case 'delete_uploaded_files_but_not_saved':",
-            'foreach ($rows as $file) {'
+            "case 'confirm_attachments':"
         );
 
         self::assertMatchesRegularExpression(
-            '/\} else \{\s*\$stagedFileIds = attachmentPendingFileIds\(\$pendingAttachments, \$inputData\[\'itemId\'\]\);'
-            . '.*?WHERE id IN %li AND id_item = %i AND confirmed = %i/s',
-            $block,
-            'Without an existing item to check rights on, only the session\'s own staged files may go.'
+            '/if \(\$itemRowDelete !== null\).*?getCurrentAccessRights\(.*?\$targetId,'
+            . '.*?error_no_edit_right.*?break;.*?foreach \(attachmentPendingFileIds\(\$pendingAttachments,'
+            . ' \$targetId, \$requestedFileIds\) as \$fileId\).*?discardPendingItemAttachment\(/s',
+            $block
         );
     }
 
