@@ -989,6 +989,13 @@ switch ($inputData['type']) {
             break;
         }
 
+        $removedAttachmentIds = $dataReceived['removed_attachment_ids'] ?? [];
+        if (!is_array($removedAttachmentIds) || !array_is_list($removedAttachmentIds)
+            || array_filter($removedAttachmentIds, static fn (mixed $id): bool => !is_int($id) || $id <= 0) !== []) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('json_error_format')], 'encode');
+            break;
+        }
+
         // Prepare variables
         $itemInfos = array();
         $inputData['label'] = isset($dataReceived['label']) && is_string($dataReceived['label']) ? filter_var($dataReceived['label'], FILTER_SANITIZE_FULL_SPECIAL_CHARS) : '';
@@ -2563,6 +2570,32 @@ switch ($inputData['type']) {
                 }
             }
 
+            // Commit the attachment changes together before releasing the editor.
+            if ($removedAttachmentIds !== [] || !empty($dataReceived['attachment_file_ids'])) {
+                try {
+                    $attachmentChanges = saveItemAttachments(
+                        $SETTINGS,
+                        (int) $inputData['itemId'],
+                        (int) $session->get('user-id'),
+                        (string) $session->get('user-login'),
+                        (array) ($session->get('user-pending_attachments') ?? []),
+                        $dataReceived['attachment_file_ids'] ?? [],
+                        $removedAttachmentIds
+                    );
+                    $session->set('user-pending_attachments', $attachmentChanges['pending']);
+                    if ($attachmentChanges['removed'] > 0) {
+                        $arrayOfChanges[] = $lang->get('at_del_file');
+                    }
+                } catch (Throwable $e) {
+                    error_log('TEAMPASS could not save item attachments (' . get_class($e) . ')');
+                    echo (string) prepareExchangedData(
+                        ['error' => true, 'message' => $lang->get('item_attachments_save_failed')],
+                        'encode'
+                    );
+                    break;
+                }
+            }
+
             // generate 2d key
             $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
 
@@ -2583,19 +2616,6 @@ switch ($inputData['type']) {
                         );
                         $cpt++;
                     }
-                }
-            }
-
-            // Confirm the submitted attachments before unlocking and refreshing the item.
-            if (isset($dataReceived['attachment_file_ids'])) {
-                $confirmation = confirmPendingItemAttachments(
-                    (array) ($session->get('user-pending_attachments') ?? []),
-                    (int) $inputData['itemId'],
-                    $dataReceived['attachment_file_ids']
-                );
-                $session->set('user-pending_attachments', $confirmation['pending']);
-                if ($confirmation['confirmed']) {
-                    bumpItemRevision((int) $inputData['itemId'], 'updated', (int) $session->get('user-id'));
                 }
             }
 
@@ -6146,7 +6166,7 @@ switch ($inputData['type']) {
 
         // Get some info before deleting
         $data = DB::queryFirstRow(
-            'SELECT name, id_item, file
+            'SELECT id_item
             FROM ' . prefixTable('files') . '
             WHERE id = %i AND confirmed = 1',
             $fileId
@@ -6188,39 +6208,25 @@ switch ($inputData['type']) {
             break;
         }
 
-        if (empty($data['id_item']) === false) {
-            // Delete from FILES table
-            DB::delete(
-                prefixTable('files'),
-                'id = %i',
-                $fileId
-            );
-
-            // Update the log
-            logItems(
+        try {
+            $attachmentChanges = saveItemAttachments(
                 $SETTINGS,
-                intval($data['id_item']),
-                $data['name'],
-                $session->get('user-id'),
-                'at_modification',
-                $session->get('user-login'),
-                'at_del_file : ' . strval($data['name'])
+                (int) $data['id_item'],
+                (int) $session->get('user-id'),
+                (string) $session->get('user-login'),
+                [],
+                [],
+                [(int) $fileId]
             );
-
-            // Delete sharekeys
-            DB::delete(
-                prefixTable('sharekeys_files'),
-                'object_id = %i',
-                $fileId
+        } catch (Throwable $e) {
+            error_log('TEAMPASS could not remove an item attachment (' . get_class($e) . ')');
+            echo (string) prepareExchangedData(
+                ['error' => true, 'message' => $lang->get('item_attachments_save_failed')],
+                'encode'
             );
-
-            // Delete file from server
-            $fileToDelete = $SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . base64_decode($data['file']);
-            $fileToDelete = realpath($fileToDelete);
-            if ($fileToDelete && strpos($fileToDelete, $SETTINGS['path_to_upload_folder']) === 0) {
-                fileDelete($fileToDelete, $SETTINGS);
-            }
-
+            break;
+        }
+        if ($attachmentChanges['removed'] > 0) {
             // Notify other folder members that the item was modified
             emitItemEvent(
                 'updated',
