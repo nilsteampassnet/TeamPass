@@ -321,23 +321,27 @@ class SearchFiltersLogicTest extends TestCase
         $this->assertSame([0, 3], $built['params']['classification']);
     }
 
-    public function testAttachmentNameDecodesBase64AndKeepsLegacyFallback(): void
+    public function testAttachmentNameRequiresAConfirmedFileAndMatchesDisplayedNames(): void
     {
         $built = searchBuildWhere(
-            searchNormalizeFilters(['attachment_name' => 'financier']),
+            searchNormalizeFilters(['attachment_name' => 'R&D', 'attachment_extensions' => ['pdf']]),
             $this->context()
         );
-        // The b64: prefix is stripped CONDITIONALLY: legacy rows are stored as
-        // bare base64 with no prefix, so assuming the prefix would silently
-        // never match any pre-existing attachment.
-        $this->assertStringContainsString("CASE WHEN search_file.name LIKE 'b64:%'", $built['sql']);
-        $this->assertStringContainsString('ELSE search_file.name END', $built['sql']);
-        $this->assertStringContainsString('FROM_BASE64(SUBSTRING_INDEX(', $built['sql']);
-        // Case-insensitive comparison (FROM_BASE64 returns a BLOB).
-        $this->assertStringContainsString('USING utf8mb4', $built['sql']);
-        // Fallback for names that are genuinely plaintext.
-        $this->assertStringContainsString('OR search_file.name LIKE %ss_attachmentname', $built['sql']);
-        $this->assertSame('financier', $built['params']['attachmentname']);
+        $this->assertStringContainsString('search_file.confirmed = 1', $built['sql']);
+        $this->assertStringContainsString('LOWER(search_file.extension) IN %ls_attachmentext', $built['sql']);
+        $rows = [
+            ['id' => 1, 'attachment_name' => 'b64:' . base64_encode('R&amp;D et proc&eacute;dure') . '.pdf', 'attachment_extension' => 'pdf'],
+            ['id' => 1, 'attachment_name' => attachmentEncodeFilename('R&D.pdf'), 'attachment_extension' => 'pdf'],
+            ['id' => 2, 'attachment_name' => attachmentEncodeFilename('O\'Brien "A" <B>.pdf'), 'attachment_extension' => 'pdf'],
+            ['id' => 3, 'attachment_name' => attachmentEncodeFilename('Rapport &eacute;.pdf'), 'attachment_extension' => 'pdf'],
+        ];
+        $matches = static fn (string $term): array => array_column(iterator_to_array(searchAttachmentNameRows($rows, $term)), 'id');
+        $this->assertSame([1], $matches('r&d'));
+        $this->assertSame([1], $matches('Procedure'));
+        $this->assertSame([2], $matches('O\'Brien "A" <B>'));
+        $this->assertSame([], $matches('amp'));
+        $this->assertSame([], $matches('quot'));
+        $this->assertSame([3], $matches('&eacute;'));
     }
 
     public function testOverdueUsesCacheTimestampWithoutJoiningLogs(): void

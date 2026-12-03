@@ -110,7 +110,6 @@ $post_isPersonal = $request->request->filter('isPersonal', null, FILTER_SANITIZE
 $post_fileSize= $request->request->filter('file_size', null, FILTER_SANITIZE_NUMBER_INT);
 $chunk = $request->request->filter('chunk', 0, FILTER_SANITIZE_NUMBER_INT);
 $chunks = $request->request->filter('chunks', 0, FILTER_SANITIZE_NUMBER_INT);
-$fileName = $request->request->filter('name', '', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 
 // token check
 if (null === $post_user_token) {
@@ -265,16 +264,17 @@ if ($fileSize > $configuredLimit) {
     handleAttachmentError('File exceeds the maximum allowed size', 120, 413);
 }
 
-$originalFileName = basename($uploaded['name']);
-if ($originalFileName === '' || strlen($originalFileName) > 260 || $fileName === '' || strlen($fileName) > 260) {
+$requestedName = $request->request->all()['name'] ?? $uploaded['name'];
+$originalName = is_string($requestedName) ? attachmentBasename($requestedName) : '';
+if (!mb_check_encoding($originalName, 'UTF-8') || in_array(trim($originalName), ['', '.', '..'], true)
+    || mb_strlen($originalName, 'UTF-8') > 260) {
     handleAttachmentError('Invalid file name.', 114);
 }
-$fileInfo = pathinfo($fileName);
-$fileInfo['extension'] = $fileInfo['extension'] ?? '';
-if (!itemAttachmentExtensionAllowed($fileInfo['extension'], $SETTINGS) || strlen($fileInfo['extension']) > 10) {
+$extension = pathinfo($originalName, PATHINFO_EXTENSION);
+if (!itemAttachmentExtensionAllowed($extension, $SETTINGS) || strlen($extension) > 10) {
     handleAttachmentError('Invalid file extension.', 115, 415);
 }
-$fileName = base64_encode($fileInfo['filename']) . ($fileInfo['extension'] === '' ? '' : '.' . $fileInfo['extension']);
+$storedName = attachmentEncodeFilename($originalName);
 
 $chunk = (int) $chunk;
 $chunks = (int) $chunks;
@@ -301,7 +301,7 @@ if ($chunk === 0) {
 }
 
 $partName = itemAttachmentWebPartName($session->getId(), (string) $post_user_token, [
-    $uploadId, $fileName, $post_type_upload, (int) $post_isNewItem, (int) $post_itemId, (int) $post_randomId, $chunks,
+    $uploadId, $storedName, $post_type_upload, (int) $post_isNewItem, (int) $post_itemId, (int) $post_randomId, $chunks,
 ]);
 $stagedPath = $stagingDirectory . DIRECTORY_SEPARATOR . $partName;
 $progress = array_filter(
@@ -377,9 +377,9 @@ try {
 
     DB::insert(prefixTable('files'), [
         'id_item' => $itemId,
-        'name' => 'b64:' . $fileName,
+        'name' => $storedName,
         'size' => $actualFileSize,
-        'extension' => $fileInfo['extension'],
+        'extension' => $extension,
         'type' => (string) ($uploaded['type'] ?? 'application/octet-stream'),
         'file' => $newFile['fileHash'],
         'status' => TP_ENCRYPTION_NAME,
@@ -400,7 +400,7 @@ try {
             'date' => time(),
             'id_user' => $userId,
             'action' => 'at_modification',
-            'raison' => 'at_add_file : ' . $fileName . ':' . $newID,
+            'raison' => 'at_add_file : ' . $storedName . ':' . $newID,
         ]);
         if (bumpItemRevision($itemId, 'updated', $userId) <= 0) {
             throw new ItemAttachmentStorageException('Could not allocate the item revision.');
