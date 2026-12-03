@@ -94,7 +94,7 @@ set_time_limit(0);
 // Prepare GET variables
 $getData = dataSanitizer(
     [
-        'filename' => $request->query->get('name'),
+        'filename' => $request->query->get('name', ''),
         'fileid' => $request->query->get('fileid'),
         'action' => $request->query->get('action'),
         'key' => $request->query->get('key'),
@@ -127,12 +127,9 @@ function sendError($message) {
  * Set download headers safely
  */
 function setDownloadHeaders($filename, $filesize = null) {
-    // Clean filename for header - avoid rawurldecode
-    $safeFilename = str_replace('"', '\\"', basename($filename));
-    
     header('Content-Description: File Transfer');
     header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="' . $safeFilename . '"');
+    header('Content-Disposition: ' . attachmentContentDisposition($filename));
     header('Cache-Control: must-revalidate, no-cache, no-store');
     header('Pragma: public');
     header('Expires: 0');
@@ -299,10 +296,7 @@ else {
     }
 
     // Prepare filename for download
-    $filename = str_replace('b64:', '', $file_info['name']);
-    $filename = basename($filename, '.' . $file_info['extension']);
-    $filename = isBase64($filename) === true ? base64_decode($filename) : $filename;
-    $filename = $filename . '.' . $file_info['extension'];
+    $filename = attachmentDecodeFilename((string) $file_info['name'], (string) $file_info['extension']);
     
     // Determine file path
     $candidatePath1 = $SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . $file_info['file'];

@@ -40,6 +40,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/renewal_logic.php';
 require_once __DIR__ . '/stored_text_search.php';
+require_once __DIR__ . '/attachment_filenames.php';
 
 // Fetch one extra row to tell the UI that more folder matches exist.
 const SEARCH_FOLDER_RESULTS_LIMIT = 20;
@@ -807,27 +808,10 @@ function searchBuildWhere(array $filters, array $ctx): array
         $attachmentConditions[] = 'LOWER(search_file.extension) IN %ls_attachmentext';
         $params['attachmentext'] = array_values((array) $filters['attachment_extensions']);
     }
-    if ((string) $filters['attachment_name'] !== '') {
-        // Attachment names are stored base64-encoded; only the file CONTENT is
-        // encrypted, never this column. Two shapes coexist in the wild:
-        // "b64:<base64>.<ext>" (current) and "<base64>.<ext>" (legacy, which is
-        // why every reader probes with isBase64()). Both must be decoded, so the
-        // prefix is stripped conditionally rather than assumed.
-        // CONVERT(... USING utf8mb4) matters: FROM_BASE64 returns a BLOB, which
-        // would otherwise compare case-sensitively unlike the rest of the schema.
-        // FROM_BASE64 yields NULL on a genuinely plaintext name, hence the
-        // trailing OR on the raw column.
-        $attachmentConditions[] = '(CONVERT(FROM_BASE64(SUBSTRING_INDEX('
-            . 'CASE WHEN search_file.name LIKE \'b64:%\''
-            . ' THEN SUBSTRING(search_file.name, 5) ELSE search_file.name END'
-            . ', \'.\', 1)) USING utf8mb4) LIKE %ss_attachmentname'
-            . ' OR search_file.name LIKE %ss_attachmentname)';
-        $params['attachmentname'] = (string) $filters['attachment_name'];
-    }
-    if (count($attachmentConditions) > 0) {
+    if ($attachmentConditions !== [] || (string) $filters['attachment_name'] !== '') {
         $clauses[] = 'EXISTS (SELECT 1 FROM ' . $filesTable . ' AS search_file'
             . ' WHERE search_file.id_item = c.id AND search_file.confirmed = 1'
-            . ' AND ' . implode(' AND ', $attachmentConditions) . ')';
+            . ($attachmentConditions === [] ? '' : ' AND ' . implode(' AND ', $attachmentConditions)) . ')';
     }
 
     // ---- Dates -----------------------------------------------------------
@@ -904,4 +888,26 @@ function searchBuildWhere(array $filters, array $ctx): array
     }
 
     return ['sql' => implode(' AND ', $clauses), 'params' => $params];
+}
+
+/**
+ * Yield each item once when any of its selected attachments matches the displayed name.
+ *
+ * @param iterable<array<string, mixed>> $rows File rows grouped by item id
+ */
+function searchAttachmentNameRows(iterable $rows, string $name): Generator
+{
+    $needle = storedTextSearchFold($name);
+    $matchedItemId = null;
+    foreach ($rows as $row) {
+        $itemId = (int) $row['id'];
+        if ($itemId === $matchedItemId) {
+            continue;
+        }
+        $filename = attachmentDecodeFilename((string) $row['attachment_name'], (string) $row['attachment_extension']);
+        if (str_contains(storedTextSearchFold($filename), $needle)) {
+            $matchedItemId = $itemId;
+            yield $row;
+        }
+    }
 }

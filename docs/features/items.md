@@ -128,6 +128,8 @@ In the edit form, scroll to the **Files** section:
 
 In the item detail view, attached files appear as download links in the **Attachments** section. Click the file name to download it.
 
+TeamPass displays the filename in the item and in Secure Send. The attachment-name filter matches the name as displayed, including older names stored with HTML entities.
+
 > 🔔 If **Secure image display** is enabled by the administrator, images are served through Teampass rather than as direct links, providing an additional layer of access control.
 
 ### Limits
