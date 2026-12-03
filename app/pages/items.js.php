@@ -4850,9 +4850,9 @@ require __DIR__ . '/icon.picker.js.php';
             $('<button>', {
                 type: 'button',
                 class: 'tp-item-file-action tp-item-file-action-danger remove-pending-attachment',
-                title: removeLabel,
-                'aria-label': removeLabel + ' ' + file.name
-            }).append($('<i>', {class: 'fa-solid fa-trash', 'aria-hidden': 'true'}))
+                title: removeLabel
+            }).attr('aria-label', `${removeLabel} ${file.name}`)
+                .append($('<i>', {class: 'fa-solid fa-trash', 'aria-hidden': 'true'}))
         ).appendTo(uploadedCard);
         uploadedCard.appendTo('#form-item-attachments');
         $('#form-item-attachments-zone').removeClass('hidden');
