@@ -113,6 +113,13 @@ class AttachmentAuthorizationTest extends TestCase
         self::assertStringContainsString('WHERE id_item = %i AND confirmed = 1 AND id IN %li ORDER BY id FOR UPDATE', $storage);
     }
 
+    public function testCopyingAnItemOnlyCopiesSavedAttachments(): void
+    {
+        $selection = $this->block('items.queries.php', '// Manage attachments', '// Step1 - decrypt the file');
+
+        self::assertStringContainsString('WHERE s.user_id = %i AND f.id_item = %i AND f.confirmed = 1', $selection);
+    }
+
     public function testDiscardingPendingFilesRequiresTheEditRightAndSessionOwnership(): void
     {
         $block = $this->block(
