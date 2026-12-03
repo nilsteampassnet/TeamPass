@@ -1183,6 +1183,7 @@ return array(
     'item_attachments_drop_hint' => 'Drop files here or click to browse',
     'item_attachments_max_size' => 'Up to %s per file',
     'item_attachments_uploaded_pending_save' => 'Uploaded, attached when you save',
+    'item_attachments_remove_pending' => 'Remove attachment',
     'item_attachments_upload_running' => 'An upload is already running. Add these files again once it is finished.',
     'icon_picker_search' => 'Search an icon',
     'icon_picker_search_placeholder' => 'Search in English: key, server, bank…',

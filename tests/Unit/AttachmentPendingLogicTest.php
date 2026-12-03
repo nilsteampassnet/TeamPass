@@ -43,13 +43,14 @@ class AttachmentPendingLogicTest extends TestCase
         self::assertSame([7], attachmentPendingFileIds(['7' => '42'], 42));
     }
 
-    /** Forgetting a target leaves the other targets untouched. */
-    public function testForgetOnlyRemovesTheTarget(): void
+    /** A form can select only its requested IDs at the session's recorded target. */
+    public function testRequestedIdsAreRestrictedToTheSessionAndTarget(): void
     {
         $pending = [7 => 42, 8 => 42, 9 => 123456789];
 
-        self::assertSame([9 => 123456789], attachmentPendingForget($pending, 42));
-        self::assertSame($pending, attachmentPendingForget($pending, 43));
+        self::assertSame([8], attachmentPendingFileIds($pending, 42, [8, 8, 9, 10]));
+        self::assertSame([], attachmentPendingFileIds($pending, 42, []));
+        self::assertSame([], attachmentPendingFileIds($pending, 42, ['7', [8]]));
     }
 
     /** Beyond the limit, the oldest entries are dropped first. */
