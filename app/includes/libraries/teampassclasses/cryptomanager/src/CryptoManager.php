@@ -86,6 +86,12 @@ class CryptoManager
     private const AES_V2_PBKDF2_ITERATIONS = 600000;  // private_key path (human password, OWASP 2023)
     private const AES_V2_HKDF_INFO = 'teampass-item-v2'; // objectKey path
 
+    // Legacy AES-CBC formats: zero IV, PBKDF2 with 1000 iterations and a 128-bit key.
+    // They only differ by the fixed salt (and by the hash, 'sha1' or 'sha256', since 3.2).
+    private const AES_LEGACY_BLOCK_LEN = 16;
+    private const AES_LEGACY_SALT_V3 = 'phpseclib/salt';  // written by TeamPass 3.2 (phpseclib 3)
+    private const AES_LEGACY_SALT_V1 = 'phpseclib';       // written up to TeamPass 3.1 (phpseclib 1.x default)
+
     /**
      * Generate RSA key pair
      *
@@ -252,10 +258,9 @@ class CryptoManager
                     $cipher->setIV(str_repeat("\0", 16)); // AES block size is 16 bytes
                 }
 
-                // Use PBKDF2 with configurable hash algorithm
-                // v1 defaults: method='pbkdf2', hash='sha1', salt='phpseclib/salt', iterations=1000
-                // v3 uses: method='pbkdf2', hash='sha256', salt='phpseclib/salt', iterations=1000
-                $cipher->setPassword($password, 'pbkdf2', $hashAlgorithm, 'phpseclib/salt', 1000);
+                // Use PBKDF2 with configurable hash algorithm ('sha1' for items, 'sha256' for private keys).
+                // This is not what phpseclib 1.x derived: its default salt was 'phpseclib' (see aesDecrypt()).
+                $cipher->setPassword($password, 'pbkdf2', $hashAlgorithm, self::AES_LEGACY_SALT_V3, 1000);
 
                 return $cipher->encrypt($data);
             }
@@ -292,128 +297,110 @@ class CryptoManager
     /**
      * Decrypt data using AES
      *
-     * Maintains backward compatibility with phpseclib v1 encrypted data
+     * Tries the derivation written by TeamPass 3.2, then the one phpseclib 1.x used up to TeamPass 3.1.
      *
      * @param string $data Encrypted data
      * @param string $password Password/key for decryption
-     * @param string $mode AES mode (cbc, ctr, ecb, cfb, ofb, gcm)
-     * @param string $hashAlgorithm Hash algorithm for PBKDF2 ('sha1' for v1 compatibility, 'sha256' for v3)
+     * @param string $mode AES mode (cbc, ctr, ecb, cfb, ofb)
+     * @param string $hashAlgorithm Hash algorithm of the 3.2 derivation ('sha1' for items, 'sha256' for private keys)
      * @return string Decrypted data
      * @throws Exception
      */
     public static function aesDecrypt(string $data, string $password, string $mode = 'cbc', string $hashAlgorithm = 'sha1'): string
     {
-        // Try phpseclib v3 first
-        if (class_exists('phpseclib3\\Crypt\\AES')) {
+        try {
+            $decrypted = self::aesLegacyDecrypt($data, $password, $mode, $hashAlgorithm, self::AES_LEGACY_SALT_V3);
+
+            // AES-CBC has no authentication: the wrong derivation can still end with a valid padding.
+            // Everything TeamPass 3.2 stores is UTF-8 text, so non-UTF-8 output means wrong key.
+            if (mb_check_encoding($decrypted, 'UTF-8') === false) {
+                throw new Exception('AES decryption failed (binary output detected, likely v1 data)');
+            }
+
+            return $decrypted;
+        } catch (Exception $e) {
+            // No UTF-8 requirement here: the oldest values may hold other encodings
             try {
-                $cipher = new AES($mode);
-
-                // phpseclib v1 used a zero IV when not explicitly set
-                // IMPORTANT: Set IV BEFORE setPassword() because PBKDF2 doesn't set IV
-                // and setPassword() might reset internal state
-                if ($mode === 'cbc') {
-                    $cipher->setIV(str_repeat("\0", 16)); // AES block size is 16 bytes
-                }
-
-                // Use PBKDF2 with configurable hash algorithm
-                // v1 defaults: method='pbkdf2', hash='sha1', salt='phpseclib/salt', iterations=1000
-                // v3 uses: method='pbkdf2', hash='sha256', salt='phpseclib/salt', iterations=1000
-                $cipher->setPassword($password, 'pbkdf2', $hashAlgorithm, 'phpseclib/salt', 1000);
-
-                $decrypted = $cipher->decrypt($data);
-
-                // openssl_decrypt() can return false on failure
-                if ($decrypted === false) {
-                    throw new Exception('AES decryption failed (openssl returned false)');
-                }
-
-                // AES-CBC has no authentication — wrong key derivation (e.g. v1 SHA-1 data decrypted
-                // with v3 SHA-256 key) silently produces binary garbage instead of throwing.
-                // Since all TeamPass stored data is UTF-8 text, non-UTF-8 output means wrong key.
-                if ($decrypted !== '' && mb_check_encoding($decrypted, 'UTF-8') === false) {
-                    throw new Exception('AES decryption failed (binary output detected, likely v1 data)');
-                }
-
-                // Success with v3
-                return $decrypted;
-            } catch (Exception $e) {
-                // v3 failed, try v1 fallback if available
-                // This handles data encrypted with v1 that v3 can't decrypt
-                if (class_exists('Crypt_AES')) {
-                    try {
-                        $cipher = new \Crypt_AES();
-
-                        // Set mode if not CBC (CBC is default)
-                        if ($mode !== 'cbc') {
-                            $modeConstants = [
-                                'ctr' => CRYPT_MODE_CTR,
-                                'ecb' => CRYPT_MODE_ECB,
-                                'cbc' => CRYPT_MODE_CBC,
-                                'cfb' => CRYPT_MODE_CFB,
-                                'ofb' => CRYPT_MODE_OFB,
-                            ];
-                            if (isset($modeConstants[$mode])) {
-                                $method = 'setMode';
-                                $cipher->$method($modeConstants[$mode]);
-                            }
-                        }
-
-                        $cipher->setPassword($password);
-                        $decrypted = $cipher->decrypt($data);
-
-                        // openssl_decrypt() can return false on failure
-                        if ($decrypted === false) {
-                            throw new Exception('AES v1 decryption failed (openssl returned false)');
-                        }
-
-                        // Success with v1 fallback
-                        return $decrypted;
-                    } catch (Exception $v1Exception) {
-                        // Both v3 and v1 failed
-                        throw new Exception('Failed to decrypt with AES (v3: ' . $e->getMessage() . ', v1: ' . $v1Exception->getMessage() . ')');
-                    }
-                }
-
-                // v3 failed and v1 not available
-                throw new Exception('Failed to decrypt with AES: ' . $e->getMessage());
+                return self::aesLegacyDecrypt($data, $password, $mode, 'sha1', self::AES_LEGACY_SALT_V1);
+            } catch (Exception $v1Exception) {
+                throw new Exception('Failed to decrypt with AES (v3: ' . $e->getMessage() . ', v1: ' . $v1Exception->getMessage() . ')');
             }
         }
+    }
 
-        // Fallback to phpseclib v1 if v3 not available
-        if (class_exists('Crypt_AES')) {
-            try {
-                $cipher = new \Crypt_AES();
+    /**
+     * Create a cipher for one of the legacy (unauthenticated) AES formats.
+     *
+     * Padding is left to the caller: see paddingLength().
+     *
+     * @param string $password      Password/key
+     * @param string $mode          AES mode
+     * @param string $hashAlgorithm PBKDF2 hash algorithm
+     * @param string $salt          PBKDF2 salt, one of the AES_LEGACY_SALT_* constants
+     * @return AES
+     */
+    private static function createLegacyCipher(string $password, string $mode, string $hashAlgorithm, string $salt): AES
+    {
+        $cipher = new AES($mode);
+        if ($cipher->usesIV()) {
+            $cipher->setIV(str_repeat("\0", self::AES_LEGACY_BLOCK_LEN));
+        }
+        $cipher->setPassword($password, 'pbkdf2', $hashAlgorithm, $salt, 1000);
+        $cipher->disablePadding();
 
-                // Set mode if not CBC (CBC is default)
-                if ($mode !== 'cbc') {
-                    $modeConstants = [
-                        'ctr' => CRYPT_MODE_CTR,
-                        'ecb' => CRYPT_MODE_ECB,
-                        'cbc' => CRYPT_MODE_CBC,
-                        'cfb' => CRYPT_MODE_CFB,
-                        'ofb' => CRYPT_MODE_OFB,
-                    ];
-                    if (isset($modeConstants[$mode])) {
-                        $method = 'setMode';
-                        $cipher->$method($modeConstants[$mode]);
-                    }
-                }
+        return $cipher;
+    }
 
-                $cipher->setPassword($password);
-                $decrypted = $cipher->decrypt($data);
+    /**
+     * Decrypt a legacy AES value with one given derivation.
+     *
+     * @param string $data          Encrypted data
+     * @param string $password      Password/key
+     * @param string $mode          AES mode
+     * @param string $hashAlgorithm PBKDF2 hash algorithm
+     * @param string $salt          PBKDF2 salt, one of the AES_LEGACY_SALT_* constants
+     * @return string Decrypted data
+     * @throws Exception When the padding proves the derivation wrong
+     */
+    private static function aesLegacyDecrypt(string $data, string $password, string $mode, string $hashAlgorithm, string $salt): string
+    {
+        $decrypted = self::createLegacyCipher($password, $mode, $hashAlgorithm, $salt)->decrypt($data);
 
-                // openssl_decrypt() can return false on failure
-                if ($decrypted === false) {
-                    throw new Exception('AES v1-only decryption failed (openssl returned false)');
-                }
-
-                return $decrypted;
-            } catch (Exception $e) {
-                throw new Exception('Failed to decrypt with AES: ' . $e->getMessage());
-            }
+        // openssl_decrypt() can return false on failure
+        if (is_string($decrypted) === false) {
+            throw new Exception('AES decryption failed (openssl returned false)');
         }
 
-        throw new Exception('No AES implementation available (phpseclib v1 or v3 required)');
+        // The stream modes are not padded
+        if (in_array($mode, ['cbc', 'ecb'], true) === false) {
+            return $decrypted;
+        }
+
+        $padding = self::paddingLength($decrypted);
+        if ($padding === 0) {
+            throw new Exception('AES decryption failed (invalid padding)');
+        }
+
+        return substr($decrypted, 0, -$padding);
+    }
+
+    /**
+     * Length of the PKCS#7 padding ending a decrypted value, or 0 when it is not valid.
+     *
+     * Every padding byte is checked. phpseclib only reads the last one, which a wrong key satisfies
+     * one time in 16: short values written by TeamPass 3.1 were then read as garbage (#5494).
+     *
+     * @param string $decrypted Decrypted value, padding included
+     * @return int Between 1 and 16, or 0 when the padding is not valid
+     */
+    private static function paddingLength(string $decrypted): int
+    {
+        $length = $decrypted === '' ? 0 : ord($decrypted[strlen($decrypted) - 1]);
+        if ($length < 1 || $length > self::AES_LEGACY_BLOCK_LEN) {
+            return 0;
+        }
+
+        return hash_equals(str_repeat(chr($length), $length), substr($decrypted, -$length)) ? $length : 0;
     }
 
     /**
@@ -649,21 +636,28 @@ class CryptoManager
     }
 
     /**
-     * Decrypt a file that was encrypted with phpseclib v1 (legacy attachments).
+     * Decrypt an item attachment held in memory.
      *
-     * Files uploaded before the v1 -> v3 migration were encrypted with v1's
-     * parameterless setPassword(), which derives a different AES key than v3 for
-     * the same object key. This reproduces the original v1 key derivation so old
-     * attachments stay downloadable after the upgrade.
-     *
-     * @param string $ciphertext Raw encrypted file content
-     * @param string $objectKey  Object key used at encryption time
+     * @param string   $ciphertext    Raw encrypted file content
+     * @param string   $objectKey     Raw attachment key
+     * @param int|null $plaintextSize Size of the original file when known (files.size)
      * @return string Decrypted file content
-     * @throws Exception
+     * @throws Exception When no derivation matches
      */
-    public static function decryptFileLegacyV1(string $ciphertext, string $objectKey): string
+    public static function decryptAttachment(string $ciphertext, string $objectKey, ?int $plaintextSize = null): string
     {
-        return (string) self::createLegacyAttachmentCipher($objectKey)->decrypt($ciphertext);
+        $cipher = self::createAttachmentCipher(
+            substr($ciphertext, -2 * self::AES_LEGACY_BLOCK_LEN),
+            strlen($ciphertext),
+            $objectKey,
+            $plaintextSize
+        );
+        $plaintext = $cipher->decrypt($ciphertext);
+        if (is_string($plaintext) === false) {
+            throw new \RuntimeException('Cannot decrypt attachment ciphertext');
+        }
+
+        return substr($plaintext, 0, -self::paddingLength($plaintext));
     }
 
     /**
@@ -672,43 +666,63 @@ class CryptoManager
      * @param resource $input Seekable encrypted file
      * @param resource $output Seekable temporary stream
      * @param string $objectKey Raw attachment key
+     * @param int|null $plaintextSize Size of the original file when known (files.size)
      */
-    public static function decryptAttachmentToStream($input, $output, string $objectKey): void
+    public static function decryptAttachmentToStream($input, $output, string $objectKey, ?int $plaintextSize = null): void
     {
-        $cipher = self::createAESCipher('cbc');
-        $cipher->setIV(str_repeat("\0", 16));
-        $cipher->setPassword($objectKey);
-        $cipher->enableContinuousBuffer();
-        try {
-            self::copyDecryptedAttachment($input, $output, $cipher);
-        } catch (\phpseclib3\Exception\BadDecryptionException $e) {
-            if (!rewind($input) || !rewind($output) || !ftruncate($output, 0)) {
-                throw new \RuntimeException('Cannot reset the attachment streams', 0, $e);
-            }
-            self::copyDecryptedAttachment($input, $output, self::createLegacyAttachmentCipher($objectKey));
+        $length = (int) (fstat($input)['size'] ?? 0);
+        $tailLength = min($length, 2 * self::AES_LEGACY_BLOCK_LEN);
+        if (fseek($input, -$tailLength, SEEK_END) !== 0) {
+            throw new \RuntimeException('Cannot read attachment ciphertext');
         }
+        $tail = stream_get_contents($input, $tailLength);
+        if ($tail === false || strlen($tail) !== $tailLength || !rewind($input)) {
+            throw new \RuntimeException('Cannot read attachment ciphertext');
+        }
+        $cipher = self::createAttachmentCipher($tail, $length, $objectKey, $plaintextSize);
+        $cipher->enableContinuousBuffer();
+        self::copyDecryptedAttachment($input, $output, $cipher);
         if (!rewind($output)) {
             throw new \RuntimeException('Cannot rewind the attachment stream');
         }
     }
 
     /**
-     * Reproduce the password derivation used by phpseclib v1 attachments.
+     * Create the cipher of an attachment, after finding which release encrypted it.
+     *
+     * CBC only needs the two last blocks to decrypt the last one, where the padding tells whether the
+     * derivation is the right one. An attachment is binary, so nothing else in it can: a wrong key is
+     * still accepted about once in 256. When both derivations are accepted, the original size decides.
+     *
+     * @param string   $tail          Two last blocks of the ciphertext, or the only one
+     * @param int      $length        Ciphertext length
+     * @param string   $objectKey     Raw attachment key
+     * @param int|null $plaintextSize Size of the original file when known
      */
-    private static function createLegacyAttachmentCipher(string $objectKey): object
+    private static function createAttachmentCipher(string $tail, int $length, string $objectKey, ?int $plaintextSize): AES
     {
-        if (class_exists('Crypt_AES') === false) {
-            throw new Exception('phpseclib v1 is not available to decrypt legacy attachments');
+        if ($length <= 0 || $length % self::AES_LEGACY_BLOCK_LEN !== 0) {
+            throw new \RuntimeException('Invalid attachment ciphertext length');
         }
 
-        $cipher = new \Crypt_AES();
-        $cipher->setPassword($objectKey);
-        // enableContinuousBuffer() lives in the v1 base class (excluded from static
-        // analysis); invoke it dynamically so the unresolved method is not flagged.
-        $enableContinuousBuffer = 'enableContinuousBuffer';
-        $cipher->$enableContinuousBuffer();
+        $accepted = null;
+        foreach ([self::AES_LEGACY_SALT_V3, self::AES_LEGACY_SALT_V1] as $salt) {
+            $cipher = self::createLegacyCipher($objectKey, 'cbc', 'sha1', $salt);
+            $padding = self::paddingLength((string) $cipher->decrypt($tail));
+            if ($padding === 0) {
+                continue;
+            }
+            if ($plaintextSize === null || $length - $padding === $plaintextSize) {
+                return $cipher;
+            }
+            // The stored size is only a hint: a copy made by TeamPass 3.1 kept the padding of its source
+            $accepted = $accepted ?? $cipher;
+        }
+        if ($accepted === null) {
+            throw new \phpseclib3\Exception\BadDecryptionException('Invalid attachment padding');
+        }
 
-        return $cipher;
+        return $accepted;
     }
 
     /**
@@ -717,13 +731,9 @@ class CryptoManager
      * @param resource $input
      * @param resource $output
      */
-    private static function copyDecryptedAttachment($input, $output, object $cipher): void
+    private static function copyDecryptedAttachment($input, $output, AES $cipher): void
     {
         $remaining = (int) (fstat($input)['size'] ?? 0);
-        if ($remaining <= 0 || $remaining % 16 !== 0) {
-            throw new \RuntimeException('Invalid attachment ciphertext length');
-        }
-        $cipher->disablePadding();
         while ($remaining > 0) {
             $length = min($remaining, 128 * 1024);
             $block = stream_get_contents($input, $length);
@@ -736,15 +746,7 @@ class CryptoManager
                 throw new \RuntimeException('Cannot decrypt attachment ciphertext');
             }
             if ($remaining === 0) {
-                // Validate every PKCS#7 byte before accepting the legacy format's password derivation.
-                $padding = ord($plaintext[$length - 1]);
-                if ($padding < 1 || $padding > 16 || !hash_equals(
-                    str_repeat(chr($padding), $padding),
-                    substr($plaintext, -$padding)
-                )) {
-                    throw new \phpseclib3\Exception\BadDecryptionException('Invalid attachment padding');
-                }
-                $plaintext = substr($plaintext, 0, -$padding);
+                $plaintext = substr($plaintext, 0, -self::paddingLength($plaintext));
             }
             if (fwrite($output, $plaintext) !== strlen($plaintext)) {
                 throw new \RuntimeException('Cannot write decrypted attachment');

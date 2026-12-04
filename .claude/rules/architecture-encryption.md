@@ -76,6 +76,28 @@ $cipher->setPassword($objectKey, 'pbkdf2',
 );
 ```
 
+**Two legacy CBC formats (#5494).** Both use a zero IV, PBKDF2 with 1000 iterations and a 128-bit key:
+
+| Written by | PBKDF2 hash | Salt |
+|---|---|---|
+| TeamPass up to 3.1 (phpseclib 1.x) | SHA-1 | `'phpseclib'` (the Rijndael default) |
+| TeamPass 3.2 (phpseclib 3) | SHA-1 for items, fields and files; SHA-256 for private keys and backups | `'phpseclib/salt'` |
+
+So "sha1" in `aesDecrypt()` is **not** the 1.x format. `aesDecrypt()`, `decryptAttachment()` and
+`decryptAttachmentToStream()` try the 3.2 derivation, then the 1.x one, both with phpseclib 3: the
+bundled `phpseclibV1/` is not needed to read AES data.
+
+**Rule: never let phpseclib unpad a legacy value.** Its `unpad()` reads the last byte only, which a
+wrong key satisfies 1 time in 16. Short 3.1 values were then read as garbage, and saved as such by
+`doDataReEncryption()`. `CryptoManager::paddingLength()` checks every padding byte. Text must also be
+UTF-8 with the 3.2 derivation (not with the 1.x one: old values may hold other encodings).
+
+**Rule: pass `files.size` when reading an attachment.** Its content is binary, so a wrong key still
+passes the padding check about 1 time in 256; the size then tells which derivation is right. It is only
+a hint: an attachment copied by 3.1 is longer than its `files.size`, because the copy kept the padding.
+
+Fixtures written with the 3.1.5 code: `tests/Fixtures/phpseclib1_data.json` (`Phpseclib1DataTest`).
+
 **Stored columns:**
 - `teampass_items.pw_iv` — exists in schema but always `''` (IV not stored, it's fixed)
 - `teampass_categories_items.data_iv` — same, always `''`
@@ -117,7 +139,7 @@ TeamPass supports two versions of phpseclib simultaneously for backward compatib
 | RSA class | `Crypt_RSA` | `phpseclib3\Crypt\RSA` |
 | RSA padding | OAEP + SHA-1 + MGF1-SHA1 | OAEP + SHA-256 + MGF1-SHA256 |
 | AES class | `Crypt_AES` | `phpseclib3\Crypt\AES` |
-| AES PBKDF2 hash | SHA-1 | SHA-256 |
+| AES PBKDF2 hash / salt | SHA-1 / `'phpseclib'` | SHA-1 or SHA-256 / `'phpseclib/salt'` |
 | `encryption_version` | 1 | 3 |
 
 **CryptoManager** (`/includes/libraries/teampassclasses/cryptomanager/src/CryptoManager.php`) is the single entry point — never call phpseclib directly:

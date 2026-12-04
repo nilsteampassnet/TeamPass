@@ -3003,7 +3003,8 @@ switch ($inputData['type']) {
                             $session->get('user-public_key'),
                             intval($record['increment_id'] ?? 0),
                             'sharekeys_files'
-                        )
+                        ),
+                        (int) $record['size']
                     );
 
                     // Step2 - create file
@@ -7607,7 +7608,7 @@ switch ($inputData['type']) {
         // get file info
         $file_info = DB::queryFirstRow(
             'SELECT f.id AS id, f.file AS file, f.name AS name, f.status AS status,
-            f.extension AS extension, f.type AS type,
+            f.extension AS extension, f.type AS type, f.size AS size,
             s.share_key AS share_key, s.increment_id AS increment_id
             FROM ' . prefixTable('files') . ' AS f
             INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
@@ -7658,7 +7659,8 @@ switch ($inputData['type']) {
                 $session->get('user-public_key'),
                 intval($file_info['increment_id']),
                 'sharekeys_files'
-            )
+            ),
+            (int) $file_info['size']
         );
 
         // Check error

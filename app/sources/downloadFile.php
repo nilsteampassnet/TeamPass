@@ -252,7 +252,7 @@ else {
     // Try to get encrypted file info first
     $file_info = DB::queryFirstRow(
         'SELECT f.id AS id, f.file AS file, f.name AS name, f.status AS status, f.extension AS extension,
-        s.share_key AS share_key, s.increment_id AS sharekey_id
+        f.size AS size, s.share_key AS share_key, s.increment_id AS sharekey_id
         FROM ' . prefixTable('files') . ' AS f
         INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
         WHERE s.user_id = %i AND s.object_id = %i',
@@ -278,7 +278,8 @@ else {
                 $session->get('user-public_key'),
                 (int) $file_info['sharekey_id'],
                 'sharekeys_files'
-            )
+            ),
+            (int) $file_info['size']
         );
     } else {
         // Get unencrypted file info

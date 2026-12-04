@@ -188,7 +188,7 @@ function secureSendItemAttachmentDatabaseChecks(array $settings): void
 {
     require_once __DIR__ . '/../../app/includes/libraries/phpseclibV1_autoload.php';
     DB::query('CREATE TABLE ' . prefixTable('files') . ' (
-        id INT PRIMARY KEY, id_item INT, name TEXT, extension TEXT, file TEXT, status TEXT, confirmed INT
+        id INT PRIMARY KEY, id_item INT, name TEXT, extension TEXT, file TEXT, status TEXT, size INT, confirmed INT
     ) ENGINE=InnoDB');
     foreach (['sharekeys_items', 'sharekeys_files'] as $table) {
         DB::query('CREATE TABLE ' . prefixTable($table) . ' (
@@ -217,7 +217,8 @@ function secureSendItemAttachmentDatabaseChecks(array $settings): void
             check(file_put_contents($path, $cipher->encrypt($bytes)) !== false, 'Could not create item attachment fixture');
             $sources[] = $path;
             DB::insert(prefixTable('files'), ['id' => $id, 'id_item' => 901, 'name' => base64_encode($name . $index) . '.txt',
-                'extension' => 'txt', 'file' => base64_encode($storageName), 'status' => TP_ENCRYPTION_NAME, 'confirmed' => 1]);
+                'extension' => 'txt', 'file' => base64_encode($storageName), 'status' => TP_ENCRYPTION_NAME,
+                'size' => strlen($bytes), 'confirmed' => 1]);
             DB::insert(prefixTable('sharekeys_files'), ['user_id' => 42, 'object_id' => $id, 'share_key' => base64_encode($key)]);
         }
         DB::insert(prefixTable('files'), ['id' => 9020, 'id_item' => 902, 'confirmed' => 1]);

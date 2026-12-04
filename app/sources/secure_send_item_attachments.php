@@ -53,7 +53,7 @@ function secureSendItemAttachmentSelection(mixed $input): array
  */
 function secureSendItemAttachmentInputs(int $itemId, array $ids, array $sender, array $settings): array
 {
-    $rows = DB::query('SELECT f.id, f.name, f.extension, f.file, f.status, s.share_key, s.increment_id AS sharekey_id
+    $rows = DB::query('SELECT f.id, f.name, f.extension, f.file, f.status, f.size, s.share_key, s.increment_id AS sharekey_id
         FROM ' . prefixTable('files') . ' f
         LEFT JOIN ' . prefixTable('sharekeys_files') . ' s ON s.object_id = f.id AND s.user_id = %i
         WHERE f.id_item = %i AND f.confirmed = 1 AND f.id IN %li ORDER BY f.id',
@@ -123,7 +123,8 @@ function secureSendOpenItemAttachment(array $file, array $sender, array $setting
         if ($output === false) {
             throw new RuntimeException('attachment_storage_unavailable');
         }
-        CryptoManager::decryptAttachmentToStream($input, $output, $key);
+        $size = (int) $file['size'];
+        CryptoManager::decryptAttachmentToStream($input, $output, $key, $size > 0 ? $size : null);
 
         return $output;
     } catch (Throwable $e) {

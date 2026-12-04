@@ -7412,28 +7412,18 @@ function encryptFile(string $fileInName, string $fileInPath): array
  * @param string $fileName File name
  * @param string $filePath Path to file
  * @param string $key      Key to use
+ * @param int    $fileSize Size of the original file (files.size), 0 when unknown. Tells which release
+ *                         encrypted the file when its content alone cannot.
  *
- * @return string|array
+ * @return string|array Content (base64), empty when it cannot be decrypted, or an error when the file is missing
  */
-function decryptFile(string $fileName, string $filePath, string $key): string|array
+function decryptFile(string $fileName, string $filePath, string $key, int $fileSize = 0): string|array
 {
-    if (! defined('FILE_BUFFER_SIZE')) {
-        define('FILE_BUFFER_SIZE', 128 * 1024);
-    }
-
-    // Create AES cipher using CryptoManager (phpseclib v3)
-    $cipher = \TeampassClasses\CryptoManager\CryptoManager::createAESCipher('cbc');
     $antiXSS = new AntiXSS();
 
     // Get file name
     $safeFileName = $antiXSS->xss_clean(base64_decode($fileName));
 
-    // Set the object key
-    $objectKey = base64_decode($key);
-    $cipher->setIV(str_repeat("\0", 16));
-    $cipher->setPassword($objectKey);
-    // Prevent against out of memory
-    $cipher->enableContinuousBuffer();
     // Get file content
     $safeFilePath = realpath($filePath . '/' . TP_FILE_PREFIX . $safeFileName);
     if ($safeFilePath !== false && file_exists($safeFilePath)) {
@@ -7449,16 +7439,21 @@ function decryptFile(string $fileName, string $filePath, string $key): string|ar
     if (WIP) error_log('DEBUG: File image url -> '.filter_var($safeFilePath, FILTER_SANITIZE_URL));
 
     // Decrypt file content and return.
-    // Attachments uploaded before the phpseclib v1 -> v3 migration were encrypted with
-    // v1's parameterless setPassword(), which derives a different AES key than v3 for the
-    // same object key. Try v3 first, then transparently fall back to v1 for legacy files.
+    // Attachments uploaded before the phpseclib v1 -> v3 migration use another key derivation
+    // for the same object key: CryptoManager finds which one applies.
     try {
-        return base64_encode($cipher->decrypt($ciphertext));
-    } catch (\Throwable $e) {
-        // Legacy phpseclib v1 attachment: reproduce the original key derivation.
         return base64_encode(
-            \TeampassClasses\CryptoManager\CryptoManager::decryptFileLegacyV1($ciphertext, $objectKey)
+            \TeampassClasses\CryptoManager\CryptoManager::decryptAttachment(
+                (string) $ciphertext,
+                base64_decode($key),
+                $fileSize > 0 ? $fileSize : null
+            )
         );
+    } catch (Exception $e) {
+        if (defined('LOG_TO_SERVER') && LOG_TO_SERVER === true) {
+            error_log('TEAMPASS decryptFile failed: ' . $e->getMessage());
+        }
+        return '';
     }
 }
 
