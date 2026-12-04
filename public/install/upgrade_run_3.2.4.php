@@ -134,6 +134,24 @@ try {
     $oauth2IdentityUpgradeFailure('Unable to upgrade the OAuth2 identity storage.');
 }
 
+// Keys are read from user_private_keys since 3.1.6.4, but nothing aligned it with users.private_key, the
+// only column read and kept up to date until then: accounts signed in with an outdated key (#5494).
+try {
+    $restoredPrivateKeys = restoreCurrentPrivateKeys($SETTINGS);
+    if ($restoredPrivateKeys > 0) {
+        error_log('TEAMPASS Upgrade 3.2.4 - private keys: ' . $restoredPrivateKeys . ' outdated current key(s) replaced');
+    }
+} catch (Throwable $error) {
+    // Keep a usable trace without disclosing SQL values or driver messages.
+    error_log('Private keys alignment failure: ' . get_class($error) . ' at '
+        . basename($error->getFile()) . ':' . $error->getLine());
+    if (PHP_SAPI === 'cli' && defined('TEAMPASS_RECOVERY_MIGRATION') && TEAMPASS_RECOVERY_MIGRATION === true) {
+        throw $error;
+    }
+    echo json_encode([['finish' => '1', 'error' => 'Unable to align the private keys of the accounts.']]);
+    exit;
+}
+
 // Email transport state: additive and idempotent, preserving every existing SMTP value.
 $emailUpgradeFailure = static function (string $message): never {
     if (PHP_SAPI === 'cli' && defined('TEAMPASS_RECOVERY_MIGRATION') && TEAMPASS_RECOVERY_MIGRATION === true) {

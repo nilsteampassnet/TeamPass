@@ -10940,6 +10940,84 @@ function insertPrivateKeyWithCurrentFlag(int $userId, string $privateKey) {
 }
 
 /**
+ * Make users.private_key the current key of every account for which user_private_keys holds another one.
+ *
+ * Keys are read from user_private_keys since 3.1.6.4. Until then only users.private_key was read, and
+ * several writers (password change, transparent recovery, new key pair) left the other table behind. An
+ * account upgraded from there signed in with an older key, which did not open with its password (#5494).
+ *
+ * users.private_key is the reference: it is always written with users.public_key, which the sharekeys are
+ * encrypted for. The key it replaces stays in the history (is_current = 0). The internal TP account is
+ * checked with its own password instead, because migrate_tp_user_to_v3.php only updates user_private_keys.
+ *
+ * Replayable: an account already in order is not touched.
+ *
+ * @param array $SETTINGS Teampass settings
+ *
+ * @return int Number of accounts whose current key was replaced
+ */
+function restoreCurrentPrivateKeys(array $SETTINGS): int
+{
+    // A key saved from an empty one by 3.1.5 is a few bytes long: what user_private_keys holds is better.
+    // CAST: the two tables do not always share their collation, and base64 is case-sensitive.
+    $userIds = DB::queryFirstColumn(
+        'SELECT DISTINCT u.id
+        FROM ' . prefixTable('users') . ' AS u
+        LEFT JOIN ' . prefixTable('user_private_keys') . ' AS pk ON (u.id = pk.user_id AND pk.is_current = 1)
+        WHERE LENGTH(u.private_key) > 1000
+        AND (pk.id IS NULL OR CAST(pk.private_key AS BINARY) <> CAST(u.private_key AS BINARY))
+        ORDER BY u.id'
+    );
+
+    $restored = 0;
+    foreach ($userIds as $userId) {
+        $account = DB::queryFirstRow(
+            'SELECT pw, public_key, private_key FROM ' . prefixTable('users') . ' WHERE id = %i',
+            $userId
+        );
+        if ((int) $userId === (int) TP_USER_ID && tpPrivateKeyMustBeRestored($account, $SETTINGS) === false) {
+            continue;
+        }
+        insertPrivateKeyWithCurrentFlag((int) $userId, (string) $account['private_key']);
+        ++$restored;
+    }
+
+    return $restored;
+}
+
+/**
+ * Is users.private_key the right key of the internal TP account, when its current one is not?
+ *
+ * @param array $account  pw, public_key and private_key columns of the account
+ * @param array $SETTINGS Teampass settings
+ *
+ * @return bool
+ */
+function tpPrivateKeyMustBeRestored(array $account, array $SETTINGS): bool
+{
+    // Does the private key open what is encrypted for the account?
+    $matches = static function (string $privateKey) use ($account): bool {
+        $probe = base64_encode('teampass');
+
+        return $privateKey !== ''
+            && decryptUserObjectKey(encryptUserObjectKey($probe, (string) $account['public_key']), $privateKey) === $probe;
+    };
+
+    try {
+        if ($matches(tpUserKeyDiagnosis($SETTINGS)['private_key']) === true) {
+            return false;
+        }
+        $password = cryption((string) $account['pw'], '', 'decrypt', $SETTINGS);
+
+        return $password['error'] === false
+            && $matches((string) decryptPrivateKey((string) $password['string'], (string) $account['private_key']));
+    } catch (Throwable $e) {
+        // Unreadable instance key or public key: the Tools page reports it and can rebuild the account's keys
+        return false;
+    }
+}
+
+/**
  * Get the current (active) private key for a user from the user_private_keys table.
  *
  * @param int $userId The ID of the user.
