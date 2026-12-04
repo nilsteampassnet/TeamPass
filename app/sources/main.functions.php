@@ -8890,7 +8890,7 @@ function secureOutput(mixed $data, array $fields = []): mixed
  * @param array $SETTINGS
  * @param string $field_update
  * @param string $visible_folders Dropdown JSON built with the tree
- * @param array{cache_id: int, started_at: int, invalidated_at: int}|null $build Identity captured before the build
+ * @param array{cache_id: int, started_at: int, invalidated_at: int, built_at: int}|null $build Identity captured before the build
  * @return bool Whether a row was changed (false also for an identical write)
  */
 function cacheTreeUserHandler(int $user_id, string $data, array $SETTINGS, string $field_update = '', string $visible_folders = '', ?array $build = null): bool
@@ -8900,9 +8900,19 @@ function cacheTreeUserHandler(int $user_id, string $data, array $SETTINGS, strin
         return false;
     }
     loadClasses('DB');
+    // Read here rather than before the build, so that a change made meanwhile is not missed.
+    $treeIsStale = $field_update !== '' && folderCacheTreeIsStale(
+        $build['built_at'],
+        $build['invalidated_at'],
+        (int) DB::queryFirstField(
+            'SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s',
+            'timestamp',
+            'last_folder_change'
+        )
+    );
     DB::update(
         prefixTable('cache_tree'),
-        folderCacheWriteFields($data, $field_update, $visible_folders, $build['started_at']),
+        folderCacheWriteFields($data, $field_update, $visible_folders, $build['started_at'], $treeIsStale),
         'user_id = %i AND increment_id = %i AND IFNULL(invalidated_at, 0) < %i
         AND IFNULL(invalidated_at, 0) = %i AND CAST(timestamp AS UNSIGNED) <= %i',
         $user_id,
@@ -8925,15 +8935,15 @@ function cacheTreeUserHandler(int $user_id, string $data, array $SETTINGS, strin
  * No transaction is held while building the tree.
  *
  * @param int $userId Cache owner (no web session required)
- * @return array{cache_id: int, started_at: int, invalidated_at: int} Build identity and start time
+ * @return array{cache_id: int, started_at: int, invalidated_at: int, built_at: int} Build identity, start time and previous build time
  */
 function beginUserFolderCacheBuild(int $userId): array
 {
     loadClasses('DB');
     if ($userId <= 0) {
-        return ['cache_id' => 0, 'started_at' => time(), 'invalidated_at' => 0];
+        return ['cache_id' => 0, 'started_at' => time(), 'invalidated_at' => 0, 'built_at' => 0];
     }
-    $query = 'SELECT increment_id, IFNULL(invalidated_at, 0) AS invalidated_at FROM ' . prefixTable('cache_tree') . '
+    $query = 'SELECT increment_id, timestamp, IFNULL(invalidated_at, 0) AS invalidated_at FROM ' . prefixTable('cache_tree') . '
         WHERE user_id = %i ORDER BY increment_id LIMIT 1';
     $row = DB::queryFirstRow($query, $userId);
     if (empty($row)) {
@@ -8944,6 +8954,7 @@ function beginUserFolderCacheBuild(int $userId): array
         'cache_id' => (int) ($row['increment_id'] ?? 0),
         'started_at' => time(),
         'invalidated_at' => (int) ($row['invalidated_at'] ?? 0),
+        'built_at' => (int) ($row['timestamp'] ?? 0),
     ];
 }
 

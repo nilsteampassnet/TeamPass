@@ -764,6 +764,7 @@ switch ($inputData['type']) {
                         ]
                     );
                 }
+                invalidateCacheForFolderUsers($folderId);
                 return;
             }
 
@@ -778,6 +779,7 @@ switch ($inputData['type']) {
                     ]
                 );
             }
+            invalidateCacheForFolderUsers($folderId);
         };
 
         // Get all folders from objects in DB
@@ -1920,9 +1922,6 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
             )
         );
 
-        // Invalidate cache for users with access to this folder
-        invalidateCacheForFolderUsers((int) $id);
-
         //For each role to which the user depends on, add the folder just created.
         // (if not personal, otherwise, add to user-personal_folders)
         if ( $isPersonalFolder ) {
@@ -1963,6 +1962,9 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
             }
         }
 
+        // Invalidate cache for users with access to this folder, once its rights are written
+        invalidateCacheForFolderUsers((int) $id);
+
         //Add this new folder to the list of visible folders for the user.
         $session->set('user-accessible_folders', array_unique(array_merge($session->get('user-accessible_folders'), [$id]), SORT_NUMERIC));
 
@@ -2001,6 +2003,7 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
                     )
                 );
             }
+            invalidateCacheForFolderUsers($existingId);
         }
     }
 

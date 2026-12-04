@@ -814,7 +814,7 @@ class AuthModel
      *
      * @param int   $userId
      * @param array $folders Array of integer folder IDs
-     * @param array{cache_id: int, started_at: int, invalidated_at: int} $build Cache identity captured before the rights read
+     * @param array{cache_id: int, started_at: int, invalidated_at: int, built_at: int} $build Cache identity captured before the rights read
      * @return void
      */
     private function storeFoldersCache(int $userId, array $folders, array $build): void

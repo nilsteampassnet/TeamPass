@@ -58,15 +58,48 @@ function folderCacheTreeMatchesCounters(string $data, bool $treeCounters): bool
 }
 
 /**
+ * Tell whether a change happened after the cached jsTree snapshot was built.
+ *
+ * @param int $builtAt Timestamp of the cache row
+ * @param int $invalidatedAt Last invalidation of this user's cache
+ * @param int $lastFolderChange Last folder change of the instance
+ * @return bool Whether the snapshot must be rebuilt
+ */
+function folderCacheTreeIsStale(int $builtAt, int $invalidatedAt, int $lastFolderChange): bool
+{
+    return $invalidatedAt > $builtAt || $lastFolderChange > $builtAt;
+}
+
+/**
+ * Compare two sets of identifiers, whatever their order, type or duplicates.
+ *
+ * @param array $before Identifiers before a change
+ * @param array $after Identifiers after it
+ * @return bool Whether both sets are identical
+ */
+function folderCacheSameIds(array $before, array $after): bool
+{
+    $before = folderCacheNormalizeIds($before);
+    $after = folderCacheNormalizeIds($after);
+    sort($before);
+    sort($after);
+    return $before === $after;
+}
+
+/**
  * Prepare a complete or partial cache write without erasing invalidation history.
+ *
+ * All representations share one timestamp: a partial write advances it, which would
+ * hide the change a stale tree still has to pick up. Such a tree is emptied (#5497).
  *
  * @param string $data JSON payload
  * @param string $field Empty for a tree build, or the dropdown/API field
  * @param string $visibleFolders Dropdown JSON produced with the tree
  * @param int $startedAt Time captured before reading permissions and folder rows
+ * @param bool $treeIsStale Whether the stored tree was already outdated (partial writes)
  * @return array Fields to write after the database freshness guard succeeds
  */
-function folderCacheWriteFields(string $data, string $field, string $visibleFolders, int $startedAt): array
+function folderCacheWriteFields(string $data, string $field, string $visibleFolders, int $startedAt, bool $treeIsStale = false): array
 {
     if (!in_array($field, ['', 'visible_folders', 'folders'], true)) {
         throw new InvalidArgumentException('Unsupported folder cache field');
@@ -74,6 +107,9 @@ function folderCacheWriteFields(string $data, string $field, string $visibleFold
     $fields = ['timestamp' => $startedAt, $field === '' ? 'data' : $field => $data];
     if ($field === '' && $visibleFolders !== '') {
         $fields['visible_folders'] = $visibleFolders;
+    }
+    if ($field !== '' && $treeIsStale === true) {
+        $fields['data'] = '[]';
     }
     return $fields;
 }

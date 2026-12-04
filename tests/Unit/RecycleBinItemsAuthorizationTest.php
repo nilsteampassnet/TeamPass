@@ -52,6 +52,9 @@ final class Trace
     /** @var list<int> */
     public static array $logged = [];
 
+    /** @var list<array{0: int, 1: array}> Folders whose users get a new tree, with extra users. */
+    public static array $invalidated = [];
+
     /** @var list<array<int, mixed>> Arguments of every recycled-state lookup. */
     public static array $lookups = [];
 }
@@ -214,6 +217,18 @@ function updateCacheTable(string $action, ?int $id): void
 {
 }
 
+/** Folder 50 and its subfolders belong to the manager, 60 to somebody else. */
+function personalFolderOwnersMap(): array
+{
+    return [50 => 9, 40 => 9, 41 => 9, 60 => 12, 70 => 12];
+}
+
+/** Record the users of a folder whose tree is dropped. */
+function invalidateCacheForFolderUsers(int $folderId, array $additionalUserIds = []): void
+{
+    Trace::$invalidated[] = [$folderId, $additionalUserIds];
+}
+
 /** Record a purge instead of running it. */
 function tpHardDeleteItem(int $itemId): void
 {
@@ -306,6 +321,7 @@ final class RecycleBinItemsAuthorizationTest extends TestCase
         Trace::$removedEntries = [];
         Trace::$logged = [];
         Trace::$lookups = [];
+        Trace::$invalidated = [];
         DB::$counts = [];
     }
 
@@ -453,6 +469,27 @@ final class RecycleBinItemsAuthorizationTest extends TestCase
 
         self::assertSame([20, 21, 23], Trace::$insertedFolders);
         self::assertSame([23], Trace::$restoredItemFolders);
+    }
+
+    /** #5497: restored folders come back in the tree of their users and of a personal folder's owner. */
+    public function testRestoredFoldersDropTheTreeOfTheirUsers(): void
+    {
+        Fixture::$session = self::ADMIN;
+        $this->request('restore_selected_objects', ['23', '70'], []);
+
+        self::assertEqualsCanonicalizing(
+            [[20, []], [21, []], [23, []], [70, [12]]],
+            Trace::$invalidated
+        );
+    }
+
+    /** Restoring items alone changes no folder. */
+    public function testRestoringItemsKeepsTheTrees(): void
+    {
+        $this->request('restore_selected_objects', [], ['10']);
+
+        self::assertSame([10], Trace::$restoredItems);
+        self::assertSame([], Trace::$invalidated);
     }
 
     /** The lookup requires the soft-deleted state, an existing folder and the caller's scope. */

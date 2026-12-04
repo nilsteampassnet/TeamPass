@@ -108,6 +108,9 @@ function createUserPersonalFolder(): void
 
             //rebuild fuild tree folder
             $tree->rebuild();
+
+            // The user gets a new folder: force a new folder tree
+            invalidateUserFolderCache([(int) $user['id']]);
         } else {
             //If exists then update it
             DB::update(

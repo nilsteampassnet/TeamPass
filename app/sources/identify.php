@@ -2304,6 +2304,8 @@ function generateKeyPairForLdapUserWithoutKeys(int $userId, string $passwordClea
  */
 function handleUserADGroups(string $username, array $userInfo, array $groups, array $SETTINGS): void
 {
+    $previousAdRoles = getUserRoles((int) $userInfo['id'], 'ad');
+
     if (isset($SETTINGS['enable_ad_users_with_ad_groups']) === true && (int) $SETTINGS['enable_ad_users_with_ad_groups'] === 1) {
         // Get user groups from AD
         $user_ad_groups = [];
@@ -2347,6 +2349,11 @@ function handleUserADGroups(string $username, array $userInfo, array $groups, ar
         removeUserRolesBySource((int) $userInfo['id'], 'ad');
         
         $userInfo['roles_from_ad_groups'] = '';
+    }
+
+    // The folder tree follows the roles. This runs at every login: keep the cache when nothing changed.
+    if (folderCacheSameIds($previousAdRoles, getUserRoles((int) $userInfo['id'], 'ad')) === false) {
+        invalidateUserFolderCache([(int) $userInfo['id']]);
     }
 }
 

@@ -540,6 +540,17 @@ logItems(
 
     // Rebuild tree indexes and update cache
     $tree->rebuild();
+
+    // The restored folders are back for their users, and for the owner of a personal one
+    if (empty($folderIdsToInsert) === false) {
+        $personalFolderOwners = personalFolderOwnersMap();
+        foreach ($folderIdsToInsert as $fid) {
+            invalidateCacheForFolderUsers(
+                $fid,
+                isset($personalFolderOwners[$fid]) === true ? [$personalFolderOwners[$fid]] : []
+            );
+        }
+    }
     updateCacheTable('reload', null);
 
     // send data

@@ -2632,6 +2632,9 @@ if (null !== $post_type) {
                 );
             }
 
+            // Their roles and folders changed: force a new folder tree
+            invalidateUserFolderCache($inputData['destination_ids']);
+
             echo prepareExchangedData(
                 array(
                     'error' => false,
@@ -2992,6 +2995,9 @@ if (null !== $post_type) {
                 if ($data_user) {
                     // Add the role using the dedicated function (INSERT IGNORE prevents duplicates)
                     addUserRole((int) $post_user_id, (int) $post_new_value, 'manual');
+
+                    // The role may open new folders: force a new folder tree
+                    invalidateUserFolderCache([(int) $post_user_id]);
 
                     // Send success response
                     echo prepareExchangedData(

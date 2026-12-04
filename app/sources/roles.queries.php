@@ -626,11 +626,19 @@ if (null !== $post_type) {
             $session->set('user-nb_roles', $session->get('user-nb_roles') - 1);
 
             // Parse all users to remove this role from users_roles table
+            $usersWithRole = DB::queryFirstColumn(
+                'SELECT DISTINCT user_id FROM ' . prefixTable('users_roles') . '
+                WHERE role_id = %i',
+                $post_roleId
+            );
             DB::query(
                 'DELETE FROM ' . prefixTable('users_roles') . '
                 WHERE role_id = %i',
                 $post_roleId
             );
+
+            // They lose the folders of this role: force a new folder tree
+            invalidateUserFolderCache($usersWithRole);
 
             // Remove item restrictions linked to this role
             DB::delete(
