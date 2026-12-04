@@ -47,6 +47,21 @@ final class LegacyPrivateKeySignInTest extends TestCase
         $this->assertStringContainsString("'ldap_private_key_not_opening'", $failure);
     }
 
+    public function testAPasswordChangeNeverDisablesTheAccount(): void
+    {
+        $handler = $this->functionBody(
+            (string) file_get_contents(__DIR__ . '/../../app/sources/main.functions.php'),
+            'handleExternalPasswordChange'
+        );
+
+        $this->assertDoesNotMatchRegularExpression("/'disabled'\\s*=>/", $handler);
+        // One refusal per reason: each leads to the dialog, which checks the password typed against this hash
+        $refusals = substr_count($handler, "return ['success' => false,");
+        $this->assertSame(3, $refusals);
+        $this->assertSame($refusals, preg_match_all("/'special'\\s+=> 'recrypt-private-key'/", $handler));
+        $this->assertSame($refusals, preg_match_all("/'pw'\\s+=> \\\$passwordManager->hashPassword\\(\\\$newPassword\\)/", $handler));
+    }
+
     public function testTheVersionIsReadOnlyFromASuccessfulDecryption(): void
     {
         $keys = $this->functionBody($this->identifySource(), 'prepareUserEncryptionKeys');

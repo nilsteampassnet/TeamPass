@@ -2368,10 +2368,9 @@ function finalizeAuthentication(
             $SETTINGS
         );
 
-        // Update pw hash only on full success.
-        // For 'no_recovery_data': pw was already updated inside handleExternalPasswordChange()
-        //   so the re-encryption modal can verify the new LDAP password against the stored hash.
-        // For 'recovery_failed': leave pw unchanged so the mismatch stays detectable.
+        // Update pw hash only on full success. Otherwise it was already updated inside
+        // handleExternalPasswordChange(), so the re-encryption modal can verify the new LDAP
+        // password against the stored hash.
         if ($recoveryResult['success'] === true) {
             DB::update(
                 prefixTable('users'),

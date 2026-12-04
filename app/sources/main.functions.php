@@ -6609,8 +6609,8 @@ function attemptTransparentRecovery(array $userInfo, string $newPassword, array 
  *   account has no private key yet (nothing to re-encrypt: the login generates the keys)
  * - 'reason' (string): '' on success, 'no_recovery_data' for legacy users without a backup
  *   seed or backup ciphertext, 'integrity_check_failed' when the stored integrity hash
- *   does not match (non-disabling: modal shown), 'recovery_failed' when decryption
- *   genuinely fails with valid recovery data (account disabled as security measure)
+ *   does not match, 'recovery_failed' when the backup does not give the key back.
+ *   In every case the account stays enabled and the re-encryption modal is shown.
  *
  * @param int    $userId      User ID
  * @param string $newPassword New password (clear)
@@ -6722,13 +6722,17 @@ function handleExternalPasswordChange(int $userId, string $newPassword, array $u
         return ['success' => false, 'reason' => 'integrity_check_failed'];
     }
 
-    // Recovery data exists but decryption failed — genuine crypto failure.
-    // Disable the account as a security measure.
+    // Recovery data exists but does not give the key back, typically a backup 3.1.5 created from an
+    // empty key (#5494). Treat like the two cases above: the directory has just verified the password,
+    // and the stored key still opens with the previous one, which the modal asks for. Disabling the
+    // account locked it again at every attempt, since the password hash was never updated.
+    $passwordManager = new PasswordManager();
     DB::update(
         prefixTable('users'),
         [
-            'disabled' => 1,
-            'special'  => 'recrypt-private-key',
+            'pw'             => $passwordManager->hashPassword($newPassword),
+            'special'        => 'recrypt-private-key',
+            'last_pw_change' => time(),
         ],
         'id = %i',
         $userId
@@ -6739,7 +6743,7 @@ function handleExternalPasswordChange(int $userId, string $newPassword, array $u
         'security_alert',
         'auto_reencryption_critical_failure',
         (string) $userId,
-        'User: ' . $userInfo['login'] . ' - disabled due to key recovery failure'
+        'User: ' . $userInfo['login'] . ' - key recovery failure, manual re-encryption required via modal'
     );
 
     return ['success' => false, 'reason' => 'recovery_failed'];
