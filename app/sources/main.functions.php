@@ -10999,24 +10999,44 @@ function restoreCurrentPrivateKeys(array $SETTINGS): int
  */
 function tpPrivateKeyMustBeRestored(array $account, array $SETTINGS): bool
 {
-    // Does the private key open what is encrypted for the account?
-    $matches = static function (string $privateKey) use ($account): bool {
-        $probe = base64_encode('teampass');
-
-        return $privateKey !== ''
-            && decryptUserObjectKey(encryptUserObjectKey($probe, (string) $account['public_key']), $privateKey) === $probe;
-    };
+    $publicKey = (string) $account['public_key'];
 
     try {
-        if ($matches(tpUserKeyDiagnosis($SETTINGS)['private_key']) === true) {
+        if (privateKeyMatchesPublicKey(tpUserKeyDiagnosis($SETTINGS)['private_key'], $publicKey) === true) {
             return false;
         }
         $password = cryption((string) $account['pw'], '', 'decrypt', $SETTINGS);
 
-        return $password['error'] === false
-            && $matches((string) decryptPrivateKey((string) $password['string'], (string) $account['private_key']));
+        return $password['error'] === false && privateKeyMatchesPublicKey(
+            (string) decryptPrivateKey((string) $password['string'], (string) $account['private_key']),
+            $publicKey
+        );
     } catch (Throwable $e) {
-        // Unreadable instance key or public key: the Tools page reports it and can rebuild the account's keys
+        // Unreadable instance key: the Tools page reports it and can rebuild the account's keys
+        return false;
+    }
+}
+
+/**
+ * Does a private key open what is encrypted for a public key?
+ *
+ * One RSA round trip on a random probe.
+ *
+ * @param string $privateKey Private key in clear, as base64 encoded PEM
+ * @param string $publicKey  Public key, as base64 encoded PEM
+ *
+ * @return bool False as well when one of them is empty or unreadable
+ */
+function privateKeyMatchesPublicKey(string $privateKey, string $publicKey): bool
+{
+    if ($privateKey === '' || $publicKey === '') {
+        return false;
+    }
+    $probe = base64_encode(random_bytes(32));
+
+    try {
+        return hash_equals($probe, decryptUserObjectKey(encryptUserObjectKey($probe, $publicKey), $privateKey));
+    } catch (Throwable $e) {
         return false;
     }
 }

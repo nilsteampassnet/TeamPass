@@ -3932,7 +3932,8 @@ function changeUserLDAPAuthenticationPassword(
 
     // Read private key and public key directly from the users table.
     // The private key stored here is still encrypted with the OLD LDAP password,
-    // which is exactly what we need to decrypt with $post_previous_pwd.
+    // which is exactly what we need to decrypt with $post_previous_pwd. It may also be an
+    // empty one saved by 3.1.5: see openPrivateKeyWithPreviousPassword().
     $userData = DB::queryFirstRow(
         'SELECT auth_type, login, private_key, public_key, special
         FROM ' . prefixTable('users') . '
@@ -3948,13 +3949,17 @@ function changeUserLDAPAuthenticationPassword(
     }
 
     if ($userData['auth_type'] === 'ldap'
-        && empty($userData['private_key']) === false
         && $userData['special'] === 'recrypt-private-key'
     ) {
         // Decrypt the private key using the user's previous (old) LDAP password.
         // decryptPrivateKey() validates the RSA PEM structure, so an empty result
         // means the password is wrong.
-        $privateKey = decryptPrivateKeyWithPreviousPassword($post_previous_pwd, (string) $userData['private_key']);
+        $privateKey = openPrivateKeyWithPreviousPassword(
+            $post_user_id,
+            $post_previous_pwd,
+            (string) $userData['private_key'],
+            (string) $userData['public_key']
+        );
         if (empty($privateKey)) {
             return prepareExchangedData(
                 ['error' => true, 'message' => $lang->get('password_is_not_correct')],
@@ -4048,6 +4053,49 @@ function changeUserLDAPAuthenticationPassword(
         ['error' => true, 'message' => $lang->get('error_no_user')],
         'encode'
     );
+}
+
+/**
+ * Open the private key of an account with its previous directory password.
+ *
+ * The key of the users table comes first. TeamPass 3.1.5 could replace it with an empty one, when it
+ * recovered the account from an empty backup after a directory password change: the key is then only
+ * in user_private_keys, encrypted with the password of that time (#5494). The history also holds keys
+ * of replaced pairs, so one taken from there must belong to the account's public key.
+ *
+ * @param int    $userId              User id
+ * @param string $previousPassword    Previous password as typed by the user
+ * @param string $encryptedPrivateKey Private key of the users table
+ * @param string $publicKey           Public key of the account
+ *
+ * @return string Private key as base64 encoded PEM, empty string when the password opens none
+ */
+function openPrivateKeyWithPreviousPassword(
+    int $userId,
+    string $previousPassword,
+    string $encryptedPrivateKey,
+    string $publicKey
+): string {
+    $privateKey = decryptPrivateKeyWithPreviousPassword($previousPassword, $encryptedPrivateKey);
+    if ($privateKey !== '') {
+        return $privateKey;
+    }
+
+    $history = DB::queryFirstColumn(
+        'SELECT private_key
+        FROM ' . prefixTable('user_private_keys') . '
+        WHERE user_id = %i
+        ORDER BY is_current DESC, id DESC',
+        $userId
+    );
+    foreach ($history as $encryptedKey) {
+        $privateKey = decryptPrivateKeyWithPreviousPassword($previousPassword, (string) $encryptedKey);
+        if ($privateKey !== '' && privateKeyMatchesPublicKey($privateKey, $publicKey) === true) {
+            return $privateKey;
+        }
+    }
+
+    return '';
 }
 
 /**

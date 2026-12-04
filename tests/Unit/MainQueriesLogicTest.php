@@ -274,7 +274,7 @@ class MainQueriesLogicTest extends TestCase
     {
         $source = self::mainQueriesSource();
 
-        foreach (['changeUserLDAPAuthenticationPassword', 'findValidPreviousPrivateKey'] as $function) {
+        foreach (['openPrivateKeyWithPreviousPassword', 'findValidPreviousPrivateKey'] as $function) {
             $start = strpos($source, 'function ' . $function . '(');
             self::assertIsInt($start, sprintf('%s() must exist.', $function));
             $end = strpos($source, "\nfunction ", $start + 1);

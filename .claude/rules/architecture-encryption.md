@@ -113,7 +113,8 @@ These two columns are available without ALTER TABLE to store IV + salt metadata 
 
 `users.private_key` sits next to `users.public_key`; `user_private_keys` holds the history, with one
 current row (`is_current = 1`). Keys are **read** from the current row since 3.1.6.4
-(`getUserCompleteData()` and every direct join), except the LDAP re-encryption dialog, which reads `users`.
+(`getUserCompleteData()` and every direct join). The LDAP re-encryption dialog reads `users` first, then every
+key of the history that belongs to the account's public key (`openPrivateKeyWithPreviousPassword()`).
 
 **Rule: write both, `users` first, then `insertPrivateKeyWithCurrentFlag()`.** Up to 3.1.6.3 several
 writers only updated `users`, and the switch of the readers came without a data migration: 66 of the
@@ -121,7 +122,8 @@ writers only updated `users`, and the switch of the readers came without a data 
 `upgrade_run_3.2.4.php`, aligns them.
 
 **Rule: when the copies differ, `users.private_key` is right**, because it is written with the public key
-the sharekeys are encrypted for. Two exceptions: a key of a few bytes (3.1.5 could save an empty one), and
+the sharekeys are encrypted for. Two exceptions: a key of a few bytes (3.1.5
+saved an empty one when it recovered an account from an empty backup, the real key is then only in the history), and
 the TP account, which is checked with its own password (`tpPrivateKeyMustBeRestored()`).
 
 ## Sharekeys Database Tables

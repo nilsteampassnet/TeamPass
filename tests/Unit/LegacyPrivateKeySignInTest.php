@@ -104,6 +104,18 @@ final class LegacyPrivateKeySignInTest extends TestCase
         );
     }
 
+    public function testTheDialogLooksForTheKeyInTheHistoryToo(): void
+    {
+        $dialog = $this->functionBody(
+            (string) file_get_contents(__DIR__ . '/../../app/sources/main.queries.php'),
+            'changeUserLDAPAuthenticationPassword'
+        );
+
+        // 3.1.5 could leave an empty key in the users table (behaviour: private_keys_alignment_database.php)
+        $this->assertStringContainsString('$privateKey = openPrivateKeyWithPreviousPassword(', $dialog);
+        $this->assertStringNotContainsString("empty(\$userData['private_key'])", $dialog);
+    }
+
     private function identifySource(): string
     {
         return (string) file_get_contents(__DIR__ . '/../../app/sources/identify.php');

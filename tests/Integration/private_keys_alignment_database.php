@@ -21,12 +21,13 @@ declare(strict_types=1);
  */
 
 /**
- * The upgrade gives each account the private key TeamPass 3.1.5 was using (#5494).
- * Keys are encrypted with the bundled phpseclib 1.x, as that release did. Run only against a
+ * The upgrade gives each account the private key TeamPass 3.1.5 was using (#5494), and the previous-password
+ * dialog finds it in the history when 3.1.5 replaced it with an empty one. Keys are encrypted with the bundled phpseclib 1.x, as that release did. Run only against a
  * database named teampass_test_* (see quality.yml).
  */
 
 use phpseclib3\Crypt\RSA;
+use TeampassClasses\SessionManager\SessionManager;
 
 $root = dirname(__DIR__, 2);
 $database = (string) getenv('TEAMPASS_TEST_DB');
@@ -39,6 +40,7 @@ mkdir($secrets, 0700);
 define('TEAMPASS_FUNCTIONS_ONLY', true);
 define('TEAMPASS_SECRETS', $secrets);
 define('SECUREFILE', 'fixture.key');
+define('DB_HOST', ''); // no settings to read: encryption uses the defaults
 define('DB_PREFIX', 'private_keys_' . bin2hex(random_bytes(4)) . '_');
 require $root . '/app/vendor/autoload.php';
 require $root . '/app/config/include.php';
@@ -98,15 +100,40 @@ function keysCurrent(int $id): array
     );
 }
 
+/** Load functions of the handler without its access checks and dispatch. */
+function keysLoadHandler(string $file, string ...$functions): void
+{
+    $source = (string) file_get_contents($file);
+    $code = 'use TeampassClasses\\Language\\Language; use TeampassClasses\\PasswordManager\\PasswordManager;'
+        . ' use TeampassClasses\\SessionManager\\SessionManager;';
+    foreach ($functions as $function) {
+        keysExpect(preg_match('/^function ' . $function . '\(.*?^}$/ms', $source, $match) === 1, 'Missing ' . $function . '()');
+        $code .= "\n" . $match[0];
+    }
+    eval($code);
+}
+
+/** @return array{error: bool, message: string} Answer of the previous-password dialog */
+function keysDialog(int $id, string $previousPassword, string $currentPassword): array
+{
+    DB::update(prefixTable('users'), ['special' => 'recrypt-private-key'], 'id = %i', $id);
+    SessionManager::getSession()->remove('user-private_key');
+
+    return json_decode(changeUserLDAPAuthenticationPassword($id, $previousPassword, $currentPassword, []), true);
+}
+
 try {
     // Two collations, as on an instance whose tables were not all converted
     DB::query('CREATE TABLE ' . prefixTable('users') . ' (
-        id INT PRIMARY KEY, pw TEXT, public_key TEXT, private_key TEXT
+        id INT PRIMARY KEY, login VARCHAR(50) DEFAULT "jdoe", auth_type VARCHAR(50) DEFAULT "ldap", pw TEXT,
+        public_key TEXT, private_key TEXT, special VARCHAR(50) DEFAULT "none", disabled INT DEFAULT 0, last_pw_change INT,
+        user_derivation_seed VARCHAR(64), private_key_backup TEXT, key_integrity_hash VARCHAR(64)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
     DB::query('CREATE TABLE ' . prefixTable('user_private_keys') . ' (
         id SERIAL PRIMARY KEY, user_id INT NOT NULL, private_key TEXT NOT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, is_current BOOLEAN DEFAULT FALSE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8');
+    DB::query('CREATE TABLE ' . prefixTable('api') . ' (user_id INT, value TEXT)');
 
     $pair = keysPair();
     $other = keysPair();
@@ -181,8 +208,51 @@ try {
         keysExpect(keysCurrent((int) TP_USER_ID) === [$restored ? $accountKey : $currentKey], 'Wrong TP key: ' . $name);
     }
     echo "OK: TP account\n";
+
+    // The accounts the alignment leaves alone. After a directory password change, 3.1.5 recovered them from an
+    // empty backup: users.private_key is the ciphertext of nothing, and the key is only in the history, under
+    // the password of that time. The dialog is their way back.
+    keysLoadHandler(
+        $root . '/app/sources/main.queries.php',
+        'changeUserLDAPAuthenticationPassword',
+        'openPrivateKeyWithPreviousPassword',
+        'decryptPrivateKeyWithPreviousPassword'
+    );
+    $empty = keysEncrypt315('current password', '');
+    $accounts = [
+        20 => [$empty, [[$older, 0], [$before, 1]]],
+        21 => ['', [[$before, 1]]],
+        // The key is not always the current one, and a newer one of another pair may open with the same password
+        22 => [$empty, [[$before, 0], [keysEncrypt315('older password', $other['private']), 1]]],
+    ];
+    foreach ($accounts as $id => [$accountKey, $history]) {
+        keysAccount($id, $accountKey, $history, $pair['public']);
+        keysExpect(restoreCurrentPrivateKeys([]) === 0, 'An unusable key was made the current one of account ' . $id);
+        keysExpect(keysDialog($id, 'wrong password', 'current password')['error'] === true, 'A wrong password was accepted');
+        keysExpect(keysDialog($id, 'older password', 'current password')['error'] === false, 'The dialog refused account ' . $id);
+
+        $account = DB::queryFirstRow('SELECT * FROM ' . prefixTable('users') . ' WHERE id = %i', $id);
+        keysExpect($account['special'] === 'none', 'The dialog stays open for account ' . $id);
+        keysExpect(keysCurrent($id) === [$account['private_key']], 'The two copies differ for account ' . $id);
+        keysExpect(decryptPrivateKey('current password', $account['private_key']) === $pair['private'], 'Wrong key for account ' . $id);
+        keysExpect(SessionManager::getSession()->get('user-private_key') === $pair['private'], 'Wrong key in the session');
+        keysExpect(
+            verifyKeyIntegrity($account, getServerSecret())
+            && base64_encode(decryptPrivateKeyBackup(
+                $account['private_key_backup'],
+                $account['user_derivation_seed'],
+                $account['public_key'],
+                []
+            )) === $pair['private'],
+            'The backup of account ' . $id . ' is still unusable'
+        );
+    }
+    // Only a key of another pair opens: storing it would leave every item unreadable
+    keysAccount(23, $empty, [[keysEncrypt315('older password', $other['private']), 1]], $pair['public']);
+    keysExpect(keysDialog(23, 'older password', 'current password')['error'] === true, 'A key of another pair was accepted');
+    echo "OK: previous-password dialog\n";
 } finally {
-    DB::query('DROP TABLE IF EXISTS ' . prefixTable('users') . ', ' . prefixTable('user_private_keys'));
+    DB::query('DROP TABLE IF EXISTS ' . prefixTable('users') . ', ' . prefixTable('user_private_keys') . ', ' . prefixTable('api'));
     @unlink($secrets . '/' . SECUREFILE);
     @rmdir($secrets);
 }
