@@ -19,6 +19,8 @@ const preview = items.slice(start, end)
   .replace(/<\?php echo \$lang->get\('([a-z_]+)'\); \?>/g, '$1')
   .replace(/<\?php echo json_encode\(\$lang->get\('close'\), [^\n]+?\?>/g, '"Close"')
 const encoder = functions.match(/const HTML_ESCAPES = \{[\s\S]*?function htmlEncode\(str\)\{[\s\S]*?\n\}/)[0]
+const decoder = items.match(/function decodeItemAttachmentFilename\(encodedName\) \{[\s\S]*?\n    \}/)[0]
+const filenameGlobals = { atob, TextDecoder, Uint8Array }
 
 test('download uses the file ID when the displayed name contains URL punctuation', () => {
   const card = items.match(/function itemAttachmentCardHtml\(value, withDelete\) \{[\s\S]*?\n    \}/)[0]
@@ -26,9 +28,9 @@ test('download uses the file ID when the displayed name contains URL punctuation
     .replace(/<\?php echo \$lang->get\('([a-z_]+)'\); \?>/g, '$1')
   const file = {
     id: 42, key: 'download-key', icon: 'icon', extension: 'txt', size: '1 KiB',
-    filename: 'R&D #notes', displayName: 'R&D #notes.txt'
+    filename_b64: Buffer.from('R&D #notes.txt').toString('base64')
   }
-  const markup = vm.runInNewContext(encoder + '\n' + card + '\nitemAttachmentCardHtml(file, false)', { file })
+  const markup = vm.runInNewContext(encoder + '\n' + decoder + '\n' + card + '\nitemAttachmentCardHtml(file, false)', { ...filenameGlobals, file })
   assert.ok(markup.includes('R&amp;D #notes.txt'))
   const href = markup.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&')
   const url = new URL(href, 'https://example.test')
@@ -75,7 +77,8 @@ function clickPreview(response, fileLabel) {
     callback(response)
   }
 
-  vm.runInNewContext(encoder + '\n' + preview, {
+  vm.runInNewContext(encoder + '\n' + decoder + '\n' + preview, {
+    ...filenameGlobals,
     $,
     document,
     debugJavascript: false,
@@ -90,7 +93,7 @@ function clickPreview(response, fileLabel) {
 test('the eye button puts the attachment image directly in the preview dialog', () => {
   const filename = `R&D O'Brien "large" <demo>.png`
   const { modalCalls, image, onHidden } = clickPreview({
-    error: false, filename: 'b64:dGVzdA==.png', file_type: 'image/png', file_content: 'aW1hZ2U='
+    error: false, filename_b64: Buffer.from('unused.png').toString('base64'), file_type: 'image/png', file_content: 'aW1hZ2U='
   }, filename)
 
   assert.equal(modalCalls.length, 1)
@@ -112,9 +115,10 @@ test('a preview error is reported without opening an image dialog', () => {
 })
 
 test('a preview without a card label uses the filename from the response', () => {
+  const filename = 'Aperçu R&D.png'
   const { modalCalls, image } = clickPreview({
-    error: false, filename: 'legacy.png', file_type: 'image/png', file_content: 'aW1hZ2U='
+    error: false, filename_b64: Buffer.from(filename).toString('base64'), file_type: 'image/png', file_content: 'aW1hZ2U='
   })
-  assert.equal(modalCalls[0][1], 'legacy.png')
-  assert.equal(image.alt, 'legacy.png')
+  assert.equal(modalCalls[0][1], 'Aperçu R&amp;D.png')
+  assert.equal(image.alt, filename)
 })
