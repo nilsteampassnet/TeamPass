@@ -640,6 +640,8 @@ return array(
     'otp_secret' => 'OTP secret key',
     'otp_secret_or_uri' => 'OTP secret key or provisioning URI',
     'otp_uri_help' => 'An otpauth://totp URI automatically supplies its algorithm, digits, and period.',
+    'otp_secret_unreadable' => 'TeamPass could not read the saved OTP key. Enter a replacement or select removal below.',
+    'otp_remove_unreadable_secret' => 'Remove the saved OTP key when saving',
     'otp_algorithm' => 'TOTP algorithm',
     'otp_digits' => 'TOTP digits',
     'otp_period' => 'TOTP period (seconds)',

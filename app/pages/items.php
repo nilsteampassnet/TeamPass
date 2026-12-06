@@ -321,7 +321,7 @@ if ((int) $session_user_admin === 1) {
                                             <div id="form-item-renewal-notice" class="tp-renewal-compact small hidden mt-1" role="status" aria-live="polite"></div>
                                         </div>
                                         <!-- OTP FOR ITEM: secret first, TOTP profile folded behind its summary -->
-                                        <div class="form-group" role="group" aria-labelledby="form-item-otp-title">
+                                        <fieldset class="form-group" id="form-item-otp-config" aria-labelledby="form-item-otp-title" disabled>
                                             <div class="d-flex flex-wrap align-items-center justify-content-between mb-1">
                                                 <label for="form-item-otpSecret" class="mb-0" id="form-item-otp-title"><i class="fa-solid fa-qrcode fa-fw mr-1 text-muted" aria-hidden="true"></i><?php echo $lang->get('otp_secret_or_uri'); ?></label>
                                                 <div class="form-check icheck-blue mb-0">
@@ -338,6 +338,13 @@ if ((int) $session_user_admin === 1) {
                                                 </div>
                                             </div>
                                             <small class="form-text text-muted"><?php echo $lang->get('otp_uri_help'); ?></small>
+                                            <div id="form-item-otp-unreadable" class="hidden">
+                                                <small class="form-text text-warning"><?php echo htmlspecialchars($lang->get('otp_secret_unreadable'), ENT_QUOTES, 'UTF-8'); ?></small>
+                                                <div class="form-check mt-1">
+                                                    <input type="checkbox" class="form-check-input form-item-control" id="form-item-otp-remove">
+                                                    <label class="form-check-label" for="form-item-otp-remove"><?php echo htmlspecialchars($lang->get('otp_remove_unreadable_secret'), ENT_QUOTES, 'UTF-8'); ?></label>
+                                                </div>
+                                            </div>
                                             <div class="collapse" id="form-item-otp-settings">
                                                 <div class="tp-item-form-panel">
                                                     <div class="form-row">
@@ -367,7 +374,7 @@ if ((int) $session_user_admin === 1) {
                                                     </div>
                                                 </div>
                                             </div>
-                                        </div>
+                                        </fieldset>
                                     </div>
 
                                     <div class="col-lg-6">

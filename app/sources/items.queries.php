@@ -4182,16 +4182,18 @@ switch ($inputData['type']) {
             $returnArray['otp_period'] = empty($dataItem['otp_period']) === false
                 ? (int) $dataItem['otp_period']
                 : ITEM_TOTP_DEFAULT_PERIOD;
-            if (empty($dataItem['otp_secret']) === false) {
-                $secret = cryption(
-                    $dataItem['otp_secret'],
-                    '',
-                    'decrypt'
-                )['string'];
-            } else {
-                $secret = '';
+            $returnArray['otp_secret_unreadable'] = false;
+            if ((string) $dataItem['otp_secret'] !== '') {
+                try {
+                    $decryptedOtp = cryption((string) $dataItem['otp_secret'], '', 'decrypt');
+                    if ($decryptedOtp['error'] === false) {
+                        $returnArray['otp_secret'] = $decryptedOtp['string'];
+                    }
+                } catch (Throwable $exception) {
+                    // The rest of the form can still be edited when OTP decryption fails.
+                }
+                $returnArray['otp_secret_unreadable'] = $returnArray['otp_secret'] === '';
             }
-            $returnArray['otp_secret'] = (string) $secret;
 
             // Add this item to the latests list. The session array is a de-duplicated
             // display list, hence the in_array() guard.

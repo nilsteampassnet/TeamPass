@@ -158,9 +158,70 @@ require __DIR__ . '/icon.picker.js.php';
     )
   }
 
+  let itemOtpFormState = null
+
+  function resetItemOtpForm(itemId = null) {
+    itemOtpFormState = itemId === null ? null : {itemId: Number(itemId), loaded: false, unreadable: false}
+    $('#form-item-otp-config').prop('disabled', true)
+    $('#form-item-otp').iCheck('uncheck')
+    $('#form-item-otpSecret').val('')
+    $('#form-item-otpPhoneNumber').val('')
+    $('#form-item-otpAlgorithm').val('sha1')
+    $('#form-item-otpDigits').val('6')
+    $('#form-item-otpPeriod').val('30')
+    $('#form-item-otp-unreadable').addClass('hidden')
+    $('#form-item-otp-remove').prop('checked', false)
+    refreshItemOtpSummary()
+    return itemOtpFormState
+  }
+
+  function loadItemOtpForm(request, data) {
+    if (!request || request !== itemOtpFormState || typeof data?.otp_secret_unreadable !== 'boolean'
+      || typeof data.otp_secret !== 'string') {
+      return
+    }
+
+    $('#form-item-otp').iCheck(data.otp_for_item_enabled === 1 ? 'check' : 'uncheck')
+    $('#form-item-otpPhoneNumber').val(data.otp_phone_number)
+    $('#form-item-otpSecret').val(data.otp_secret)
+    $('#form-item-otpAlgorithm').val(data.otp_algorithm || 'sha1')
+    $('#form-item-otpDigits').val(String(data.otp_digits || '6'))
+    $('#form-item-otpPeriod').val(String(data.otp_period || '30'))
+    $('#form-item-otp-unreadable').toggleClass('hidden', !data.otp_secret_unreadable)
+    refreshItemOtpSummary()
+    request.unreadable = data.otp_secret_unreadable
+    request.loaded = true
+    $('#form-item-otp-config').prop('disabled', false)
+  }
+
+  function itemOtpFormValues(action, itemId, fields) {
+    const secret = String($('#form-item-otpSecret').val() ?? '')
+    const remove = itemOtpFormState?.unreadable === true && $('#form-item-otp-remove').is(':checked')
+    if (action !== 'new_item' && (itemOtpFormState?.loaded !== true
+      || itemOtpFormState.itemId !== Number(itemId)
+      || (itemOtpFormState.unreadable && secret.trim() === '' && !remove))) {
+      return {}
+    }
+
+    return {
+      otp_is_enabled: $('#form-item-otp').is(':checked') ? 1 : 0,
+      otp_phone_number: fields.otpPhoneNumber ?? '',
+      otp_secret: remove ? '' : secret,
+      otp_algorithm: fields.otpAlgorithm || 'sha1',
+      otp_digits: parseInt(fields.otpDigits, 10) || 6,
+      otp_period: parseInt(fields.otpPeriod, 10) || 30,
+    }
+  }
+
   $(document).on('change', '#form-item-otpSecret', function() {
     applyItemTotpProvisioningUri()
     refreshItemOtpSummary()
+  })
+  $(document).on('input', '#form-item-otpSecret', function() {
+    if (this.value.trim() !== '') $('#form-item-otp-remove').prop('checked', false)
+  })
+  $(document).on('change', '#form-item-otp-remove', function() {
+    if (this.checked) $('#form-item-otpSecret').val('').trigger('change')
   })
   $(document).on('change input', '#form-item-otpAlgorithm, #form-item-otpDigits, #form-item-otpPeriod', refreshItemOtpSummary)
 
@@ -1740,12 +1801,8 @@ require __DIR__ . '/icon.picker.js.php';
                 resetItemAttachmentsUpload();
                 $('.form-item-control, #form-item-tags-entry').val('');
                 renderItemFormTags();
-                // The blanket reset above also empties the TOTP profile: restore its defaults
-                $('#form-item-otp').iCheck('uncheck');
-                $('#form-item-otpAlgorithm').val('sha1');
-                $('#form-item-otpDigits').val('6');
-                $('#form-item-otpPeriod').val('30');
-                refreshItemOtpSummary();
+                resetItemOtpForm();
+                $('#form-item-otp-config').prop('disabled', false);
                 setItemRenewalPeriod(0);
                 // Show edition form
                 $('.form-item').removeClass('hidden');
@@ -3837,11 +3894,7 @@ require __DIR__ . '/icon.picker.js.php';
                 $('#card-item-history-older').addClass('hidden');
                 $('#card-item-last-change').addClass('hidden').text('');
                 renderItemWebauthn([]);
-                $('#form-item-otp').iCheck('uncheck');
-                $('#form-item-otpAlgorithm').val('sha1')
-                $('#form-item-otpDigits').val('6')
-                $('#form-item-otpPeriod').val('30')
-                refreshItemOtpSummary()
+                resetItemOtpForm();
 
                 // Move back fields
                 $('.fields-to-move')
@@ -5156,13 +5209,8 @@ require __DIR__ . '/icon.picker.js.php';
                     'user_id': parseInt('<?php echo $session->get('user-id'); ?>'),
                     'uploaded_file_id': store.get('teampassApplication').uploadedFileId === undefined ? '' : store.get('teampassApplication').uploadedFileId,
                     'fa_icon': purifyRes.arrFields['icon'],
-                    'otp_is_enabled': $('#form-item-otp').is(':checked') ? 1 : 0,
-                    'otp_phone_number': purifyRes.arrFields['otpPhoneNumber'] !== '' ? purifyRes.arrFields['otpPhoneNumber'] : '',
-                    'otp_secret': String($('#form-item-otpSecret').val() ?? ''),
-                    'otp_algorithm': purifyRes.arrFields['otpAlgorithm'] || 'sha1',
-                    'otp_digits': parseInt(purifyRes.arrFields['otpDigits'], 10) || 6,
-                    'otp_period': parseInt(purifyRes.arrFields['otpPeriod'], 10) || 30,
                 };
+                Object.assign(data, itemOtpFormValues($('#form-item-button-save').data('action'), data.id, purifyRes.arrFields));
                 // CLear tempo var
                 store.update(
                     'teampassApplication',
@@ -5220,6 +5268,7 @@ require __DIR__ . '/icon.picker.js.php';
                             // Stop edition lock heartbeat on successful save
                             stopEditionLockHeartbeat()
                             clearLocalEditionLock(store.get('teampassItem').id)
+                            resetItemOtpForm();
 
                             // Refresh tree
                             if ($('#form-item-button-save').data('action') === 'update_item') {
@@ -7274,6 +7323,8 @@ require __DIR__ . '/icon.picker.js.php';
             var itemFolder = '';
         }
 
+        const otpRequest = resetItemOtpForm(itemId);
+
         // check if user still has access
         $.when(
             checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType)
@@ -8231,7 +8282,7 @@ require __DIR__ . '/icon.picker.js.php';
 
                     if (parseInt(data.show_details) === 1) {
                         // continue loading data — pass pre-fetched promises to avoid scope issues
-                        showDetailsStep2(itemId, actionType, _editPrivilegesPromise, _editPasswordPromise);
+                        showDetailsStep2(itemId, actionType, otpRequest, _editPrivilegesPromise, _editPasswordPromise);
                         // OPT-A: load history in parallel with showDetailsStep2 (only needs itemId)
                         if (actionType === 'show') {
                             loadItemHistory(store.get('teampassItem').id);
@@ -8316,7 +8367,8 @@ require __DIR__ . '/icon.picker.js.php';
     /*
      * Loading Item details step 2
      */
-    function showDetailsStep2(id, actionType, editPrivilegesPromise = null, editPasswordPromise = null) {
+    function showDetailsStep2(id, actionType, otpRequest, editPrivilegesPromise = null, editPasswordPromise = null) {
+        if (otpRequest !== itemOtpFormState) return;
         requestRunning = true;
         $.post(
             'sources/items.queries.php', {
@@ -8325,10 +8377,15 @@ require __DIR__ . '/icon.picker.js.php';
                 key: '<?php echo $session->get('key'); ?>'
             },
             function(data) {
+                if (otpRequest !== itemOtpFormState || Number(store.get('teampassItem')?.id) !== Number(id)) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep2');
+                if (!Array.isArray(data?.attachments) || data.error === true) {
+                    requestRunning = false;
+                    return;
+                }
 
-                renderItemAttachmentCards(id, Array.isArray(data?.attachments) ? data.attachments : []);
+                renderItemAttachmentCards(id, data.attachments);
 
                 // Passkeys
                 renderItemWebauthn(data !== false ? data.webauthn : []);
@@ -8460,18 +8517,7 @@ require __DIR__ . '/icon.picker.js.php';
                     )));
                 }
 
-                // Manage if OTP is enabled for item
-                if (data.otp_for_item_enabled === 1) {
-                    $('#form-item-otp').iCheck('check');
-                } else {
-                    $('#form-item-otp').iCheck('uncheck');
-                }
-                $('#form-item-otpPhoneNumber').val(data.otp_phone_number);
-                $('#form-item-otpSecret').val(data.otp_secret);
-                $('#form-item-otpAlgorithm').val(data.otp_algorithm || 'sha1')
-                $('#form-item-otpDigits').val(String(data.otp_digits || '6'))
-                $('#form-item-otpPeriod').val(String(data.otp_period || '30'))
-                refreshItemOtpSummary()
+                loadItemOtpForm(otpRequest, data);
 
                 // Delete inputs related files uploaded but not confirmed
                 var data = {
@@ -8506,7 +8552,9 @@ require __DIR__ . '/icon.picker.js.php';
                 // Display OTP Code
                 showOTPCode(id);
             }
-        );
+        ).fail(function() {
+            if (otpRequest === itemOtpFormState) requestRunning = false;
+        });
     };
 
     function showOTPCode(id) {
@@ -8580,11 +8628,6 @@ require __DIR__ . '/icon.picker.js.php';
                                 );
                             }
                         });
-
-                        if (debugJavascript === true) {
-                            console.log("-------------");
-                            console.log(data);
-                        }
 
                         // Prepare recursive call to get new OTP code
                         var replayDelayInMilliseconds = data.otp_expires_in*1000;

@@ -2730,6 +2730,8 @@ return array(
     'lapr_search_item_placeholder' => 'Saisir pour rechercher un élément par libellé ou identifiant',
     'otp_secret_or_uri' => 'Clé secrète OTP ou URI de provisionnement',
     'otp_uri_help' => 'Une URI otpauth://totp renseigne automatiquement l’algorithme, le nombre de chiffres et la période.',
+    'otp_secret_unreadable' => 'TeamPass n’a pas pu lire la clé OTP enregistrée. Saisissez une nouvelle clé ou cochez la case ci-dessous.',
+    'otp_remove_unreadable_secret' => 'Supprimer la clé OTP lors de l’enregistrement',
     'otp_algorithm' => 'Algorithme TOTP',
     'otp_digits' => 'Nombre de chiffres TOTP',
     'otp_period' => 'Période TOTP (secondes)',
