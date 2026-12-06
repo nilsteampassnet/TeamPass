@@ -698,7 +698,7 @@ try {
     [, $exactList] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '111', $writer), 'Normalized filename listing');
     attachmentCheck(json_decode($exactList, true)[0]['name'] === trim($exactName), 'The listing did not normalize filename spaces');
     attachmentCheck(DB::queryFirstField('SELECT name FROM %b WHERE id = %i', prefixTable('files'), $exactId)
-        === 'b64:' . base64_encode('leading and trailing') . '.txt', 'The upload did not use the Web filename format');
+        === 'b64-utf8_' . base64_encode(trim($exactName)), 'The upload did not use the Web filename format');
     [, $exactBytes, $exactHeaders] = attachmentExpect(200,
         attachmentRequest($base, 'GET', $download . '111&file_id=' . $exactId, $writer), 'Download exact filename');
     attachmentCheck($exactBytes === $bytes && str_contains($exactHeaders, rawurlencode(trim($exactName))),
