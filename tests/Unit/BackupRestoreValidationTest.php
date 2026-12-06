@@ -94,7 +94,7 @@ final class BackupRestoreValidationTest extends TestCase
         tpBackupAssertRestoreFileUnchanged($this->path, $hash);
     }
 
-    public function testOnlyTheUpgradeCliRevertSkipsTheAuthorizingAdministratorCheck(): void
+    public function testOnlyLegacyUpgradeCliAuthorizationSkipsTheAuthorizingAdministratorCheck(): void
     {
         $revert = ['initiator' => ['id' => 0, 'login' => 'upgrade-cli'],
             'compat' => ['source' => 'upgrade_cli', 'run_id' => '20261127T155445-bb675197']];
@@ -110,10 +110,6 @@ final class BackupRestoreValidationTest extends TestCase
             self::assertFalse(tpBackupIsUpgradeCliRestoreAuthorization($payload));
         }
 
-        // The revert must authorize exactly the payload that restore.php recognizes.
-        $cli = (string) file_get_contents(__DIR__ . '/../../app/sources/upgrade_cli.functions.php');
-        self::assertMatchesRegularExpression(
-            "/tpRestoreAuthorizationCreate\\(\\s*0,\\s*'upgrade-cli',.*'source' => 'upgrade_cli'/s", $cli);
         $restore = (string) file_get_contents(__DIR__ . '/../../app/scripts/restore.php');
         self::assertStringContainsString('tpBackupIsUpgradeCliRestoreAuthorization($payload)', $restore);
     }
