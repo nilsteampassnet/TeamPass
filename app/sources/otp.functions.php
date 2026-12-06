@@ -84,8 +84,8 @@ function validateItemTotpProfile(string $algorithm, int $digits, int $period): a
  * Normalize and validate a TOTP secret or otpauth provisioning URI.
  *
  * This is the write path: it is the only place that accepts free-form user
- * input, so it checks that the normalized secret is a complete Base32 encoding
- * before it reaches the database.
+ * input, so it rejects impossible Base32 lengths and checks that OTPHP can
+ * decode the secret before it reaches the database.
  *
  * Provisioning URI parameters take precedence over the separately supplied
  * profile values. Bare Base32 secrets cannot identify their algorithm, so
@@ -129,22 +129,33 @@ function normalizeItemTotpConfiguration(
 
         $profile = validateItemTotpProfile($algorithm, $digits, $period);
 
-        if (preg_match('/^[\s-]*=/', $secret) === 1) {
-            throw new InvalidArgumentException('Base32 padding can only follow the TOTP secret.');
-        }
         $secret = normalizeItemTotpSecret($secret);
-        $decoded = \ParagonIE\ConstantTime\Base32::decodeUpper($secret);
-        // The decoder accepts incomplete groups and discards non-zero padding bits.
-        if ($decoded === '' || \ParagonIE\ConstantTime\Base32::encodeUpperUnpadded($decoded) !== $secret) {
-            throw new InvalidArgumentException('The TOTP secret is not a complete Base32 encoding.');
+        if (in_array(strlen($secret) % 8, [1, 3, 6], true)) {
+            throw new InvalidArgumentException('The TOTP secret has an invalid Base32 length.');
         }
+
+        $totp = \OTPHP\TOTP::create(
+            $secret,
+            $profile['period'],
+            $profile['algorithm'],
+            $profile['digits'],
+            0,
+            new \Carbon\FactoryImmutable()
+        );
+        // OTPHP checks the alphabet and accepts secrets with non-zero trailing bits.
+        $totp->at(0);
     } catch (InvalidArgumentException $exception) {
         throw $exception;
     } catch (Throwable $exception) {
         throw new InvalidArgumentException('The TOTP secret or provisioning URI is invalid.', 0, $exception);
     }
 
-    return ['secret' => $secret] + $profile;
+    return [
+        'secret' => $totp->getSecret(),
+        'algorithm' => $totp->getDigest(),
+        'digits' => $totp->getDigits(),
+        'period' => $totp->getPeriod(),
+    ];
 }
 
 /**

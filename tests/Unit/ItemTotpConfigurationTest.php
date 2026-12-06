@@ -131,6 +131,7 @@ final class ItemTotpConfigurationTest extends TestCase
         yield 'hyphenated groups' => ['JBSWY3DP-EHPK-3PXP'];
         yield 'lowercase spaced groups' => ['jbsw y3dp ehpk 3pxp'];
         yield 'padded and spaced' => ['JBSW Y3DP EHPK 3PXP===='];
+        yield 'legacy leading padding' => ['=JBSWY3DPEHPK3PXP'];
     }
 
     /**
@@ -143,6 +144,25 @@ final class ItemTotpConfigurationTest extends TestCase
         $configuration = normalizeItemTotpConfiguration($secret);
 
         self::assertSame('JBSWY3DPEHPK3PXP', $configuration['secret']);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function nonCanonicalSecrets(): iterable
+    {
+        yield 'short secret with trailing bits' => ['MZ'];
+        yield 'ten-character secret' => ['ABCDEFGHIJ'];
+        yield 'twenty-six-character secret' => ['ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+        yield 'canonical equivalent length' => ['ABCDEFGHIJKLMNOPQRSTUVWXYA'];
+    }
+
+    #[DataProvider('nonCanonicalSecrets')]
+    public function testBase32SecretsKeepTheirTrailingBitsAcrossWritePaths(string $secret): void
+    {
+        $configuration = normalizeItemTotpConfiguration($secret);
+
+        self::assertSame($secret, $configuration['secret']);
+        self::assertSame($configuration, normalizeItemTotpConfiguration('otpauth://totp/Demo?secret=' . $secret));
+        self::assertSame($configuration, keepassEntryTotpConfiguration(['TimeOtp-Secret-Base32' => $secret]));
     }
 
     /**
@@ -253,9 +273,9 @@ final class ItemTotpConfigurationTest extends TestCase
         yield 'zero period' => ['JBSWY3DPEHPK3PXP', 'sha1', 6, 0];
         yield 'excessive period' => ['JBSWY3DPEHPK3PXP', 'sha1', 6, 86401];
         yield 'invalid Base32' => ['NOT-BASE32!', 'sha1', 6, 30];
-        yield 'incomplete Base32 group' => ['A', 'sha1', 6, 30];
-        yield 'non-zero trailing bits' => ['MZ', 'sha1', 6, 30];
-        yield 'leading Base32 padding' => ['=JBSWY3DPEHPK3PXP', 'sha1', 6, 30];
+        yield 'one Base32 character' => ['A', 'sha1', 6, 30];
+        yield 'three Base32 characters' => ['ABC', 'sha1', 6, 30];
+        yield 'six Base32 characters' => ['ABCDEF', 'sha1', 6, 30];
     }
 
     #[DataProvider('invalidProfiles')]
