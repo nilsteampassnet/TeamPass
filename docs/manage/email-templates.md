@@ -88,6 +88,8 @@ Placeholders in **Required** must stay in the body.
 
 > :bulb: In the account emails, `#lastname#` historically carries the **first** name. `#firstname#` was added later and holds the same value. Prefer `#firstname#` in new texts.
 
+The default **Account ready (external authentication)** email links to the server URL configured on the Emails page, or to the main TeamPass URL when that field is blank. A customized body can use `#tp_link#` to place the same link.
+
 ### Authentication
 
 | Email | Required | Placeholders |
@@ -119,8 +121,6 @@ Placeholders in **Required** must stay in the body.
 | Secure Send invitation | `#link#` `#expires#` | `#link#` `#expires#` `#sender#` `#sender_prefix#` |
 
 > :bulb: *Item created* historically used `#label` and `#link` without their closing `#`. Translations that were never updated still contain that form and keep working — TeamPass substitutes both — but write the canonical `#label#` / `#link#` in new texts.
-
-The default **Account ready (external authentication)** email links to the server URL configured on the Emails page, or to the main TeamPass URL when that field is blank. A customized body can use `#tp_link#` to place the same link.
 >
 > `#changes#` is only filled by one of the two places that send *Item updated*; do not build the message around it.
 >
