@@ -471,6 +471,13 @@ switch ($inputData['type']) {
                 || (isset($SETTINGS['duplicate_item']) === true
                     && (int) $SETTINGS['duplicate_item'] === 1)
             ) {
+                try {
+                    $otp = prepareItemOtpForm($dataReceived);
+                } catch (InvalidArgumentException $exception) {
+                    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_otp_secret')], 'encode');
+                    break;
+                }
+
                 // Handle case where pw is empty
                 // if not allowed then warn user
                 if (($session->has('user-create_item_without_password')
@@ -528,6 +535,11 @@ switch ($inputData['type']) {
                         )
                     );
                     $newID = DB::insertId();
+
+                    if ($otp !== null && ($otp['secret'] !== '' || $otp['phone_number'] !== '')) {
+                        $otp['secret'] = encryptItemOtpSecret($otp['secret']);
+                        DB::insert(prefixTable('items_otp'), $otp + ['item_id' => $newID, 'timestamp' => time()]);
+                    }
 
                     // Create sharekeys for the user itself
                     storeUsersShareKey(
@@ -1075,45 +1087,6 @@ switch ($inputData['type']) {
         }
         $post_description = $antiXss->xss_clean(strval($dataReceived['description']));
         $post_fa_icon = isset($dataReceived['fa_icon']) === true ? filter_var(($dataReceived['fa_icon']), FILTER_SANITIZE_FULL_SPECIAL_CHARS) : '';
-        $post_otp_is_enabled = (int) filter_var($dataReceived['otp_is_enabled'], FILTER_SANITIZE_NUMBER_INT);
-        $post_otp_phone_number = (int) filter_var($dataReceived['otp_phone_number'], FILTER_SANITIZE_NUMBER_INT);
-        $post_otp_secret = isset($dataReceived['otp_secret']) === true && is_string($dataReceived['otp_secret'])
-            ? trim($dataReceived['otp_secret'])
-            : '';
-        $post_otp_algorithm = isset($dataReceived['otp_algorithm']) === true
-            ? strtolower(trim((string) $dataReceived['otp_algorithm']))
-            : ITEM_TOTP_DEFAULT_ALGORITHM;
-        $post_otp_digits = isset($dataReceived['otp_digits']) === true
-            ? (int) filter_var($dataReceived['otp_digits'], FILTER_SANITIZE_NUMBER_INT)
-            : ITEM_TOTP_DEFAULT_DIGITS;
-        $post_otp_period = isset($dataReceived['otp_period']) === true
-            ? (int) filter_var($dataReceived['otp_period'], FILTER_SANITIZE_NUMBER_INT)
-            : ITEM_TOTP_DEFAULT_PERIOD;
-
-        if ($post_otp_secret !== '') {
-            try {
-                $otpConfiguration = normalizeItemTotpConfiguration(
-                    $post_otp_secret,
-                    $post_otp_algorithm,
-                    $post_otp_digits,
-                    $post_otp_period
-                );
-                $post_otp_secret = $otpConfiguration['secret'];
-                $post_otp_algorithm = $otpConfiguration['algorithm'];
-                $post_otp_digits = $otpConfiguration['digits'];
-                $post_otp_period = $otpConfiguration['period'];
-            } catch (InvalidArgumentException $exception) {
-                echo (string) prepareExchangedData(
-                    [
-                        'error' => true,
-                        'message' => $lang->get('error_otp_secret'),
-                    ],
-                    'encode'
-                );
-                break;
-            }
-        }
-
         //-> DO A SET OF CHECKS
         // Perform a check in case of Read-Only user creating an item in his PF
         if (
@@ -1455,6 +1428,49 @@ switch ($inputData['type']) {
                     'encode'
                 );
                 break;
+            }
+
+            $currentOtp = null;
+            $otp = null;
+            $otpSecretChanged = false;
+            $otpCiphertext = '';
+            if (array_key_exists('otp_secret', $dataReceived)) {
+                $otpRow = DB::queryFirstRow(
+                    'SELECT secret, algorithm, digits, period, enabled, phone_number
+                    FROM ' . prefixTable('items_otp') . ' WHERE item_id = %i',
+                    $inputData['itemId']
+                );
+                try {
+                    if ($otpRow !== null) {
+                        $otpCiphertext = (string) $otpRow['secret'];
+                        // Clearing an OTP must also work if its stored secret cannot be decoded.
+                        $clearing = is_string($dataReceived['otp_secret']) && trim($dataReceived['otp_secret']) === '';
+                        $currentOtp = [
+                            'secret' => !$clearing && $otpCiphertext !== '' ? cryption($otpCiphertext, '', 'decrypt')['string'] : '',
+                            'algorithm' => (string) $otpRow['algorithm'],
+                            'digits' => (int) $otpRow['digits'],
+                            'period' => (int) $otpRow['period'],
+                            'enabled' => (int) $otpRow['enabled'],
+                            'phone_number' => (string) $otpRow['phone_number'],
+                        ];
+                    }
+
+                    $otp = prepareItemOtpForm($dataReceived, $currentOtp);
+                    if ($otp !== null) {
+                        $otpSecretChanged = $otp['secret'] === ''
+                            ? $otpCiphertext !== ''
+                            : $otp['secret'] !== ($currentOtp['secret'] ?? '');
+                        if ($otpSecretChanged) {
+                            $otpCiphertext = encryptItemOtpSecret($otp['secret']);
+                        }
+                    }
+                } catch (InvalidArgumentException $exception) {
+                    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_otp_secret')], 'encode');
+                    break;
+                } catch (Throwable $exception) {
+                    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_unknown')], 'encode');
+                    break;
+                }
             }
 
             // Personal item taken into a shared folder: hand its keys to the users of that
@@ -2236,135 +2252,65 @@ switch ($inputData['type']) {
             }
 
 
-            // Manage OTP status
-            // Get current status
-            $otpStatus = DB::queryFirstRow(
-                'SELECT enabled AS otp_is_enabled, phone_number, secret, algorithm, digits, period
-                FROM ' . prefixTable('items_otp') . '
-                WHERE item_id = %i',
-                $inputData['itemId']
-            );
-            $otpExists = DB::count() > 0;
-
-            // If previous OTP secret is not empty, decrypt it
-            if ($otpExists === true && $otpStatus['secret'] !== '') {
-                // Get current secret
-                $currentsecret = cryption(
-                    $otpStatus['secret'],
-                    '',
-                    'decrypt'
-                )['string'];
-            } else {
-                $currentsecret='';
-            }
-            $currentAlgorithm = $otpExists === true
-                ? (string) ($otpStatus['algorithm'] ?? ITEM_TOTP_DEFAULT_ALGORITHM)
-                : ITEM_TOTP_DEFAULT_ALGORITHM;
-            $currentDigits = $otpExists === true
-                ? (int) ($otpStatus['digits'] ?? ITEM_TOTP_DEFAULT_DIGITS)
-                : ITEM_TOTP_DEFAULT_DIGITS;
-            $currentPeriod = $otpExists === true
-                ? (int) ($otpStatus['period'] ?? ITEM_TOTP_DEFAULT_PERIOD)
-                : ITEM_TOTP_DEFAULT_PERIOD;
-
-            // If OTP secret provided then encrypt it
-            if (empty($post_otp_secret) === false) {
-                // Encrypt secret
-                $encryptedSecret = cryption(
-                    $post_otp_secret,
-                    '',
-                    'encrypt'
-                );
-           }
-
-            // Check if status or secret or phone number has changed
-            if ($otpExists === true
-                && (
-                    (intval($otpStatus['otp_is_enabled']) !== (int) $post_otp_is_enabled)
-                    || ($otpStatus['phone_number'] !== $post_otp_phone_number)
-                    || ($currentsecret !== $post_otp_secret)
-                    || ($currentAlgorithm !== $post_otp_algorithm)
-                    || ($currentDigits !== $post_otp_digits)
-                    || ($currentPeriod !== $post_otp_period)
-                )
-                && isset($encryptedSecret['string']) === true
+            if ($otp !== null && ($otpSecretChanged || $otp !== $currentOtp)
+                && ($currentOtp !== null || $otp['secret'] !== '' || $otp['phone_number'] !== '')
             ) {
-                // Update status
-                DB::update(
-                    prefixTable('items_otp'),
-                    array(
-                        'enabled' => (int) $post_otp_is_enabled,
-                        'secret' => $encryptedSecret['string'],
-                        'algorithm' => $post_otp_algorithm,
-                        'digits' => $post_otp_digits,
-                        'period' => $post_otp_period,
-                        'phone_number' => $post_otp_phone_number,
+                $itemId = (int) $inputData['itemId'];
+                if ($otp['secret'] === '' && $otp['phone_number'] === '') {
+                    DB::delete(prefixTable('items_otp'), 'item_id = %i', $itemId);
+                } else {
+                    DB::insertUpdate(prefixTable('items_otp'), [
+                        'item_id' => $itemId,
+                        'secret' => $otpCiphertext,
+                        'algorithm' => $otp['algorithm'],
+                        'digits' => $otp['digits'],
+                        'period' => $otp['period'],
+                        'enabled' => $otp['enabled'],
+                        'phone_number' => $otp['phone_number'],
                         'timestamp' => time(),
-                    ),
-                    'item_id = %i',
-                    $inputData['itemId']
-                );
+                    ]);
+                }
 
-                // Store updates performed
-                array_push(
-                    $arrayOfChanges,
-                    $lang->get('otp_status')
-                );
-
-                // update LOG
-                if (intval($otpStatus['otp_is_enabled']) !== (int) $post_otp_is_enabled) {
+                $arrayOfChanges[] = $lang->get('otp_status');
+                if ($otp['enabled'] !== ($currentOtp['enabled'] ?? 0)) {
                     logItems(
                         $SETTINGS,
-                        (int) $inputData['itemId'],
+                        $itemId,
                         $inputData['label'],
                         $session->get('user-id'),
                         'at_modification',
                         $session->get('user-login'),
-                        'at_otp_status:' . ((int) $post_otp_is_enabled === 0 ? 'disabled' : 'enabled')
+                        'at_otp_status:' . ($otp['enabled'] === 0 ? 'disabled' : 'enabled')
                     );
                 }
-                if ($otpStatus['phone_number'] !== $post_otp_phone_number) {
+                $previousPhone = $currentOtp['phone_number'] ?? '';
+                if ($previousPhone !== $otp['phone_number']) {
                     logItems(
                         $SETTINGS,
-                        (int) $inputData['itemId'],
+                        $itemId,
                         $inputData['label'],
                         $session->get('user-id'),
                         'at_modification',
                         $session->get('user-login'),
-                        'at_phone_number:' . strval($otpStatus['phone_number']) . ' => ' . $post_otp_phone_number
+                        'at_phone_number:' . $previousPhone . ' => ' . $otp['phone_number']
                     );
                 }
-                if ($currentsecret !== $post_otp_secret) {
-                    // Only record that the secret changed: the previous value is a live
-                    // credential, and the history renderer prints this payload as-is.
+                if ($otpSecretChanged || ($otp['secret'] !== '' && (
+                    $otp['algorithm'] !== $currentOtp['algorithm']
+                    || $otp['digits'] !== $currentOtp['digits']
+                    || $otp['period'] !== $currentOtp['period']
+                ))) {
+                    // Record the action only. The previous value is a live credential.
                     logItems(
                         $SETTINGS,
-                        (int) $inputData['itemId'],
+                        $itemId,
                         $inputData['label'],
                         $session->get('user-id'),
                         'at_modification',
                         $session->get('user-login'),
-                        'at_otp_secret:updated'
+                        'at_otp_secret:' . ($otp['secret'] === '' ? 'otp_secret_removed' : 'updated')
                     );
                 }
-            } elseif ($otpExists === false && empty($post_otp_secret) === false) {
-                // Create the entry in items_otp table
-                // OTP doesn't exist then create it
-                
-                // insert in table
-                DB::insert(
-                    prefixTable('items_otp'),
-                    array(
-                        'item_id' => $inputData['itemId'],
-                        'secret' => $encryptedSecret['string'],
-                        'algorithm' => $post_otp_algorithm,
-                        'digits' => $post_otp_digits,
-                        'period' => $post_otp_period,
-                        'phone_number' => $post_otp_phone_number,
-                        'timestamp' => time(),
-                        'enabled' => (int) $post_otp_is_enabled,
-                    )
-                );
             }
 
             //---- Log all modifications done ----

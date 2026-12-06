@@ -1741,6 +1741,7 @@ require __DIR__ . '/icon.picker.js.php';
                 $('.form-item-control, #form-item-tags-entry').val('');
                 renderItemFormTags();
                 // The blanket reset above also empties the TOTP profile: restore its defaults
+                $('#form-item-otp').iCheck('uncheck');
                 $('#form-item-otpAlgorithm').val('sha1');
                 $('#form-item-otpDigits').val('6');
                 $('#form-item-otpPeriod').val('30');
@@ -5157,14 +5158,13 @@ require __DIR__ . '/icon.picker.js.php';
                     'fa_icon': purifyRes.arrFields['icon'],
                     'otp_is_enabled': $('#form-item-otp').is(':checked') ? 1 : 0,
                     'otp_phone_number': purifyRes.arrFields['otpPhoneNumber'] !== '' ? purifyRes.arrFields['otpPhoneNumber'] : '',
-                    'otp_secret': purifyRes.arrFields['otpSecret'] !== '' ? purifyRes.arrFields['otpSecret'] : '',
+                    'otp_secret': String($('#form-item-otpSecret').val() ?? ''),
                     'otp_algorithm': purifyRes.arrFields['otpAlgorithm'] || 'sha1',
                     'otp_digits': parseInt(purifyRes.arrFields['otpDigits'], 10) || 6,
                     'otp_period': parseInt(purifyRes.arrFields['otpPeriod'], 10) || 30,
                 };
                 if (debugJavascript === true) {
                     console.log('SAVING DATA');
-                    console.log(data);
                 }
 
                 // CLear tempo var

@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+/*
+ * Part of TeamPass, a collaborative passwords manager.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 use ParagonIE\ConstantTime\Base32;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -67,6 +72,54 @@ final class ItemTotpConfigurationTest extends TestCase
         self::assertSame('sha1', $configuration['algorithm']);
         self::assertSame(6, $configuration['digits']);
         self::assertSame(30, $configuration['period']);
+    }
+
+    public function testOmittingTheSecretLeavesOtpAlone(): void
+    {
+        self::assertNull(prepareItemOtpForm(['otp_is_enabled' => 0]));
+    }
+
+    public function testClearingALegacySecretDisablesOtpAndKeepsTheRecoveryPhone(): void
+    {
+        $stored = $this->legacyOtp();
+
+        self::assertSame([
+            'secret' => '', 'algorithm' => 'sha1', 'digits' => 6, 'period' => 30,
+            'enabled' => 0, 'phone_number' => '+3301234',
+        ], prepareItemOtpForm(['otp_secret' => '  ', 'otp_is_enabled' => 1], $stored));
+    }
+
+    public function testAnUnchangedLegacySecretCanBeDisabled(): void
+    {
+        $stored = $this->legacyOtp();
+        $disabled = prepareItemOtpForm(['otp_secret' => 'A', 'otp_is_enabled' => 0], $stored);
+
+        self::assertSame(array_replace($stored, ['enabled' => 0]), $disabled);
+
+        $this->expectException(InvalidArgumentException::class);
+        prepareItemOtpForm(['otp_secret' => 'A', 'otp_is_enabled' => 1], $disabled);
+    }
+
+    public function testMalformedFieldValueCannotClearTheStoredSecret(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        prepareItemOtpForm(['otp_secret' => []], $this->legacyOtp());
+    }
+
+    public function testNewDisabledItemStillValidatesTheSecret(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        prepareItemOtpForm(['otp_secret' => 'A', 'otp_is_enabled' => 0]);
+    }
+
+    private function legacyOtp(): array
+    {
+        return [
+            'secret' => 'A', 'algorithm' => 'sha512', 'digits' => 8, 'period' => 45,
+            'enabled' => 1, 'phone_number' => '+3301234',
+        ];
     }
 
     /**
@@ -200,6 +253,9 @@ final class ItemTotpConfigurationTest extends TestCase
         yield 'zero period' => ['JBSWY3DPEHPK3PXP', 'sha1', 6, 0];
         yield 'excessive period' => ['JBSWY3DPEHPK3PXP', 'sha1', 6, 86401];
         yield 'invalid Base32' => ['NOT-BASE32!', 'sha1', 6, 30];
+        yield 'incomplete Base32 group' => ['A', 'sha1', 6, 30];
+        yield 'non-zero trailing bits' => ['MZ', 'sha1', 6, 30];
+        yield 'leading Base32 padding' => ['=JBSWY3DPEHPK3PXP', 'sha1', 6, 30];
     }
 
     #[DataProvider('invalidProfiles')]

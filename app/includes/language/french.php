@@ -4201,6 +4201,7 @@ return array(
     'profile_technical_details' => 'Détails techniques',
     'objects_remaining' => 'Objets restants',
     'otp_status' => 'Statut de l’OTP',
+    'otp_secret_removed' => 'Clé supprimée',
     'error_not_allowed' => 'Vous n’êtes pas autorisé à faire cela !',
     'error_occurred' => 'Une erreur est survenue',
     'error_user_not_exists' => 'Cet utilisateur n’existe pas',

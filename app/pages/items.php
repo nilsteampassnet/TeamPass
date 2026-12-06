@@ -330,7 +330,7 @@ if ((int) $session_user_admin === 1) {
                                                 </div>
                                             </div>
                                             <div class="input-group">
-                                                <input type="text" class="form-control form-item-control purify" data-field-name="otpSecret" id="form-item-otpSecret" data-change-ongoing="">
+                                                <input type="text" class="form-control form-item-control" id="form-item-otpSecret" data-change-ongoing="">
                                                 <div class="input-group-append">
                                                     <button type="button" class="btn btn-secondary" id="form-item-otp-settings-toggle" data-toggle="collapse" data-target="#form-item-otp-settings" aria-controls="form-item-otp-settings" aria-expanded="false" title="<?php echo $lang->get('settings'); ?>">
                                                         <i class="fa-solid fa-sliders mr-1" aria-hidden="true"></i><span class="sr-only"><?php echo $lang->get('settings'); ?> </span><span id="form-item-otp-summary">SHA-1 · 6 · 30 s</span>

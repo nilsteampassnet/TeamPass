@@ -4260,6 +4260,7 @@ return array(
     'profile_technical_details' => 'Technical details',
     'objects_remaining' => 'Objects Remaining',
     'otp_status' => 'OTP status',
+    'otp_secret_removed' => 'Secret removed',
     'error_not_allowed' => 'You are not allowed to do that!',
     'error_occurred' => 'An error occurred',
     'error_user_not_exists' => 'User does not exist',
