@@ -161,7 +161,7 @@ require __DIR__ . '/icon.picker.js.php';
   let itemOtpFormState = null
 
   function resetItemOtpForm(itemId = null) {
-    itemOtpFormState = itemId === null ? null : {itemId: Number(itemId), loaded: false, unreadable: false}
+    itemOtpFormState = itemId === null ? null : {itemId: Number(itemId), initial: null, unreadable: false}
     $('#form-item-otp-config').prop('disabled', true)
     $('#form-item-otp').iCheck('uncheck')
     $('#form-item-otpSecret').val('')
@@ -190,27 +190,35 @@ require __DIR__ . '/icon.picker.js.php';
     $('#form-item-otp-unreadable').toggleClass('hidden', !data.otp_secret_unreadable)
     refreshItemOtpSummary()
     request.unreadable = data.otp_secret_unreadable
-    request.loaded = true
+    request.initial = readItemOtpValues()
     $('#form-item-otp-config').prop('disabled', false)
   }
 
-  function itemOtpFormValues(action, itemId, fields) {
-    const secret = String($('#form-item-otpSecret').val() ?? '')
-    const remove = itemOtpFormState?.unreadable === true && $('#form-item-otp-remove').is(':checked')
-    if (action !== 'new_item' && (itemOtpFormState?.loaded !== true
-      || itemOtpFormState.itemId !== Number(itemId)
-      || (itemOtpFormState.unreadable && secret.trim() === '' && !remove))) {
-      return {}
-    }
-
+  function readItemOtpValues() {
     return {
       otp_is_enabled: $('#form-item-otp').is(':checked') ? 1 : 0,
-      otp_phone_number: fields.otpPhoneNumber ?? '',
-      otp_secret: remove ? '' : secret,
-      otp_algorithm: fields.otpAlgorithm || 'sha1',
-      otp_digits: parseInt(fields.otpDigits, 10) || 6,
-      otp_period: parseInt(fields.otpPeriod, 10) || 30,
+      otp_phone_number: String($('#form-item-otpPhoneNumber').val() ?? ''),
+      otp_secret: String($('#form-item-otpSecret').val() ?? '').trim(),
+      otp_algorithm: $('#form-item-otpAlgorithm').val() || 'sha1',
+      otp_digits: parseInt($('#form-item-otpDigits').val(), 10) || 6,
+      otp_period: parseInt($('#form-item-otpPeriod').val(), 10) || 30,
     }
+  }
+
+  function itemOtpFormValues(action, itemId) {
+    const state = itemOtpFormState
+    const creating = action === 'new_item'
+    if (!creating && (!state?.initial || state.itemId !== Number(itemId))) return {}
+
+    const otp = readItemOtpValues()
+    if (creating) return otp
+    if (state.unreadable && $('#form-item-otp-remove').is(':checked')) return {...otp, otp_secret: ''}
+
+    // Saving other fields must not overwrite an OTP that changed after the details were read.
+    if ((state.unreadable && otp.otp_secret === '')
+      || Object.keys(otp).every(key => otp[key] === state.initial[key])) return {}
+
+    return otp
   }
 
   $(document).on('change', '#form-item-otpSecret', function() {
@@ -5210,7 +5218,7 @@ require __DIR__ . '/icon.picker.js.php';
                     'uploaded_file_id': store.get('teampassApplication').uploadedFileId === undefined ? '' : store.get('teampassApplication').uploadedFileId,
                     'fa_icon': purifyRes.arrFields['icon'],
                 };
-                Object.assign(data, itemOtpFormValues($('#form-item-button-save').data('action'), data.id, purifyRes.arrFields));
+                Object.assign(data, itemOtpFormValues($('#form-item-button-save').data('action'), data.id));
                 // CLear tempo var
                 store.update(
                     'teampassApplication',
@@ -8380,12 +8388,11 @@ require __DIR__ . '/icon.picker.js.php';
                 if (otpRequest !== itemOtpFormState || Number(store.get('teampassItem')?.id) !== Number(id)) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep2');
+                renderItemAttachmentCards(id, Array.isArray(data?.attachments) ? data.attachments : []);
                 if (!Array.isArray(data?.attachments) || data.error === true) {
                     requestRunning = false;
                     return;
                 }
-
-                renderItemAttachmentCards(id, data.attachments);
 
                 // Passkeys
                 renderItemWebauthn(data !== false ? data.webauthn : []);
@@ -8553,7 +8560,10 @@ require __DIR__ . '/icon.picker.js.php';
                 showOTPCode(id);
             }
         ).fail(function() {
-            if (otpRequest === itemOtpFormState) requestRunning = false;
+            if (otpRequest === itemOtpFormState) {
+                renderItemAttachmentCards(id, []);
+                requestRunning = false;
+            }
         });
     };
 
