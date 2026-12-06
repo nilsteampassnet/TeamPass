@@ -178,6 +178,12 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/api_item_attachments_http.php
 
+      - name: Exercise pending item attachment removal and confirmation
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/item_pending_attachments_database.php
+
       - name: Check activity queries with mixed collations
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send

@@ -33,6 +33,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
 require_once __DIR__.'/../sources/backup.functions.php';
+require_once __DIR__.'/../sources/attachment_pending_storage.php';
 
 // init
 loadClasses('DB');
@@ -61,6 +62,7 @@ $logID = doLog('ongoing', 'do_maintenance - purge-old-files', 1);
 
 // Perform maintenance tasks
 purgeTemporaryFiles();
+purgeAbandonedItemAttachments((string) ($SETTINGS['path_to_upload_folder'] ?? ''), time() - 86400);
 
 // log end
 doLog('completed', '', 1, $logID);

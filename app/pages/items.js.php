@@ -237,6 +237,12 @@ require __DIR__ . '/icon.picker.js.php';
     const TP_BIP39_WORDLIST = <?php echo json_encode($bip39Wordlist, JSON_UNESCAPED_UNICODE); ?>;
     const TP_NOTIFICATION_ENGAGED = <?php echo json_encode($lang->get('notification_engaged'), JSON_UNESCAPED_UNICODE); ?>;
     const TP_NOTIFICATION_NOT_ENGAGED = <?php echo json_encode($lang->get('notification_not_engaged'), JSON_UNESCAPED_UNICODE); ?>;
+    const attachmentsMarkedForRemoval = new Set();
+    const attachmentRemovalLabels = <?php echo json_encode([
+        'remove' => $lang->get('item_attachments_remove_pending'),
+        'undo' => $lang->get('item_attachments_undo_removal'),
+        'pending' => $lang->get('item_attachments_removed_pending_save'),
+    ], JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
     const TP_ITEM_VIEW_LANG = <?php echo json_encode([
         'previousItem' => $lang->get('item_view_previous_item'),
         'nextItem' => $lang->get('item_view_next_item'),
@@ -789,8 +795,8 @@ require __DIR__ . '/icon.picker.js.php';
             '<a class="tp-item-file-action infotip" href="sources/downloadFile.php?fileid=' + value.id + '&amp;key=<?php echo $session->get('key'); ?>&amp;key_tmp=' + value.key + '" title="<?php echo $lang->get('download'); ?>" aria-label="<?php echo $lang->get('download'); ?>">' +
             '<i class="fa-solid fa-file-download"></i></a>' +
             (withDelete === true ?
-                '<button type="button" class="tp-item-file-action tp-item-file-action-danger delete-file infotip" data-file-id="' + value.id + '" data-file-name="' + fileLabel + '" title="<?php echo $lang->get('delete'); ?>" aria-label="<?php echo $lang->get('delete'); ?>">' +
-                '<i class="fa-solid fa-trash"></i></button>' : '') +
+                '<button type="button" class="tp-item-file-action tp-item-file-action-danger delete-file" data-file-id="' + value.id + '" data-file-name="' + fileLabel + '" title="<?php echo $lang->get('delete'); ?>" aria-label="<?php echo $lang->get('delete'); ?>">' +
+                '<i class="fa-solid fa-trash" aria-hidden="true"></i></button>' : '') +
             '</div>' +
             '</div>';
     }
@@ -2377,12 +2383,17 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
 
-    $('.but-back').click(function() {
+    $('.but-back').click(async function() {
+        const cancelItemForm = $(this).hasClass('item-edit');
+        if (cancelItemForm && (itemAttachmentOperationInProgress()
+            || !await discardItemFormAttachments(pendingItemAttachmentIds()))) {
+            return;
+        }
         userDidAChange = false;
         let itemIdToResumeConsultation = 0;
         if ($(this).hasClass('but-back-to-item') === false) {
             // Is this form the edition one?
-            if ($(this).hasClass('item-edit') === true) {
+            if (cancelItemForm && $('#form-item-button-save').data('action') === 'update_item') {
                 itemIdToResumeConsultation = parseInt(store.get('teampassItem').id, 10) || 0;
                 // Stop edition lock heartbeat
                 stopEditionLockHeartbeat();
@@ -2401,24 +2412,6 @@ require __DIR__ . '/icon.picker.js.php';
                     reportBackgroundQueryError
                 );
 
-                if (userUploadedFile === true) {
-                    // Do some operation such as cancel file upload
-                    var data = {
-                        'item_id': store.get('teampassItem').id,
-                    }
-
-                    $.post(
-                        "sources/items.queries.php", {
-                            type: 'delete_uploaded_files_but_not_saved',
-                            data: prepareExchangedData(JSON.stringify(data), 'encode', '<?php echo $session->get('key'); ?>'),
-                            key: '<?php echo $session->get('key'); ?>'
-                        },
-                        function(data) {
-                            data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>', 'items.queries.php', 'delete_uploaded_files_but_not_saved');
-                            if (debugJavascript === true) console.log(data);
-                        }
-                    );
-                }
             }
 
             // Clear the upload rows and the upload queue behind them
@@ -2471,12 +2464,20 @@ require __DIR__ . '/icon.picker.js.php';
         });
 
     /**
-     * Mirror userDidAChange / userUploadedFile in the action bar of the item form.
+     * Whether the item form has changes that will be applied when saving.
+     * @return {boolean}
+     */
+    function itemFormHasUnsavedChanges() {
+        return userDidAChange === true || userUploadedFile === true || attachmentsMarkedForRemoval.size > 0;
+    }
+
+    /**
+     * Mirror unsaved changes in the action bar of the item form.
      * Called after every user interaction inside the form, and wherever the flags
      * are reset or set outside such an interaction (form opening, async generators, uploads).
      */
     function refreshItemFormUnsavedBadge() {
-        $('#form-item-unsaved').toggleClass('hidden', userDidAChange !== true && userUploadedFile !== true);
+        $('#form-item-unsaved').toggleClass('hidden', !itemFormHasUnsavedChanges());
     }
 
     // Deferred so it reads the flag after the handlers above (and summernote's onChange) ran
@@ -2575,6 +2576,33 @@ require __DIR__ . '/icon.picker.js.php';
         }
     });
 
+    /**
+     * Count the attachments that will remain on the item after saving.
+     */
+    function refreshItemFormAttachmentCount() {
+        const count = $('#form-item-attachments .tp-item-file:not(.is-pending-removal)').length;
+        $('.form-item-attachments-count').text(count).toggleClass('hidden', count === 0);
+    }
+
+    /**
+     * Show or clear the pending removal on a confirmed attachment card.
+     * @param {jQuery} button The removal action on the card
+     * @param {boolean} markedForRemoval Whether the removal is queued
+     */
+    function renderItemAttachmentRemoval(button, markedForRemoval) {
+        const card = button.closest('.edit-attachment-div');
+        const name = button.attr('data-file-name') || '';
+        const label = markedForRemoval ? attachmentRemovalLabels.undo : attachmentRemovalLabels.remove;
+        button.attr({title: label, 'aria-label': `${label} ${name}`})
+            .toggleClass('tp-item-file-action-danger', !markedForRemoval)
+            .find('i').toggleClass('fa-trash', !markedForRemoval).toggleClass('fa-rotate-left', markedForRemoval);
+        card.toggleClass('is-pending-removal', markedForRemoval).find('.tp-item-file-removal-note').remove();
+        if (markedForRemoval) {
+            $('<div>', {class: 'tp-item-file-removal-note tp-item-file-meta'})
+                .text(attachmentRemovalLabels.pending).appendTo(card.find('.tp-item-file-body'));
+        }
+    }
+
     // The item loaders show or hide #form-item-field from the folder's categories, and rewrite
     // the attachments list: the fields section and the attachment counters follow them
     (function() {
@@ -2587,11 +2615,7 @@ require __DIR__ . '/icon.picker.js.php';
             }).observe(fieldsBlock, {attributes: true, attributeFilter: ['class']});
         }
         if (filesList !== null) {
-            new MutationObserver(function() {
-                // Saved files and files uploaded for the next save
-                const count = filesList.querySelectorAll('.tp-item-file').length;
-                $('.form-item-attachments-count').text(count).toggleClass('hidden', count === 0);
-            }).observe(filesList, {childList: true});
+            new MutationObserver(refreshItemFormAttachmentCount).observe(filesList, {childList: true});
         }
     })();
 
@@ -3828,8 +3852,11 @@ require __DIR__ . '/icon.picker.js.php';
      * @return void
      */
     function closeItemDetailsCard() {
+        if (!$('.form-item').hasClass('hidden') && itemAttachmentOperationInProgress()) {
+            return;
+        }
         if (debugJavascript === true) console.log('CLOSE - user did a change? ' + userDidAChange + " - User previous view: " + store.get('teampassUser').previousView);
-        if (userDidAChange === true && $('.form-item').hasClass('hidden') === false) {
+        if (itemFormHasUnsavedChanges() && $('.form-item').hasClass('hidden') === false) {
             toastr
                 .warning(
                     '<?php echo $lang->get('changes_ongoing'); ?><br>' +
@@ -3839,9 +3866,13 @@ require __DIR__ . '/icon.picker.js.php';
                         closeButton: true
                     }
                 );
-            $(document).on('click', '#discard-changes', function() {
+            $(document).off('click.itemFormDiscard', '#discard-changes').on('click.itemFormDiscard', '#discard-changes', async function() {
+                if (itemAttachmentOperationInProgress() || !await discardItemFormAttachments(pendingItemAttachmentIds())) {
+                    return;
+                }
+                $(document).off('click.itemFormDiscard', '#discard-changes');
                 userDidAChange = false;
-                //$('.form-item-control').attr('data-change-ongoing', "");
+                resetItemAttachmentsUpload();
                 closeItemDetailsCard();
             });
         } else {
@@ -4649,7 +4680,92 @@ require __DIR__ . '/icon.picker.js.php';
     var resize = <?php echo json_encode($resize); ?>;
     let fileId;
     // True from the token request of a batch until plupload reports the batch complete
-    let attachmentsUploadRunning = false;
+    let attachmentUploadBatch = null;
+    let itemAttachmentTargetId = 0;
+    let itemAttachmentStagingId = '';
+    let pendingAttachmentRemoval = false;
+    let itemFormSaving = false;
+
+    /**
+     * Read the server IDs for completed uploads in this form.
+     * @return {number[]}
+     */
+    function pendingItemAttachmentIds() {
+        return $('#form-item-attachments .is-pending').map(function() {
+            return $(this).data('pending-file-id');
+        }).get();
+    }
+
+    /**
+     * Prevent saving or leaving the form while an attachment operation is settling.
+     * @return {boolean}
+     */
+    function itemAttachmentOperationInProgress() {
+        if (attachmentUploadBatch || pendingAttachmentRemoval || itemFormSaving) {
+            toastr.info(<?php echo json_encode($lang->get('please_wait'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Discard completed uploads from this form and update the UI after the server replies.
+     * @param {number[]} fileIds Server IDs of the uploads to discard
+     * @return {Promise<boolean>}
+     */
+    async function discardItemFormAttachments(fileIds) {
+        if (fileIds.length === 0) {
+            return true;
+        }
+
+        pendingAttachmentRemoval = true;
+        try {
+            const key = '<?php echo $session->get('key'); ?>';
+            const type = 'delete_uploaded_files_but_not_saved';
+            const data = await $.post('sources/items.queries.php', {
+                type,
+                key,
+                data: prepareExchangedData(JSON.stringify({
+                    item_id: itemAttachmentTargetId,
+                    file_ids: fileIds
+                }), 'encode', key)
+            });
+            const result = decodeQueryReturn(data, key, 'items.queries.php', type);
+            if (result?.error !== false) {
+                toastr.error(htmlEncode(result?.message || <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>));
+                return false;
+            }
+
+            $('#form-item-attachments .is-pending').filter(function() {
+                return fileIds.includes($(this).data('pending-file-id'));
+            }).remove();
+            userUploadedFile = pendingItemAttachmentIds().length > 0;
+            refreshItemFormUnsavedBadge();
+            return true;
+        } catch (error) {
+            toastr.error(<?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
+            return false;
+        } finally {
+            pendingAttachmentRemoval = false;
+        }
+    }
+
+    $('#form-item-attachments').on('click', '.remove-pending-attachment', async function() {
+        if (pendingAttachmentRemoval || itemFormSaving) {
+            return;
+        }
+        const button = $(this).prop('disabled', true);
+        const card = button.closest('.is-pending');
+        const focusTarget = card.nextAll().find('button.remove-pending-attachment').first();
+        const removed = await discardItemFormAttachments([card.data('pending-file-id')]);
+        if (!removed) {
+            button.prop('disabled', false).trigger('focus');
+        } else if (focusTarget.length) {
+            focusTarget.trigger('focus');
+        } else {
+            $('#form-item-attach-pickfiles').trigger('focus');
+        }
+    });
 
     var uploader_attachments = new plupload.Uploader({
         runtimes: 'html5,flash,silverlight,html4',
@@ -4671,26 +4787,20 @@ require __DIR__ . '/icon.picker.js.php';
             BeforeUpload: function(up, file) {
                 fileId = file.id;
 
-                // Get random number
-                if (store.get('teampassApplication').uploadedFileId === '') {
-                    store.update(
-                        'teampassApplication',
-                        function(teampassApplication) {
-                            teampassApplication.uploadedFileId = CreateRandomString(9, 'num_no_0');
-                        }
-                    );
+                if (!attachmentUploadBatch) {
+                    return false;
                 }
 
                 up.setOption('multipart_params', {
                     PHPSESSID: '<?php echo $session->get('user-id'); ?>',
-                    itemId: store.get('teampassItem').id,
+                    itemId: attachmentUploadBatch.itemId,
                     type_upload: 'item_attachments',
-                    isNewItem: store.get('teampassItem').isNewItem,
-                    isPersonal: store.get('teampassItem').folderIsPersonal,
+                    isNewItem: attachmentUploadBatch.isNewItem,
+                    isPersonal: attachmentUploadBatch.isPersonal,
                     edit_item: false,
-                    user_upload_token: store.get('teampassApplication').attachmentToken,
+                    user_upload_token: attachmentUploadBatch.token,
                     upload_id: file.id,
-                    randomId: store.get('teampassApplication').uploadedFileId,
+                    randomId: itemAttachmentStagingId,
                     files_number: $('#form-item-hidden-pickFilesNumber').val(),
                     file_size: file.size
                 });
@@ -4701,7 +4811,7 @@ require __DIR__ . '/icon.picker.js.php';
                 $('#filePercent_' + file.id).text(file.percent + '%');
             },
             UploadComplete: function(up, files) {
-                attachmentsUploadRunning = false;
+                attachmentUploadBatch = null;
                 up.disableBrowse(false);
             },
             Error: function(up, args) {
@@ -4731,7 +4841,19 @@ require __DIR__ . '/icon.picker.js.php';
      * @return {void}
      */
     function startItemAttachmentsUpload(filesCount) {
-        attachmentsUploadRunning = true;
+        const item = store.get('teampassItem');
+        const isNewItem = $('#form-item-button-save').data('action') === 'new_item';
+        if (isNewItem && itemAttachmentStagingId === '') {
+            itemAttachmentStagingId = CreateRandomString(9, 'num_no_0');
+        }
+        itemAttachmentTargetId = Number(isNewItem ? itemAttachmentStagingId : item.id);
+        const batch = {
+            itemId: isNewItem ? '' : itemAttachmentTargetId,
+            isNewItem: isNewItem ? 1 : 0,
+            isPersonal: item.folderIsPersonal,
+            token: null
+        };
+        attachmentUploadBatch = batch;
         uploader_attachments.disableBrowse(true);
         $('#form-item-hidden-pickFilesNumber').val(filesCount);
 
@@ -4747,17 +4869,20 @@ require __DIR__ . '/icon.picker.js.php';
                 duration: 10,
                 key: '<?php echo $session->get('key'); ?>'
             },
-            function(data) {
-                store.update(
-                    'teampassApplication',
-                    function(teampassApplication) {
-                        teampassApplication.attachmentToken = data[0].token;
-                    }
-                );
-                uploader_attachments.start();
-            },
+            null,
             "json"
-        ).fail(function() {
+        ).then(function(data) {
+            if (attachmentUploadBatch === batch) {
+                batch.token = data?.[0]?.token;
+                if (!batch.token) {
+                    throw new Error('Missing attachment upload token');
+                }
+                uploader_attachments.start();
+            }
+        }).catch(function() {
+            if (attachmentUploadBatch !== batch) {
+                return;
+            }
             // No token, nothing can be sent: drop the batch so it does not ride on the next one
             $.each(uploader_attachments.files.slice(), function(i, queued) {
                 if (queued.state === plupload.QUEUED) {
@@ -4765,7 +4890,7 @@ require __DIR__ . '/icon.picker.js.php';
                     uploader_attachments.removeFile(queued);
                 }
             });
-            attachmentsUploadRunning = false;
+            attachmentUploadBatch = null;
             uploader_attachments.disableBrowse(false);
             toastr.remove();
             toastr.error(
@@ -4779,38 +4904,50 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
     /**
-     * Forget the uploads of the item form: stops a running batch, drops every file plupload
-     * still holds and removes the upload rows and the uploaded cards not saved yet, so
-     * nothing left over is shown or sent with the next item.
+     * Reset the pending attachment changes when leaving or opening an item form.
      *
      * @return {void}
      */
     function resetItemAttachmentsUpload() {
+        attachmentUploadBatch = null;
+        uploader_attachments.stop();
         const queued = uploader_attachments.files.length;
         if (queued > 0) {
             uploader_attachments.splice(0, queued);
         }
-        // A stopped batch never reports UploadComplete
-        attachmentsUploadRunning = false;
         uploader_attachments.disableBrowse(false);
+        itemAttachmentStagingId = '';
+        itemAttachmentTargetId = 0;
         $('#form-item-hidden-pickFilesNumber').val(0);
         $('#form-item-upload-pickfilesList').html('');
         $('#form-item-attachments .tp-item-file.is-pending').remove();
+        attachmentsMarkedForRemoval.clear();
+        $('#form-item-attachments .is-pending-removal .delete-file').each(function() {
+            renderItemAttachmentRemoval($(this), false);
+        });
+        userUploadedFile = false;
+        refreshItemFormAttachmentCount();
+        refreshItemFormUnsavedBadge();
     }
 
     uploader_attachments.bind('FileUploaded', function(up, file, result) {
-        // A few server errors answer HTTP 200 with a JSON-RPC error
-        let serverError = null;
-        try {
-            serverError = JSON.parse(result.response).error || null;
-        } catch (e) {
-            serverError = null;
+        const uploadedCard = $('#upload-file_' + file.id);
+        if (!attachmentUploadBatch || !uploadedCard.length) {
+            return;
         }
-        if (serverError !== null) {
+        // A few server errors answer HTTP 200 with a JSON-RPC error
+        let response;
+        try {
+            response = JSON.parse(result.response);
+        } catch (e) {
+            response = null;
+        }
+        const pendingFileId = Number(response?.id);
+        if (response?.error || !Number.isSafeInteger(pendingFileId) || pendingFileId <= 0) {
             markItemAttachmentUploadFailed(file.id);
             toastr.remove();
             toastr.error(
-                htmlEncode(serverError.message || '') + ' ' + htmlEncode(file.name),
+                htmlEncode(response?.error?.message || <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>) + ' ' + htmlEncode(file.name),
                 '', {
                     timeOut: 10000,
                     progressBar: true
@@ -4820,14 +4957,21 @@ require __DIR__ . '/icon.picker.js.php';
         }
 
         // Uploaded: the row leaves the upload list and joins the item's files, above the drop zone
-        const uploadedCard = $('#upload-file_' + file.id);
-        uploadedCard.addClass('is-pending').find('.tp-item-file-progress').remove();
+        uploadedCard.data('pending-file-id', pendingFileId).addClass('is-pending').find('.tp-item-file-progress').remove();
         $('#filePercent_' + file.id).text(<?php echo json_encode($lang->get('item_attachments_uploaded_pending_save'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
         $('#fileStatus_' + file.id).html('<i class="fa-solid fa-circle-check text-success"></i>');
+        const removeLabel = <?php echo json_encode($lang->get('item_attachments_remove_pending'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+        $('<div>', {class: 'tp-item-file-actions'}).append(
+            $('<button>', {
+                type: 'button',
+                class: 'tp-item-file-action tp-item-file-action-danger remove-pending-attachment',
+                title: removeLabel
+            }).attr('aria-label', `${removeLabel} ${file.name}`)
+                .append($('<i>', {class: 'fa-solid fa-trash', 'aria-hidden': 'true'}))
+        ).appendTo(uploadedCard);
         uploadedCard.appendTo('#form-item-attachments');
         $('#form-item-attachments-zone').removeClass('hidden');
         userUploadedFile = true;
-        userDidAChange = true;
         refreshItemFormUnsavedBadge();
     });
     uploader_attachments.bind('Error', function(up, err) {
@@ -4882,14 +5026,20 @@ require __DIR__ . '/icon.picker.js.php';
         if (debugJavascript === true) {
             console.log('uploader_attachments.FilesAdded')
         }
-        // The token of the running batch only covers its own files
-        if (attachmentsUploadRunning === true) {
+        // The token of the running batch only covers its own files.
+        const editingExistingItem = $('#form-item-button-save').data('action') !== 'new_item';
+        const itemId = Number(store.get('teampassItem').id);
+        const formIsLoading = editingExistingItem && (requestRunning
+            || itemId <= 0 || itemId !== Number($('#items-details-container').data('id')));
+        if (attachmentUploadBatch || pendingAttachmentRemoval || itemFormSaving || formIsLoading) {
             $.each(files, function(i, file) {
                 up.removeFile(file);
             });
             toastr.remove();
             toastr.warning(
-                <?php echo json_encode($lang->get('item_attachments_upload_running'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
+                attachmentUploadBatch
+                    ? <?php echo json_encode($lang->get('item_attachments_upload_running'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>
+                    : <?php echo json_encode($lang->get('please_wait'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                 '', {
                     timeOut: 5000,
                     progressBar: true
@@ -4959,6 +5109,9 @@ require __DIR__ . '/icon.picker.js.php';
      * Save item changes
      */
     $('#form-item-button-save').click(function() {
+        if (itemAttachmentOperationInProgress()) {
+            return false;
+        }
         // A tag still being typed (Ctrl+S keeps the focus in the entry) belongs to the save
         commitItemFormTagsEntry();
         var arrayQuery = [],
@@ -4993,7 +5146,7 @@ require __DIR__ . '/icon.picker.js.php';
         }
 
         // Don't save if no change
-        if (userDidAChange === false && userUploadedFile === false) {
+        if (!itemFormHasUnsavedChanges()) {
             toastr.remove();
             toastr.error(
                 '<?php echo $lang->get('no_change_performed'); ?>',
@@ -5058,7 +5211,7 @@ require __DIR__ . '/icon.picker.js.php';
         
 
         // Do checks
-        if (arrayQuery.length > 0 || userDidAChange === true) {
+        if (arrayQuery.length > 0 || itemFormHasUnsavedChanges()) {
             var reg = itemTagForbiddenCharacters;
 
             // Sanitize text fields
@@ -5227,22 +5380,26 @@ require __DIR__ . '/icon.picker.js.php';
                     'to_be_deleted_after_x_views': parseInt(purifyRes.arrFields['deleteAfterShown']) > 0 ? parseInt(purifyRes.arrFields['deleteAfterShown']) : '',
                     'url': purifyRes.arrFields['url'],
                     'user_id': parseInt('<?php echo $session->get('user-id'); ?>'),
-                    'uploaded_file_id': store.get('teampassApplication').uploadedFileId === undefined ? '' : store.get('teampassApplication').uploadedFileId,
+                    'uploaded_file_id': itemAttachmentStagingId,
+                    'attachment_file_ids': pendingItemAttachmentIds(),
+                    'removed_attachment_ids': Array.from(attachmentsMarkedForRemoval),
                     'fa_icon': purifyRes.arrFields['icon'],
                 };
                 Object.assign(data, itemOtpFormValues($('#form-item-button-save').data('action'), data.id));
-                // CLear tempo var
-                store.update(
-                    'teampassApplication',
-                    function(teampassApplication) {
-                        teampassApplication.uploadedFileId = '';
-                    }
-                );
 
                 // Purify now
                 data = purifyData(data, true, false, false);
+                if ((data.attachment_file_ids.length > 0 && !itemAttachmentStagingId && itemAttachmentTargetId !== Number(data.id))
+                    || (data.removed_attachment_ids.length > 0 && Number($('#items-details-container').data('id')) !== Number(data.id))) {
+                    toastrUpdate(loadingToast, 'error',
+                        <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
+                        { timeOut: 5000 }
+                    );
+                    return false;
+                }
 
                 //Send query
+                itemFormSaving = true;
                 $.post(
                     "sources/items.queries.php", {
                         type: $('#form-item-button-save').data('action'),
@@ -5278,13 +5435,14 @@ require __DIR__ . '/icon.picker.js.php';
                             console.log('RETURNED DATA');
                             console.log(data);
                         }
-                        if (data.error === true) {
+                        if (data.error === true && data.item_saved !== true) {
                             toastrUpdate(loadingToast, 'error',
                                 data.message,
                                 { timeOut: 5000 }
                             );
                             return false;
                         } else {
+                            resetItemAttachmentsUpload();
                             // Stop edition lock heartbeat on successful save
                             stopEditionLockHeartbeat()
                             clearLocalEditionLock(store.get('teampassItem').id)
@@ -5301,19 +5459,6 @@ require __DIR__ . '/icon.picker.js.php';
                                 }
                                 // Save server response flag before local var shadows it
                                 var encryptionTaskCreated = data.encryption_task_created === true;
-
-                                // Send query to confirm attachments
-                                var confirmData = {
-                                    'item_id': store.get('teampassItem').id,
-                                }
-                                $.post(
-                                    "sources/items.queries.php", {
-                                        type: 'confirm_attachments',
-                                        data: prepareExchangedData(JSON.stringify(confirmData), 'encode', '<?php echo $session->get('key'); ?>'),
-                                        key: '<?php echo $session->get('key'); ?>'
-                                    },
-                                    reportBackgroundQueryError
-                                );
 
                                 // Prevent duplicate ListerItems via jstree select_node event handler
                                 startedItemsListQuery = true;
@@ -5346,6 +5491,10 @@ require __DIR__ . '/icon.picker.js.php';
                                 // Clear loading toast
                                 toastr.clear(loadingToast);
 
+                                if (data.error === true) {
+                                    toastr.warning(data.message, '', {timeOut: 15000, progressBar: true});
+                                }
+
                                 // Custom fields submitted empty but kept untouched because
                                 // their stored value could not be decrypted (#5342)
                                 if (Array.isArray(data.preserved_fields) && data.preserved_fields.length > 0) {
@@ -5372,19 +5521,6 @@ require __DIR__ . '/icon.picker.js.php';
                                 // to avoid a race condition where the async jstree refresh
                                 // triggers a second ListerItems via the select_node.jstree handler
                                 refreshTree('', true);
-
-                                // Confirm attachments
-                                var confirmData = {
-                                    'item_id': data.item_id,
-                                }
-                                $.post(
-                                    "sources/items.queries.php", {
-                                        type: 'confirm_attachments',
-                                        data: prepareExchangedData(JSON.stringify(confirmData), 'encode', '<?php echo $session->get('key'); ?>'),
-                                        key: '<?php echo $session->get('key'); ?>'
-                                    },
-                                    reportBackgroundQueryError
-                                );
 
                                 // Update store with new item id
                                 store.update(
@@ -5462,41 +5598,10 @@ require __DIR__ . '/icon.picker.js.php';
                         { timeOut: 5000 }
                     );
                     requestRunning = false;
+                }).always(function() {
+                    itemFormSaving = false;
                 });
             }
-        } else if (userUploadedFile === true) {
-            // Send query to confirm attachments
-            var data = {
-                'item_id': store.get('teampassItem').id,
-            }
-
-            $.post(
-                "sources/items.queries.php", {
-                    type: 'confirm_attachments',
-                    data: prepareExchangedData(JSON.stringify(data), 'encode', '<?php echo $session->get('key'); ?>'),
-                    key: '<?php echo $session->get('key'); ?>'
-                },
-                reportBackgroundQueryError
-            );
-
-            store.update(
-                'teampassItem',
-                function(teampassItem) {
-                    teampassItem.isNewItem = 0
-                }
-            );
-
-            // Inform user
-            toastr.info(
-                '<?php echo $lang->get('done'); ?>',
-                '', {
-                    timeOut: 1000
-                }
-            );
-
-            // Close
-            userUploadedFile = false;
-            closeItemDetailsCard();
         } else {
             if (debugJavascript === true) console.info('NOTHING TO SAVE');
             toastr.remove();
@@ -8377,7 +8482,13 @@ require __DIR__ . '/icon.picker.js.php';
         $('#card-item-section-attachments').toggleClass('hidden', attachments.length === 0);
         $('#card-item-attachments').html(attachments.map(file => itemAttachmentCardHtml(file, false)).join(''));
         $('#card-item-attachments-badge').text(attachments.length || '');
-        $('#form-item-attachments').html(attachments.map(file => itemAttachmentCardHtml(file, true)).join(''));
+        const editAttachments = $('#form-item-attachments');
+        editAttachments.children(':not(.is-pending)').remove();
+        editAttachments.prepend(attachments.map(file => itemAttachmentCardHtml(file, true)).join(''));
+        editAttachments.find('.delete-file').each(function() {
+            const button = $(this);
+            renderItemAttachmentRemoval(button, attachmentsMarkedForRemoval.has(Number(button.data('file-id'))));
+        });
         if (attachments.length > 0) {
             $('#form-item-attachments-zone').removeClass('hidden');
         }
@@ -8538,28 +8649,6 @@ require __DIR__ . '/icon.picker.js.php';
 
                 loadItemOtpForm(otpRequest, data);
 
-                // Delete inputs related files uploaded but not confirmed
-                var data = {
-                    'item_id': store.get('teampassItem').id,
-                }
-
-                $.post(
-                    "sources/items.queries.php", {
-                        type: 'delete_uploaded_files_but_not_saved',
-                        data: prepareExchangedData(JSON.stringify(data), 'encode', '<?php echo $session->get('key'); ?>'),
-                        key: '<?php echo $session->get('key'); ?>'
-                    },
-                    function (data) {
-                        /*// add track-change class on item form
-                        setTimeout(
-                            $('#form-item-label, #form-item-description, #form-item-login, #form-item-password, #form-item-email, #form-item-url, #form-item-folder, #form-item-restrictedto, #form-item-tags, #form-item-anyoneCanModify, #form-item-deleteAfterShown, #form-item-deleteAfterDate, #form-item-anounce, .form-item-field-custom').addClass('track-change'),
-                            2000
-                        );*/
-
-                        requestRunning = false;
-                    }
-                );
-
                 // Load OTP stuff
                 store.update(
                     'teampassItem',
@@ -8574,6 +8663,10 @@ require __DIR__ . '/icon.picker.js.php';
         ).fail(function() {
             if (otpRequest === itemOtpFormState) {
                 renderItemAttachmentCards(id, []);
+            }
+        }).always(function() {
+            // A stale answer must not release the request that replaced it
+            if (otpRequest === itemOtpFormState) {
                 requestRunning = false;
             }
         });
@@ -8730,66 +8823,21 @@ require __DIR__ . '/icon.picker.js.php';
             );
         });
 
-    // When click on Trash attachment icon
-    $(document).on('click', '.delete-file', function() {
-        var thisButton = $(this),
-            thisFileId = thisButton.data('file-id');
-
-        if (thisFileId === undefined || thisFileId === '') {
+    // Keep confirmed-file removals in the editor until the item is saved.
+    $('#form-item-attachments').on('click', '.delete-file', function() {
+        const button = $(this);
+        const fileId = Number(button.data('file-id'));
+        if (itemFormSaving || requestRunning || !Number.isSafeInteger(fileId) || fileId <= 0) {
             return;
         }
 
-        // The file is deleted at once, not when the item is saved: ask first
-        launchConfirmDialog(
-            <?php echo json_encode($lang->get('please_confirm_deletion'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
-            '<i class="fa-solid fa-trash text-danger mr-2"></i><strong>' + htmlEncode(thisButton.attr('data-file-name') || '') + '</strong>',
-            function() {
-                // Delete the file
-                var data = {
-                    'file_id': thisFileId,
-                };
-
-                $.post(
-                    'sources/items.queries.php', {
-                        type: 'delete_attached_file',
-                        data: prepareExchangedData(JSON.stringify(data), 'encode', '<?php echo $session->get('key'); ?>'),
-                        key: '<?php echo $session->get('key'); ?>'
-                    },
-                    function(data) {
-                        //decrypt data
-                        data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'delete_attached_file');
-                        if (debugJavascript === true) console.log(data);
-
-                        //check if format error
-                        if (data.error === true) {
-                            // ERROR
-                            toastr.remove();
-                            toastr.error(
-                                data.message,
-                                '', {
-                                    timeOut: 5000,
-                                    progressBar: true
-                                }
-                            );
-                        } else {
-                            // Remove the file in UI
-                            thisButton.tooltip('dispose');
-                            thisButton.closest('.edit-attachment-div').remove();
-
-                            // Inform user
-                            toastr.remove();
-                            toastr.info(
-                                '<?php echo $lang->get('done'); ?>',
-                                '', {
-                                    timeOut: 1000
-                                }
-                            );
-                        }
-                    }
-                );
-            },
-            <?php echo json_encode($lang->get('delete'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>
-        );
+        const markedForRemoval = !attachmentsMarkedForRemoval.delete(fileId);
+        if (markedForRemoval) {
+            attachmentsMarkedForRemoval.add(fileId);
+        }
+        renderItemAttachmentRemoval(button, markedForRemoval);
+        refreshItemFormAttachmentCount();
+        refreshItemFormUnsavedBadge();
     });
 
     // Password line of a passkey item: open the passkeys card it points to

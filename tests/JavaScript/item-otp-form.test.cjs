@@ -49,7 +49,11 @@ function initialize() {
   lookup.post = (url, data, respond) => {
     const request = {respond}
     requests.push(request)
-    return {fail: reject => { request.reject = reject }}
+    const chain = {
+      fail: reject => { request.reject = reject; return chain },
+      always: complete => { request.always = complete; return chain },
+    }
+    return chain
   }
   const context = vm.createContext({
     $: lookup, document, requestRunning: false,

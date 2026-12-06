@@ -122,7 +122,14 @@ In the edit form, scroll to the **Files** section:
 
 1. Click **Choose file** or drag and drop a file onto the drop zone.
 2. The file uploads immediately.
-3. Save the item.
+3. Use **Remove attachment** on a newly uploaded file to discard it before saving.
+4. Save the item to keep the remaining files, or cancel the form to discard its pending uploads.
+
+To remove an attachment that was already saved, mark it for removal and save the item. Until then, you can undo the removal on the file card or cancel the form to keep it.
+
+Saving attachment changes uses the item's normal validation. If the folder requires a stronger password or a mandatory field is missing, complete those changes before saving. If attachment storage fails after other changes were saved, Teampass shows a warning and reloads the item. Reopen the editor to retry the attachment changes.
+
+The scheduled maintenance task discards unfinished uploads older than 24 hours, including uploads left behind when a tab closes or a session expires.
 
 ### Downloading an attachment
 

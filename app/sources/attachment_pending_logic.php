@@ -27,8 +27,8 @@ declare(strict_types=1);
  *
  * An attachment is written to the files table as soon as it is uploaded,
  * unconfirmed, under the item it targets: the item id when editing, or the
- * staging id the browser generates for an item not created yet. new_item and
- * confirm_attachments then attach it. Both ids come from the client, so the
+ * staging id the browser generates for an item not created yet. Saving the
+ * item then attaches it. Both ids come from the client, so the
  * rows sitting under one of them prove nothing about who put them there: only
  * the files recorded here, by the session that uploaded them, may be attached
  * (GHSA-r6r4-5mr3-rppm).
@@ -77,10 +77,11 @@ function attachmentPendingRecord(array $pending, int $fileId, int $targetId, int
  *
  * @param array $pending  Current map (file id => target id)
  * @param int   $targetId Item id, or staging id of the item being created
+ * @param ?array $requested File ids submitted by the current form, if applicable
  *
  * @return array<int, int> File ids, possibly empty
  */
-function attachmentPendingFileIds(array $pending, int $targetId): array
+function attachmentPendingFileIds(array $pending, int $targetId, ?array $requested = null): array
 {
     if ($targetId <= 0) {
         return [];
@@ -88,29 +89,11 @@ function attachmentPendingFileIds(array $pending, int $targetId): array
 
     $fileIds = [];
     foreach ($pending as $fileId => $target) {
-        if ((int) $fileId > 0 && (int) $target === $targetId) {
+        if ((int) $fileId > 0 && (int) $target === $targetId
+            && ($requested === null || in_array((int) $fileId, $requested, true))) {
             $fileIds[] = (int) $fileId;
         }
     }
 
     return $fileIds;
-}
-
-/**
- * Forget every file recorded for a target, once attached or discarded.
- *
- * @param array $pending  Current map (file id => target id)
- * @param int   $targetId Item id, or staging id of the item being created
- *
- * @return array<int, int> The updated map
- */
-function attachmentPendingForget(array $pending, int $targetId): array
-{
-    foreach ($pending as $fileId => $target) {
-        if ((int) $target === $targetId) {
-            unset($pending[$fileId]);
-        }
-    }
-
-    return $pending;
 }
