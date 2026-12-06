@@ -339,9 +339,7 @@ final class ItemAttachmentModel
         if (strlen($extension) > 10) {
             throw new ItemAttachmentApiRefusal(415, 'Attachment extension is not allowed.');
         }
-        $stem = $hasExtension ? substr($storageName, 0, $dot) : $storageName;
-        $storedName = 'b64:' . base64_encode($stem) . ($hasExtension ? '.' . $extension : '');
-        return ['name' => $name, 'stored_name' => $storedName, 'extension' => $extension];
+        return ['name' => $name, 'stored_name' => attachmentEncodeFilename($name), 'extension' => $extension];
     }
 
     /**

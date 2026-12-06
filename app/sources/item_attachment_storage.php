@@ -210,6 +210,9 @@ function itemAttachmentUploadLimit(array $settings): int
 /** Enforce the configured attachment extension groups. */
 function itemAttachmentExtensionAllowed(string $extension, array $settings): bool
 {
+    if ($extension !== '' && preg_match('/\A[A-Za-z0-9]{1,10}\z/', $extension) !== 1) {
+        return false;
+    }
     if ((int) ($settings['upload_all_extensions_file'] ?? 0) === 1) {
         return true;
     }

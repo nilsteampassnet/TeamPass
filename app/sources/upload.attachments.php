@@ -270,7 +270,7 @@ if (!mb_check_encoding($originalName, 'UTF-8') || in_array(trim($originalName), 
     handleAttachmentError('Invalid file name.', 114);
 }
 $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-if (!itemAttachmentExtensionAllowed($extension, $SETTINGS) || ($extension !== '' && preg_match('/\A[A-Za-z0-9]{1,10}\z/', $extension) !== 1)) {
+if (!itemAttachmentExtensionAllowed($extension, $SETTINGS)) {
     handleAttachmentError('Invalid file extension.', 115, 415);
 }
 $storedName = attachmentEncodeFilename($originalName);

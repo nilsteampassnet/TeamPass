@@ -80,7 +80,21 @@ final class ItemAttachmentStorageTest extends TestCase
         self::assertSame($name . '.txt', itemAttachmentDisplayName('b64:' . base64_encode($name) . '.txt', 'txt'));
         self::assertSame('0.txt', itemAttachmentDisplayName('b64:MA==.txt', 'txt'));
         self::assertSame('%220%22.txt', itemAttachmentDisplayName('b64:' . base64_encode('%220%22') . '.txt', 'txt'));
+        $literal = 'Procédure &eacute;.txt';
+        self::assertSame($literal, itemAttachmentDisplayName(attachmentEncodeFilename($literal), 'txt'));
         self::assertStringContainsString("filename*=utf-8''", itemAttachmentContentDisposition($name . '.txt'));
+    }
+
+    /** The allow-all setting still enforces the stored extension syntax. */
+    public function testExtensionSyntaxAlsoAppliesWhenEveryTypeIsAllowed(): void
+    {
+        require_once __DIR__ . '/../../app/sources/item_attachment_storage.php';
+        $settings = ['upload_all_extensions_file' => 1];
+        self::assertTrue(itemAttachmentExtensionAllowed('PDF', $settings));
+        self::assertTrue(itemAttachmentExtensionAllowed('', $settings));
+        self::assertFalse(itemAttachmentExtensionAllowed('p<d', $settings));
+        self::assertFalse(itemAttachmentExtensionAllowed('p"f', $settings));
+        self::assertFalse(itemAttachmentExtensionAllowed('anything123', $settings));
     }
 
     /** Existing settings accept free-form units and default to PHP when unreadable. */
