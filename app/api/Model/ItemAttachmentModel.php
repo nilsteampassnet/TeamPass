@@ -14,8 +14,12 @@ require_once __DIR__ . '/../../sources/item_attachment_storage.php';
 final class ItemAttachmentApiRefusal extends RuntimeException
 {
     /** Provide a safe public error and, for transient conflicts, a retry delay. */
-    public function __construct(int $status, string $message, public readonly ?int $retryAfter = null)
-    {
+    public function __construct(
+        int $status,
+        string $message,
+        public readonly ?int $retryAfter = null,
+        public readonly ?string $recoveryGeneration = null
+    ) {
         parent::__construct($message, $status);
     }
 }
@@ -23,6 +27,31 @@ final class ItemAttachmentApiRefusal extends RuntimeException
 /** Implements the JWT attachment operations against the vault's existing file tables. */
 final class ItemAttachmentModel
 {
+    /** Read the live generation because CLI recovery cannot clear every PHP-FPM settings cache. */
+    public function recoveryGeneration(bool $lock = false): string
+    {
+        $generation = (string) DB::queryFirstField(
+            'SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s LIMIT 1'
+                . ($lock ? ' LOCK IN SHARE MODE' : ''),
+            'admin',
+            'recovery_generation'
+        );
+        return $generation === '' ? 'initial' : $generation;
+    }
+
+    /** Reject writes or replays that belong to an earlier recovery generation. */
+    public function requireRecoveryGeneration(string $expected, bool $lock = false): void
+    {
+        $generation = $this->recoveryGeneration($lock);
+        if (!hash_equals($generation, $expected)) {
+            throw new ItemAttachmentApiRefusal(
+                409,
+                'The vault was restored. Verify the current attachments before retrying.',
+                recoveryGeneration: $generation
+            );
+        }
+    }
+
     /** Load or recheck permissions on an active item, optionally inside a mutation transaction. */
     private function requireItem(int $itemId, int $userId, array $settings, bool $write = false, bool $lock = false): array
     {
@@ -112,7 +141,8 @@ final class ItemAttachmentModel
         array $upload,
         string $key,
         array $userData,
-        array $settings
+        array $settings,
+        string $generation
     ): array {
         $userId = (int) $userData['id'];
         $this->requireItem($itemId, $userId, $settings, true);
@@ -133,7 +163,8 @@ final class ItemAttachmentModel
                 [$source, $sourcePath] = itemAttachmentOpenUploadStage($settings);
             }
             $input += $this->fingerprintUpload($upload, $source);
-            return $this->publishUpload($itemId, $source, $input, $key, $userData, $settings, $idempotency);
+            $this->requireRecoveryGeneration($generation);
+            return $this->publishUpload($itemId, $source, $input, $key, $userData, $settings, $idempotency, $generation);
         } finally {
             if ($source !== null) {
                 fclose($source);
@@ -156,7 +187,8 @@ final class ItemAttachmentModel
         string $key,
         array $userData,
         array $settings,
-        ApiIdempotencyModel $idempotency
+        ApiIdempotencyModel $idempotency,
+        string $generation
     ): array {
         $userId = (int) $userData['id'];
         $reservation = $idempotency->reserve($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT, $key, [
@@ -167,10 +199,17 @@ final class ItemAttachmentModel
         ]);
         if ($reservation['state'] === 'replay') {
             $fileId = (int) $reservation['resource_id'];
-            $exists = $this->readAuthorized($itemId, $userId, $settings, function () use ($itemId, $fileId, $userId): bool {
-                $this->requireApiUpdate($userId);
-                return $this->hasConfirmedFile($itemId, $fileId);
-            }, true);
+            $exists = $this->readAuthorized(
+                $itemId,
+                $userId,
+                $settings,
+                function () use ($itemId, $fileId, $userId, $generation): bool {
+                    $this->requireRecoveryGeneration($generation);
+                    $this->requireApiUpdate($userId);
+                    return $this->hasConfirmedFile($itemId, $fileId);
+                },
+                true
+            );
             if (!$exists) {
                 throw new ItemAttachmentApiRefusal(404, 'Attachment not found.');
             }
@@ -204,7 +243,15 @@ final class ItemAttachmentModel
 
             DB::startTransaction();
             $transaction = true;
-            $idempotency->lockReservation($reservation);
+            // Recovery clears the journal before updating the generation. Acquire
+            // the locks in the same order and recheck even if the reservation vanished.
+            try {
+                $idempotency->lockReservation($reservation);
+            } catch (RuntimeException $exception) {
+                $this->requireRecoveryGeneration($generation, true);
+                throw $exception;
+            }
+            $this->requireRecoveryGeneration($generation, true);
             $item = $this->requireItem($itemId, $userId, $settings, true, true);
             $this->requireApiUpdate($userId);
             $this->requireAvailableEditor($itemId, $userId);

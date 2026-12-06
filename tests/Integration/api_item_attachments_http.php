@@ -43,6 +43,7 @@ if ($raceWorker) {
     $pauseQuery = match ($mode) {
         'list' => 'SELECT id, name, extension, size FROM ' . prefixTable('files'),
         'move' => 'SELECT credential.id, sharekey.share_key, sharekey.increment_id',
+        'restore-upload' => 'SELECT id, status, owner_token_hash',
     };
     $paused = false;
     DB::addHook('pre_run', static function (array $statement) use ($pauseQuery, $signal, &$paused): void {
@@ -66,6 +67,29 @@ if ($raceWorker) {
         require $root . '/app/api/Model/ItemAttachmentModel.php';
         $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
         echo json_encode((new ItemAttachmentModel())->listForItem($itemId, $userId, $settings), JSON_THROW_ON_ERROR);
+    } elseif ($mode === 'restore-upload') {
+        require $root . '/app/api/Model/ApiIdempotencyModel.php';
+        require $root . '/app/api/Model/ItemAttachmentModel.php';
+        $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
+        $source = fopen('php://memory', 'w+b');
+        $bytes = 'Synthetic file staged before a restore';
+        fwrite($source, $bytes);
+        rewind($source);
+        try {
+            $upload = ['stream' => $source, 'name' => 'before-restore.txt', 'length' => strlen($bytes)];
+            $actor = ['id' => $userId, 'username' => 'attachment-test-' . $userId];
+            $result = (new ItemAttachmentModel())->upload(
+                $itemId, $upload, 'restore-race', $actor, $settings, 'initial'
+            );
+            echo json_encode($result, JSON_THROW_ON_ERROR);
+        } catch (ItemAttachmentApiRefusal $exception) {
+            echo json_encode([
+                'status' => $exception->getCode(),
+                'generation' => $exception->recoveryGeneration,
+            ], JSON_THROW_ON_ERROR);
+        } finally {
+            fclose($source);
+        }
     } else {
         $session = DB::queryFirstRow(
             'SELECT encrypted_private_key, session_aes_key FROM %b WHERE user_id = %i ORDER BY id DESC LIMIT 1',
@@ -208,7 +232,8 @@ function attachmentExpect(int $expected, CurlHandle $handle, string $context): a
 function attachmentTables(): array
 {
     return [
-        'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT, updated_at INT',
+        'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT,
+            updated_at INT, UNIQUE KEY (type, intitule)',
         'users' => 'id INT PRIMARY KEY, login VARCHAR(100), admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL',
@@ -450,7 +475,8 @@ try {
             ['stream' => $oversizedInput, 'name' => $name, 'length' => strlen($bytes)],
             'unread-lowered-limit',
             ['id' => 41, 'username' => 'attachment-test-41'],
-            $uploadSettings
+            $uploadSettings,
+            'initial'
         );
         throw new RuntimeException('A new upload was accepted above the configured limit');
     } catch (ItemAttachmentApiRefusal $e) {
@@ -706,8 +732,19 @@ try {
     attachmentCheck($legacyDownload === $legacyText, 'Legacy attachment did not use the size to select the old key derivation');
 
     $restoredGeneration = bin2hex(random_bytes(16));
-    DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
-    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration]);
+    $filesBeforeRestore = DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files'));
+    $interruptedByRestore = attachmentRace($work, 'restore-upload', 112, 41, static function () use ($restoredGeneration): void {
+        DB::startTransaction();
+        DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
+        DB::insert(prefixTable('misc'), [
+            'type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration,
+        ]);
+        DB::commit();
+    });
+    attachmentCheck($interruptedByRestore === ['status' => 409, 'generation' => $restoredGeneration],
+        'The upload started before recovery did not recognize the new generation');
+    attachmentCheck(DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files')) === $filesBeforeRestore,
+        'A request from the old generation wrote an attachment after recovery');
     [, , $conflictHeaders] = attachmentExpect(409,
         attachmentRequest($base, 'POST', $route . '111', $writer, 'pending-item', $exactFile, 'initial'),
         'Refuse retry with pre-restore generation after replay journal invalidation');

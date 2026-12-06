@@ -47,13 +47,7 @@ class ItemController extends BaseController
             $settings = $this->attachmentSettings($userData, $method === 'POST' ? 'allowed_to_update' : 'allowed_to_read');
             $itemId = $this->attachmentQueryId($request, 'id');
             $model = new ItemAttachmentModel();
-            // CLI recovery cannot invalidate the settings cache in every PHP-FPM pool.
-            $generation = (string) DB::queryFirstField(
-                'SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s LIMIT 1',
-                'admin',
-                'recovery_generation'
-            );
-            $generation = $generation === '' ? 'initial' : $generation;
+            $generation = $model->recoveryGeneration();
             header('X-TeamPass-Recovery-Generation: ' . $generation);
             if ($method === 'GET') {
                 $files = $model->listForItem($itemId, (int) $userData['id'], $settings);
@@ -75,7 +69,7 @@ class ItemController extends BaseController
             }
             $upload = $this->attachmentUpload($request);
             try {
-                $result = $model->upload($itemId, $upload, $key, $userData, $settings);
+                $result = $model->upload($itemId, $upload, $key, $userData, $settings, $generation);
             } finally {
                 fclose($upload['stream']);
             }
@@ -207,6 +201,9 @@ class ItemController extends BaseController
     {
         if ($exception instanceof ItemAttachmentApiRefusal) {
             $headers = $exception->retryAfter === null ? [] : ['Retry-After: ' . max(1, $exception->retryAfter)];
+            if ($exception->recoveryGeneration !== null) {
+                $headers[] = 'X-TeamPass-Recovery-Generation: ' . $exception->recoveryGeneration;
+            }
             $this->sendProblem($exception->getCode(), $exception->getMessage(), $headers);
             return;
         }
