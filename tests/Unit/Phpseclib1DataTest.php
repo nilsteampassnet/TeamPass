@@ -201,7 +201,19 @@ class Phpseclib1DataTest extends TestCase
                 self::assertMatchesRegularExpression("/\(int\) \\\$\w+\['size'\]\s*$/", $arguments, $file);
             }
         }
-        self::assertSame(3, $calls, 'A reader was added or removed: check that it gives the size.');
+        self::assertSame(2, $calls, 'A direct reader was added or removed: check that it gives the size.');
+
+        foreach (['downloadFile.php', 'secure_send_item_attachments.php'] as $file) {
+            $source = (string) file_get_contents($sources . $file);
+            self::assertStringContainsString('f.size,', $source, $file);
+            self::assertStringContainsString('itemAttachmentOpen(', $source, $file);
+        }
+        $storage = (string) file_get_contents($sources . 'item_attachment_storage.php');
+        self::assertStringContainsString("\$size = (int) (\$file['size'] ?? 0);", $storage);
+        self::assertStringContainsString(
+            'decryptAttachmentToStream($input, $output, $key, $size > 0 ? $size : null)',
+            $storage
+        );
     }
 
     /** Read a value the way its type is read, checking that both attachment readers agree. */

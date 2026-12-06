@@ -115,10 +115,10 @@ class AttachmentAuthorizationTest extends TestCase
 
     public function testUploadChecksTheTargetOfBothBranches(): void
     {
-        $block = $this->block('upload.attachments.php', '// Permission check', '$cleanupTargetDir');
+        $block = $this->block('upload.attachments.php', '// Permission check', '$configuredLimit');
 
         self::assertStringContainsString(
-            'if ((int) ($post_isNewItem ?? 0) === 1) {',
+            'if ((int) $post_isNewItem === 1) {',
             $block,
             'A missing isNewItem must be treated as an existing item, whose edit right is checked.'
         );
@@ -138,7 +138,7 @@ class AttachmentAuthorizationTest extends TestCase
 
     public function testUploadRecordsTheFileForTheSession(): void
     {
-        $block = $this->block('upload.attachments.php', '$newID = DB::insertId();', '// Store the key for users');
+        $block = $this->block('upload.attachments.php', 'DB::commit();', '// Return JSON-RPC response');
 
         self::assertMatchesRegularExpression(
             '/\$session->set\(\s*\'user-pending_attachments\',\s*attachmentPendingRecord\(/',

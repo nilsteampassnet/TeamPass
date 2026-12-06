@@ -20,9 +20,8 @@ declare(strict_types=1);
  * @license   GPL-3.0
  */
 
-use TeampassClasses\CryptoManager\CryptoManager;
-
 require_once __DIR__ . '/secure_send_access.php';
+require_once __DIR__ . '/item_attachment_storage.php';
 
 /**
  * Accept only a bounded list of distinct attachment IDs; empty means no documents selected.
@@ -63,11 +62,8 @@ function secureSendItemAttachmentInputs(int $itemId, array $ids, array $sender, 
     }
     $files = [];
     foreach ($rows as $file) {
-        $extension = (string) $file['extension'];
-        $name = str_replace('b64:', '', basename((string) $file['name'], '.' . $extension));
-        $name = isBase64($name) ? (string) base64_decode($name, true) : $name;
         $files[] = [
-            'name' => secureSendAttachmentName($name . ($extension === '' ? '' : '.' . $extension)),
+            'name' => secureSendAttachmentName(itemAttachmentDisplayName((string) $file['name'], (string) $file['extension'])),
             'source_id' => (int) $file['id'],
             'open' => static fn () => secureSendOpenItemAttachment($file, $sender, $settings),
         ];
@@ -83,57 +79,13 @@ function secureSendItemAttachmentInputs(int $itemId, array $ids, array $sender, 
  */
 function secureSendOpenItemAttachment(array $file, array $sender, array $settings)
 {
-    $base = realpath((string) $settings['path_to_upload_folder']);
-    $storedName = (string) $file['file'];
-    $input = false;
-    foreach ([$storedName, base64_decode($storedName, true)] as $name) {
-        if ($base === false || !is_string($name) || $name === '' || strpbrk($name, "/\\\0") !== false) {
-            continue;
-        }
-        $path = $base . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $name;
-        if (!is_link($path) && is_file($path)) {
-            $input = @fopen($path, 'rb');
-            if ($input !== false) {
-                break;
-            }
-        }
-    }
-    if ($input === false) {
-        throw new SecureSendAttachmentRefusal('invalid_attachment');
-    }
-    $encrypted = $file['share_key'] !== null || in_array($file['status'], [TP_ENCRYPTION_NAME, 'encrypted'], true);
-    if (!$encrypted) {
-        return $input;
-    }
-
-    $output = null;
     try {
-        if (empty($file['share_key'])) {
-            throw new SecureSendCreateRefusal('cannot_decrypt');
-        }
-        $encodedKey = decryptUserObjectKeyWithMigration(
-            $file['share_key'], (string) ($sender['private_key'] ?? ''), (string) ($sender['public_key'] ?? ''),
-            (int) $file['sharekey_id'], 'sharekeys_files'
-        );
-        $key = base64_decode($encodedKey, true);
-        if ($key === false || $key === '') {
-            throw new SecureSendCreateRefusal('cannot_decrypt');
-        }
-        $output = tmpfile();
-        if ($output === false) {
-            throw new RuntimeException('attachment_storage_unavailable');
-        }
-        $size = (int) $file['size'];
-        CryptoManager::decryptAttachmentToStream($input, $output, $key, $size > 0 ? $size : null);
-
-        return $output;
-    } catch (Throwable $e) {
-        if (is_resource($output)) {
-            fclose($output);
+        return itemAttachmentOpen($file, $sender, $settings);
+    } catch (ItemAttachmentStorageException $e) {
+        if ($e->getMessage() === 'invalid_attachment') {
+            throw new SecureSendAttachmentRefusal('invalid_attachment');
         }
         throw new SecureSendCreateRefusal('cannot_decrypt');
-    } finally {
-        fclose($input);
     }
 }
 

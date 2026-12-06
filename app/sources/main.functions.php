@@ -68,6 +68,7 @@ require_once __DIR__ . '/secret_settings_logic.php';
 require_once __DIR__ . '/emails_queue_logic.php';
 require_once __DIR__ . '/emails_transport_logic.php';
 require_once __DIR__ . '/sharekeys_repair_logic.php';
+require_once __DIR__ . '/item_attachment_storage.php';
 require_once __DIR__ . '/main_queries_logic.php';
 require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
@@ -7382,36 +7383,25 @@ function updateMigrationStatistics(string $sharekeyTable): void
  */
 function encryptFile(string $fileInName, string $fileInPath): array
 {
-    if (defined('FILE_BUFFER_SIZE') === false) {
-        define('FILE_BUFFER_SIZE', 128 * 1024);
+    $reference = bin2hex(random_bytes(16));
+    $source = $fileInPath . '/' . $fileInName;
+    $destination = $fileInPath . '/' . TP_FILE_PREFIX . $reference;
+    $partial = $destination . '.part';
+
+    $objectKey = itemAttachmentEncryptPart($source, $partial);
+    if (!@rename($partial, $destination)) {
+        @unlink($partial);
+        throw new RuntimeException('Cannot publish encrypted attachment');
     }
 
-    // Create AES cipher using CryptoManager (phpseclib v3)
-    $cipher = \TeampassClasses\CryptoManager\CryptoManager::createAESCipher('cbc');
+    if (!@unlink($source)) {
+        @unlink($destination);
+        throw new RuntimeException('Cannot remove attachment plaintext');
+    }
 
-    // Generate an object key
-    $objectKey = uniqidReal(32);
-    // Set it as password
-    $cipher->setIV(str_repeat("\0", 16));
-    $cipher->setPassword($objectKey);
-    // Prevent against out of memory
-    $cipher->enableContinuousBuffer();
-
-    // Encrypt the file content
-    $filePath = filter_var($fileInPath . '/' . $fileInName, FILTER_SANITIZE_URL);
-    $fileContent = file_get_contents($filePath);
-    $plaintext = $fileContent;
-    $ciphertext = $cipher->encrypt($plaintext);
-
-    // Save new file
-    // deepcode ignore InsecureHash: is simply used to get a unique name
-    $hash = uniqid('', true);
-    $fileOut = $fileInPath . '/' . TP_FILE_PREFIX . $hash;
-    file_put_contents($fileOut, $ciphertext);
-    unlink($fileInPath . '/' . $fileInName);
     return [
-        'fileHash' => base64_encode($hash),
-        'objectKey' => base64_encode($objectKey),
+        'fileHash' => base64_encode($reference),
+        'objectKey' => $objectKey,
     ];
 }
 

@@ -4615,6 +4615,7 @@ require __DIR__ . '/icon.picker.js.php';
                     isPersonal: store.get('teampassItem').folderIsPersonal,
                     edit_item: false,
                     user_upload_token: store.get('teampassApplication').attachmentToken,
+                    upload_id: file.id,
                     randomId: store.get('teampassApplication').uploadedFileId,
                     files_number: $('#form-item-hidden-pickFilesNumber').val(),
                     file_size: file.size

@@ -61,12 +61,7 @@ function secureSendAttachmentSchemaSql(string $table): string
  */
 function secureSendUploadLimit(array $settings): int
 {
-    $value = trim((string) ($settings['upload_maxfilesize'] ?? ''));
-    if (preg_match('/^\d+(?:\.\d+)?\s*(?:mb)?$/iD', $value) !== 1) {
-        return 0;
-    }
-
-    return (int) min(2147483647, (float) $value * 1048576);
+    return itemAttachmentUploadLimit($settings);
 }
 
 /**
