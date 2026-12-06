@@ -56,6 +56,8 @@ test('Each file in an upload batch supplies its own stable multipart ID', () => 
   assert.ok(start !== -1 && end > start)
   const beforeUpload = vm.runInNewContext('({' + page.slice(start, end).replace(/<\?php[\s\S]*?\?>/g, 'fixture') + '}).BeforeUpload', {
     fileId: null,
+    attachmentUploadBatch: { itemId: 21, isNewItem: false, isPersonal: false, token: 'batch' },
+    itemAttachmentStagingId: 'staging',
     store: { get: key => key === 'teampassApplication' ? { uploadedFileId: 'staging', attachmentToken: 'batch' } : { id: 21 } },
     $: () => ({ val: () => 2 })
   })
