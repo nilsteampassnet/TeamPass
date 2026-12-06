@@ -772,11 +772,12 @@
 
   /** Decode legacy storage entities once, then escape the label for Toastr HTML. */
   function escapeStoredLabel(value) {
-    var decoder = document.createElement('textarea')
+    var decoder = document.createElement('template')
     var label = String(value ?? '').replace(/&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi, function(entity) {
-      // Only a single entity can reach the decoder, even when the label contains markup.
-      decoder.innerHTML = entity
-      return decoder.value
+      // Only the matched entity reaches the inert template. Attribute parsing also
+      // leaves an unknown named entity intact when it starts with a valid entity name.
+      decoder.innerHTML = '<span data-entity="' + entity + '"></span>'
+      return decoder.content.firstElementChild.getAttribute('data-entity')
     })
     return escapeHtml(label)
   }

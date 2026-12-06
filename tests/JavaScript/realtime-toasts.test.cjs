@@ -30,13 +30,15 @@ function initialize() {
   const document = {
     readyState: 'complete',
     createElement(tag) {
-      assert.equal(tag, 'textarea')
+      assert.equal(tag, 'template')
+      let value = ''
       return {
-        value: '',
-        set innerHTML(entity) {
-          assert.match(entity, /^&[\w#]+;$/)
-          this.value = ({ '&amp;': '&', '&mdash;': '—', '&#039;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>' })[entity] ?? entity
-        }
+        set innerHTML(markup) {
+          const entity = markup.match(/^<span data-entity="(&[\w#]+;)"><\/span>$/)?.[1]
+          assert.ok(entity)
+          value = ({ '&amp;': '&', '&mdash;': '—', '&#039;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>' })[entity] ?? entity
+        },
+        content: { firstElementChild: { getAttribute: () => value } }
       }
     }
   }
@@ -73,14 +75,14 @@ function initialize() {
 
 test('item and folder toasts decode storage entities once and render labels as text', () => {
   const { handlers, toasts } = initialize()
-  const label = 'R&amp;D &mdash; O&#039;Brien &quot;équipe&quot; &lt;QA&gt; &amp;mdash;'
+  const label = 'R&amp;D &mdash; O&#039;Brien &quot;équipe&quot; &lt;QA&gt; &amp;mdash; &notit;'
   handlers.get('item_created')({ label, item_id: 1, folder_id: 7, created_by: 'A & B' })
   handlers.get('item_updated')({ label, item_id: 1, folder_id: 7, updated_by: 'A & B' })
   handlers.get('folder_updated')({ title: label })
 
   assert.deepEqual(toasts, [
-    { type: 'success', title: 'Nouvel élément', message: `"R&amp;D — O'Brien "équipe" &lt;QA&gt; &amp;mdash;" créé par A &amp; B` },
-    { type: 'info', title: 'Dossier modifié', message: `"R&amp;D — O'Brien "équipe" &lt;QA&gt; &amp;mdash;" a été modifié` }
+    { type: 'success', title: 'Nouvel élément', message: `"R&amp;D — O'Brien "équipe" &lt;QA&gt; &amp;mdash; &amp;notit;" créé par A &amp; B` },
+    { type: 'info', title: 'Dossier modifié', message: `"R&amp;D — O'Brien "équipe" &lt;QA&gt; &amp;mdash; &amp;notit;" a été modifié` }
   ])
 })
 
