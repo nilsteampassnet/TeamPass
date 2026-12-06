@@ -420,6 +420,10 @@ The secret alone does not contain the algorithm. Bare secrets therefore default 
 
 The **Show OTP** toggle drives the display: an item whose secret is filled in but whose toggle is off stores the configuration without showing any code.
 
+To remove the OTP secret, empty the **Secret key** field and save the item. Teampass turns off OTP for the item and keeps the recovery phone number if one was entered.
+
+If the saved key is unreadable, enter a replacement or select **Remove the saved OTP key when saving**. Saving other changes leaves the unreadable key in place.
+
 All users with access to the item will then see the same rotating code.
 
 ---

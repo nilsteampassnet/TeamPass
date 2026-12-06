@@ -84,8 +84,8 @@ function validateItemTotpProfile(string $algorithm, int $digits, int $period): a
  * Normalize and validate a TOTP secret or otpauth provisioning URI.
  *
  * This is the write path: it is the only place that accepts free-form user
- * input, so it pays for the full validation, including a forced Base32
- * decoding that rejects an unusable secret before it reaches the database.
+ * input, so it rejects impossible Base32 lengths and checks that OTPHP can
+ * decode the secret before it reaches the database.
  *
  * Provisioning URI parameters take precedence over the separately supplied
  * profile values. Bare Base32 secrets cannot identify their algorithm, so
@@ -129,16 +129,20 @@ function normalizeItemTotpConfiguration(
 
         $profile = validateItemTotpProfile($algorithm, $digits, $period);
 
+        $secret = normalizeItemTotpSecret($secret);
+        if (in_array(strlen($secret) % 8, [1, 3, 6], true)) {
+            throw new InvalidArgumentException('The TOTP secret has an invalid Base32 length.');
+        }
+
         $totp = \OTPHP\TOTP::create(
-            normalizeItemTotpSecret($secret),
+            $secret,
             $profile['period'],
             $profile['algorithm'],
             $profile['digits'],
             0,
             new \Carbon\FactoryImmutable()
         );
-
-        // Force Base32 decoding now so invalid secrets are rejected before storage.
+        // OTPHP checks the alphabet and accepts secrets with non-zero trailing bits.
         $totp->at(0);
     } catch (InvalidArgumentException $exception) {
         throw $exception;
@@ -152,6 +156,77 @@ function normalizeItemTotpConfiguration(
         'digits' => $totp->getDigits(),
         'period' => $totp->getPeriod(),
     ];
+}
+
+/**
+ * Resolve the OTP values submitted by the item form before writing any changes.
+ * A missing field leaves OTP intact. An explicitly empty field clears the secret.
+ *
+ * @param array<string, mixed> $data Submitted item form data
+ * @param array{secret:string, algorithm:string, digits:int, period:int, enabled:int, phone_number:string}|null $current Current configuration with its decrypted secret
+ * @return array{secret:string, algorithm:string, digits:int, period:int, enabled:int, phone_number:string}|null
+ * @throws InvalidArgumentException When a submitted value is invalid
+ */
+function prepareItemOtpForm(#[SensitiveParameter] array $data, #[SensitiveParameter] ?array $current = null): ?array
+{
+    if (array_key_exists('otp_secret', $data) === false) {
+        return null;
+    }
+    if (is_string($data['otp_secret']) === false) {
+        throw new InvalidArgumentException('The TOTP secret must be a string.');
+    }
+
+    $secret = trim($data['otp_secret']);
+    $phone = (string) filter_var($data['otp_phone_number'] ?? $current['phone_number'] ?? '', FILTER_SANITIZE_NUMBER_INT);
+    if (strlen($phone) > 25) {
+        throw new InvalidArgumentException('The recovery phone number is too long.');
+    }
+    $enabled = $secret !== '' && (int) ($data['otp_is_enabled'] ?? $current['enabled'] ?? 0) === 1 ? 1 : 0;
+    $profile = [
+        'secret' => $secret,
+        'algorithm' => ITEM_TOTP_DEFAULT_ALGORITHM,
+        'digits' => ITEM_TOTP_DEFAULT_DIGITS,
+        'period' => ITEM_TOTP_DEFAULT_PERIOD,
+    ];
+    if ($secret !== '') {
+        $algorithm = $data['otp_algorithm'] ?? $current['algorithm'] ?? ITEM_TOTP_DEFAULT_ALGORITHM;
+        $profile['algorithm'] = is_string($algorithm) ? strtolower(trim($algorithm)) : '';
+        $profile['digits'] = (int) filter_var($data['otp_digits'] ?? $current['digits'] ?? ITEM_TOTP_DEFAULT_DIGITS, FILTER_VALIDATE_INT);
+        $profile['period'] = (int) filter_var($data['otp_period'] ?? $current['period'] ?? ITEM_TOTP_DEFAULT_PERIOD, FILTER_VALIDATE_INT);
+
+        // An existing profile can be left alone or disabled. Validate it when enabling
+        // it or when changing the secret or profile, even if it will remain disabled.
+        if ($current === null || array_intersect_key($current, $profile) !== $profile || $enabled > $current['enabled']) {
+            $profile = normalizeItemTotpConfiguration($secret, $profile['algorithm'], $profile['digits'], $profile['period']);
+        }
+    }
+
+    return $profile + ['enabled' => $enabled, 'phone_number' => normalizeItemOtpPhoneNumber($phone)];
+}
+
+/** Treat the sentinel saved by older item forms as an empty recovery number. */
+function normalizeItemOtpPhoneNumber(string $phone): string
+{
+    return $phone === '0' ? '' : $phone;
+}
+
+/**
+ * Encrypt a non-empty item OTP secret before persisting it.
+ *
+ * @throws RuntimeException When encryption produces no ciphertext
+ */
+function encryptItemOtpSecret(#[SensitiveParameter] string $secret): string
+{
+    if ($secret === '') {
+        return '';
+    }
+
+    $result = cryption($secret, '', 'encrypt');
+    if ($result['error'] !== false || $result['string'] === '') {
+        throw new RuntimeException('Unable to encrypt the item OTP secret.');
+    }
+
+    return $result['string'];
 }
 
 /**

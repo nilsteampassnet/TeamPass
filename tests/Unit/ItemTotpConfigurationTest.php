@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+/*
+ * Part of TeamPass, a collaborative passwords manager.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
 use ParagonIE\ConstantTime\Base32;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -69,6 +74,64 @@ final class ItemTotpConfigurationTest extends TestCase
         self::assertSame(30, $configuration['period']);
     }
 
+    public function testOmittingTheSecretLeavesOtpAlone(): void
+    {
+        self::assertNull(prepareItemOtpForm(['otp_is_enabled' => 0]));
+    }
+
+    public function testClearingALegacySecretDisablesOtpAndKeepsTheRecoveryPhone(): void
+    {
+        $stored = $this->legacyOtp();
+
+        self::assertSame([
+            'secret' => '', 'algorithm' => 'sha1', 'digits' => 6, 'period' => 30,
+            'enabled' => 0, 'phone_number' => '+3301234',
+        ], prepareItemOtpForm(['otp_secret' => '  ', 'otp_is_enabled' => 1], $stored));
+    }
+
+    public function testAnUnchangedLegacySecretCanBeDisabled(): void
+    {
+        $stored = $this->legacyOtp();
+        $disabled = prepareItemOtpForm(['otp_secret' => 'A', 'otp_is_enabled' => 0], $stored);
+
+        self::assertSame(array_replace($stored, ['enabled' => 0]), $disabled);
+
+        $this->expectException(InvalidArgumentException::class);
+        prepareItemOtpForm(['otp_secret' => 'A', 'otp_is_enabled' => 1], $disabled);
+    }
+
+    public function testMalformedFieldValueCannotClearTheStoredSecret(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        prepareItemOtpForm(['otp_secret' => []], $this->legacyOtp());
+    }
+
+    public function testLegacyZeroPhoneAndEmptyFormPhoneDescribeTheSameConfiguration(): void
+    {
+        $stored = $this->legacyOtp();
+        $stored['phone_number'] = normalizeItemOtpPhoneNumber('0');
+
+        self::assertSame($stored, prepareItemOtpForm(['otp_secret' => 'A', 'otp_phone_number' => ''], $stored));
+        self::assertSame($stored, prepareItemOtpForm(['otp_secret' => 'A', 'otp_phone_number' => '0'], $stored));
+        self::assertSame('001234', normalizeItemOtpPhoneNumber('001234'));
+    }
+
+    public function testNewDisabledItemStillValidatesTheSecret(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        prepareItemOtpForm(['otp_secret' => 'A', 'otp_is_enabled' => 0]);
+    }
+
+    private function legacyOtp(): array
+    {
+        return [
+            'secret' => 'A', 'algorithm' => 'sha512', 'digits' => 8, 'period' => 45,
+            'enabled' => 1, 'phone_number' => '+3301234',
+        ];
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -78,6 +141,7 @@ final class ItemTotpConfigurationTest extends TestCase
         yield 'hyphenated groups' => ['JBSWY3DP-EHPK-3PXP'];
         yield 'lowercase spaced groups' => ['jbsw y3dp ehpk 3pxp'];
         yield 'padded and spaced' => ['JBSW Y3DP EHPK 3PXP===='];
+        yield 'legacy leading padding' => ['=JBSWY3DPEHPK3PXP'];
     }
 
     /**
@@ -90,6 +154,25 @@ final class ItemTotpConfigurationTest extends TestCase
         $configuration = normalizeItemTotpConfiguration($secret);
 
         self::assertSame('JBSWY3DPEHPK3PXP', $configuration['secret']);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function nonCanonicalSecrets(): iterable
+    {
+        yield 'short secret with trailing bits' => ['MZ'];
+        yield 'ten-character secret' => ['ABCDEFGHIJ'];
+        yield 'twenty-six-character secret' => ['ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+        yield 'canonical equivalent length' => ['ABCDEFGHIJKLMNOPQRSTUVWXYA'];
+    }
+
+    #[DataProvider('nonCanonicalSecrets')]
+    public function testBase32SecretsKeepTheirTrailingBitsAcrossWritePaths(string $secret): void
+    {
+        $configuration = normalizeItemTotpConfiguration($secret);
+
+        self::assertSame($secret, $configuration['secret']);
+        self::assertSame($configuration, normalizeItemTotpConfiguration('otpauth://totp/Demo?secret=' . $secret));
+        self::assertSame($configuration, keepassEntryTotpConfiguration(['TimeOtp-Secret-Base32' => $secret]));
     }
 
     /**
@@ -200,6 +283,9 @@ final class ItemTotpConfigurationTest extends TestCase
         yield 'zero period' => ['JBSWY3DPEHPK3PXP', 'sha1', 6, 0];
         yield 'excessive period' => ['JBSWY3DPEHPK3PXP', 'sha1', 6, 86401];
         yield 'invalid Base32' => ['NOT-BASE32!', 'sha1', 6, 30];
+        yield 'one Base32 character' => ['A', 'sha1', 6, 30];
+        yield 'three Base32 characters' => ['ABC', 'sha1', 6, 30];
+        yield 'six Base32 characters' => ['ABCDEF', 'sha1', 6, 30];
     }
 
     #[DataProvider('invalidProfiles')]
