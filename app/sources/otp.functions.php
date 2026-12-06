@@ -201,7 +201,13 @@ function prepareItemOtpForm(#[SensitiveParameter] array $data, #[SensitiveParame
         }
     }
 
-    return $profile + ['enabled' => $enabled, 'phone_number' => $phone === '0' ? '' : $phone];
+    return $profile + ['enabled' => $enabled, 'phone_number' => normalizeItemOtpPhoneNumber($phone)];
+}
+
+/** Treat the sentinel saved by older item forms as an empty recovery number. */
+function normalizeItemOtpPhoneNumber(string $phone): string
+{
+    return $phone === '0' ? '' : $phone;
 }
 
 /**

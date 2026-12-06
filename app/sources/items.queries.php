@@ -1451,7 +1451,7 @@ switch ($inputData['type']) {
                             'digits' => (int) $otpRow['digits'],
                             'period' => (int) $otpRow['period'],
                             'enabled' => (int) $otpRow['enabled'],
-                            'phone_number' => (string) $otpRow['phone_number'],
+                            'phone_number' => normalizeItemOtpPhoneNumber((string) $otpRow['phone_number']),
                         ];
                     }
 
@@ -4172,7 +4172,7 @@ switch ($inputData['type']) {
 
             // get OTP enabled for item
             $returnArray['otp_for_item_enabled'] = intval($dataItem['otp_for_item_enabled']);
-            $returnArray['otp_phone_number'] = strval($dataItem['otp_phone_number']);
+            $returnArray['otp_phone_number'] = normalizeItemOtpPhoneNumber((string) $dataItem['otp_phone_number']);
             $returnArray['otp_algorithm'] = empty($dataItem['otp_algorithm']) === false
                 ? (string) $dataItem['otp_algorithm']
                 : ITEM_TOTP_DEFAULT_ALGORITHM;

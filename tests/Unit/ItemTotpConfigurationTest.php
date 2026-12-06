@@ -107,6 +107,16 @@ final class ItemTotpConfigurationTest extends TestCase
         prepareItemOtpForm(['otp_secret' => []], $this->legacyOtp());
     }
 
+    public function testLegacyZeroPhoneAndEmptyFormPhoneDescribeTheSameConfiguration(): void
+    {
+        $stored = $this->legacyOtp();
+        $stored['phone_number'] = normalizeItemOtpPhoneNumber('0');
+
+        self::assertSame($stored, prepareItemOtpForm(['otp_secret' => 'A', 'otp_phone_number' => ''], $stored));
+        self::assertSame($stored, prepareItemOtpForm(['otp_secret' => 'A', 'otp_phone_number' => '0'], $stored));
+        self::assertSame('001234', normalizeItemOtpPhoneNumber('001234'));
+    }
+
     public function testNewDisabledItemStillValidatesTheSecret(): void
     {
         $this->expectException(InvalidArgumentException::class);
