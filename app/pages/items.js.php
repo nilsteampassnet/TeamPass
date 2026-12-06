@@ -705,7 +705,7 @@ require __DIR__ . '/icon.picker.js.php';
             (value.is_image === 1 ?
                 '<button type="button" class="tp-item-file-action preview-image infotip" data-file-id="' + value.id + '" data-file-label="' + fileLabel + '" title="<?php echo $lang->get('see'); ?>" aria-label="<?php echo $lang->get('see'); ?>">' +
                 '<i class="fa-solid fa-eye"></i></button>' : '') +
-            '<a class="tp-item-file-action infotip" href="sources/downloadFile.php?name=' + encodeURI(value.filename) + '&key=<?php echo $session->get('key'); ?>&key_tmp=' + value.key + '&fileid=' + value.id + '" title="<?php echo $lang->get('download'); ?>" aria-label="<?php echo $lang->get('download'); ?>">' +
+            '<a class="tp-item-file-action infotip" href="sources/downloadFile.php?fileid=' + value.id + '&amp;key=<?php echo $session->get('key'); ?>&amp;key_tmp=' + value.key + '" title="<?php echo $lang->get('download'); ?>" aria-label="<?php echo $lang->get('download'); ?>">' +
             '<i class="fa-solid fa-file-download"></i></a>' +
             (withDelete === true ?
                 '<button type="button" class="tp-item-file-action tp-item-file-action-danger delete-file infotip" data-file-id="' + value.id + '" data-file-name="' + fileLabel + '" title="<?php echo $lang->get('delete'); ?>" aria-label="<?php echo $lang->get('delete'); ?>">' +

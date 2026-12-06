@@ -20,6 +20,23 @@ const preview = items.slice(start, end)
   .replace(/<\?php echo json_encode\(\$lang->get\('close'\), [^\n]+?\?>/g, '"Close"')
 const encoder = functions.match(/const HTML_ESCAPES = \{[\s\S]*?function htmlEncode\(str\)\{[\s\S]*?\n\}/)[0]
 
+test('download uses the file ID when the displayed name contains URL punctuation', () => {
+  const card = items.match(/function itemAttachmentCardHtml\(value, withDelete\) \{[\s\S]*?\n    \}/)[0]
+    .replace(/<\?php echo \$session->get\('key'\); \?>/g, 'session-key')
+    .replace(/<\?php echo \$lang->get\('([a-z_]+)'\); \?>/g, '$1')
+  const file = {
+    id: 42, key: 'download-key', icon: 'icon', extension: 'txt', size: '1 KiB',
+    filename: 'R&D #notes', displayName: 'R&D #notes.txt'
+  }
+  const markup = vm.runInNewContext(encoder + '\n' + card + '\nitemAttachmentCardHtml(file, false)', { file })
+  assert.ok(markup.includes('R&amp;D #notes.txt'))
+  const href = markup.match(/href="([^"]+)"/)[1].replace(/&amp;/g, '&')
+  const url = new URL(href, 'https://example.test')
+  assert.deepEqual(Object.fromEntries(url.searchParams), {
+    fileid: '42', key: 'session-key', key_tmp: 'download-key'
+  })
+})
+
 function clickPreview(response, fileLabel) {
   const modalCalls = []
   const errors = []
