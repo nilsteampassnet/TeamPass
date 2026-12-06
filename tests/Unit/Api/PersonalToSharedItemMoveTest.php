@@ -79,6 +79,7 @@ class PersonalToSharedItemMoveTest extends TestCase
 
         $begin = strpos($move, 'DB::startTransaction();');
         $lock = strpos($move, 'FOR UPDATE');
+        $revisionCheck = strpos($move, "(int) \$lockedItem['revision'] !== (int) \$item['revision']");
         $sharekeys = strpos($move, 'storeUsersShareKey(');
         $publish = strpos($move, "'id_tree' => \$targetFolderId");
         $commit = strpos($move, 'DB::commit();');
@@ -86,12 +87,14 @@ class PersonalToSharedItemMoveTest extends TestCase
 
         self::assertIsInt($begin);
         self::assertIsInt($lock);
+        self::assertIsInt($revisionCheck);
         self::assertIsInt($sharekeys);
         self::assertIsInt($publish);
         self::assertIsInt($commit);
         self::assertIsInt($rollback);
         self::assertLessThan($lock, $begin);
-        self::assertLessThan($sharekeys, $lock);
+        self::assertLessThan($revisionCheck, $lock);
+        self::assertLessThan($sharekeys, $revisionCheck);
         self::assertLessThan($publish, $sharekeys);
         self::assertLessThan($commit, $publish);
         self::assertGreaterThan($commit, $rollback);

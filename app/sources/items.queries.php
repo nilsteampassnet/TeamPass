@@ -4054,6 +4054,40 @@ switch ($inputData['type']) {
         );
         break;
 
+    // Load only the current attachment cards without recording a new item view.
+    case 'refreshItemAttachments':
+        $sessionKey = $session->get('key');
+        if (!is_string($sessionKey) || $sessionKey === '' || !hash_equals($sessionKey, (string) $inputData['key'])) {
+            echo (string) prepareExchangedData(['error' => true], 'encode');
+            break;
+        }
+
+        DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        DB::startTransaction();
+        try {
+            $item = DB::queryFirstRow(
+                'SELECT id, id_tree FROM ' . prefixTable('items') . '
+                WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)',
+                (int) $inputData['id']
+            );
+            $access = $item === null ? ['access' => false] : getCurrentAccessRights(
+                (int) $session->get('user-id'), (int) $item['id'], (int) $item['id_tree'], 'show'
+            );
+            $response = ['error' => !$access['access']];
+            if ($item !== null && $access['access']) {
+                if (!$session->get('user-key_tmp')) {
+                    $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
+                }
+                $response['attachments'] = getItemAttachmentCards((int) $item['id'], (string) $session->get('user-key_tmp'));
+            }
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollback();
+            $response = ['error' => true];
+        }
+        echo (string) prepareExchangedData($response, 'encode');
+        break;
+
     /*
      * CASE
      * Display History of the selected Item
@@ -4158,35 +4192,7 @@ switch ($inputData['type']) {
             // generate 2d key
             $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
 
-            // Prepare files listing
-            $attachments = [];
-            
-            // launch query
-            $rows = DB::query(
-                'SELECT id, name, file, extension, size
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i AND confirmed = 1',
-                $inputData['id']
-            );
-            foreach ($rows as $record) {
-                $filename = basename(strval($record['name']), '.' . strval($record['extension']));
-                $filename = isBase64($filename) === true ? base64_decode($filename) : $filename;
-
-                array_push(
-                    $attachments,
-                    array(
-                        'icon' => fileFormatImage(strtolower(strval($record['extension']))),
-                        'filename' => $filename,
-                        'extension' => $record['extension'],
-                        'size' => formatSizeUnits(intval($record['size'])),
-                        'is_image' => in_array(strtolower(strval($record['extension'])), TP_IMAGE_FILE_EXT) === true ? 1 : 0,
-                        'id' => $record['id'],
-                        'key' => $session->get('user-key_tmp'),
-                        'internalFilename' => basename(strval($record['name']), '.' . strval($record['extension'])),
-                    )
-                );
-            }
-            $returnArray['attachments'] = $attachments;
+            $returnArray['attachments'] = getItemAttachmentCards((int) $inputData['id'], (string) $session->get('user-key_tmp'));
 
             // Passkeys attached to the item: metadata only, never key material. Labels come from
             // the relying party's page and are escaped by the client.
@@ -9328,7 +9334,7 @@ function isProcessOnGoing(int $itemId): bool
 {
     // Check if there's an ongoing background encryption process for the item
     $ongoingProcess = DB::queryFirstRow(
-        'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = "" LIMIT 1', 
+        'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = "" LIMIT 1',
         $itemId
     );
 
@@ -9468,6 +9474,37 @@ function getAccessResponse(bool $error, bool $access, bool $edit, bool $delete, 
         'edition_locked' => $editionLocked['status'] ?? false,
         'edition_locked_delay' => $editionLocked['delay'] ?? null,
     ];
+}
+
+/** Return the attachment card fields of an item the caller has authorized. */
+function getItemAttachmentCards(int $itemId, string $downloadKey): array
+{
+    $files = DB::query(
+        'SELECT id, name, extension, size FROM ' . prefixTable('files') . ' WHERE id_item = %i AND confirmed = 1 ORDER BY id',
+        $itemId
+    );
+    return array_map(static function (array $file) use ($downloadKey): array {
+        $name = (string) $file['name'];
+        $extension = (string) $file['extension'];
+        $suffix = $extension === '' ? '' : '.' . $extension;
+        $internalName = $suffix !== '' && str_ends_with($name, $suffix)
+            ? substr($name, 0, -strlen($suffix))
+            : $name;
+        $displayName = itemAttachmentDisplayName($name, $extension);
+        return [
+            'icon' => fileFormatImage(strtolower($extension)),
+            'filename' => $suffix !== '' && str_ends_with($displayName, $suffix)
+                ? substr($displayName, 0, -strlen($suffix))
+                : $displayName,
+            'displayName' => $displayName,
+            'extension' => $extension,
+            'size' => formatSizeUnits((int) $file['size']),
+            'is_image' => in_array(strtolower($extension), TP_IMAGE_FILE_EXT, true) ? 1 : 0,
+            'id' => $file['id'],
+            'key' => $downloadKey,
+            'internalFilename' => $internalName,
+        ];
+    }, $files);
 }
 
 /**

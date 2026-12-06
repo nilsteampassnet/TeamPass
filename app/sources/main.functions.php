@@ -68,10 +68,11 @@ require_once __DIR__ . '/secret_settings_logic.php';
 require_once __DIR__ . '/emails_queue_logic.php';
 require_once __DIR__ . '/emails_transport_logic.php';
 require_once __DIR__ . '/sharekeys_repair_logic.php';
-require_once __DIR__ . '/item_attachment_storage.php';
 require_once __DIR__ . '/main_queries_logic.php';
 require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
+require_once __DIR__ . '/item_attachment_storage.php';
+require_once __DIR__ . '/item_access_logic.php';
 // Directory access shared by the login and by the LDAP settings page test.
 require_once __DIR__ . '/ldap.functions.php';
 require_once __DIR__ . '/password_strength.functions.php';
@@ -1626,19 +1627,20 @@ function securityPasswordHealthSql(string $itemAlias = 'i'): array
  * would hide folders granted through a directory group.
  *
  * @param int $userId User whose roles are read.
+ * @param bool $fresh Bypass the request cache when rechecking a write.
  *
  * @return int[] Role ids, empty when the user holds none.
  */
-function securityPostureUserRoleIds(int $userId): array
+function securityPostureUserRoleIds(int $userId, bool $fresh = false): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if (!$fresh && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
     loadClasses('DB');
 
-    $cache[$userId] = array_map(
+    $roleIds = array_map(
         'intval',
         DB::queryFirstColumn(
             'SELECT role_id FROM ' . prefixTable('users_roles') . ' WHERE user_id = %i',
@@ -1646,7 +1648,10 @@ function securityPostureUserRoleIds(int $userId): array
         )
     );
 
-    return $cache[$userId];
+    if (!$fresh) {
+        $cache[$userId] = $roleIds;
+    }
+    return $roleIds;
 }
 
 /**
@@ -1659,13 +1664,14 @@ function securityPostureUserRoleIds(int $userId): array
  * Memoized per user: get_score alone resolves this three times per page load.
  *
  * @param int $userId User whose read scope is resolved.
+ * @param array|null $liveSettings Settings for an uncached authorization check.
  *
  * @return int[] Readable folder ids, unique and sorted ascending.
  */
-function securityPostureAuthorizedFolderIds(int $userId): array
+function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
@@ -1688,7 +1694,7 @@ function securityPostureAuthorizedFolderIds(int $userId): array
 
     // Readable role types, identical to identUserGetFoldersFromRoles().
     $roleGrantFolders = [];
-    $userRoleIds = securityPostureUserRoleIds($userId);
+    $userRoleIds = securityPostureUserRoleIds($userId, $liveSettings !== null);
     if (count($userRoleIds) > 0) {
         $roleGrantFolders = array_map(
             'intval',
@@ -1704,8 +1710,7 @@ function securityPostureAuthorizedFolderIds(int $userId): array
     // Personal tree: only when the feature is enabled globally AND for this user, as in
     // identUserGetPFList().
     $ownPersonalFolders = [];
-    $configManager = new ConfigManager();
-    $postureSettings = $configManager->getAllSettings();
+    $postureSettings = $liveSettings ?? (new ConfigManager())->getAllSettings();
     if ((int) ($postureSettings['enable_pf_feature'] ?? 0) === 1) {
         $userPersonalFolderEnabled = (int) DB::queryFirstField(
             'SELECT personal_folder FROM ' . prefixTable('users') . ' WHERE id = %i',
@@ -1716,6 +1721,16 @@ function securityPostureAuthorizedFolderIds(int $userId): array
         }
     }
 
+    $allPersonalFolders = getPersonalFolderIdsWithDescendants();
+    if ($liveSettings !== null) {
+        return itemAccessScopeFolderIds(
+            array_merge($directGrantFolders, $roleGrantFolders),
+            $ownPersonalFolders,
+            $deniedFolders,
+            array_diff($allPersonalFolders, $ownPersonalFolders)
+        );
+    }
+
     $cache[$userId] = securityPostureResolveAuthorizedFolders(
         $directGrantFolders,
         $roleGrantFolders,
@@ -1723,7 +1738,7 @@ function securityPostureAuthorizedFolderIds(int $userId): array
         $ownPersonalFolders,
         // Containment, not the flag: a personal sub-folder whose personal_folder was never
         // written would survive the subtraction and stay authorized through a role grant.
-        getPersonalFolderIdsWithDescendants()
+        $allPersonalFolders
     );
 
     return $cache[$userId];
@@ -7379,7 +7394,7 @@ function updateMigrationStatistics(string $sharekeyTable): void
  * @param string $fileInName File name
  * @param string $fileInPath Path to file
  *
- * @return array
+ * @return array{fileHash: string, objectKey: string}
  */
 function encryptFile(string $fileInName, string $fileInPath): array
 {
@@ -7825,7 +7840,7 @@ function movePersonalItemToSharedFolderSynchronously(
     // Phase 1 — read-only preparation, deliberately outside the transaction.
     // -----------------------------------------------------------------------------------
     $item = DB::queryFirstRow(
-        'SELECT id, id_tree, label, updated_at, pw
+        'SELECT id, id_tree, label, updated_at, pw, revision
         FROM ' . prefixTable('items') . '
         WHERE id = %i',
         $itemId
@@ -8015,7 +8030,7 @@ function movePersonalItemToSharedFolderSynchronously(
         // Lock the item row alone. Joining nested_tree here would also lock the folder row
         // and needlessly block unrelated folder operations for the whole fan-out.
         $lockedItem = DB::queryFirstRow(
-            'SELECT id_tree, updated_at, pw
+            'SELECT id_tree, updated_at, pw, revision
             FROM ' . prefixTable('items') . '
             WHERE id = %i
             FOR UPDATE',
@@ -8027,10 +8042,12 @@ function movePersonalItemToSharedFolderSynchronously(
 
         // Another request moved the item or rotated its object keys while phase 1 was running:
         // the keys in hand may already be stale, so abort rather than distribute them.
+        // Attachment writes advance the revision independently of updated_at.
         // `updated_at` has a one-second resolution, hence the ciphertext comparison as well:
         // rotating the object key always rewrites `pw`, even within the same second.
         if (
             (int) $lockedItem['id_tree'] !== (int) $item['id_tree']
+            || (int) $lockedItem['revision'] !== (int) $item['revision']
             || (string) $lockedItem['updated_at'] !== (string) $item['updated_at']
             || (string) $lockedItem['pw'] !== (string) $item['pw']
         ) {
@@ -12574,6 +12591,7 @@ function tpNotifyLocalPasswordExpiry(
  * @param string $label The item label
  * @param string $userLogin The user who performed the action
  * @param int|null $excludeUserId User to exclude from notification
+ * @param bool $invalidateFolderOnly Send a folder refresh without item metadata
  * @return bool True if event was queued
  */
 function emitItemEvent(
@@ -12582,8 +12600,13 @@ function emitItemEvent(
     int $folderId,
     string $label,
     string $userLogin,
-    ?int $excludeUserId = null
+    ?int $excludeUserId = null,
+    bool $invalidateFolderOnly = false
 ): bool {
+    if ($invalidateFolderOnly) {
+        return emitWebSocketEvent('folder_items_changed', 'folder', $folderId, ['folder_id' => $folderId], $excludeUserId);
+    }
+
     $eventType = 'item_' . $action;
 
     $payload = [

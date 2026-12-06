@@ -219,6 +219,12 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/device_pairing_database.php
 
+      - name: Check item attachment HTTP transfers and idempotent uploads
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/api_item_attachments_http.php
+
       - name: Exercise web upgrade checkpoints and recovery over HTTP
         env:
           TEAMPASS_WIZARD_TEST_PORT: '3306'

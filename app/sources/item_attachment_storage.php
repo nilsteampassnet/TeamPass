@@ -236,6 +236,61 @@ function itemAttachmentExtensionAllowed(string $extension, array $settings): boo
     return $extension !== '' && in_array(strtolower($extension), array_map('trim', $configured), true);
 }
 
+/** Resolve the attachment root from configuration and fail closed on an unavailable path. */
+function itemAttachmentStorageRoot(array $settings): string
+{
+    $path = (string) ($settings['path_to_upload_folder'] ?? '');
+    $root = $path === '' ? false : realpath($path);
+    if ($root === false || !is_dir($root)) {
+        throw new ItemAttachmentStorageException('Attachment storage is unavailable');
+    }
+    return $root;
+}
+
+/** Resolve the API's private staging directory on the same filesystem as the final blobs. */
+function itemAttachmentPendingDirectory(string $root, bool $create = false): ?string
+{
+    $directory = $root . DIRECTORY_SEPARATOR . '.api-item-attachments';
+    if ($create && !file_exists($directory)) {
+        @mkdir($directory, 0700);
+    }
+    if (is_link($directory) || !is_dir($directory)) {
+        return null;
+    }
+    if (DIRECTORY_SEPARATOR === '/') {
+        $mode = @fileperms($directory);
+        if ($mode === false || ($mode & 0077) !== 0) {
+            return null;
+        }
+    }
+    return $directory;
+}
+
+/**
+ * Open an exclusively created plaintext stage in the private storage directory.
+ *
+ * @return array{resource, string}
+ */
+function itemAttachmentOpenUploadStage(array $settings): array
+{
+    $directory = itemAttachmentPendingDirectory(itemAttachmentStorageRoot($settings), true);
+    if ($directory === null) {
+        throw new ItemAttachmentStorageException('Attachment staging is unavailable');
+    }
+
+    $path = $directory . DIRECTORY_SEPARATOR . bin2hex(random_bytes(8)) . '.upload';
+    $stream = @fopen($path, 'x+b');
+    if ($stream === false) {
+        throw new ItemAttachmentStorageException('Cannot open attachment staging');
+    }
+    if ((DIRECTORY_SEPARATOR === '/' && !@chmod($path, 0600)) || !flock($stream, LOCK_EX | LOCK_NB)) {
+        fclose($stream);
+        @unlink($path);
+        throw new ItemAttachmentStorageException('Cannot secure attachment staging');
+    }
+    return [$stream, $path];
+}
+
 /** Locate the private plaintext staging area for fragmented Web uploads. */
 function itemAttachmentWebStagingDirectory(string $root, bool $create = false): ?string
 {
@@ -291,6 +346,72 @@ function itemAttachmentPurgeWebStaging(string $root, int $olderThan): void
         if (!$entry->isLink() && $entry->isFile() && $entry->getMTime() < $olderThan
             && preg_match('/\A[0-9a-f]{64}\.part\z/', $entry->getFilename()) === 1) {
             @unlink($entry->getPathname());
+        }
+    }
+}
+
+/** Return the basename used by the API for an allocated file row. */
+function itemAttachmentApiFileToken(int $fileId, string $nonce): string
+{
+    return 'api-' . $fileId . '-' . $nonce;
+}
+
+/**
+ * Reconcile stale API staging files and publication markers.
+ *
+ * The marker is created after inserting the file row, before renaming the blob, on
+ * the same transaction. Locking that row waits for any in-flight publisher to commit
+ * or roll back before the maintenance task decides whether the blob is referenced.
+ */
+function itemAttachmentPurgePending(array $settings, int $olderThan): void
+{
+    $path = (string) ($settings['path_to_upload_folder'] ?? '');
+    $root = $path === '' ? false : realpath($path);
+    $directory = $root === false ? null : itemAttachmentPendingDirectory($root);
+    if ($directory === null) {
+        return;
+    }
+    foreach (new DirectoryIterator($directory) as $entry) {
+        if ($entry->isDot() || !$entry->isFile() || $entry->isLink() || $entry->getMTime() >= $olderThan) {
+            continue;
+        }
+        $name = $entry->getFilename();
+        $path = $entry->getPathname();
+        if (preg_match('/\A[0-9a-f]{16}\.upload\z/', $name) === 1) {
+            $stream = @fopen($path, 'r+b');
+            if ($stream !== false) {
+                $abandoned = flock($stream, LOCK_EX | LOCK_NB);
+                fclose($stream);
+                if ($abandoned) {
+                    @unlink($path);
+                }
+            }
+            continue;
+        }
+        if (preg_match('/\A[0-9a-f]{16}\.part\z/', $name) === 1) {
+            @unlink($path);
+            continue;
+        }
+        if (preg_match('/\A(api-([1-9][0-9]{0,9})-[0-9a-f]{16})\.pending\z/', $name, $match) !== 1) {
+            continue;
+        }
+
+        DB::startTransaction();
+        try {
+            $reference = DB::queryFirstField(
+                'SELECT file FROM ' . prefixTable('files') . ' WHERE id = %i FOR UPDATE',
+                (int) $match[2]
+            );
+            $blob = $root . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $match[1];
+            $removed = $reference === base64_encode($match[1])
+                || (!is_file($blob) && !is_link($blob)) || @unlink($blob);
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollback();
+            throw $e;
+        }
+        if ($removed) {
+            @unlink($path);
         }
     }
 }
