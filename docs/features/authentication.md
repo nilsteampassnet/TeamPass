@@ -347,7 +347,7 @@ TeamPass account at their first sign-in:
 In **Users → OAuth2 synchronization**, the directory loads when the view opens. Use **Refresh**
 to reload it. **Hide disabled accounts** and **Hide guest accounts** are enabled by default.
 Turn off either switch to include those accounts in the results. Both filters use the account
-properties in Entra.
+properties in Entra. Accounts whose user type is unset remain eligible and follow the other filters.
 
 Use **Show only users in groups allowed to self-register** to limit the list to members of the
 saved groups, including nested members and existing TeamPass users. With an empty group setting,

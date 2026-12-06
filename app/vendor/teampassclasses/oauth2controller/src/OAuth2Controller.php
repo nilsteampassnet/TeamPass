@@ -526,7 +526,7 @@ class OAuth2Controller
      *
      * @param string|null $token Unused, kept for backward compatibility.
      * @param bool $hideDisabled Exclude accounts disabled in Entra.
-     * @param bool $hideGuests Restrict the list to Entra accounts of type Member.
+     * @param bool $hideGuests Exclude Entra accounts of type Guest.
      * @return array{error: bool, message: string, users: array<int, array<string, mixed>>}
      */
     public function getAllUsers($token = null, bool $hideDisabled = false, bool $hideGuests = false): array
@@ -543,15 +543,17 @@ class OAuth2Controller
         try {
             $token = $this->applicationToken();
 
-            // Call Graph API to retrieve users
+            // Comparing userType with null requires Graph's advanced query parameters.
+            $headers = $hideGuests ? ['ConsistencyLevel' => 'eventual'] : [];
             $graphUrl = 'https://graph.microsoft.com/v1.0/users?$select=' . self::DIRECTORY_USER_FIELDS . '&$top=999'
+                . ($hideGuests ? '&$count=true' : '')
                 . self::directoryUserFilter($hideDisabled, $hideGuests);
             $usersList = [];
 
             // Graph paginates its collections: follow @odata.nextLink until exhausted,
             // otherwise only the first page of the directory would ever be synchronized.
             while (empty($graphUrl) === false) {
-                $response = $this->provider->getAuthenticatedRequest('GET', $graphUrl, $token);
+                $response = $this->provider->getAuthenticatedRequest('GET', $graphUrl, $token, ['headers' => $headers]);
                 $usersResponse = $this->provider->getParsedResponse($response);
 
                 if (isset($usersResponse['value']) && is_array($usersResponse['value'])) {
@@ -589,7 +591,7 @@ class OAuth2Controller
      *
      * @param list<string> $entries Concrete group names or object IDs from the saved settings
      * @param bool $hideDisabled Exclude accounts disabled in Entra.
-     * @param bool $hideGuests Restrict the list to Entra accounts of type Member.
+     * @param bool $hideGuests Exclude Entra accounts of type Guest.
      * @return array{error: bool, code: int, users: list<array<string, mixed>>, unmatchedGroups: list<string>}
      */
     public function getUsersInGroups(array $entries, bool $hideDisabled = false, bool $hideGuests = false): array
@@ -645,7 +647,7 @@ class OAuth2Controller
             $predicates[] = 'accountEnabled eq true';
         }
         if ($hideGuests) {
-            $predicates[] = "userType eq 'Member'";
+            $predicates[] = "(userType eq 'Member' or userType eq null)";
         }
 
         return $predicates === [] ? '' : '&$filter=' . rawurlencode(implode(' and ', $predicates));

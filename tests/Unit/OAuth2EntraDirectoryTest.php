@@ -279,10 +279,11 @@ final class OAuth2EntraDirectoryTest extends TestCase
     /** @return iterable<string, array{bool, bool, string, list<string>}> */
     public static function accountFilters(): iterable
     {
-        yield 'members and guests' => [false, false, '', ['member', 'guest', 'disabled-member', 'disabled-guest']];
-        yield 'enabled members and guests' => [true, false, 'accountEnabled eq true', ['member', 'guest']];
-        yield 'all members' => [false, true, "userType eq 'Member'", ['member', 'disabled-member']];
-        yield 'enabled members' => [true, true, "accountEnabled eq true and userType eq 'Member'", ['member']];
+        $nonGuest = "(userType eq 'Member' or userType eq null)";
+        yield 'all users' => [false, false, '', ['member', 'guest', 'untyped', 'disabled-member', 'disabled-guest', 'disabled-untyped']];
+        yield 'enabled users' => [true, false, 'accountEnabled eq true', ['member', 'guest', 'untyped']];
+        yield 'members and users without a type' => [false, true, $nonGuest, ['member', 'untyped', 'disabled-member', 'disabled-untyped']];
+        yield 'enabled members and users without a type' => [true, true, 'accountEnabled eq true and ' . $nonGuest, ['member', 'untyped']];
     }
 
     /** @param list<string> $userIds Users returned by Graph for the selected filters. */
@@ -294,13 +295,21 @@ final class OAuth2EntraDirectoryTest extends TestCase
         array $userIds
     ): void {
         $suffix = $filter === '' ? '' : '&$filter=' . rawurlencode($filter);
-        $usersUrl = self::USERS . $suffix;
+        $usersUrl = self::USERS . ($hideGuests ? '&$count=true' : '') . $suffix;
+        $usersNext = self::GRAPH . 'users?$skiptoken=more-users';
         $groupUrl = self::groupsByNameUrl('Allowed');
         $membersUrl = self::membersUrl('allowed') . $suffix;
-        $users = array_map(static fn (string $id): array => ['id' => $id, 'userPrincipalName' => $id . '@example.net'], $userIds);
+        $types = ['member' => 'Member', 'guest' => 'Guest', 'untyped' => null];
+        $users = array_map(static fn (string $id): array => [
+            'id' => $id,
+            'userPrincipalName' => $id . '@example.net',
+            'accountEnabled' => !str_starts_with($id, 'disabled-'),
+            'userType' => $types[str_replace('disabled-', '', $id)],
+        ], $userIds);
         $memberOf = array_map(static fn (string $id): string => self::GRAPH . 'users/' . $id . '/memberOf', $userIds);
         $controller = $this->controller([
-            $usersUrl => ['value' => $users],
+            $usersUrl => ['value' => [$users[0]], '@odata.nextLink' => $usersNext],
+            $usersNext => ['value' => array_slice($users, 1)],
             $groupUrl => ['value' => [self::group('allowed', 'Allowed')]],
             $membersUrl => ['value' => $users],
         ] + array_fill_keys($memberOf, ['value' => []]));
@@ -312,7 +321,12 @@ final class OAuth2EntraDirectoryTest extends TestCase
         $this->assertFalse($group['error']);
         $this->assertSame($userIds, array_column($all['users'], 'id'));
         $this->assertSame($userIds, array_column($group['users'], 'id'));
-        $this->assertSame([$usersUrl, ...$memberOf, $groupUrl, $membersUrl, ...$memberOf], $this->requested);
+        $this->assertSame(
+            [$usersUrl, $memberOf[0], $usersNext, ...array_slice($memberOf, 1), $groupUrl, $membersUrl, ...$memberOf],
+            $this->requested
+        );
+        $this->assertSame($hideGuests ? 'eventual' : '', $this->consistency[$usersUrl]);
+        $this->assertSame($hideGuests ? 'eventual' : '', $this->consistency[$usersNext]);
         $this->assertSame('eventual', $this->consistency[$membersUrl]);
     }
 
