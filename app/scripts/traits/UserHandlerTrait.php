@@ -388,18 +388,20 @@ trait UserHandlerTrait {
                 continue;
             }
             
-            $this->distributeUserSharekey(
+            if (!$this->distributeUserSharekey(
                 'sharekeys_items',
                 (int) $record['id'],
                 (int) $arguments['new_user_id'],
                 $itemShareKey,
                 $ownerInfo,
                 $userInfo['public_key']
-            );
+            )) {
+                $skippedObjects[] = (int) $record['id'];
+            }
         }
 
         if (count($skippedObjects) > 0) {
-            $this->logger->log('generateNewUserStep20: ' . count($skippedObjects) . ' item(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey for items [' . implode(',', $skippedObjects) . ']', 'WARNING');
+            $this->logger->log('generateNewUserStep20: ' . count($skippedObjects) . ' item(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -439,7 +441,7 @@ trait UserHandlerTrait {
             ORDER BY l.increment_id ASC
             LIMIT ' . $taskData['index'] . ', ' . $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // Log entry of an item stored in another user's personal folder
             if ($record['id_tree'] !== null
@@ -467,22 +469,24 @@ trait UserHandlerTrait {
 
             // do we have any input? (#3481)
             if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
-                $skippedObjects++;
+                $skippedObjects[] = (int) $record['increment_id'];
                 continue;
             }
 
-            $this->distributeUserSharekey(
+            if (!$this->distributeUserSharekey(
                 'sharekeys_logs',
                 (int) $record['increment_id'],
                 (int) $arguments['new_user_id'],
                 $currentUserKey,
                 $ownerInfo,
                 $userInfo['public_key']
-            );
+            )) {
+                $skippedObjects[] = (int) $record['increment_id'];
+            }
         }
 
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep30: ' . $skippedObjects . ' log entry(ies) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey (personal items are expected to be skipped)', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep30: ' . count($skippedObjects) . ' log entry(ies) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -524,7 +528,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // Field of an item stored in another user's personal folder
             if ($record['id_tree'] !== null
@@ -552,22 +556,24 @@ trait UserHandlerTrait {
 
             // do we have any input?
             if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
-                $skippedObjects++;
+                $skippedObjects[] = (int) $record['id'];
                 continue;
             }
             
-            $this->distributeUserSharekey(
+            if (!$this->distributeUserSharekey(
                 'sharekeys_fields',
                 (int) $record['id'],
                 (int) $arguments['new_user_id'],
                 $currentUserKey,
                 $ownerInfo,
                 $userInfo['public_key']
-            );
+            )) {
+                $skippedObjects[] = (int) $record['id'];
+            }
         }
 
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep40: ' . $skippedObjects . ' field(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey (personal items are expected to be skipped)', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep40: ' . count($skippedObjects) . ' field(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -608,7 +614,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // Suggestion targeting another user's personal folder
             if (in_array((int) $record['folder_id'], $foreignPersonalFolders, true) === true) {
@@ -626,22 +632,24 @@ trait UserHandlerTrait {
 
             // do we have any input? (#3481)
             if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
-                $skippedObjects++;
+                $skippedObjects[] = (int) $record['id'];
                 continue;
             }
 
-            $this->distributeUserSharekey(
+            if (!$this->distributeUserSharekey(
                 'sharekeys_suggestions',
                 (int) $record['id'],
                 (int) $arguments['new_user_id'],
                 $currentUserKey,
                 $ownerInfo,
                 $userInfo['public_key']
-            );
+            )) {
+                $skippedObjects[] = (int) $record['id'];
+            }
         }
 
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep50: ' . $skippedObjects . ' suggestion(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep50: ' . count($skippedObjects) . ' suggestion(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -681,7 +689,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         ); //aes_encryption
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // File attached to an item stored in another user's personal folder
             if (in_array((int) $record['id_tree'], $foreignPersonalFolders, true) === true) {
@@ -710,23 +718,25 @@ trait UserHandlerTrait {
             // do we have any input? (#3481)
             if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
                 if (intval($record['perso']) === 0) {
-                    $skippedObjects++;
+                    $skippedObjects[] = (int) $record['id'];
                 }
                 continue;
             }
 
-            $this->distributeUserSharekey(
+            if (!$this->distributeUserSharekey(
                 'sharekeys_files',
                 (int) $record['id'],
                 (int) $arguments['new_user_id'],
                 $currentUserKey,
                 $ownerInfo,
                 $userInfo['public_key']
-            );
+            )) {
+                $skippedObjects[] = (int) $record['id'];
+            }
         }
 
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep60: ' . $skippedObjects . ' file(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep60: ' . count($skippedObjects) . ' file(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -761,7 +771,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             if (in_array((int) $record['id_tree'], $foreignPersonalFolders, true) === true) {
                 continue;
@@ -783,20 +793,22 @@ trait UserHandlerTrait {
             );
             if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
                 if ($isPersonal === false) {
-                    $skippedObjects++;
+                    $skippedObjects[] = (int) $record['id'];
                 }
                 continue;
             }
 
             if ($isPersonal === false) {
-                $this->distributeUserSharekey(
+                if (!$this->distributeUserSharekey(
                     'sharekeys_webauthn',
                     (int) $record['id'],
                     (int) $arguments['new_user_id'],
                     $currentUserKey,
                     $source,
                     $userInfo['public_key']
-                );
+                )) {
+                    $skippedObjects[] = (int) $record['id'];
+                }
                 continue;
             }
 
@@ -814,18 +826,18 @@ trait UserHandlerTrait {
             $this->writeUserSharekey('sharekeys_webauthn', (int) $record['id'], (int) $arguments['new_user_id'], $objectKey, $userInfo['public_key']);
         }
 
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep70: ' . $skippedObjects . ' passkey(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep70: ' . count($skippedObjects) . ' passkey(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
 
     /**
-     * Distribute a nonempty reference key. A damaged reference must fail the batch before
-     * it can replace a usable target sharekey.
+     * Distribute a nonempty reference key, leaving the target sharekey untouched when the reference is unreadable.
      *
      * @param array<string, mixed> $reference Stored sharekey and its increment_id
      * @param array<string, string>|null $source Reference account key pair
+     * @return bool Whether the reference was opened and distributed
      */
     private function distributeUserSharekey(
         string $table,
@@ -834,7 +846,7 @@ trait UserHandlerTrait {
         array $reference,
         ?array $source,
         string $targetPublicKey
-    ): void {
+    ): bool {
         if ($source === null) {
             throw new RuntimeException('User key distribution is missing its reference account.');
         }
@@ -846,9 +858,10 @@ trait UserHandlerTrait {
             $table
         );
         if ($objectKey === '') {
-            throw new RuntimeException("Reference sharekey for {$table} object {$objectId} could not be opened.");
+            return false;
         }
         $this->writeUserSharekey($table, $objectId, $userId, $objectKey, $targetPublicKey);
+        return true;
     }
 
     /**
