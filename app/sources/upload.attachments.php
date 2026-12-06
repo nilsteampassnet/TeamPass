@@ -110,7 +110,6 @@ $post_isPersonal = $request->request->filter('isPersonal', null, FILTER_SANITIZE
 $post_fileSize= $request->request->filter('file_size', null, FILTER_SANITIZE_NUMBER_INT);
 $chunk = $request->request->filter('chunk', 0, FILTER_SANITIZE_NUMBER_INT);
 $chunks = $request->request->filter('chunks', 0, FILTER_SANITIZE_NUMBER_INT);
-
 // token check
 if (null === $post_user_token) {
     handleAttachmentError('No user token found.', 110);
@@ -271,7 +270,7 @@ if (!mb_check_encoding($originalName, 'UTF-8') || in_array(trim($originalName), 
     handleAttachmentError('Invalid file name.', 114);
 }
 $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-if (!itemAttachmentExtensionAllowed($extension, $SETTINGS) || strlen($extension) > 10) {
+if (!itemAttachmentExtensionAllowed($extension, $SETTINGS) || ($extension !== '' && preg_match('/\A[A-Za-z0-9]{1,10}\z/', $extension) !== 1)) {
     handleAttachmentError('Invalid file extension.', 115, 415);
 }
 $storedName = attachmentEncodeFilename($originalName);
@@ -280,7 +279,8 @@ $chunk = (int) $chunk;
 $chunks = (int) $chunks;
 $uploadId = $request->request->all()['upload_id'] ?? '';
 if ($chunks < 0 || $chunk < 0 || $chunk >= max(1, $chunks)
-    || !is_string($uploadId) || ($uploadId !== '' && preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $uploadId) !== 1)) {
+    || !is_string($uploadId) || ($chunks > 1 && $uploadId === '')
+    || ($uploadId !== '' && preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $uploadId) !== 1)) {
     handleAttachmentError('Invalid attachment fragment.', 114);
 }
 

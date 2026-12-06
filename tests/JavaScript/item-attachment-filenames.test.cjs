@@ -49,3 +49,23 @@ test('Attachment cards decode UTF-8 once and escape filenames in text and attrib
   assert.match(html, /downloadFile\.php\?fileid=21&amp;key=/)
   assert.doesNotMatch(html, /downloadFile\.php\?name=|<B>/)
 })
+
+test('Each file in an upload batch supplies its own stable multipart ID', () => {
+  const start = page.indexOf('BeforeUpload: function(up, file)')
+  const end = page.indexOf('UploadProgress: function(', start)
+  assert.ok(start !== -1 && end > start)
+  const beforeUpload = vm.runInNewContext('({' + page.slice(start, end).replace(/<\?php[\s\S]*?\?>/g, 'fixture') + '}).BeforeUpload', {
+    fileId: null,
+    store: { get: key => key === 'teampassApplication' ? { uploadedFileId: 'staging', attachmentToken: 'batch' } : { id: 21 } },
+    $: () => ({ val: () => 2 })
+  })
+  const requests = []
+  const uploader = { setOption(option, params) {
+    assert.equal(option, 'multipart_params')
+    requests.push(params)
+  } }
+  beforeUpload(uploader, { id: 'one', name: 'rapport.pdf', size: 100 })
+  beforeUpload(uploader, { id: 'two', name: 'rapport.pdf', size: 100 })
+  assert.deepEqual(requests.map(request => request.user_upload_token), ['batch', 'batch'])
+  assert.deepEqual(requests.map(request => request.upload_id), ['one', 'two'])
+})
