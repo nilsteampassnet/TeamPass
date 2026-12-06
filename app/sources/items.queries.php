@@ -6556,74 +6556,18 @@ switch ($inputData['type']) {
             // ---
             // ---
         } elseif (intval($dataSource['personal_folder']) === 0 && intval($dataDestination['personal_folder']) === 1) {
-            // Source is public and destination is personal
-            // Decrypt and remove all sharekeys (items, fields, files)
-            // Encrypt only for the user
-
-            // Remove all item sharekeys items
-            DB::delete(
-                prefixTable('sharekeys_items'),
-                'object_id = %i AND user_id NOT IN %ls',
-                $inputData['itemId'],
-                [$session->get('user-id'), TP_USER_ID]
-            );
-
-            // Remove all item sharekeys fields
-            // Get fields for this Item
-            $rows = DB::query(
-                'SELECT id
-                FROM ' . prefixTable('categories_items') . '
-                WHERE item_id = %i',
-                $inputData['itemId']
-            );
-            foreach ($rows as $field) {
-                DB::delete(
-                    prefixTable('sharekeys_fields'),
-                    'object_id = %i AND user_id NOT IN %ls',
-                    $field['id'],
-                    [$session->get('user-id'), TP_USER_ID]
+            try {
+                moveSharedItemToPersonalFolderWithAttachmentLock(
+                    $inputData['itemId'], (int) $dataSource['id_tree'], $inputData['folderId'], (int) $session->get('user-id')
                 );
+            } catch (Throwable $exception) {
+                error_log('[TeamPass] Shared-to-personal move failed (' . get_class($exception) . ')');
+                echo (string) prepareExchangedData([
+                    'error' => true,
+                    'message' => $lang->get('error_item_currently_being_updated'),
+                ], 'encode');
+                break;
             }
-
-            // Remove all item sharekeys files
-            // Get FILES for this Item
-            $rows = DB::query(
-                'SELECT id
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i',
-                $inputData['itemId']
-            );
-            foreach ($rows as $attachment) {
-                DB::delete(
-                    prefixTable('sharekeys_files'),
-                    'object_id = %i AND user_id NOT IN %ls',
-                    $attachment['id'],
-                    [$session->get('user-id'), TP_USER_ID]
-                );
-            }
-
-            // Remove all passkey sharekeys but the owner's and the recovery one
-            DB::query(
-                'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-                WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
-                AND user_id NOT IN %ls',
-                $inputData['itemId'],
-                [$session->get('user-id'), TP_USER_ID]
-            );
-
-            // update pw
-            DB::update(
-                prefixTable('items'),
-                array(
-                    'id_tree' => $inputData['folderId'],
-                    'perso' => 1,
-                    'updated_at' => time(),
-                ),
-                'id=%i',
-                $inputData['itemId']
-            );
-            // ---
-            // ---
         } elseif (intval($dataSource['personal_folder']) === 1 && intval($dataDestination['personal_folder']) === 1) {
             // If previous is personal folder and new is personal folder too => no key exist on item
             // just update is needed. Item key is the same
@@ -6869,75 +6813,16 @@ switch ($inputData['type']) {
                 } elseif (
                     intval($dataSource['personal_folder']) === 0 && intval($dataDestination['personal_folder']) === 1
                 ) {
-                    // Source is public and destination is personal
-                    // Decrypt and remove all sharekeys (items, fields, files)
-                    // Encrypt only for the user
-
-                    // Remove all item sharekeys items
-                    DB::delete(
-                        prefixTable('sharekeys_items'),
-                        'object_id = %i AND user_id NOT IN %ls',
-                        $item_id,
-                        [$session->get('user-id'), TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-                    );
-
-                    // Remove all item sharekeys fields
-                    // Get fields for this Item
-                    $rows = DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('categories_items') . '
-                        WHERE item_id = %i',
-                        $item_id
-                    );
-                    foreach ($rows as $field) {
-                        DB::delete(
-                            prefixTable('sharekeys_fields'),
-                            'object_id = %i AND user_id != %i',
-                            $field['id'],
-                            $session->get('user-id')
+                    try {
+                        moveSharedItemToPersonalFolderWithAttachmentLock(
+                            (int) $item_id, (int) $dataSource['id_tree'], (int) $inputData['folderId'],
+                            (int) $session->get('user-id'), bulkMove: true
                         );
+                    } catch (Throwable $exception) {
+                        error_log('[TeamPass] Shared-to-personal bulk move failed (' . get_class($exception) . ')');
+                        $failedItems++;
+                        continue;
                     }
-
-                    // Remove all item sharekeys files
-                    // Get FILES for this Item
-                    $rows = DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('files') . '
-                        WHERE id_item = %i',
-                        $item_id
-                    );
-                    foreach ($rows as $attachment) {
-                        DB::delete(
-                            prefixTable('sharekeys_files'),
-                            'object_id = %i AND user_id != %i',
-                            $attachment['id'],
-                            $session->get('user-id')
-                        );
-                    }
-
-                    // Remove all passkey sharekeys but the owner's and the recovery one
-                    DB::query(
-                        'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-                        WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
-                        AND user_id NOT IN %ls',
-                        $item_id,
-                        [$session->get('user-id'), TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-                    );
-
-                    // update pw
-                    DB::update(
-                        prefixTable('items'),
-                        array(
-                            'id_tree' => $inputData['folderId'],
-                            'perso' => 1,
-                            'updated_at' => time(),
-                        ),
-                        'id = %i',
-                        $item_id
-                    );
-                    // ---
-                    // ---
-                    // ---
                 } elseif (
                     intval($dataSource['personal_folder']) === 1
                     && intval($dataDestination['personal_folder']) === 1

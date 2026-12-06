@@ -44,6 +44,7 @@ if ($raceWorker) {
         'list' => 'SELECT id, name, extension, size FROM ' . prefixTable('files'),
         'move' => 'SELECT credential.id, sharekey.share_key, sharekey.increment_id',
         'restore-upload' => 'SELECT id, status, owner_token_hash',
+        'private-move', 'private-bulk-move' => 'SELECT id_tree FROM ' . prefixTable('items'),
     };
     $paused = false;
     DB::addHook('pre_run', static function (array $statement) use ($pauseQuery, $signal, &$paused): void {
@@ -67,6 +68,9 @@ if ($raceWorker) {
         require $root . '/app/api/Model/ItemAttachmentModel.php';
         $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
         echo json_encode((new ItemAttachmentModel())->listForItem($itemId, $userId, $settings), JSON_THROW_ON_ERROR);
+    } elseif (in_array($mode, ['private-move', 'private-bulk-move'], true)) {
+        moveSharedItemToPersonalFolderWithAttachmentLock($itemId, 10, 21, $userId, $mode === 'private-bulk-move');
+        echo '{"state":"moved"}';
     } elseif ($mode === 'restore-upload') {
         require $root . '/app/api/Model/ApiIdempotencyModel.php';
         require $root . '/app/api/Model/ItemAttachmentModel.php';
@@ -360,7 +364,7 @@ try {
     }
     foreach ([[101, 10, ''], [102, 10, '41'], [103, 21, ''], [104, 10, ''], [105, 10, ''],
         [106, 10, ''], [107, 30, ''], [109, 21, ''], [110, 10, ''], [111, 10, ''],
-        [112, 10, '']] as [$id, $folder, $restricted]) {
+        [112, 10, ''], [113, 10, ''], [114, 10, '']] as [$id, $folder, $restricted]) {
         DB::insert(prefixTable('items'), ['id' => $id, 'id_tree' => $folder, 'label' => 'Synthetic item ' . $id, 'restricted_to' => $restricted]);
     }
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 102, 'role_id' => 2]);
@@ -730,6 +734,29 @@ try {
     [, $legacyDownload] = attachmentExpect(200,
         attachmentRequest($base, 'GET', $download . '112&file_id=' . $legacyId, $writer), 'TeamPass 3.1 attachment download');
     attachmentCheck($legacyDownload === $legacyText, 'Legacy attachment did not use the size to select the old key derivation');
+
+    foreach ([113 => 'private-move', 114 => 'private-bulk-move'] as $movingItem => $mode) {
+        $justUploadedId = null;
+        $move = attachmentRace($work, $mode, $movingItem, 41, static function () use (
+            $base, $route, $writer, $file, $movingItem, $mode, &$justUploadedId
+        ): void {
+            [, $response] = attachmentExpect(201,
+                attachmentRequest($base, 'POST', $route . $movingItem, $writer, $mode, $file),
+                'Upload just before the Web move acquires the item lock');
+            $justUploadedId = (int) json_decode($response, true)['id'];
+        });
+        attachmentCheck($move === ['state' => 'moved'], 'Shared-to-personal Web move failed');
+        $recipients = array_map('intval', DB::queryFirstColumn(
+            'SELECT user_id FROM %b WHERE object_id = %i ORDER BY user_id', prefixTable('sharekeys_files'), $justUploadedId
+        ));
+        $expectedRecipients = $mode === 'private-bulk-move' ? [41] : [(int) TP_USER_ID, 41];
+        sort($expectedRecipients);
+        attachmentCheck($recipients === $expectedRecipients, 'The Web move changed the existing rules for attachment keys');
+        [, $privateBytes] = attachmentExpect(200,
+            attachmentRequest($base, 'GET', $download . $movingItem . '&file_id=' . $justUploadedId, $writer),
+            'Read the just-uploaded file after the personal move');
+        attachmentCheck($privateBytes === $bytes, 'Moving an item to personal storage changed its attachment bytes');
+    }
 
     $restoredGeneration = bin2hex(random_bytes(16));
     $filesBeforeRestore = DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files'));

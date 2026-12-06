@@ -10756,6 +10756,66 @@ function EnsurePersonalItemHasOnlyKeysForOwner(int $userId, int $itemId): bool
 }
 
 /**
+ * Apply the Web move's sharekey rules while holding the same item lock as an attachment upload.
+ *
+ * The ordinary Web authorization checks must have run before calling this function.
+ */
+function moveSharedItemToPersonalFolderWithAttachmentLock(
+    int $itemId,
+    int $sourceFolderId,
+    int $targetFolderId,
+    int $ownerId,
+    bool $bulkMove = false
+): void {
+    // The existing single and bulk moves preserve different keys.
+    $itemRecipients = $bulkMove
+        ? [$ownerId, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
+        : [$ownerId, TP_USER_ID];
+    $attachmentRecipients = $bulkMove ? [$ownerId] : $itemRecipients;
+
+    DB::startTransaction();
+    try {
+        $folderId = DB::queryFirstField(
+            'SELECT id_tree FROM ' . prefixTable('items') . '
+            WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0) FOR UPDATE',
+            $itemId
+        );
+        if ($folderId === null || (int) $folderId !== $sourceFolderId) {
+            throw new RuntimeException('The source item changed while preparing the move.');
+        }
+
+        DB::delete(prefixTable('sharekeys_items'), 'object_id = %i AND user_id NOT IN %ls', $itemId, $itemRecipients);
+        DB::query(
+            'DELETE FROM ' . prefixTable('sharekeys_fields') . '
+            WHERE object_id IN (SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id = %i)
+            AND user_id NOT IN %ls',
+            $itemId, $attachmentRecipients
+        );
+        DB::query(
+            'DELETE FROM ' . prefixTable('sharekeys_files') . '
+            WHERE object_id IN (SELECT id FROM ' . prefixTable('files') . ' WHERE id_item = %i)
+            AND user_id NOT IN %ls',
+            $itemId, $attachmentRecipients
+        );
+        DB::query(
+            'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
+            WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
+            AND user_id NOT IN %ls',
+            $itemId, $itemRecipients
+        );
+        DB::update(prefixTable('items'), [
+            'id_tree' => $targetFolderId,
+            'perso' => 1,
+            'updated_at' => time(),
+        ], 'id = %i', $itemId);
+        DB::commit();
+    } catch (Throwable $exception) {
+        DB::rollback();
+        throw $exception;
+    }
+}
+
+/**
  * Delete every sharekey of an item and of its objects that does not belong to its owner.
  *
  * The keys of the TeamPass system accounts are kept, TP_USER_ID's above all: it is the
