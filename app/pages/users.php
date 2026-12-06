@@ -35,6 +35,7 @@ use TeampassClasses\Language\Language;
 use TeampassClasses\NestedTree\NestedTree;
 use TeampassClasses\PerformChecks\PerformChecks;
 use TeampassClasses\ConfigManager\ConfigManager;
+use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
@@ -431,12 +432,31 @@ $emailNotConfigured = $canAccessInactiveAndDeletedUsers === true
                             </div>
                         </div>
                         <button type="button" class="btn btn-secondary btn-sm tp-action mr-2 mb-2" data-action="oauth2-existing-users">
-                            <i class="fa-solid fa-sync-alt mr-2"></i><?php echo $lang->get('list_users'); ?>
+                            <i class="fa-solid fa-sync-alt mr-2"></i><?php echo $lang->get('refresh'); ?>
                         </button>
                         <button type="button" class="btn btn-secondary btn-sm tp-action mr-2 mb-2" data-action="oauth2-add-role">
                             <i class="fa-solid fa-graduation-cap mr-2"></i><?php echo $lang->get('add_role_tip'); ?>
                         </button>
                     </div>
+                    <?php if ($canUseOauth2Sync && OAuth2Controller::isEntraEndpoint((string) ($SETTINGS['oauth2_client_endpoint'] ?? ''))) { ?>
+                        <div id="oauth2-users-filters">
+                            <div class="d-flex flex-wrap pb-1">
+                                <div class="custom-control custom-switch mr-3 mb-2">
+                                    <input type="checkbox" class="custom-control-input" id="oauth2-users-hide-disabled" role="switch" autocomplete="off" aria-controls="oauth2-users-table" checked>
+                                    <label class="custom-control-label" for="oauth2-users-hide-disabled"><?php echo htmlspecialchars($lang->get('oauth2_sync_hide_disabled'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></label>
+                                </div>
+                                <div class="custom-control custom-switch mr-3 mb-2">
+                                    <input type="checkbox" class="custom-control-input" id="oauth2-users-hide-guests" role="switch" autocomplete="off" aria-controls="oauth2-users-table" checked>
+                                    <label class="custom-control-label" for="oauth2-users-hide-guests"><?php echo htmlspecialchars($lang->get('oauth2_sync_hide_guests'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></label>
+                                </div>
+                                <div class="custom-control custom-switch mr-3 mb-2">
+                                    <input type="checkbox" class="custom-control-input" id="oauth2-users-allowed-groups" role="switch" autocomplete="off" aria-controls="oauth2-users-table">
+                                    <label class="custom-control-label" for="oauth2-users-allowed-groups"><?php echo htmlspecialchars($lang->get('oauth2_sync_allowed_groups_only'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></label>
+                                </div>
+                            </div>
+                        </div>
+                    <?php } ?>
+                    <p class="small mb-2 hidden" id="oauth2-users-group-status" role="status"></p>
                     <div class="row">
                         <div class="col-12">
                             <div class="card hidden mt-4 mb-5 card-info" id="oauth2-new-role">
