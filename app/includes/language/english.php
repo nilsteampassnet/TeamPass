@@ -2843,7 +2843,7 @@ return array(
     'ws_item_updated' => 'Item updated',
     'ws_item_updated_by' => 'updated by',
     'ws_item_deleted' => 'Item deleted',
-    'ws_item_deleted_by' => 'deleted by',
+    'ws_item_deleted_by_user' => 'deleted by',
     'ws_item_copied_by' => 'copied by',
     'ws_new_folder' => 'New folder',
     'ws_folder_created' => 'created',

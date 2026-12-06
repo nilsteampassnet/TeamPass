@@ -11,7 +11,7 @@ const vm = require('node:vm')
 
 const source = fs.readFileSync(path.join(__dirname, '../../public/assets/js/teampass-websocket-init.js'), 'utf8')
 
-function initialize() {
+function initialize(lang = {}) {
   const handlers = new Map()
   const toasts = []
   const refreshed = []
@@ -45,6 +45,7 @@ function initialize() {
   const escape = value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   function jQuery(selector) {
     if (selector === '<span>') return { text: value => ({ html: () => escape(value) }) }
+    if (selector === '.form-item') return { hasClass: () => false }
     return { length: 0, on() {}, trigger(event, [payload] = []) {
       if (event === 'teampass:task:completed') taskEvents.push(payload)
     } }
@@ -57,13 +58,15 @@ function initialize() {
       new_item: 'Nouvel élément', item_created_by: 'créé par',
       folder_updated: 'Dossier modifié', folder_has_been_updated: 'a été modifié',
       item_encryption: 'Chiffrement d’élément',
-      item_encryption_completed: 'Clés générées', item_encryption_failed: 'Échec du chiffrement'
+      item_encryption_completed: 'Clés générées', item_encryption_failed: 'Échec du chiffrement',
+      ...lang
     },
     refreshItemDetails: id => refreshed.push(id)
   }
   const toastr = Object.fromEntries(['success', 'info', 'warning', 'error'].map(type => [
     type, (message, title) => toasts.push({ type, message, title })
   ]))
+  toastr.remove = () => {}
   vm.runInNewContext(source, {
     URL, document, window, jQuery, toastr, debugJavascript: false,
     TeamPassWebSocket: function() { return client },
@@ -107,4 +110,16 @@ test('item encryption localizes both results and refreshes only the viewed item 
   ])
   assert.deepEqual(refreshed, [25])
   assert.deepEqual(taskEvents, [success, failure, other, success])
+})
+
+test('edit conflict warning names the author, even when a translation lost the token', () => {
+  for (const [template, expected] of [
+    ['Modifié par {USER}.', 'Modifié par A &amp; B.'],
+    ['Modifié ailleurs.', 'Modifié ailleurs. (A &amp; B)']
+  ]) {
+    const { handlers, toasts, view } = initialize({ conflict_warning: 'Conflit', item_modified_while_editing: template })
+    view('3')
+    handlers.get('item_updated')({ label: 'L', item_id: 3, folder_id: 7, updated_by: 'A & B' })
+    assert.deepEqual(toasts.at(-1), { type: 'warning', title: 'Conflit', message: expected })
+  }
 })

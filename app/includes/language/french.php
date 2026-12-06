@@ -1620,7 +1620,7 @@ return array(
     'ws_item_updated' => 'Élément mis à jour',
     'ws_item_updated_by' => 'mis à jour par',
     'ws_item_deleted' => 'Élément supprimé',
-    'ws_item_deleted_by' => 'supprimé par',
+    'ws_item_deleted_by_user' => 'supprimé par',
     'ws_item_copied_by' => 'copié par',
     'ws_new_folder' => 'Nouveau dossier',
     'ws_folder_created' => 'créé',

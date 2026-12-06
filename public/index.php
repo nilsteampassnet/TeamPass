@@ -1800,7 +1800,7 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             item_updated: <?php echo json_encode($lang->get('ws_item_updated')); ?>,
             item_updated_by: <?php echo json_encode($lang->get('ws_item_updated_by')); ?>,
             item_deleted: <?php echo json_encode($lang->get('ws_item_deleted')); ?>,
-            item_deleted_by: <?php echo json_encode($lang->get('ws_item_deleted_by')); ?>,
+            item_deleted_by: <?php echo json_encode($lang->get('ws_item_deleted_by_user'), JSON_HEX_TAG); ?>,
             item_copied_by: <?php echo json_encode($lang->get('ws_item_copied_by'), JSON_HEX_TAG); ?>,
             new_folder: <?php echo json_encode($lang->get('ws_new_folder')); ?>,
             folder_created: <?php echo json_encode($lang->get('ws_folder_created')); ?>,

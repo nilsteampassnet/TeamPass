@@ -208,9 +208,14 @@
           if (isEditing) {
             // Warn without reloading to avoid losing unsaved changes
             toastr.remove()
+            var conflictTemplate = L.item_modified_while_editing ||
+              'This item was just modified by {USER}. Save or discard your changes before reloading.'
+            // Keep the author visible even if a translation lost the {USER} token
+            if (conflictTemplate.indexOf('{USER}') === -1) {
+              conflictTemplate += ' ({USER})'
+            }
             toastr.warning(
-              escapeHtml(L.item_modified_while_editing ||
-                'This item was just modified by {USER}. Save or discard your changes before reloading.')
+              escapeHtml(conflictTemplate)
                 .replace('{USER}', function() { return escapeHtml(data.updated_by) }),
               L.conflict_warning || 'Edit conflict',
               { timeOut: 0, closeButton: true }
@@ -766,7 +771,9 @@
   }
 
   function escapeHtml(value) {
-    if (typeof $ === 'undefined') return String(value || '')
+    if (typeof $ === 'undefined') {
+      return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    }
     return $('<span>').text(value || '').html()
   }
 
