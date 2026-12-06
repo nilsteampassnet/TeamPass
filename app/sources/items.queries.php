@@ -7481,11 +7481,7 @@ switch ($inputData['type']) {
             break;
         }
 
-        //$fileName = basename($file_info['name'], '.'.$file_info['extension']);
-
-        // prepare image info
-        $post_title = str_replace('b64:', '', basename(strval($file_info['name']), '.' . strval($file_info['extension'])));
-        $post_title = isBase64($post_title) === true ? base64_decode($post_title) : $post_title;
+        $post_title = attachmentDecodeFilename((string) $file_info['name'], (string) $file_info['extension']);
 
         // Get image content
         // deepcode ignore PT: File and path are secured directly inside the function decryptFile()
@@ -7518,7 +7514,7 @@ switch ($inputData['type']) {
         echo (string) prepareExchangedData(
             array(
                 'error' => false,
-                'filename' => $post_title . '.' . strval($file_info['extension']),
+                'filename_b64' => base64_encode($post_title),
                 'file_type' => $file_info['type'],
                 'file_content' => $fileContent,
             ),
@@ -7828,6 +7824,7 @@ switch ($inputData['type']) {
         };
 
         foreach ($rows as $record) {
+            $attachmentNameBase64 = '';
             $parsedReason = parseItemLogReasonSource(isset($record['raison']) === true ? (string) $record['raison'] : null);
             $record['raison'] = $parsedReason['reason'];
             $isApiSource = $parsedReason['is_api'];
@@ -7928,11 +7925,13 @@ switch ($inputData['type']) {
                 } elseif ($reason[0] === 'at_anyoneconmodify' || $reason[0] === 'at_otp_status' || $reason[0] === 'at_otp_secret' || $reason[0] === 'at_phone_number') {
                     $detail = $lang->get($reason[1]);
                 } elseif ($reason[0] === 'at_add_file' || $reason[0] === 'at_del_file') {
-                    $tmp = explode(':', $reason[1]);
-                    $tmp = explode('.', $tmp[0]);
-                    $detail = $escapeDetail(
-                        isBase64($tmp[0]) === true ? base64_decode($tmp[0]) . '.' . $tmp[1] : $tmp[0]
-                    );
+                    // Keep the storage marker intact and strip the file id only from upload events.
+                    $storedName = trim(explode(':', (string) $record['raison'], 2)[1] ?? '');
+                    if ($reason[0] === 'at_add_file') {
+                        $storedName = (string) preg_replace('/:[0-9]+\z/', '', $storedName);
+                    }
+                    $attachmentNameBase64 = base64_encode(attachmentDecodeFilename($storedName));
+                    $detail = '';
                 } elseif ($reason[0] === 'at_webauthn_credential_added' || $reason[0] === 'at_webauthn_credential_deleted') {
                     $detail = $escapeDetail($reason[1] ?? '');
                 } elseif ($reason[0] === 'at_import') {
@@ -7957,6 +7956,7 @@ switch ($inputData['type']) {
                     'date' => date($SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'], intval($record['date'])),
                     'action' => $action,
                     'detail' => $detail,
+                    'attachment_name_b64' => $attachmentNameBase64,
                     'is_api' => $isApiSource,
                 )
             );
@@ -9330,6 +9330,7 @@ function getItemAttachmentCards(int $itemId, string $downloadKey): array
                 ? substr($displayName, 0, -strlen($suffix))
                 : $displayName,
             'displayName' => $displayName,
+            'filename_b64' => base64_encode($displayName),
             'extension' => $extension,
             'size' => formatSizeUnits((int) $file['size']),
             'is_image' => in_array(strtolower($extension), TP_IMAGE_FILE_EXT, true) ? 1 : 0,

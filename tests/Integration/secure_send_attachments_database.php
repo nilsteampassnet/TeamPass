@@ -205,7 +205,8 @@ function secureSendItemAttachmentDatabaseChecks(array $settings): void
     $sources = [];
     try {
         $key = 'fixture-key-for-two-cipher-versions';
-        $name = "R&D — O'Brien \"review\"";
+        $firstName = "R&D — O'Brien \"review\" <A> &eacute;.txt";
+        $secondName = "Procédure — O'Brien \"review\" <B>.txt";
         $contents = [str_repeat("Current file \0\n", 26000), str_repeat("Legacy file \0\n", 28000)];
         foreach ($contents as $index => $bytes) {
             $id = 9010 + $index;
@@ -216,7 +217,10 @@ function secureSendItemAttachmentDatabaseChecks(array $settings): void
             $cipher->setPassword($key);
             check(file_put_contents($path, $cipher->encrypt($bytes)) !== false, 'Could not create item attachment fixture');
             $sources[] = $path;
-            DB::insert(prefixTable('files'), ['id' => $id, 'id_item' => 901, 'name' => base64_encode($name . $index) . '.txt',
+            $storedName = $index === 0
+                ? attachmentEncodeFilename($firstName)
+                : 'b64:' . base64_encode(htmlentities(substr($secondName, 0, -4), ENT_QUOTES, 'UTF-8')) . '.txt';
+            DB::insert(prefixTable('files'), ['id' => $id, 'id_item' => 901, 'name' => $storedName,
                 'extension' => 'txt', 'file' => base64_encode($storageName), 'status' => TP_ENCRYPTION_NAME,
                 'size' => strlen($bytes), 'confirmed' => 1]);
             DB::insert(prefixTable('sharekeys_files'), ['user_id' => 42, 'object_id' => $id, 'share_key' => base64_encode($key)]);
@@ -246,7 +250,7 @@ function secureSendItemAttachmentDatabaseChecks(array $settings): void
         parse_str((string) parse_url($created['url'], PHP_URL_QUERY), $query);
         $parameters = secureSendRequestParameters($query);
         $result = secureSendRedeem($parameters, '', $settings);
-        check($result['error'] === '' && $result['downloads']['names'] === [$name . '0.txt', $name . '1.txt'],
+        check($result['error'] === '' && $result['downloads']['names'] === [$firstName, $secondName],
             'Item selection lost a file or changed its displayed name');
         check(secureSendRedeem($parameters, '', $settings) === ['error' => 'invalid_link'],
             'An automatically deleted item allowed a new reveal');
@@ -259,6 +263,8 @@ function secureSendItemAttachmentDatabaseChecks(array $settings): void
             $request = ['download' => $token, 'attachment' => (string) $index];
             $download = secureSendAuthorizeDownload($request, $grants, $settings, '', time());
             check(is_array($download), 'The last permitted item reveal lost its file grant');
+            check(secureSendAttachmentDisplayName($download) === [$firstName, $secondName][$index],
+                'Authorized download changed the displayed filename');
             $plain = $settings['path_to_upload_folder'] . DIRECTORY_SEPARATOR . 'download';
             File::decryptFile($download['path'], $plain, Key::loadFromAsciiSafeString($download['key']));
             check(file_get_contents($plain) === $bytes, 'Copy did not preserve the original attachment bytes');

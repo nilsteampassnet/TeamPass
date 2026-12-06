@@ -10,6 +10,8 @@ declare(strict_types=1);
 use TeampassClasses\CryptoManager\CryptoManager;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 
+require_once __DIR__ . '/attachment_filenames.php';
+
 const ITEM_ATTACHMENT_WEB_STAGING_DIR = '.web-item-attachments';
 
 /** Storage or decryption could not produce a readable attachment. */
@@ -149,29 +151,11 @@ function itemAttachmentOpen(array $file, array $keys, array $settings)
     }
 }
 
-/** Decode the historical display name without treating a slash in base64 as a path separator. */
+/** Prepare a display name from current or historical attachment storage. */
 function itemAttachmentDisplayName(string $storedName, string $extension): string
 {
-    $suffix = $extension === '' ? '' : '.' . $extension;
-    $stem = $suffix !== '' && str_ends_with($storedName, $suffix)
-        ? substr($storedName, 0, -strlen($suffix))
-        : $storedName;
-    if (str_starts_with($stem, 'b64:')) {
-        $decoded = base64_decode(substr($stem, 4), true);
-        $stem = $decoded === false ? 'attachment' : $decoded;
-    } elseif (isBase64($stem)) {
-        $decoded = base64_decode($stem, true);
-        if (is_string($decoded) && preg_match('//u', $decoded) === 1) {
-            $stem = $decoded;
-        }
-    }
-    $name = str_replace('\\', '/', $stem . $suffix);
-    $separator = strrpos($name, '/');
-    if ($separator !== false) {
-        $name = substr($name, $separator + 1);
-    }
-    $name = trim((string) preg_replace('/[\x00-\x1f\x7f]/', '', $name));
-    return $name === '' || $name === '.' || $name === '..' || preg_match('//u', $name) !== 1 ? 'attachment' : $name;
+    $name = attachmentBasename(attachmentDecodeFilename($storedName, $extension));
+    return in_array(trim($name), ['', '.', '..'], true) || !mb_check_encoding($name, 'UTF-8') ? 'attachment' : $name;
 }
 
 /** Build a safe disposition with a UTF-8 filename and an ASCII fallback. */
@@ -226,6 +210,9 @@ function itemAttachmentUploadLimit(array $settings): int
 /** Enforce the configured attachment extension groups. */
 function itemAttachmentExtensionAllowed(string $extension, array $settings): bool
 {
+    if ($extension !== '' && preg_match('/\A[A-Za-z0-9]{1,10}\z/', $extension) !== 1) {
+        return false;
+    }
     if ((int) ($settings['upload_all_extensions_file'] ?? 0) === 1) {
         return true;
     }

@@ -756,6 +756,18 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
     /**
+     * Decode the exact UTF-8 bytes after the generic response purifier has run.
+     * Render the result as text or escape it for the HTML sink.
+     *
+     * @param {string} encodedName Base64 transport value from the attachment response
+     * @return {string}
+     */
+    function decodeItemAttachmentFilename(encodedName) {
+        const bytes = Uint8Array.from(atob(encodedName || ''), char => char.charCodeAt(0));
+        return new TextDecoder('utf-8', {ignoreBOM: true}).decode(bytes);
+    }
+
+    /**
      * Card of an attached file, shared by the item view and the edit form so they never drift.
      *
      * @param {object} value Attachment as returned by showDetailsStep2
@@ -763,12 +775,12 @@ require __DIR__ . '/icon.picker.js.php';
      * @return {string} HTML of the card
      */
     function itemAttachmentCardHtml(value, withDelete) {
-        const fileLabel = htmlEncode(value.displayName ?? (decodeFilename(value.filename) + '.' + value.extension));
+        const fileLabel = htmlEncode(decodeItemAttachmentFilename(value.filename_b64));
         return '<div class="tp-item-file' + (withDelete === true ? ' edit-attachment-div' : '') + '">' +
             '<span class="tp-item-file-icon"><i class="' + value.icon + '" aria-hidden="true"></i></span>' +
             '<div class="tp-item-file-body">' +
             '<div class="tp-item-file-name" title="' + fileLabel + '">' + fileLabel + '</div>' +
-            '<div class="tp-item-file-meta">' + htmlEncode(String(value.extension).toUpperCase()) + ' · ' + htmlEncode(value.size) + '</div>' +
+            '<div class="tp-item-file-meta">' + (value.extension ? htmlEncode(String(value.extension).toUpperCase()) + ' · ' : '') + htmlEncode(value.size) + '</div>' +
             '</div>' +
             '<div class="tp-item-file-actions">' +
             (value.is_image === 1 ?
@@ -8730,7 +8742,7 @@ require __DIR__ . '/icon.picker.js.php';
         // The file is deleted at once, not when the item is saved: ask first
         launchConfirmDialog(
             <?php echo json_encode($lang->get('please_confirm_deletion'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
-            '<i class="fa-solid fa-trash text-danger mr-2"></i><strong>' + htmlEncode(thisButton.data('file-name') || '') + '</strong>',
+            '<i class="fa-solid fa-trash text-danger mr-2"></i><strong>' + htmlEncode(thisButton.attr('data-file-name') || '') + '</strong>',
             function() {
                 // Delete the file
                 var data = {
@@ -8994,7 +9006,7 @@ require __DIR__ . '/icon.picker.js.php';
                     return;
                 }
 
-                const filename = fileLabel ?? data.filename;
+                const filename = fileLabel ?? decodeItemAttachmentFilename(data.filename_b64);
                 const image = document.createElement('img');
                 image.className = 'img-fluid';
                 image.alt = filename;
@@ -9045,12 +9057,15 @@ require __DIR__ . '/icon.picker.js.php';
                     const historyShownFirst = 5;
                     $.each(data.history, function(i, value) {
                         const sourceBadge = value.is_api === true ? '<span class="badge badge-info ml-2 align-middle">API</span>' : ''
+                        const detail = value.attachment_name_b64
+                            ? decodeItemAttachmentFilename(value.attachment_name_b64)
+                            : value.detail;
                         html += '<li class="tp-item-view-history-row' + (nbHistoryEvents >= historyShownFirst ? ' is-older' : '') + '">' +
                             '<img class="tp-item-view-history-avatar" src="' + value.avatar + '" alt="">' +
                             '<div class="tp-item-view-history-what">' +
                             '<span class="tp-item-view-history-who">' + htmlEncode(value.name) + sourceBadge + '</span> ' +
                             '<span class="text-capitalize">' + (value.action === '' ? '' : (value.action)) + '</span>' +
-                            (value.detail === '' ? '' : (' | ' + htmlEncode(value.detail))) +
+                            (detail === '' ? '' : (' | ' + htmlEncode(detail))) +
                             '</div>' +
                             '<span class="tp-item-view-history-when">' + htmlEncode(value.date) + '</span>' +
                             '</li>';
@@ -9420,7 +9435,7 @@ require __DIR__ . '/icon.picker.js.php';
             $('<input>', {type: 'checkbox', class: 'form-check-input', id: inputId, value})
                 .prop('checked', selected.has(value)).appendTo($row);
             $('<label>', {class: 'form-check-label text-break', for: inputId})
-                .text(attachment.displayName ?? (decodeFilename(attachment.filename) + '.' + attachment.extension)).appendTo($row);
+                .text(decodeItemAttachmentFilename(attachment.filename_b64)).appendTo($row);
             $row.appendTo($list);
         });
         $('#secure-send-item-files').toggleClass('hidden', files.length === 0);

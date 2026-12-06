@@ -379,7 +379,7 @@ try {
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     $source = $work . '/source';
-    $name = "R&D - O'Brien - résumé ℿ.txt";
+    $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);
     file_put_contents($source, $bytes);
     $file = ['path' => $source, 'name' => $name];
@@ -422,6 +422,8 @@ try {
     [, $created, $headers] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file), 'Upload');
     $body = json_decode($created, true, 512, JSON_THROW_ON_ERROR);
     $fileId = (int) $body['id'];
+    $storedName = DB::queryFirstField('SELECT name FROM %b WHERE id = %i', prefixTable('files'), $fileId);
+    attachmentCheck($storedName === 'b64-utf8_' . base64_encode($name), 'REST and Web must use the same filename format');
     $target = $download . '101&file_id=' . $fileId;
     attachmentCheck(stripos($headers, 'Location: ' . $target) !== false, 'Created response points to the wrong resource');
     [, $list] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '101', $reader), 'List with read-only role');
@@ -696,7 +698,7 @@ try {
     [, $exactList] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '111', $writer), 'Normalized filename listing');
     attachmentCheck(json_decode($exactList, true)[0]['name'] === trim($exactName), 'The listing did not normalize filename spaces');
     attachmentCheck(DB::queryFirstField('SELECT name FROM %b WHERE id = %i', prefixTable('files'), $exactId)
-        === 'b64:' . base64_encode('leading and trailing') . '.txt', 'The upload did not use the Web filename format');
+        === 'b64-utf8_' . base64_encode(trim($exactName)), 'The upload did not use the Web filename format');
     [, $exactBytes, $exactHeaders] = attachmentExpect(200,
         attachmentRequest($base, 'GET', $download . '111&file_id=' . $exactId, $writer), 'Download exact filename');
     attachmentCheck($exactBytes === $bytes && str_contains($exactHeaders, rawurlencode(trim($exactName))),
