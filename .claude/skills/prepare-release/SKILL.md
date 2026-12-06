@@ -245,6 +245,17 @@ git flow release start <VERSION>          # creates release/<VERSION>
 > branch or create the branch by hand: `git checkout -b release/<VERSION> develop`, and finish
 > manually as in §7 — the manual sequence is byte-identical to what git flow produces.
 
+**Bring in the pending advisories.** Unpublished advisory fixes never live on `develop`: each one
+is a single commit on a local `fix/GHSA-*` branch, registered into the local `security/next`
+(`develop` + pending advisories). List them, ask the user which ones this release publishes, and
+merge those into the release branch, then rerun PHPUnit and PHPStan on it — the gate (§3) ran on
+`develop`, which did not carry them. The release notes range is then `<BASE>..release/<VERSION>`.
+
+```bash
+_tools/security-next.sh list
+git merge --no-ff fix/GHSA-xxxx-xxxx-xxxx -m "Merge branch 'fix/GHSA-xxxx-xxxx-xxxx' into release/<VERSION>"
+```
+
 Edit `app/config/include.php` **and `Dockerfile`**, then commit both together. Use the
 historical message forms:
 
@@ -431,6 +442,11 @@ git push origin master
 git push origin develop
 git push origin <VERSION>
 ```
+
+The local `pre-push` hook (`.git/hooks/pre-push` → `_tools/security-next.sh check-push`) refuses
+any ref that carries an advisory contained in no tag, and never lets `security/next` or a
+`fix/GHSA-*` branch leave the machine — so the tag must exist locally before `master` is pushed.
+Pushing the tag rebuilds `security/next` from `develop` with the advisories still unreleased.
 
 ---
 
