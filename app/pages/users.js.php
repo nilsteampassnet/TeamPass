@@ -3965,7 +3965,16 @@ function refreshListInactiveUsers(filterValue) {
                             progressBar: true
                         }
                     );
-                } else {                    
+                } else if (data.post_action === 'oauth2_keys_queued') {
+                    $('.close-toastr-progress').closest('.toast').remove();
+                    refreshListUsersOAuth2();
+                    oTable.ajax.reload();
+                    toastr.success(
+                        <?php echo json_encode($lang->get('done'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
+                        '',
+                        { timeOut: 1000 }
+                    );
+                } else {
                     generateUserKeys(data, userTemporaryCode, authType);
                 }
             }

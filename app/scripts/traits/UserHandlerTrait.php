@@ -29,8 +29,6 @@
 use TeampassClasses\Language\Language;
 
 trait UserHandlerTrait {
-    abstract protected function completeTask(): void;
-
     /**
      * getOwnerInfos() results already resolved by this task, keyed by its arguments.
      * @var array<string, array>
@@ -61,17 +59,19 @@ trait UserHandlerTrait {
     private function generateUserKeys(array $arguments): void {
         // A previous slice may have been killed in the middle of a batch
         $this->recoverInterruptedUserKeysSubtasks();
+        if (DB::queryFirstField(
+            'SELECT 1 FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND status = %s LIMIT 1',
+            $this->taskId,
+            'failed'
+        ) !== null) {
+            throw new RuntimeException('User key distribution still has a failed batch. Retry it before completing the task.');
+        }
 
         // Get all subtasks related to this task
         $subtasks = DB::query(
             'SELECT * FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND is_in_progress = 0 ORDER BY `task` ASC',
             $this->taskId
         );
-
-        if (empty($subtasks)) {
-            if (LOG_TASKS=== true) $this->logger->log("No subtask was found for task {$this->taskId}");
-            return;
-        }
 
         // Process each subtask, as long as the slowest one seen still fits in the slice
         $sliceStart = time();
@@ -99,28 +99,15 @@ trait UserHandlerTrait {
             );
         }
 
-        // Are all subtasks completed?
-        $remainingSubtasks = DB::queryFirstField(
-            'SELECT COUNT(*) FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND is_in_progress = 0',
-            $this->taskId
-        );
-        if (intval($remainingSubtasks) === 0) {
-            $this->completeTask();
-
-            // Emit WebSocket event to notify user that keys are ready
-            $userId = intval($arguments['new_user_id'] ?? $arguments['user_id'] ?? 0);
-            if ($userId > 0) {
-                emitWebSocketEvent(
-                    'user_keys_ready',
-                    'user',
-                    $userId,
-                    [
-                        'user_id' => $userId,
-                        'status' => 'ready',
-                        'message' => 'Your encryption keys are now ready'
-                    ]
-                );
-            }
+        // A worker can exit after committing the final batch but before recording completion.
+        if (DB::queryFirstField(
+            'SELECT 1 FROM ' . prefixTable('background_subtasks') . '
+            WHERE task_id = %i AND status = %s AND JSON_UNQUOTE(JSON_EXTRACT(task, "$.step")) = %s LIMIT 1',
+            $this->taskId,
+            'completed',
+            'step99'
+        ) === null) {
+            throw new RuntimeException('User key distribution has no completed final batch.');
         }
     }
 
@@ -220,21 +207,29 @@ trait UserHandlerTrait {
      * @return void
      */
     private function processGenerateUserKeysSubtask(array $subtask, array $arguments): void {
+        $taskData = json_decode($subtask['task'], true);
+        $subtaskId = (int) $subtask['increment_id'];
+        // Keep the running marker outside the batch transaction so an interrupted worker can be replayed.
+        DB::update(prefixTable('background_subtasks'), [
+            'is_in_progress' => 1,
+            'updated_at' => time(),
+            'status' => 'in progress',
+        ], 'increment_id = %i', $subtaskId);
+
         try {
-            $taskData = json_decode($subtask['task'], true);
-            
-            // Mark the subtask as in progress
-            DB::update(
-                prefixTable('background_subtasks'),
-                [
-                    'is_in_progress' => 1,
-                    'updated_at' => time(),
-                    'status' => 'in progress'
-                ],
-                'increment_id = %i',
-                $subtask['increment_id']
+            DB::startTransaction();
+            $account = DB::queryFirstRow(
+                'SELECT ongoing_process_id, public_key FROM ' . prefixTable('users') . '
+                WHERE id = %i AND deleted_at IS NULL FOR UPDATE',
+                (int) $arguments['new_user_id']
             );
-            
+            if ($account === null || (int) $account['ongoing_process_id'] !== $this->taskId
+                || (isset($arguments['target_public_key_hash'])
+                    && !hash_equals((string) $arguments['target_public_key_hash'], hash('sha256', (string) $account['public_key'])))
+            ) {
+                throw new RuntimeException('User key distribution was superseded by a different task or key pair.');
+            }
+
             if (LOG_TASKS=== true) $this->logger->log("Subtask is in progress: " . strval($taskData['step'] ?? ''), 'INFO');
             switch ($taskData['step'] ?? '') {
                 case 'step0':
@@ -259,8 +254,18 @@ trait UserHandlerTrait {
                     $this->generateNewUserStep70($taskData, $arguments);
                     break;
                 case 'step99':
+                    if (DB::queryFirstField(
+                        'SELECT 1 FROM ' . prefixTable('background_subtasks') . '
+                        WHERE task_id = %i AND increment_id <> %i
+                        AND (is_in_progress <> -1 OR status IS NULL OR status <> %s) LIMIT 1',
+                        $this->taskId,
+                        $subtaskId,
+                        'completed'
+                    ) !== null) {
+                        throw new RuntimeException('User key distribution still has unfinished batches.');
+                    }
                     $this->generateNewUserStep99($arguments);
-                break;
+                    break;
                 default:
                     throw new Exception("Type of subtask unknown: {$this->processType}");
             }
@@ -274,11 +279,14 @@ trait UserHandlerTrait {
                     'status' => 'completed',
                 ],
                 'increment_id = %i',
-                $subtask['increment_id']
+                $subtaskId
             );
-    
-        } catch (Exception $e) {
-            // Failure handling
+            DB::commit();
+        } catch (Throwable $e) {
+            if (DB::transactionDepth() > 0) {
+                DB::rollback();
+            }
+            $message = $e instanceof RuntimeException ? $e->getMessage() : 'User key batch failed (' . get_class($e) . ').';
             DB::update(
                 prefixTable('background_subtasks'),
                 [
@@ -286,13 +294,14 @@ trait UserHandlerTrait {
                     'finished_at' => time(),
                     'updated_at' => time(),
                     'status' => 'failed',
-                    'error_message' => $e->getMessage(),
+                    'error_message' => $message,
                 ],
                 'increment_id = %i',
-                $subtask['increment_id']
+                $subtaskId
             );
-            
-            $this->logger->log("Subtask {$subtask['increment_id']} failure: " . $e->getMessage(), 'ERROR');
+
+            $this->logger->log("Subtask {$subtaskId} failure: " . $message, 'ERROR');
+            throw new RuntimeException($message, 0, $e);
         }
     }
     
@@ -336,9 +345,6 @@ trait UserHandlerTrait {
         // item, so the "owner has no sharekey" test below is not a sufficient guard.
         $foreignPersonalFolders = getForeignPersonalFolderIds((int) $arguments['new_user_id']);
 
-        // Start transaction for better performance
-        DB::startTransaction();
-
         // Loop on items
         $rows = DB::query(
             'SELECT id, pw, perso, id_tree
@@ -374,7 +380,7 @@ trait UserHandlerTrait {
             );
 
             // do we have any input? (#3481)
-            if ($itemShareKey === null || count($itemShareKey) === 0) {
+            if ($itemShareKey === null || (string) $itemShareKey['share_key'] === '') {
                 // Personal items of other users legitimately have no owner sharekey
                 if ((int) $record['perso'] !== 1) {
                     $skippedObjects[] = (int) $record['id'];
@@ -382,34 +388,20 @@ trait UserHandlerTrait {
                 continue;
             }
             
-            // Decrypt itemkey with expected private key
-            $itemKey = decryptUserObjectKey(
-                $itemShareKey['share_key'],
-                $ownerInfo['private_key']
-            );
-            
-            // Prevent to change key if its key is empty
-            if (empty($itemKey) === true) {
-                $share_key_for_item = '';
-            } else {
-                // Encrypt Item key
-                $share_key_for_item = encryptUserObjectKey($itemKey, $userInfo['public_key']);
+            if (!$this->distributeUserSharekey(
+                'sharekeys_items',
+                (int) $record['id'],
+                (int) $arguments['new_user_id'],
+                $itemShareKey,
+                $ownerInfo,
+                $userInfo['public_key']
+            )) {
+                $skippedObjects[] = (int) $record['id'];
             }
-            
-            // Save the new sharekey correctly encrypted in DB
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_items'),
-                intval($record['id']),
-                intval($arguments['new_user_id']),
-                $share_key_for_item
-            );
         }
 
-        // Commit transaction
-        DB::commit();
-
         if (count($skippedObjects) > 0) {
-            $this->logger->log('generateNewUserStep20: ' . count($skippedObjects) . ' item(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey for items [' . implode(',', $skippedObjects) . ']', 'WARNING');
+            $this->logger->log('generateNewUserStep20: ' . count($skippedObjects) . ' item(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -439,9 +431,6 @@ trait UserHandlerTrait {
         // Password history of the OTHER users' personal items must stay out of scope (see step 20).
         $foreignPersonalFolders = getForeignPersonalFolderIds((int) $arguments['new_user_id']);
 
-        // Start transaction for better performance
-        DB::startTransaction();
-
         // Loop on logs
         // LEFT JOIN so a log whose item no longer exists keeps being processed as before.
         $rows = DB::query(
@@ -452,7 +441,7 @@ trait UserHandlerTrait {
             ORDER BY l.increment_id ASC
             LIMIT ' . $taskData['index'] . ', ' . $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // Log entry of an item stored in another user's personal folder
             if ($record['id_tree'] !== null
@@ -471,7 +460,7 @@ trait UserHandlerTrait {
 
             // Get itemKey from current user
             $currentUserKey = DB::queryFirstRow(
-                'SELECT share_key
+                'SELECT share_key, increment_id
                 FROM ' . prefixTable('sharekeys_logs') . '
                 WHERE object_id = %i AND user_id = %i',
                 $record['increment_id'],
@@ -479,31 +468,25 @@ trait UserHandlerTrait {
             );
 
             // do we have any input? (#3481)
-            if ($currentUserKey === null || count($currentUserKey) === 0) {
-                $skippedObjects++;
+            if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
+                $skippedObjects[] = (int) $record['increment_id'];
                 continue;
             }
 
-            // Decrypt itemkey with admin key
-            $itemKey = decryptUserObjectKey($currentUserKey['share_key'], $ownerInfo['private_key']);
-
-            // Encrypt Item key
-            $share_key_for_item = encryptUserObjectKey($itemKey, $userInfo['public_key']);
-
-            // Save the key in DB
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_logs'),
-                intval($record['increment_id']),
-                intval($arguments['new_user_id']),
-                $share_key_for_item
-            );
+            if (!$this->distributeUserSharekey(
+                'sharekeys_logs',
+                (int) $record['increment_id'],
+                (int) $arguments['new_user_id'],
+                $currentUserKey,
+                $ownerInfo,
+                $userInfo['public_key']
+            )) {
+                $skippedObjects[] = (int) $record['increment_id'];
+            }
         }
 
-        // Commit transaction
-        DB::commit();
-
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep30: ' . $skippedObjects . ' log entry(ies) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey (personal items are expected to be skipped)', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep30: ' . count($skippedObjects) . ' log entry(ies) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -533,9 +516,6 @@ trait UserHandlerTrait {
         // Custom fields of the OTHER users' personal items must stay out of scope (see step 20).
         $foreignPersonalFolders = getForeignPersonalFolderIds((int) $arguments['new_user_id']);
 
-        // Start transaction for better performance
-        DB::startTransaction();
-
         // Loop on fields
         // LEFT JOIN so a field whose item no longer exists keeps being processed as before.
         $rows = DB::query(
@@ -548,7 +528,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // Field of an item stored in another user's personal folder
             if ($record['id_tree'] !== null
@@ -567,7 +547,7 @@ trait UserHandlerTrait {
 
             // Get itemKey from current user
             $currentUserKey = DB::queryFirstRow(
-                'SELECT share_key
+                'SELECT share_key, increment_id
                 FROM ' . prefixTable('sharekeys_fields') . '
                 WHERE object_id = %i AND user_id = %i',
                 $record['id'],
@@ -575,31 +555,25 @@ trait UserHandlerTrait {
             );
 
             // do we have any input?
-            if ($currentUserKey === null || count($currentUserKey) === 0) {
-                $skippedObjects++;
+            if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
+                $skippedObjects[] = (int) $record['id'];
                 continue;
             }
             
-            // Decrypt itemkey with admin key
-            $itemKey = decryptUserObjectKey($currentUserKey['share_key'], $ownerInfo['private_key']);
-
-            // Encrypt Item key
-            $share_key_for_item = encryptUserObjectKey($itemKey, $userInfo['public_key']);
-
-            // Save the key in DB
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_fields'),
-                intval($record['id']),
-                intval($arguments['new_user_id']),
-                $share_key_for_item
-            );
+            if (!$this->distributeUserSharekey(
+                'sharekeys_fields',
+                (int) $record['id'],
+                (int) $arguments['new_user_id'],
+                $currentUserKey,
+                $ownerInfo,
+                $userInfo['public_key']
+            )) {
+                $skippedObjects[] = (int) $record['id'];
+            }
         }
 
-        // Commit transaction
-        DB::commit();
-
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep40: ' . $skippedObjects . ' field(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey (personal items are expected to be skipped)', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep40: ' . count($skippedObjects) . ' field(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -631,9 +605,6 @@ trait UserHandlerTrait {
         // Suggestions targeting the OTHER users' personal folders must stay out of scope (see step 20).
         $foreignPersonalFolders = getForeignPersonalFolderIds((int) $arguments['new_user_id']);
 
-        // Start transaction for better performance
-        DB::startTransaction();
-
         // Loop on suggestions
         $rows = DB::query(
             'SELECT id, folder_id
@@ -643,7 +614,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // Suggestion targeting another user's personal folder
             if (in_array((int) $record['folder_id'], $foreignPersonalFolders, true) === true) {
@@ -652,7 +623,7 @@ trait UserHandlerTrait {
 
             // Get itemKey from current user
             $currentUserKey = DB::queryFirstRow(
-                'SELECT share_key
+                'SELECT share_key, increment_id
                 FROM ' . prefixTable('sharekeys_suggestions') . '
                 WHERE object_id = %i AND user_id = %i',
                 $record['id'],
@@ -660,31 +631,25 @@ trait UserHandlerTrait {
             );
 
             // do we have any input? (#3481)
-            if ($currentUserKey === null || count($currentUserKey) === 0) {
-                $skippedObjects++;
+            if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
+                $skippedObjects[] = (int) $record['id'];
                 continue;
             }
 
-            // Decrypt itemkey with admin key
-            $itemKey = decryptUserObjectKey($currentUserKey['share_key'], $ownerInfo['private_key']);
-
-            // Encrypt Item key
-            $share_key_for_item = encryptUserObjectKey($itemKey, $userInfo['public_key']);
-
-            // Save the key in DB
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_suggestions'),
-                intval($record['id']),
-                intval($arguments['new_user_id']),
-                $share_key_for_item
-            );
+            if (!$this->distributeUserSharekey(
+                'sharekeys_suggestions',
+                (int) $record['id'],
+                (int) $arguments['new_user_id'],
+                $currentUserKey,
+                $ownerInfo,
+                $userInfo['public_key']
+            )) {
+                $skippedObjects[] = (int) $record['id'];
+            }
         }
 
-        // Commit transaction
-        DB::commit();
-
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep50: ' . $skippedObjects . ' suggestion(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep50: ' . count($skippedObjects) . ' suggestion(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -710,9 +675,6 @@ trait UserHandlerTrait {
         $personalItemsRecovery = $this->isPersonalItemsRecovery($arguments);
         $tpUserPublicKey = $personalItemsRecovery === true ? $this->getTpUserPublicKey() : '';
 
-        // Start transaction for better performance
-        DB::startTransaction();
-
         // Attachments of the OTHER users' personal items must stay out of scope (see step 20).
         $foreignPersonalFolders = getForeignPersonalFolderIds((int) $arguments['new_user_id']);
 
@@ -727,7 +689,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         ); //aes_encryption
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             // File attached to an item stored in another user's personal folder
             if (in_array((int) $record['id_tree'], $foreignPersonalFolders, true) === true) {
@@ -754,41 +716,27 @@ trait UserHandlerTrait {
             );
 
             // do we have any input? (#3481)
-            if ($currentUserKey === null || count($currentUserKey) === 0) {
+            if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
                 if (intval($record['perso']) === 0) {
-                    $skippedObjects++;
+                    $skippedObjects[] = (int) $record['id'];
                 }
                 continue;
             }
 
-            // Decrypt itemkey with owner key
-            $itemKey = decryptUserObjectKey(
-                $currentUserKey['share_key'],
-                $ownerInfo['private_key']
-            );
-
-            // Prevent to change key if its key is empty
-            if (empty($itemKey) === true) {
-                continue;
+            if (!$this->distributeUserSharekey(
+                'sharekeys_files',
+                (int) $record['id'],
+                (int) $arguments['new_user_id'],
+                $currentUserKey,
+                $ownerInfo,
+                $userInfo['public_key']
+            )) {
+                $skippedObjects[] = (int) $record['id'];
             }
-
-            // Encrypt Item key
-            $share_key_for_item = encryptUserObjectKey($itemKey, $userInfo['public_key']);
-
-            // Save the key in DB
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_files'),
-                intval($record['id']),
-                intval($arguments['new_user_id']),
-                $share_key_for_item
-            );
         }
 
-        // Commit transaction
-        DB::commit();
-
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep60: ' . $skippedObjects . ' file(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep60: ' . count($skippedObjects) . ' file(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
@@ -803,6 +751,7 @@ trait UserHandlerTrait {
         $ownerInfo = isset($arguments['owner_id']) && isset($arguments['creator_pwd'])
             ? $this->getOwnerInfos($arguments['owner_id'], $arguments['creator_pwd'])
             : null;
+        $this->assertOwnerPrivateKeyOpens($ownerInfo);
         $userInfo = $this->getOwnerInfos(
             $arguments['new_user_id'],
             $arguments['new_user_pwd'],
@@ -813,8 +762,6 @@ trait UserHandlerTrait {
         // Passkeys of the OTHER users' personal items must stay out of scope (see step 20).
         $foreignPersonalFolders = getForeignPersonalFolderIds((int) $arguments['new_user_id']);
 
-        DB::startTransaction();
-
         $rows = DB::query(
             'SELECT w.id AS id, i.perso AS perso, i.id_tree AS id_tree
             FROM ' . prefixTable('webauthn_credentials') . ' AS w
@@ -824,7 +771,7 @@ trait UserHandlerTrait {
             $taskData['index'],
             $taskData['nb']
         );
-        $skippedObjects = 0;
+        $skippedObjects = [];
         foreach ($rows as $record) {
             if (in_array((int) $record['id_tree'], $foreignPersonalFolders, true) === true) {
                 continue;
@@ -844,9 +791,23 @@ trait UserHandlerTrait {
                 $record['id'],
                 $isPersonal === true ? intval($arguments['new_user_id']) : intval($arguments['owner_id'])
             );
-            if ($currentUserKey === null) {
+            if ($currentUserKey === null || (string) $currentUserKey['share_key'] === '') {
                 if ($isPersonal === false) {
-                    $skippedObjects++;
+                    $skippedObjects[] = (int) $record['id'];
+                }
+                continue;
+            }
+
+            if ($isPersonal === false) {
+                if (!$this->distributeUserSharekey(
+                    'sharekeys_webauthn',
+                    (int) $record['id'],
+                    (int) $arguments['new_user_id'],
+                    $currentUserKey,
+                    $source,
+                    $userInfo['public_key']
+                )) {
+                    $skippedObjects[] = (int) $record['id'];
                 }
                 continue;
             }
@@ -862,21 +823,55 @@ trait UserHandlerTrait {
                 continue;
             }
 
-            insertOrUpdateSharekey(
-                prefixTable('sharekeys_webauthn'),
-                intval($record['id']),
-                intval($arguments['new_user_id']),
-                encryptUserObjectKey($objectKey, $userInfo['public_key'])
-            );
+            $this->writeUserSharekey('sharekeys_webauthn', (int) $record['id'], (int) $arguments['new_user_id'], $objectKey, $userInfo['public_key']);
         }
 
-        DB::commit();
-
-        if ($skippedObjects > 0) {
-            $this->logger->log('generateNewUserStep70: ' . $skippedObjects . ' passkey(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has no sharekey', 'WARNING');
+        if (count($skippedObjects) > 0) {
+            $this->logger->log('generateNewUserStep70: ' . count($skippedObjects) . ' passkey(s) skipped for user #' . $arguments['new_user_id'] . ' - owner #' . $arguments['owner_id'] . ' has a missing or unreadable reference sharekey for objects [' . implode(',', $skippedObjects) . ']', 'WARNING');
         }
     }
 
+
+    /**
+     * Distribute a nonempty reference key, leaving the target sharekey untouched when the reference is unreadable.
+     *
+     * @param array<string, mixed> $reference Stored sharekey and its increment_id
+     * @param array<string, string>|null $source Reference account key pair
+     * @return bool Whether the reference was opened and distributed
+     */
+    private function distributeUserSharekey(
+        string $table,
+        int $objectId,
+        int $userId,
+        array $reference,
+        ?array $source,
+        string $targetPublicKey
+    ): bool {
+        if ($source === null) {
+            throw new RuntimeException('User key distribution is missing its reference account.');
+        }
+        $objectKey = decryptUserObjectKeyWithMigration(
+            (string) $reference['share_key'],
+            $source['private_key'],
+            $source['public_key'],
+            (int) $reference['increment_id'],
+            $table
+        );
+        if ($objectKey === '') {
+            return false;
+        }
+        $this->writeUserSharekey($table, $objectId, $userId, $objectKey, $targetPublicKey);
+        return true;
+    }
+
+    /**
+     * Write an opened object key under the target public key or fail the batch.
+     */
+    private function writeUserSharekey(string $table, int $objectId, int $userId, string $objectKey, string $publicKey): void {
+        if (insertOrUpdateSharekey(prefixTable($table), $objectId, $userId, encryptUserObjectKey($objectKey, $publicKey)) === false) {
+            throw new RuntimeException("Could not write the sharekey for {$table} object {$objectId}.");
+        }
+    }
 
     /**
      * Generate new user keys - step 99
@@ -898,8 +893,9 @@ trait UserHandlerTrait {
                     'special' => 'none',
                     'updated_at' => time(),
                 ],
-                'id = %i',
-                (int) $arguments['new_user_id']
+                'id = %i AND ongoing_process_id = %i',
+                (int) $arguments['new_user_id'],
+                $this->taskId
             );
             return;
         }
@@ -924,8 +920,9 @@ trait UserHandlerTrait {
                     'special' => 'none',
                     'updated_at' => time(),
                 ),
-                'id = %i',
-                $arguments['new_user_id']
+                'id = %i AND ongoing_process_id = %i',
+                $arguments['new_user_id'],
+                $this->taskId
             );
             return;
         }
@@ -974,24 +971,46 @@ trait UserHandlerTrait {
                 ? 'user_account_ready'
                 : 'user_keys_ready_credentials';
 
+            $emailBody = $lang->get($emailBodyKey);
+            $replacements = (array) filter_var_array(
+                [
+                    // '#lastname#' historically carries the FIRST name (users.name).
+                    // Preserve it for existing templates.
+                    '#lastname#' => $userInfo['name'] ?? '',
+                    '#firstname#' => $userInfo['name'] ?? '',
+                    '#login#' => $userInfo['login'] ?? '',
+                ],
+                FILTER_SANITIZE_FULL_SPECIAL_CHARS
+            );
+            if ($emailTemplateId === 'user_account_ready') {
+                $loginUrl = '';
+                foreach (['email_server_url', 'cpassman_url'] as $setting) {
+                    $url = trim((string) ($this->settings[$setting] ?? ''));
+                    if (preg_match('~^https?://~i', $url) === 1
+                        && filter_var($url, FILTER_VALIDATE_URL) !== false
+                        && parse_url($url, PHP_URL_USER) === null
+                    ) {
+                        $loginUrl = $url;
+                        break;
+                    }
+                }
+                if ($loginUrl === '') {
+                    $emailBody = str_replace(' href="#tp_link#"', '', $emailBody);
+                } elseif (!str_contains($emailBody, '#tp_link#') && !$lang->isCustomized($emailBodyKey)) {
+                    // Older shipped translations still need a link until they are updated.
+                    $emailBody .= '<br><br><a href="#tp_link#">'
+                        . htmlspecialchars($lang->getShipped('open_website'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</a>';
+                }
+                $replacements['#tp_link#'] = htmlspecialchars($loginUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            }
+
             sendMailToUser(
                 filter_var($userInfo['email'], FILTER_SANITIZE_EMAIL),
-                // @scrutinizer ignore-type
-                $lang->get($emailBodyKey),
+                $emailBody,
                 getEmailTemplateSubject($emailTemplateId, $lang),
-                (array) filter_var_array(
-                    [
-                        // '#lastname#' historically carries the FIRST name (users.name).
-                        // It is kept as-is so untranslated language files render exactly
-                        // as before; new templates should use '#firstname#'.
-                        '#lastname#' => isset($userInfo['name']) === true ? $userInfo['name'] : '',
-                        '#firstname#' => isset($userInfo['name']) === true ? $userInfo['name'] : '',
-                        '#login#' => isset($userInfo['login']) === true ? $userInfo['login'] : '',
-                    ],
-                    FILTER_SANITIZE_FULL_SPECIAL_CHARS
-                ),
+                $replacements,
                 false,
-                $arguments['new_user_pwd'],
+                $emailTemplateId === 'user_account_ready' ? '' : $arguments['new_user_pwd'],
                 $receiverName
             );
         }
@@ -1061,8 +1080,9 @@ trait UserHandlerTrait {
                     'special' => $specialStatus,
                     'updated_at' => time(),
                 ),
-                'id = %i',
-                $arguments['new_user_id']
+                'id = %i AND ongoing_process_id = %i',
+                $arguments['new_user_id'],
+                $this->taskId
             );
         }
     }
@@ -1131,7 +1151,7 @@ trait UserHandlerTrait {
      */
     private function assertOwnerPrivateKeyOpens(?array $ownerInfo): void {
         if ($ownerInfo !== null && (string) ($ownerInfo['private_key'] ?? '') === '') {
-            throw new Exception('The private key of the internal TP account cannot be opened, so no sharekey can be created. Repair it from Tools > Restore missing sharekeys, then generate the keys of this user again.');
+            throw new RuntimeException('The private key of the internal TP account cannot be opened, so no sharekey can be created. Repair it from Tools > Restore missing sharekeys, then generate the keys of this user again.');
         }
     }
 
@@ -1192,32 +1212,18 @@ trait UserHandlerTrait {
             return;
         }
 
-        try {
-            insertOrUpdateSharekey(
-                prefixTable($table),
-                $objectId,
-                $userId,
-                encryptUserObjectKey($objectKey, (string) $userInfo['public_key'])
-            );
+        $this->writeUserSharekey($table, $objectId, $userId, $objectKey, (string) $userInfo['public_key']);
 
-            if ($tpUserPublicKey === '') {
-                return;
-            }
-            $tpUserHasShareKey = (int) DB::queryFirstField(
-                'SELECT COUNT(*) FROM ' . prefixTable($table) . ' WHERE object_id = %i AND user_id = %i AND share_key != ""',
-                $objectId,
-                TP_USER_ID
-            );
-            if ($tpUserHasShareKey === 0) {
-                insertOrUpdateSharekey(
-                    prefixTable($table),
-                    $objectId,
-                    (int) TP_USER_ID,
-                    encryptUserObjectKey($objectKey, $tpUserPublicKey)
-                );
-            }
-        } catch (RuntimeException $e) {
-            $this->logger->log('Personal items recovery: ' . $table . ' #' . $objectId . ' of user #' . $userId . ' could not be re-keyed - ' . $e->getMessage(), 'ERROR');
+        if ($tpUserPublicKey === '') {
+            return;
+        }
+        $tpUserHasShareKey = (int) DB::queryFirstField(
+            'SELECT COUNT(*) FROM ' . prefixTable($table) . ' WHERE object_id = %i AND user_id = %i AND share_key != ""',
+            $objectId,
+            TP_USER_ID
+        );
+        if ($tpUserHasShareKey === 0) {
+            $this->writeUserSharekey($table, $objectId, (int) TP_USER_ID, $objectKey, $tpUserPublicKey);
         }
     }
 }

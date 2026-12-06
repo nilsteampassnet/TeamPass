@@ -78,7 +78,7 @@ Placeholders in **Required** must stay in the body.
 |---|---|---|
 | New user: credentials | `#password#` | `#login#` `#password#` |
 | Encryption keys ready: credentials | `#password#` | `#lastname#` `#firstname#` `#login#` `#password#` |
-| Account ready (external authentication) | — | `#lastname#` `#firstname#` `#login#` |
+| Account ready (external authentication) | — | `#lastname#` `#firstname#` `#login#` `#tp_link#` |
 | Password changed by an administrator | `#password#` | `#lastname#` `#firstname#` `#login#` `#password#` |
 | Encryption keys ready | — | `#lastname#` `#firstname#` `#login#` |
 | Account created by an administrator | `#password#` | `#lastname#` `#firstname#` `#login#` `#password#` |
@@ -87,6 +87,8 @@ Placeholders in **Required** must stay in the body.
 | Inactive account notice | — | `#login#` `#firstname#` `#lastname#` `#inactivity_days#` `#grace_days#` `#action#` `#url#` |
 
 > :bulb: In the account emails, `#lastname#` historically carries the **first** name. `#firstname#` was added later and holds the same value. Prefer `#firstname#` in new texts.
+
+The default **Account ready (external authentication)** email links to the server URL configured on the Emails page, or to the main TeamPass URL when that field is blank. A customized body can use `#tp_link#` to place the same link.
 
 ### Authentication
 
