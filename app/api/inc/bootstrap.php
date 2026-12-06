@@ -60,8 +60,14 @@ require API_ROOT_PATH . "/Model/FolderAccessModel.php";
  */
 function itemAction(array $actions, array $userData): void
 {
-    // Check if user has rights to perform the action
-    if (checkUSerCRUDRights($userData, $actions[0]) === false) {
+    $isAttachmentAction = in_array($actions[0], ['attachments', 'attachment'], true);
+    if ($isAttachmentAction && count($actions) !== 1) {
+        errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
+        return;
+    }
+
+    // Attachment methods apply their own method-specific GET/POST permissions.
+    if (!$isAttachmentAction && checkUSerCRUDRights($userData, $actions[0]) === false) {
         errorHdl(
             'HTTP/1.1 403 Forbidden',
             json_encode(['error' => 'Access denied: insufficient permissions for this action'])

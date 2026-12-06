@@ -305,6 +305,43 @@ class FolderAccessModel
     }
 
     /**
+     * Resolve current item rights for an attachment request using live folder grants and restrictions.
+     *
+     * @return array{read: bool, edit: bool, personal: bool}
+     */
+    public function getLiveItemAccess(array $item, int $userId, array $settings): array
+    {
+        $denied = ['read' => false, 'edit' => false, 'personal' => false];
+        $account = DB::queryFirstRow(
+            'SELECT admin, read_only FROM ' . prefixTable('users') . '
+            WHERE id = %i AND disabled = 0 AND deleted_at IS NULL',
+            $userId
+        );
+        if ($account === null || (int) $account['admin'] === 1) {
+            return $denied;
+        }
+
+        $folderId = (int) $item['id_tree'];
+        if (!in_array($folderId, securityPostureAuthorizedFolderIds($userId, $settings), true)
+            || !$this->satisfiesItemRestriction((int) $item['id'], $userId, true)) {
+            return $denied;
+        }
+        $folder = getFolderIdentityWithPersonalFlag($folderId);
+        if ($folder === null) {
+            return $denied;
+        }
+        $personal = $folder['personal_folder'] === 1;
+        if (($personal && (!$this->isFolderInsideAllowedPersonalRoot($folderId, $userId)
+                || !in_array($folderId, getOwnPersonalFolderIds($userId), true)))
+            || (!$personal && (int) $item['perso'] === 1)) {
+            return $denied;
+        }
+        $folderRights = $this->getFolderAccessLevelForUser($folderId, $userId);
+        $edit = $personal ? $folderRights['type'] !== 'R' : (int) $account['read_only'] !== 1 && $folderRights['edit'];
+        return ['read' => true, 'edit' => $edit, 'personal' => $personal];
+    }
+
+    /**
      * Resolve the effective access level of a user on a folder.
      *
      * Mirrors the web resolution exactly (getRoleBasedAccess() in items.queries.php):
@@ -485,9 +522,10 @@ class FolderAccessModel
      *
      * @param int $itemId Item to test
      * @param int $userId Current user ID
+     * @param bool $fresh Read current role assignments even if there is a cached result
      * @return bool True when the item's restrictions let this user through
      */
-    public function satisfiesItemRestriction(int $itemId, int $userId): bool
+    public function satisfiesItemRestriction(int $itemId, int $userId, bool $fresh = false): bool
     {
         if ($itemId <= 0 || $userId <= 0) {
             return false;
@@ -513,7 +551,7 @@ class FolderAccessModel
             $itemRow['restricted_to'] === null ? null : (string) $itemRow['restricted_to'],
             $itemRoleIds,
             $userId,
-            securityPostureUserRoleIds($userId)
+            securityPostureUserRoleIds($userId, $fresh)
         );
     }
 }

@@ -171,6 +171,13 @@ jobs:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/secure_send_database.php
+
+      - name: Check item attachment HTTP transfers and idempotent uploads
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/api_item_attachments_http.php
+
       - name: Check activity queries with mixed collations
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send

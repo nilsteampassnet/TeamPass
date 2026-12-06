@@ -70,7 +70,7 @@ class ItemRestrictionEnforcementTest extends TestCase
             $source
         );
         self::assertStringContainsString(
-            'public function satisfiesItemRestriction(int $itemId, int $userId): bool',
+            'public function satisfiesItemRestriction(int $itemId, int $userId, bool $fresh = false): bool',
             $source
         );
 

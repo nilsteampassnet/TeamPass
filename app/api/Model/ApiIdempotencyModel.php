@@ -29,6 +29,7 @@ class ApiIdempotencyModel
 {
     public const OPERATION_ITEM_CREATE = 'item.create';
     public const OPERATION_ITEM_DELETE = 'item.delete';
+    public const OPERATION_ITEM_ATTACHMENT = 'item.attachment';
     public const MAX_KEY_LENGTH = 128;
     public const PROCESSING_LEASE_SECONDS = 300;
 
@@ -103,6 +104,18 @@ class ApiIdempotencyModel
         return hash_hmac('sha256', $encoded, $this->hmacSecret);
     }
 
+    /** Check whether this scoped key may be a replay without acquiring a reservation. */
+    public function hasReservation(int $userId, string $operation, string $key): bool
+    {
+        return $this->findRecord($userId, $operation, $this->keyHash($key)) !== null;
+    }
+
+    /** Derive the stored index key from the validated client header. */
+    private function keyHash(string $key): string
+    {
+        return hash_hmac('sha256', self::validateKey($key), $this->hmacSecret);
+    }
+
     /**
      * Reserve an idempotency identity or return the existing request outcome.
      *
@@ -114,12 +127,13 @@ class ApiIdempotencyModel
      */
     public function reserve(int $userId, string $operation, string $key, array $intent): array
     {
-        if ($userId <= 0 || in_array($operation, [self::OPERATION_ITEM_CREATE, self::OPERATION_ITEM_DELETE], true) === false) {
+        if ($userId <= 0 || !in_array($operation, [
+            self::OPERATION_ITEM_CREATE, self::OPERATION_ITEM_DELETE, self::OPERATION_ITEM_ATTACHMENT,
+        ], true)) {
             throw new InvalidArgumentException('Invalid idempotency scope.');
         }
 
-        $key = self::validateKey($key);
-        $keyHash = hash_hmac('sha256', $key, $this->hmacSecret);
+        $keyHash = $this->keyHash($key);
         $requestFingerprint = $this->fingerprint($intent);
 
         for ($attempt = 0; $attempt < 3; $attempt++) {

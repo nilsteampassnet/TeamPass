@@ -132,6 +132,12 @@ In the item detail view, attached files appear as download links in the **Attach
 
 ### Limits
 
+The Web uploader assembles fragments in plaintext in the private
+`.web-item-attachments` directory under the configured upload path. Completed
+uploads remove the assembled plaintext after encryption. Abandoned fragments
+become eligible for removal after five hours and are removed by the next
+cleanup.
+
 The maximum file size is defined by the administrator in **Settings**. Exceeding it will show an error at upload time.
 
 ---

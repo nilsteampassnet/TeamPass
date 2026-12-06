@@ -694,7 +694,7 @@ require __DIR__ . '/icon.picker.js.php';
      * @return {string} HTML of the card
      */
     function itemAttachmentCardHtml(value, withDelete) {
-        const fileLabel = htmlEncode(decodeFilename(value.filename) + '.' + value.extension);
+        const fileLabel = htmlEncode(value.displayName ?? (decodeFilename(value.filename) + '.' + value.extension));
         return '<div class="tp-item-file' + (withDelete === true ? ' edit-attachment-div' : '') + '">' +
             '<span class="tp-item-file-icon"><i class="' + value.icon + '" aria-hidden="true"></i></span>' +
             '<div class="tp-item-file-body">' +
@@ -705,7 +705,7 @@ require __DIR__ . '/icon.picker.js.php';
             (value.is_image === 1 ?
                 '<button type="button" class="tp-item-file-action preview-image infotip" data-file-id="' + value.id + '" data-file-label="' + fileLabel + '" title="<?php echo $lang->get('see'); ?>" aria-label="<?php echo $lang->get('see'); ?>">' +
                 '<i class="fa-solid fa-eye"></i></button>' : '') +
-            '<a class="tp-item-file-action infotip" href="sources/downloadFile.php?name=' + encodeURI(value.filename) + '&key=<?php echo $session->get('key'); ?>&key_tmp=' + value.key + '&fileid=' + value.id + '" title="<?php echo $lang->get('download'); ?>" aria-label="<?php echo $lang->get('download'); ?>">' +
+            '<a class="tp-item-file-action infotip" href="sources/downloadFile.php?fileid=' + value.id + '&amp;key=<?php echo $session->get('key'); ?>&amp;key_tmp=' + value.key + '" title="<?php echo $lang->get('download'); ?>" aria-label="<?php echo $lang->get('download'); ?>">' +
             '<i class="fa-solid fa-file-download"></i></a>' +
             (withDelete === true ?
                 '<button type="button" class="tp-item-file-action tp-item-file-action-danger delete-file infotip" data-file-id="' + value.id + '" data-file-name="' + fileLabel + '" title="<?php echo $lang->get('delete'); ?>" aria-label="<?php echo $lang->get('delete'); ?>">' +
@@ -4615,6 +4615,7 @@ require __DIR__ . '/icon.picker.js.php';
                     isPersonal: store.get('teampassItem').folderIsPersonal,
                     edit_item: false,
                     user_upload_token: store.get('teampassApplication').attachmentToken,
+                    upload_id: file.id,
                     randomId: store.get('teampassApplication').uploadedFileId,
                     files_number: $('#form-item-hidden-pickFilesNumber').val(),
                     file_size: file.size
@@ -8298,6 +8299,24 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
 
+    function renderItemAttachmentCards(id, attachments) {
+        if (Number(store.get('teampassItem')?.id) !== Number(id)) {
+            return;
+        }
+        secureSendItemFiles = {itemId: Number(id), files: attachments};
+        if ($('#modal-item-otv').hasClass('show') && $('#form-secure-send-mode').val() === 'item') {
+            renderSecureSendItemFiles(secureSendItemFiles.files);
+        }
+        $('#card-item-section-attachments').toggleClass('hidden', attachments.length === 0);
+        $('#card-item-attachments').html(attachments.map(file => itemAttachmentCardHtml(file, false)).join(''));
+        $('#card-item-attachments-badge').text(attachments.length || '');
+        $('#form-item-attachments').html(attachments.map(file => itemAttachmentCardHtml(file, true)).join(''));
+        if (attachments.length > 0) {
+            $('#form-item-attachments-zone').removeClass('hidden');
+        }
+        $('#card-item-attachments').nextAll().addClass('hidden');
+    }
+
     /*
      * Loading Item details step 2
      */
@@ -8318,35 +8337,7 @@ require __DIR__ . '/icon.picker.js.php';
                     console.log(data);
                 }
 
-                if (Number(store.get('teampassItem')?.id) === Number(id)) {
-                    secureSendItemFiles = {itemId: Number(id), files: Array.isArray(data?.attachments) ? data.attachments : []};
-                    if ($('#modal-item-otv').hasClass('show') && $('#form-secure-send-mode').val() === 'item') {
-                        renderSecureSendItemFiles(secureSendItemFiles.files);
-                    }
-                }
-                // Attachments: the same cards in the view and in the edit form; no file, no section
-                $('#card-item-section-attachments').toggleClass('hidden', data === false || data.attachments.length === 0);
-                if (data !== false) {
-                    if (data.attachments.length === 0) {
-                        // Otherwise the edition form keeps the files of the item shown before
-                        $('#form-item-attachments').html('');
-                        $('#card-item-attachments-badge').html('');
-                        $('#card-item-attachments').html('');
-                    } else {
-                        let html = '',
-                            htmlFull = '';
-                        $.each(data.attachments, function(i, value) {
-                            html += itemAttachmentCardHtml(value, false);
-                            htmlFull += itemAttachmentCardHtml(value, true);
-                        });
-                        $('#card-item-attachments').html(html);
-                        $('#card-item-attachments-badge').html(data.attachments.length);
-                        $('#form-item-attachments').html(htmlFull);
-                        $('#form-item-attachments-zone').removeClass('hidden');
-                    }
-                }
-                // Hide loading state
-                $('#card-item-attachments').nextAll().addClass('hidden');
+                renderItemAttachmentCards(id, Array.isArray(data?.attachments) ? data.attachments : []);
 
                 // Passkeys
                 renderItemWebauthn(data !== false ? data.webauthn : []);
@@ -9385,7 +9376,7 @@ require __DIR__ . '/icon.picker.js.php';
             $('<input>', {type: 'checkbox', class: 'form-check-input', id: inputId, value})
                 .prop('checked', selected.has(value)).appendTo($row);
             $('<label>', {class: 'form-check-label text-break', for: inputId})
-                .text(decodeFilename(attachment.filename) + '.' + attachment.extension).appendTo($row);
+                .text(attachment.displayName ?? (decodeFilename(attachment.filename) + '.' + attachment.extension)).appendTo($row);
             $row.appendTo($list);
         });
         $('#secure-send-item-files').toggleClass('hidden', files.length === 0);
@@ -10735,6 +10726,22 @@ require __DIR__ . '/icon.picker.js.php';
         window.refreshItemDetails = function(itemId) {
             clearPendingItemDetailsFallback();
             Details(itemId, 'show', true);
+        };
+
+        window.refreshViewedItemAttachments = function(itemId, viewIsCurrent) {
+            $.post('sources/items.queries.php', {
+                type: 'refreshItemAttachments',
+                id: itemId,
+                key: '<?php echo $session->get('key'); ?>'
+            }, function(response) {
+                if (!viewIsCurrent()) {
+                    return;
+                }
+                const data = decodeQueryReturn(response, '<?php echo $session->get('key'); ?>',
+                    'items.queries.php', 'refreshItemAttachments');
+                renderItemAttachmentCards(itemId, Array.isArray(data?.attachments) ? data.attachments : []);
+                refreshItemViewJumps();
+            });
         };
 
         // WebSocket: Expose refresh function for real-time updates
