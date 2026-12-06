@@ -5163,10 +5163,6 @@ require __DIR__ . '/icon.picker.js.php';
                     'otp_digits': parseInt(purifyRes.arrFields['otpDigits'], 10) || 6,
                     'otp_period': parseInt(purifyRes.arrFields['otpPeriod'], 10) || 30,
                 };
-                if (debugJavascript === true) {
-                    console.log('SAVING DATA');
-                }
-
                 // CLear tempo var
                 store.update(
                     'teampassApplication',
@@ -8331,11 +8327,6 @@ require __DIR__ . '/icon.picker.js.php';
             function(data) {
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep2');
-
-                if (debugJavascript === true) {
-                    console.log('RECEIVED STEP2 - used key: <?php echo $session->get('key'); ?>');
-                    console.log(data);
-                }
 
                 renderItemAttachmentCards(id, Array.isArray(data?.attachments) ? data.attachments : []);
 
