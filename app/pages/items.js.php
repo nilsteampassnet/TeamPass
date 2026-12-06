@@ -5370,7 +5370,7 @@ require __DIR__ . '/icon.picker.js.php';
                             console.log('RETURNED DATA');
                             console.log(data);
                         }
-                        if (data.error === true) {
+                        if (data.error === true && data.item_saved !== true) {
                             toastrUpdate(loadingToast, 'error',
                                 data.message,
                                 { timeOut: 5000 }
@@ -5424,6 +5424,10 @@ require __DIR__ . '/icon.picker.js.php';
 
                                 // Clear loading toast
                                 toastr.clear(loadingToast);
+
+                                if (data.error === true) {
+                                    toastr.warning(data.message, '', {timeOut: 15000, progressBar: true});
+                                }
 
                                 // Custom fields submitted empty but kept untouched because
                                 // their stored value could not be decrypted (#5342)

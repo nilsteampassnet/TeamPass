@@ -2571,6 +2571,7 @@ switch ($inputData['type']) {
             }
 
             // Commit the attachment changes together before releasing the editor.
+            $attachmentSaveFailed = false;
             if ($removedAttachmentIds !== [] || !empty($dataReceived['attachment_file_ids'])) {
                 try {
                     $attachmentChanges = saveItemAttachments(
@@ -2588,11 +2589,8 @@ switch ($inputData['type']) {
                     }
                 } catch (Throwable $e) {
                     error_log('TEAMPASS could not save item attachments (' . get_class($e) . ')');
-                    echo (string) prepareExchangedData(
-                        ['error' => true, 'message' => $lang->get('item_attachments_save_failed')],
-                        'encode'
-                    );
-                    break;
+                    // Field writes already happened. Finish the normal save lifecycle.
+                    $attachmentSaveFailed = true;
                 }
             }
 
@@ -2677,8 +2675,9 @@ switch ($inputData['type']) {
 
             // Prepare some stuff to return
             $arrData = array(
-                'error' => false,
-                'message' => '',
+                'error' => $attachmentSaveFailed,
+                'item_saved' => true,
+                'message' => $attachmentSaveFailed ? $lang->get('item_attachments_save_failed') : '',
                 'encryption_task_created' => ($encryptionTaskIsRequested === true && intval($dataItem['perso']) !== 1),
                 // Custom fields submitted empty but kept because their stored value
                 // could not be decrypted by this user (#5342)
@@ -6142,113 +6141,6 @@ switch ($inputData['type']) {
 
     /*
      * CASE
-     * DELETE attached file from an item
-     */
-    case 'delete_attached_file':
-        // Check KEY
-        if ($inputData['key'] !== $session->get('key')) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('key_is_not_correct'),
-                ),
-                'encode'
-            );
-            break;
-        }
-
-        // decrypt and retreive data in JSON format
-        $dataReceived = prepareExchangedData(
-            $inputData['data'],
-            'decode'
-        );
-        $fileId = filter_var($dataReceived['file_id'], FILTER_SANITIZE_NUMBER_INT);
-
-        // Get some info before deleting
-        $data = DB::queryFirstRow(
-            'SELECT id_item
-            FROM ' . prefixTable('files') . '
-            WHERE id = %i AND confirmed = 1',
-            $fileId
-        );
-
-        // Load item data
-        $data_item = empty($data) === true ? null : DB::queryFirstRow(
-            'SELECT id_tree, label
-            FROM ' . prefixTable('items') . '
-            WHERE id = %i',
-            $data['id_item']
-        );
-        if (empty($data_item) === true) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ),
-                'encode'
-            );
-            break;
-        }
-
-        // Removing an attachment modifies the item: the edit right is required, as for adding
-        // one. Folder visibility alone also admits read-only folders (GHSA-r6r4-5mr3-rppm).
-        $deleteFileRights = getCurrentAccessRights(
-            (int) $session->get('user-id'),
-            (int) $data['id_item'],
-            (int) $data_item['id_tree']
-        );
-        if ($deleteFileRights['error'] || $deleteFileRights['edit'] !== true) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_no_edit_right'),
-                ),
-                'encode'
-            );
-            break;
-        }
-
-        try {
-            $attachmentChanges = saveItemAttachments(
-                $SETTINGS,
-                (int) $data['id_item'],
-                (int) $session->get('user-id'),
-                (string) $session->get('user-login'),
-                [],
-                [],
-                [(int) $fileId]
-            );
-        } catch (Throwable $e) {
-            error_log('TEAMPASS could not remove an item attachment (' . get_class($e) . ')');
-            echo (string) prepareExchangedData(
-                ['error' => true, 'message' => $lang->get('item_attachments_save_failed')],
-                'encode'
-            );
-            break;
-        }
-        if ($attachmentChanges['removed'] > 0) {
-            // Notify other folder members that the item was modified
-            emitItemEvent(
-                'updated',
-                intval($data['id_item']),
-                intval($data_item['id_tree']),
-                $data_item['label'] ?? '',
-                $session->get('user-login') ?? '',
-                intval($session->get('user-id'))
-            );
-        }
-
-        echo (string) prepareExchangedData(
-            array(
-                'error' => false,
-                'message' => '',
-            ),
-            'encode'
-        );
-        break;
-
-    /*
-     * CASE
      * Delete a passkey attached to an item. Needs the right to edit the item: deleting its
      * passkey changes what the item gives access to.
      */
@@ -8280,87 +8172,6 @@ switch ($inputData['type']) {
         break;
 
         /*
-    * CASE
-    * confirm_attachments
-    */
-    case 'confirm_attachments':
-        // Check KEY
-        if ($inputData['key'] !== $session->get('key')) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => 'key_not_conform',
-                    'message' => $lang->get('key_is_not_correct'),
-                ),
-                'encode'
-            );
-            break;
-        }
-        // decrypt and retrieve data in JSON format
-        $dataReceived = prepareExchangedData(
-            $inputData['data'],
-            'decode'
-        );
-
-        // prepare variables
-        $inputData['itemId'] = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
-
-        // Enforce edit permission before confirming attachments
-        $itemRow = DB::queryFirstRow(
-            'SELECT id_tree, label FROM ' . prefixTable('items') . ' WHERE id = %i',
-            $inputData['itemId']
-        );
-        if (DB::count() === 0) {
-            echo (string) prepareExchangedData(
-                array('error' => true, 'message' => $lang->get('error_item_not_found')),
-                'encode'
-            );
-            break;
-        }
-        $confirmAccessRights = getCurrentAccessRights(
-            (int) $session->get('user-id'),
-            $inputData['itemId'],
-            (int) $itemRow['id_tree']
-        );
-        if ($confirmAccessRights['error'] || $confirmAccessRights['edit'] !== true) {
-            echo (string) prepareExchangedData(
-                array('error' => true, 'message' => $lang->get('error_no_edit_right')),
-                'encode'
-            );
-            break;
-        }
-
-        $confirmation = confirmPendingItemAttachments(
-            (array) ($session->get('user-pending_attachments') ?? []),
-            $inputData['itemId'],
-            $dataReceived['file_ids'] ?? []
-        );
-        $session->set('user-pending_attachments', $confirmation['pending']);
-        if ($confirmation['confirmed']) {
-            bumpItemRevision($inputData['itemId'], 'updated', (int) $session->get('user-id'));
-            emitItemEvent(
-                'updated',
-                $inputData['itemId'],
-                (int) $itemRow['id_tree'],
-                (string) $itemRow['label'],
-                (string) $session->get('user-login'),
-                (int) $session->get('user-id')
-            );
-        }
-
-        $data = array(
-            'error' => false,
-            'message' => '',
-        );
-
-        // send data
-        echo (string) prepareExchangedData(
-            $data,
-            'encode'
-        );
-
-        break;
-
-    /*
     * CASE
     * check_current_access_rights
     */

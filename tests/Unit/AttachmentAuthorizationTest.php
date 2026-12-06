@@ -42,25 +42,6 @@ class AttachmentAuthorizationTest extends TestCase
         return substr($content, $start, $end - $start);
     }
 
-    public function testDeleteAttachedFileRequiresTheEditRightBeforeDeleting(): void
-    {
-        $block = $this->block('items.queries.php', "case 'delete_attached_file':", 'saveItemAttachments(');
-
-        self::assertMatchesRegularExpression(
-            '/\$deleteFileRights = getCurrentAccessRights\(\s*\(int\) \$session->get\(\'user-id\'\),'
-            . '\s*\(int\) \$data\[\'id_item\'\],\s*\(int\) \$data_item\[\'id_tree\'\]\s*\);'
-            . '\s*if \(\$deleteFileRights\[\'error\'\] \|\| \$deleteFileRights\[\'edit\'\] !== true\) \{'
-            . '.*?error_no_edit_right.*?break;/s',
-            $block,
-            'Removing an attachment requires the edit right on its item, before any deletion.'
-        );
-        self::assertStringNotContainsString(
-            "user-accessible_folders",
-            $block,
-            'Folder visibility also admits read-only folders: it must not authorize the deletion.'
-        );
-    }
-
     public function testNewItemOnlyAttachesTheFilesTheSessionStaged(): void
     {
         $block = $this->block(
@@ -113,6 +94,18 @@ class AttachmentAuthorizationTest extends TestCase
         self::assertStringContainsString('WHERE id_item = %i AND confirmed = 1 AND id IN %li ORDER BY id FOR UPDATE', $storage);
     }
 
+    public function testTheSaveLifecycleFinishesBeforeReportingAnAttachmentFailure(): void
+    {
+        $save = $this->block('items.queries.php', '// Commit the attachment changes together', '// return data');
+        self::assertMatchesRegularExpression('/\$attachmentSaveFailed = true;\s*}\s*}/', $save);
+        self::assertMatchesRegularExpression(
+            '/\/\/ Remove the edition lock.*?notifyChangesToSubscribers\('
+            . '.*?emitItemEvent\(.*?teampassCorruptedItemsClearItemState\(.*?refreshItemHealthAfterSave\('
+            . '.*?\'error\' => \$attachmentSaveFailed.*?\'item_saved\' => true/s',
+            $save
+        );
+    }
+
     public function testCopyingAnItemOnlyCopiesSavedAttachments(): void
     {
         $selection = $this->block('items.queries.php', '// Manage attachments', '// Step1 - decrypt the file');
@@ -125,7 +118,7 @@ class AttachmentAuthorizationTest extends TestCase
         $block = $this->block(
             'items.queries.php',
             "case 'delete_uploaded_files_but_not_saved':",
-            "case 'confirm_attachments':"
+            "case 'check_current_access_rights':"
         );
 
         self::assertMatchesRegularExpression(
