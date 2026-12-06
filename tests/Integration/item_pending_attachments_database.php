@@ -95,7 +95,7 @@ function emitItemSyslog(array $settings, int $itemId, string $label, string $act
 }
 
 /** Find the lock-wait view available on the test database, with a connection ID filter. */
-function attachmentLockWaitQuery(): ?string
+function attachmentLockWaitQuery(MeekroDB $observer): ?string
 {
     $queries = [
         'SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS lock_wait
@@ -106,11 +106,11 @@ function attachmentLockWaitQuery(): ?string
          WHERE @@performance_schema = 1 AND thread.PROCESSLIST_ID = %i',
     ];
     foreach ($queries as $index => $query) {
-        if ($index === 1 && (int) DB::queryFirstField('SELECT @@performance_schema') !== 1) {
+        if ($index === 1 && (int) $observer->queryFirstField('SELECT @@performance_schema') !== 1) {
             break;
         }
         try {
-            DB::queryFirstField($query, 0);
+            $observer->queryFirstField($query, 0);
             return $query;
         } catch (MeekroDBException $e) {
             // The installed engine or the fixture account may not expose this view.
@@ -182,9 +182,11 @@ try {
     DB::update($logs, ['date' => $old], 'raison = %s', 'at_add_file : test.txt:4');
 
     // A racing maintenance discard must recheck confirmed after the save releases the row.
-    $lockWaitQuery = attachmentLockWaitQuery();
+    $observer = new MeekroDB();
+    $lockWaitQuery = attachmentLockWaitQuery($observer);
     DB::startTransaction();
     confirmPendingItemAttachments($pending, 42, [4]);
+    check(DB::affectedRows() === 1, 'Confirmation did not take the fixture row lock');
     $command = [PHP_BINARY];
     if (php_ini_loaded_file() !== false) {
         array_push($command, '-c', php_ini_loaded_file());
@@ -193,20 +195,25 @@ try {
     $worker = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     check(is_resource($worker), 'Could not start concurrent discard');
     $ready = $directory . DIRECTORY_SEPARATOR . 'worker-ready';
-    $deadline = microtime(true) + 5;
+    $deadline = microtime(true) + 10;
     $waiting = false;
     do {
-        usleep(10000);
+        usleep(100000);
         clearstatcache(true, $ready);
         if (is_file($ready)) {
             if ($lockWaitQuery === null) {
                 echo "SKIP: the database does not expose a lock-wait view to the fixture account\n";
                 break;
             }
-            $waiting = (int) DB::queryFirstField($lockWaitQuery, (int) file_get_contents($ready)) > 0;
+            $waiting = (int) $observer->queryFirstField($lockWaitQuery, (int) file_get_contents($ready)) > 0;
         }
     } while (!$waiting && microtime(true) < $deadline);
-    check(is_file($ready) && ($waiting || $lockWaitQuery === null), 'Discard did not reach the attachment row locked by confirmation');
+    if (!is_file($ready) || (!$waiting && $lockWaitQuery !== null)) {
+        stream_set_blocking($pipes[2], false);
+        $workerError = stream_get_contents($pipes[2]);
+        check(is_file($ready), 'Concurrent discard did not connect: ' . $workerError);
+        check($waiting, 'Concurrent discard did not wait for confirmation: ' . $workerError);
+    }
     DB::commit();
     $errors = stream_get_contents($pipes[2]);
     foreach ($pipes as $pipe) {
