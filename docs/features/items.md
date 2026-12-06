@@ -129,6 +129,8 @@ To remove an attachment that was already saved, mark it for removal and save the
 
 Saving attachment changes uses the item's normal validation. If the folder requires a stronger password or a mandatory field is missing, complete those changes before saving. If attachment storage fails after other changes were saved, Teampass shows a warning and reloads the item. Reopen the editor to retry the attachment changes.
 
+The scheduled maintenance task discards unfinished uploads older than 24 hours, including uploads left behind when a tab closes or a session expires.
+
 ### Downloading an attachment
 
 In the item detail view, attached files appear as download links in the **Attachments** section. Click the file name to download it.

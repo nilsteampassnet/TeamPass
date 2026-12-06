@@ -94,11 +94,36 @@ function emitItemSyslog(array $settings, int $itemId, string $label, string $act
     $GLOBALS['attachment_test_emitted'][] = $reason;
 }
 
+/** Find the lock-wait view available on the test database, with a connection ID filter. */
+function attachmentLockWaitQuery(): ?string
+{
+    $queries = [
+        'SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS lock_wait
+         INNER JOIN information_schema.INNODB_TRX trx ON trx.trx_id = lock_wait.requesting_trx_id
+         WHERE trx.trx_mysql_thread_id = %i',
+        'SELECT COUNT(*) FROM performance_schema.data_lock_waits lock_wait
+         INNER JOIN performance_schema.threads thread ON thread.THREAD_ID = lock_wait.REQUESTING_THREAD_ID
+         WHERE @@performance_schema = 1 AND thread.PROCESSLIST_ID = %i',
+    ];
+    foreach ($queries as $index => $query) {
+        if ($index === 1 && (int) DB::queryFirstField('SELECT @@performance_schema') !== 1) {
+            break;
+        }
+        try {
+            DB::queryFirstField($query, 0);
+            return $query;
+        } catch (MeekroDBException $e) {
+            // The installed engine or the fixture account may not expose this view.
+        }
+    }
+    return null;
+}
+
 if (isset($argv[2])) {
     $directory = $argv[2];
     $connectionId = (string) DB::queryFirstField('SELECT CONNECTION_ID()');
     file_put_contents($directory . DIRECTORY_SEPARATOR . 'worker-ready', $connectionId);
-    discardPendingItemAttachment(4, 42, 99, $directory);
+    discardPendingItemAttachment(4, 42, null, $directory, time() - 86400);
     exit;
 }
 
@@ -114,7 +139,7 @@ try {
     DB::query("CREATE TABLE $items (id INT PRIMARY KEY, revision INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
     DB::query("CREATE TABLE $files (id INT PRIMARY KEY, id_item INT, name VARCHAR(100), file VARCHAR(50), confirmed INT) ENGINE=InnoDB");
     DB::query("CREATE TABLE $keys (object_id INT, user_id INT) ENGINE=InnoDB");
-    DB::query("CREATE TABLE $logs (id_item INT, id_user INT, action VARCHAR(32), raison VARCHAR(100)) ENGINE=InnoDB");
+    DB::query("CREATE TABLE $logs (id_item INT, id_user INT, date INT, action VARCHAR(32), raison VARCHAR(100)) ENGINE=InnoDB");
     $paths = [];
     foreach ([1 => 42, 2 => 42, 3 => 42, 4 => 42, 5 => 777] as $fileId => $targetId) {
         $storedName = uniqid('', true);
@@ -152,7 +177,12 @@ try {
     discardPendingItemAttachment(5, 777, 99, $directory);
     check(!file_exists($paths[5]), 'Discarding an attachment from a new item failed');
 
-    // A racing discard must recheck confirmed after the save transaction releases the row.
+    $old = time() - 90000;
+    touch($paths[4], $old);
+    DB::update($logs, ['date' => $old], 'raison = %s', 'at_add_file : test.txt:4');
+
+    // A racing maintenance discard must recheck confirmed after the save releases the row.
+    $lockWaitQuery = attachmentLockWaitQuery();
     DB::startTransaction();
     confirmPendingItemAttachments($pending, 42, [4]);
     $command = [PHP_BINARY];
@@ -169,15 +199,14 @@ try {
         usleep(10000);
         clearstatcache(true, $ready);
         if (is_file($ready)) {
-            $waiting = (int) DB::queryFirstField(
-                'SELECT COUNT(*) FROM information_schema.INNODB_LOCK_WAITS lock_wait
-                INNER JOIN information_schema.INNODB_TRX trx ON trx.trx_id = lock_wait.requesting_trx_id
-                WHERE trx.trx_mysql_thread_id = %i',
-                (int) file_get_contents($ready)
-            ) > 0;
+            if ($lockWaitQuery === null) {
+                echo "SKIP: the database does not expose a lock-wait view to the fixture account\n";
+                break;
+            }
+            $waiting = (int) DB::queryFirstField($lockWaitQuery, (int) file_get_contents($ready)) > 0;
         }
     } while (!$waiting && microtime(true) < $deadline);
-    check($waiting, 'Discard did not wait on the attachment row locked by confirmation');
+    check(is_file($ready) && ($waiting || $lockWaitQuery === null), 'Discard did not reach the attachment row locked by confirmation');
     DB::commit();
     $errors = stream_get_contents($pipes[2]);
     foreach ($pipes as $pipe) {
@@ -193,7 +222,7 @@ try {
         DB::insert($items, ['id' => $itemId]);
     }
     foreach ([[6, 42, true], [7, 42, true], [8, 43, true], [9, 42, false], [10, 42, false]] as [$fileId, $itemId, $confirmed]) {
-        $storedName = 'fixture-' . $fileId;
+        $storedName = 'face' . dechex($fileId);
         $paths[$fileId] = $directory . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $storedName;
         file_put_contents($paths[$fileId], 'synthetic ciphertext');
         DB::insert($files, [
@@ -231,6 +260,34 @@ try {
     $replay = saveItemAttachments($settings, 42, 99, 'fixture', $changes['pending'], [], $removeIds);
     check($replay['removed'] === 0 && count($GLOBALS['attachment_test_emitted']) === 2, 'Replayed removal generated duplicate history');
     echo "OK: saved removals, same-item scope, audit rollback, retry and companion upload\n";
+
+    foreach ([[11, 42, $old], [12, 777, null], [13, 42, time()]] as [$fileId, $itemId, $loggedAt]) {
+        $storedName = dechex($fileId);
+        $paths[$fileId] = $directory . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $storedName;
+        file_put_contents($paths[$fileId], 'synthetic ciphertext');
+        touch($paths[$fileId], $old);
+        DB::insert($files, ['id' => $fileId, 'id_item' => $itemId, 'file' => base64_encode($storedName), 'confirmed' => 0]);
+        DB::insert($keys, ['object_id' => $fileId, 'user_id' => 99]);
+        if ($loggedAt !== null) {
+            DB::insert($logs, [
+                'id_item' => $itemId, 'id_user' => 99, 'date' => $loggedAt,
+                'action' => 'at_modification', 'raison' => 'at_add_file : test.txt:' . $fileId,
+            ]);
+        }
+    }
+    // Keep an unrelated history entry even when its reason ends with the same file ID.
+    DB::insert($logs, [
+        'id_item' => 43, 'id_user' => 99, 'date' => $old,
+        'action' => 'at_modification', 'raison' => 'at_add_file : test.txt:11',
+    ]);
+    purgeAbandonedItemAttachments($directory, time() - 86400);
+    check(!is_file($paths[11]) && !is_file($paths[12]), 'Maintenance kept an abandoned upload');
+    check(is_file($paths[4]) && is_file($paths[13]), 'Maintenance removed a confirmed or active upload');
+    check((int) DB::queryFirstField("SELECT COUNT(*) FROM $files WHERE id IN (11, 12)") === 0, 'Maintenance kept stale files');
+    check((int) DB::queryFirstField("SELECT COUNT(*) FROM $keys WHERE object_id IN (11, 12)") === 0, 'Maintenance kept stale sharekeys');
+    check(array_map('intval', DB::queryFirstColumn("SELECT id_item FROM $logs WHERE raison = %s", 'at_add_file : test.txt:11')) === [43],
+        'Maintenance did not scope removal of the upload history to its item');
+    echo "OK: abandoned existing and new item uploads expire without touching recent or confirmed files\n";
 } finally {
     if (DB::transactionDepth() > 0) {
         DB::rollback();

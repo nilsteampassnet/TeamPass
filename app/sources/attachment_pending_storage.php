@@ -28,6 +28,9 @@ declare(strict_types=1);
 /**
  * Confirm only the uploads selected by this form and still owned by the session.
  *
+ * @param array $pending Upload IDs and their target items held by this session
+ * @param int $itemId Item receiving the selected uploads
+ * @param mixed $requested File IDs submitted by the editor
  * @return array{pending: array, confirmed: bool} Remaining session entries and whether any file was published
  */
 function confirmPendingItemAttachments(array $pending, int $itemId, mixed $requested): array
@@ -53,7 +56,7 @@ function confirmPendingItemAttachments(array $pending, int $itemId, mixed $reque
  * A replay of already removed IDs is harmless. Only confirmed files of this
  * item can be removed, and only the session's own uploads can be confirmed.
  *
- * @param list<int> $removeIds Confirmed file IDs submitted by the editor
+ * @param int[] $removeIds Confirmed file IDs submitted by the editor
  * @return array{pending: array, removed: int}
  */
 function saveItemAttachments(
@@ -117,6 +120,9 @@ function saveItemAttachments(
 /**
  * Remove the bytes of a committed removal. The legacy and current storage
  * names are tried in the same order as the authenticated download.
+ *
+ * @param string $storedName File token stored in the database
+ * @param string $uploadDirectory Configured directory for encrypted attachments
  */
 function deleteRemovedItemAttachmentFile(string $storedName, string $uploadDirectory): void
 {
@@ -143,9 +149,10 @@ function deleteRemovedItemAttachmentFile(string $storedName, string $uploadDirec
  * Remove an authorized pending upload and its upload-time records.
  *
  * The caller checks edit rights and selects file IDs held by the session.
- * Locking the pending row also serializes removal with confirmation.
+ * Maintenance supplies an age cutoff instead of the uploader. Locking the
+ * pending row serializes both paths with confirmation.
  */
-function discardPendingItemAttachment(int $fileId, int $targetId, int $userId, string $uploadDirectory): void
+function discardPendingItemAttachment(int $fileId, int $targetId, ?int $userId, string $uploadDirectory, ?int $olderThan = null): void
 {
     DB::startTransaction();
     try {
@@ -167,15 +174,29 @@ function discardPendingItemAttachment(int $fileId, int $targetId, int $userId, s
                 throw new RuntimeException('Invalid pending attachment file');
             }
 
+            $historyWhere = 'id_item = %i AND action = %s AND raison LIKE %s';
+            $historyArgs = [$targetId, 'at_modification', 'at_add_file : %:' . $fileId];
+            if ($userId !== null) {
+                $historyWhere .= ' AND id_user = %i';
+                $historyArgs[] = $userId;
+            }
+            if ($olderThan !== null) {
+                // New-item uploads have no history yet. The encrypted file gives their age.
+                $loggedAt = DB::queryFirstField(
+                    'SELECT MAX(CAST(date AS UNSIGNED)) FROM ' . prefixTable('log_items') . ' WHERE ' . $historyWhere,
+                    ...$historyArgs
+                );
+                clearstatcache(true, $path);
+                $writtenAt = is_file($path) ? @filemtime($path) : false;
+                $lastActivity = max((int) $loggedAt, (int) $writtenAt);
+                if ($lastActivity <= 0 || $lastActivity >= $olderThan) {
+                    DB::commit();
+                    return;
+                }
+            }
+
             DB::delete(prefixTable('sharekeys_files'), 'object_id = %i', $fileId);
-            DB::delete(
-                prefixTable('log_items'),
-                'id_item = %i AND id_user = %i AND action = %s AND raison LIKE %s',
-                $targetId,
-                $userId,
-                'at_modification',
-                'at_add_file : %:' . $fileId
-            );
+            DB::delete(prefixTable('log_items'), $historyWhere, ...$historyArgs);
             DB::delete(prefixTable('files'), 'id = %i', $fileId);
             if (is_file($path) && !@unlink($path)) {
                 throw new RuntimeException('Could not remove pending attachment file');
@@ -183,7 +204,31 @@ function discardPendingItemAttachment(int $fileId, int $targetId, int $userId, s
         }
         DB::commit();
     } catch (Throwable $e) {
-        DB::rollback();
+        if (DB::transactionDepth() > 0) {
+            DB::rollback();
+        }
         throw $e;
     }
+}
+
+/**
+ * Discard pending uploads older than the cutoff, without holding locks across files.
+ */
+function purgeAbandonedItemAttachments(string $uploadDirectory, int $olderThan): void
+{
+    $lastId = 0;
+    do {
+        $files = DB::query(
+            'SELECT id, id_item FROM ' . prefixTable('files') . ' WHERE confirmed = 0 AND id > %i ORDER BY id LIMIT 100',
+            $lastId
+        );
+        foreach ($files as $file) {
+            $lastId = (int) $file['id'];
+            try {
+                discardPendingItemAttachment($lastId, (int) $file['id_item'], null, $uploadDirectory, $olderThan);
+            } catch (Throwable $e) {
+                error_log('TEAMPASS could not purge an abandoned attachment (' . get_class($e) . ')');
+            }
+        }
+    } while (count($files) === 100);
 }
