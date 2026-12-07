@@ -779,8 +779,8 @@ function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, 
     }
     $journal['revert'] = ['restore_exit_code' => $result['restore_exit_code'], 'dropped_tables' => $result['dropped'], 'warnings' => $result['warnings']];
 
-    // Given up before restore.php ran: the database is as the upgrade left it, so the run stays
-    // resumable instead of locked in revert_failed - unless an earlier revert already touched it.
+    // Keep the upgrade resumable when the rollback stops before changing the schema
+    // and there is no previous import to recover.
     if ($result['success'] === false && $result['restore_started'] === false
         && in_array($previousStatus, ['running', 'failed_resumable', 'completed'], true) === true
     ) {

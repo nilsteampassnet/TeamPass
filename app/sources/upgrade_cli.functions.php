@@ -748,18 +748,16 @@ function tpUpgradeCliVerifyBackup(string $file, array $inventory, array &$SETTIN
 }
 
 /**
- * Restore the pre-upgrade backup with app/scripts/restore.php, drop the tables the failed
- * migration created, and check the database is back to its recorded version.
+ * Import the verified pre-upgrade backup and remove tables created by the upgrade.
  *
- * Maintenance stays on: restore.php forces it, and the deployed files are still the new release.
+ * Keep the restored database in maintenance while the newer files are deployed.
  *
  * @param array<string, mixed> $journal  Journal of the run
  * @param array                $SETTINGS Settings, reloaded from the restored database
  * @param TpUpgradeCliLogger   $logger   Logger
  * @param UpgradeWizardCheckpoint $upgradeLock Shared upgrade lock
  *
- * restore_started is false when the revert gave up before restore.php ran: the database was not
- * touched and is still as the upgrade left it.
+ * restore_started indicates that an import may have touched the schema or the hold persists.
  *
  * @return array{success: bool, restore_started: bool, warnings: list<string>, dropped: list<string>, restore_exit_code: int, message: string}
  */

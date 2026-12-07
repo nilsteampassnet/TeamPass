@@ -208,11 +208,20 @@ sudo -u www-data php app/scripts/upgrade-cli.php resume <run-id>    # continue a
 sudo -u www-data php app/scripts/upgrade-cli.php revert <run-id>    # restore its pre-upgrade backup
 ```
 
-If the rollback is interrupted during import, TeamPass stays closed for recovery.
-Run `revert` again with the same run ID and the original pre-upgrade backup in
-place. The import restarts from that verified backup, including when part of
-the settings table has already been replaced. Keep the instance in maintenance
-until the previous release's files are in place.
+A pending database restore blocks both the web wizard and CLI upgrades until
+the restore finishes. Browser requests receive HTTP 503 if the restore hold is
+already present when TeamPass loads. The wizard returns HTTP 409 if it finds the
+hold when acquiring the upgrade lock.
+
+For an interrupted CLI rollback, run `upgrade-cli.php revert <run-id>` again with
+the same run ID and the original pre-upgrade backup in place. The import restarts
+from that verified backup, including when part of the settings table has already
+been replaced. Keep the instance in maintenance until the previous release's
+files are in place.
+
+For an interrupted classic restore, repeat the original `restore.php` command
+with `--resume` and the original archive and authorization token. See
+[Restoring from a backup](../features/backups.md#restoring-from-a-backup).
 
 | Exit code | Meaning |
 |---|---|
