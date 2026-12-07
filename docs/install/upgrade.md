@@ -208,6 +208,21 @@ sudo -u www-data php app/scripts/upgrade-cli.php resume <run-id>    # continue a
 sudo -u www-data php app/scripts/upgrade-cli.php revert <run-id>    # restore its pre-upgrade backup
 ```
 
+A pending database restore blocks both the web wizard and CLI upgrades until
+the restore finishes. Browser requests receive HTTP 503 if the restore hold is
+already present when TeamPass loads. The wizard returns HTTP 409 if it finds the
+hold when acquiring the upgrade lock.
+
+For an interrupted CLI rollback, run `upgrade-cli.php revert <run-id>` again with
+the same run ID and the original pre-upgrade backup in place. The import restarts
+from that verified backup, including when part of the settings table has already
+been replaced. Keep the instance in maintenance until the previous release's
+files are in place.
+
+For an interrupted classic restore, repeat the original `restore.php` command
+with `--resume` and the original archive and authorization token. See
+[Restoring from a backup](../features/backups.md#restoring-from-a-backup).
+
 | Exit code | Meaning |
 |---|---|
 | 0 | Up to date, or upgrade completed |
@@ -215,7 +230,7 @@ sudo -u www-data php app/scripts/upgrade-cli.php revert <run-id>    # restore it
 | 10 | `check`: an upgrade is waiting |
 | 20 | Blocked by a check — nothing changed |
 | 30 | Backup failed — nothing changed |
-| 40 | Upgrade failed, database restored (maintenance on) |
+| 40 | Database restored to its pre-upgrade state (maintenance on) |
 | 41 | Upgrade failed or interrupted, resumable (maintenance on) |
 | 50 | Restore failed (maintenance on) |
 | 60 | Another run is in progress, or an unfinished run must be resumed or reverted first |

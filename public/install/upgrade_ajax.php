@@ -652,7 +652,7 @@ if (isset($post_type)) {
             $wizard = UpgradeWizardCheckpoint::connectAuthorized();
             $res = '';
             if (!$wizard->acquire()) {
-                UpgradeWizardCheckpoint::stop(409, 'An upgrade request is still running.');
+                UpgradeWizardCheckpoint::stop(409, 'An upgrade or database restore is in progress.');
             }
             require_once TEAMPASS_ROOT . '/app/sources/upgrade_cli.functions.php';
             if (tpUpgradeCliFindUnfinishedRun() !== null) {
