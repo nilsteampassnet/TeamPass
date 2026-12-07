@@ -126,6 +126,13 @@ final class TpUpgradeCliLogger
         $this->log('WARN', $phase, $message);
     }
 
+    /** Log where a rollback stopped without exposing the exception's message or data. */
+    public function warnRollbackFailure(Throwable $exception): void
+    {
+        $this->warn('revert', 'Rollback stopped by ' . get_debug_type($exception)
+            . ' at ' . basename($exception->getFile()) . ':' . $exception->getLine());
+    }
+
     public function error(string $phase, string $message): void
     {
         $this->log('ERROR', $phase, $message);
@@ -838,6 +845,7 @@ function tpUpgradeCliRevert(array $journal, array &$SETTINGS, TpUpgradeCliLogger
         $result['success'] = true;
     } catch (Throwable $exception) {
         // Keep driver messages and archived values out of the upgrade log.
+        $logger->warnRollbackFailure($exception);
         $result['message'] = $exception instanceof TeamPassRecoveryException ? $exception->reason : 'The rollback could not finish.';
         if ($result['restore_started']) {
             $result['restore_exit_code'] = 50;

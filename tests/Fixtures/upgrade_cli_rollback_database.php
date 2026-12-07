@@ -9,6 +9,7 @@ declare(strict_types=1);
  */
 
 use Defuse\Crypto\Crypto;
+use Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException;
 use Defuse\Crypto\Key;
 use Symfony\Component\Process\Process;
 
@@ -113,6 +114,35 @@ function wizardTestCliRollback(string $root, string $keyPath, mysqli $db): void
         wizardTest(!UpgradeWizardCheckpoint::connect()->acquire(), 'Wizard acquired the upgrade lock during a pending restore');
         $expectExit($cli('resume', $runId), 20, 'CLI upgrade resumed over a partial restore');
         $expectExit($cli('revert', '20000101T000000-00000000'), 20, 'Another run claimed the restore hold');
+
+        // A failed retry should log the exception type and location, then leave the hold intact.
+        $holdPath = tpBackupRestoreGuardPath();
+        $originalHold = (string) file_get_contents($holdPath);
+        $hold = json_decode($originalHold, true, 64, JSON_THROW_ON_ERROR);
+        $wrongCandidate = Crypto::encrypt('synthetic-backup-key', Key::createNewRandomKey());
+        try {
+            Crypto::decrypt($wrongCandidate, $master);
+            throw new RuntimeException('An unrelated key decrypted the fixture candidate');
+        } catch (WrongKeyOrModifiedCiphertextException $exception) {
+            $exceptionMessage = $exception->getMessage();
+        }
+        $hold['key_candidates'] = [$wrongCandidate];
+        file_put_contents($holdPath, json_encode($hold, JSON_THROW_ON_ERROR));
+        try {
+            $failedRetry = $cli('revert', $runId);
+            $expectExit($failedRetry, 50, 'Rollback accepted a key candidate from another instance');
+            $runLog = (string) file_get_contents(tpUpgradeCliJournalLoad($runId)['log_file']);
+            $pattern = '~Rollback stopped by ' . preg_quote(WrongKeyOrModifiedCiphertextException::class, '~')
+                . ' at [\w.-]+\.php:[1-9][0-9]*~';
+            foreach ([$failedRetry->getErrorOutput(), $runLog] as $diagnostic) {
+                wizardTest(preg_match($pattern, $diagnostic) === 1 && !str_contains($diagnostic, $exceptionMessage),
+                    'Rollback did not report a safe exception diagnostic');
+            }
+            wizardTest(tpBackupRestoreIsInProgress(), 'Failed retry removed the interrupted restore hold');
+        } finally {
+            file_put_contents($holdPath, $originalHold);
+        }
+
         file_put_contents($archive, 'Synthetic archive change', FILE_APPEND);
         $expectExit($cli('revert', $runId), 30, 'Rollback resumed using a changed archive');
         wizardTest(tpBackupRestoreIsInProgress(), 'Rejected archive cleared the interrupted restore hold');

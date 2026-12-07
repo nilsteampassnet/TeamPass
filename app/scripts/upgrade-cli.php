@@ -774,6 +774,7 @@ function upgradeCliRevertRun(array &$journal, array $options, array &$SETTINGS, 
         $result = tpUpgradeCliRevert($journal, $SETTINGS, $logger, $upgradeLock);
     } catch (Throwable $exception) {
         // Where it failed is unknown: assume the database was touched.
+        $logger->warnRollbackFailure($exception);
         $result = ['success' => false, 'restore_started' => true, 'warnings' => [], 'dropped' => [], 'restore_exit_code' => 50, 'message' => 'Unexpected rollback error.'];
     }
     $journal['revert'] = ['restore_exit_code' => $result['restore_exit_code'], 'dropped_tables' => $result['dropped'], 'warnings' => $result['warnings']];
