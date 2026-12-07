@@ -103,11 +103,39 @@ class SearchFolderScopeTest extends TestCase
         $this->assertIsString($paletteSource);
         $this->assertStringContainsString('searchItemRestrictionSql(', $paletteSource);
 
-        // find.queries.php predates the predicate and drops the row at render time.
+        // find.queries.php adds the predicate to the WHERE shared by both of its
+        // output branches (GHSA-9r39-r99w-3494): the quick search used to send the
+        // metadata of restricted rows, which only the DataTables branch dropped.
         $findSource = file_get_contents(__DIR__ . '/../../app/sources/find.queries.php');
         $this->assertIsString($findSource);
-        $this->assertStringContainsString('restriction_to_roles', $findSource);
+        $this->assertSame(
+            1,
+            preg_match('/\$sWhere \.= \' AND \' \. searchItemRestrictionSql\((?<args>[^;]*)\);/s', $findSource, $matches),
+            'find.queries.php must add the item-level restriction to its shared WHERE clause.'
+        );
+        $this->assertStringContainsString("'i'", $matches['args']);
+        $this->assertStringNotContainsString("'c'", $matches['args']);
         $this->assertStringContainsString('$getItemInList = false', $findSource);
+    }
+
+    public function testFindQueriesJoinTheItemsRowInBothQueries(): void
+    {
+        // The predicate reads i.restricted_to: the count query must join the items
+        // row too, otherwise the count fails or counts the restricted matches.
+        $source = file_get_contents(__DIR__ . '/../../app/sources/find.queries.php');
+        $this->assertIsString($source);
+
+        $countStart = strpos($source, '"SELECT c.id');
+        $rowsStart = strpos($source, '"SELECT c.*, ci.data');
+        $this->assertNotFalse($countStart);
+        $this->assertNotFalse($rowsStart);
+        $countQuery = substr($source, $countStart, (int) strpos($source, '$crit', $countStart) - $countStart);
+        $rowsQuery = substr($source, $rowsStart, (int) strpos($source, '$crit', $rowsStart) - $rowsStart);
+
+        foreach ([$countQuery, $rowsQuery] as $query) {
+            $this->assertStringContainsString("prefixTable('items') . \" AS i ON (i.id = c.id)", $query);
+            $this->assertStringContainsString('{$sWhere}', $query);
+        }
     }
 
     public function testPaletteFiltersDeletedAndForeignPersonalItems(): void

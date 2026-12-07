@@ -32,6 +32,7 @@ declare(strict_types=1);
 use TeampassClasses\SessionManager\SessionManager;
 use TeampassClasses\Language\Language;
 use TeampassClasses\ConfigManager\ConfigManager;
+use TeampassClasses\PerformChecks\PerformChecks;
 
 // Load functions
 require_once 'main.functions.php';
@@ -47,6 +48,19 @@ $SETTINGS = $configManager->getAllSettings();
 
 // Check session
 if (!$session->has('user-id') || $session->get('user-id') === null) {
+    echo json_encode(['error' => 'Not authenticated']);
+    exit;
+}
+
+// Refuse an expired session or one revoked in the database (kicked, disabled or deleted account)
+$checkUserAccess = new PerformChecks(
+    ['type' => ''],
+    [
+        'user_id' => returnIfSet($session->get('user-id'), null),
+        'user_key' => returnIfSet($session->get('key'), null),
+    ]
+);
+if ($checkUserAccess->checkSession() === false) {
     echo json_encode(['error' => 'Not authenticated']);
     exit;
 }
@@ -67,12 +81,17 @@ switch ($type) {
         }
 
         try {
-            // Get main task status and arguments
+            // Get main task status and arguments. Task ids are sequential: only the caller's
+            // own migration task may be read (GHSA-4gx4-crgv-x5q8). Any other id, whatever
+            // its task type or owner, is answered as not found.
+            $userId = (int) $session->get('user-id');
             $task = DB::queryFirstRow(
-                'SELECT status, is_in_progress, created_at, arguments, item_id
+                'SELECT status, is_in_progress, created_at, arguments
                  FROM ' . prefixTable('background_tasks') . '
-                 WHERE increment_id = %i',
-                $taskId
+                 WHERE increment_id = %i AND process_type = %s AND item_id = %i',
+                $taskId,
+                'phpseclibv3_migration',
+                $userId
             );
 
             if (!$task) {
@@ -80,7 +99,6 @@ switch ($type) {
                 break;
             }
 
-            $userId = (int) $task['item_id'];
             $arguments = json_decode($task['arguments'], true);
             $sharekeysPerTable = $arguments['sharekeys_per_table'] ?? [];
 
