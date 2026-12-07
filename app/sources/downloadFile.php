@@ -94,7 +94,7 @@ set_time_limit(0);
 // Prepare GET variables
 $getData = dataSanitizer(
     [
-        'filename' => $request->query->get('name'),
+        'filename' => $request->query->get('name', ''),
         'fileid' => $request->query->get('fileid'),
         'action' => $request->query->get('action'),
         'key' => $request->query->get('key'),
@@ -114,7 +114,7 @@ $getData = dataSanitizer(
 /**
  * Send error response and exit
  */
-function sendError($message) {
+function sendError($message): never {
     // Clear any headers that might have been set
     if (!headers_sent()) {
         header_remove();
@@ -127,12 +127,9 @@ function sendError($message) {
  * Set download headers safely
  */
 function setDownloadHeaders($filename, $filesize = null) {
-    // Clean filename for header - avoid rawurldecode
-    $safeFilename = str_replace('"', '\\"', basename($filename));
-    
     header('Content-Description: File Transfer');
     header('Content-Type: application/octet-stream');
-    header('Content-Disposition: attachment; filename="' . $safeFilename . '"');
+    header('Content-Disposition: ' . attachmentContentDisposition($filename));
     header('Cache-Control: must-revalidate, no-cache, no-store');
     header('Pragma: public');
     header('Expires: 0');
@@ -249,123 +246,44 @@ else {
         sendError('ERROR_Invalid_fileid');
     }
     
-    // Try to get encrypted file info first
-    $file_info = DB::queryFirstRow(
-        'SELECT f.id AS id, f.file AS file, f.name AS name, f.status AS status, f.extension AS extension,
-        s.share_key AS share_key, s.increment_id AS sharekey_id
+    $file = DB::queryFirstRow(
+        'SELECT f.id, f.file, f.name, f.status, f.extension, f.size, s.share_key, s.increment_id AS sharekey_id
         FROM ' . prefixTable('files') . ' AS f
-        INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
-        WHERE s.user_id = %i AND s.object_id = %i',
-        $session->get('user-id'),
-        $get_fileid
+        LEFT JOIN ' . prefixTable('sharekeys_files') . ' AS s ON s.object_id = f.id AND s.user_id = %i
+        WHERE f.id = %i',
+        (int) $session->get('user-id'), $get_fileid
     );
-
-    $isEncrypted = (DB::count() > 0);
-    $fileContent = '';
-
-    if ($isEncrypted) {
-        // Verify user still has access even when a sharekey exists (access may have been revoked)
-        if (!userHasAccessToFile((int) $session->get('user-id'), $get_fileid)) {
-            sendError('ERROR_Not_allowed');
-        }
-        // Decrypt the file with automatic v1→v3 migration
-        $fileContent = decryptFile(
-            $file_info['file'],
-            $SETTINGS['path_to_upload_folder'],
-            decryptUserObjectKeyWithMigration(
-                $file_info['share_key'],
-                $session->get('user-private_key'),
-                $session->get('user-public_key'),
-                (int) $file_info['sharekey_id'],
-                'sharekeys_files'
-            )
-        );
-    } else {
-        // Get unencrypted file info
-        $file_info = DB::queryFirstRow(
-            'SELECT f.id AS id, f.file AS file, f.name AS name, f.status AS status, f.extension AS extension
-            FROM ' . prefixTable('files') . ' AS f
-            WHERE f.id = %i',
-            $get_fileid
-        );
-        
-        if (DB::count() === 0) {
-            sendError('ERROR_No_file_found');
-        }
-        // Authorization check: unencrypted files have no implicit protection
-        if (!userHasAccessToFile((int) $session->get('user-id'), $get_fileid)) {
-            sendError('ERROR_Not_allowed');
-        }
+    if ($file === null) {
+        sendError('ERROR_No_file_found');
+    }
+    // A sharekey does not grant access after the item's permissions change.
+    if (!userHasAccessToFile((int) $session->get('user-id'), $get_fileid)) {
+        sendError('ERROR_Not_allowed');
     }
 
-    // Prepare filename for download
-    $filename = str_replace('b64:', '', $file_info['name']);
-    $filename = basename($filename, '.' . $file_info['extension']);
-    $filename = isBase64($filename) === true ? base64_decode($filename) : $filename;
-    $filename = $filename . '.' . $file_info['extension'];
-    
-    // Determine file path
-    $candidatePath1 = $SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . $file_info['file'];
-    $candidatePath2 = $SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . base64_decode($file_info['file']);
-    
-    $filePath = false;
-    if (file_exists($candidatePath1)) {
-        $filePath = realpath($candidatePath1);
-    } elseif (file_exists($candidatePath2)) {
-        $filePath = realpath($candidatePath2);
-    }
-    
-    if (WIP === true) {
-        error_log('downloadFile.php: filePath: ' . $filePath . " - ");
-    }
-    
-    // Validate file path and security
-    $uploadFolderPath = realpath($SETTINGS['path_to_upload_folder']);
-    if (!$filePath || !is_readable($filePath) || strpos($filePath, $uploadFolderPath) !== 0) {
+    try {
+        $contents = itemAttachmentOpen($file, [
+            'private_key' => $session->get('user-private_key'),
+            'public_key' => $session->get('user-public_key'),
+        ], $SETTINGS);
+    } catch (ItemAttachmentStorageException) {
         sendError('ERROR_No_file_found');
     }
 
-    // decryptFile() returns ['error' => true, ...] when the source file is missing or unreadable.
-    if ($isEncrypted && is_array($fileContent) && isset($fileContent['error']) && $fileContent['error'] === true) {
-        sendError('ERROR_No_file_found');
-    }
-
-    // Ciphertext on disk is block-padded; decrypted plaintext is shorter. Content-Length must
-    // match the response body, not filesize of the stored ciphertext (fixes e.g. HTTP/2 on zip).
-    $decryptedBinary = null;
-    if ($isEncrypted && is_string($fileContent) && $fileContent !== '') {
-        $decryptedBinary = base64_decode($fileContent, true);
-        if ($decryptedBinary === false) {
+    try {
+        $stat = fstat($contents);
+        if ($stat === false) {
             sendError('ERROR_No_file_found');
         }
-    }
-
-    if ($decryptedBinary !== null) {
-        $contentLength = strlen($decryptedBinary);
-    } else {
-        $rawSize = filesize($filePath);
-        if ($rawSize === false) {
-            sendError('ERROR_No_file_found');
+        $filename = itemAttachmentDisplayName((string) $file['name'], (string) $file['extension']);
+        setDownloadHeaders($filename, $stat['size']);
+        header('Content-Disposition: ' . itemAttachmentContentDisposition($filename));
+        if (ob_get_level()) {
+            ob_end_clean();
         }
-        $contentLength = (int) $rawSize;
+        fpassthru($contents);
+    } finally {
+        fclose($contents);
     }
-
-    // Set headers and serve file
-    setDownloadHeaders($filename, $contentLength);
-
-    if (ob_get_level()) {
-        ob_end_clean();
-    }
-
-    if ($decryptedBinary !== null) {
-        // Serve decrypted content
-        echo $decryptedBinary;
-    } elseif (!$isEncrypted) {
-        // Serve unencrypted file directly from disk
-        readfile($filePath);
-    } else {
-        sendError('ERROR_No_file_found');
-    }
-    
     exit;
 }

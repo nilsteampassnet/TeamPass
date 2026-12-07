@@ -164,13 +164,26 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: openssl, mysqli, mbstring, curl, zip, gmp
+          extensions: openssl, mysqli, mbstring, curl, zip, gmp, bcmath, xml
           coverage: none
       - name: Exercise real transactions and concurrent recipients
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/secure_send_database.php
+
+      - name: Check item attachment HTTP transfers and idempotent uploads
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/api_item_attachments_http.php
+
+      - name: Exercise pending item attachment removal and confirmation
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/item_pending_attachments_database.php
+
       - name: Check activity queries with mixed collations
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send
@@ -187,6 +200,11 @@ jobs:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/setting_entities_database.php
+      - name: Align the private keys left behind by 3.1.5
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/private_keys_alignment_database.php
       - name: Purge expired failed email tasks with and without subtasks
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send
@@ -213,6 +231,18 @@ jobs:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/device_pairing_database.php
+
+      - name: Exercise web upgrade checkpoints and CLI rollback
+        env:
+          TEAMPASS_WIZARD_TEST_PORT: '3306'
+          TEAMPASS_WIZARD_TEST_PASSWORD: test-only-password
+        run: |
+          set -euo pipefail
+          wizard_checkout=$(mktemp -d)
+          trap 'rm -rf -- "$wizard_checkout"' EXIT
+          git archive HEAD | tar -x -C "$wizard_checkout"
+          cd "$wizard_checkout"
+          php tests/Integration/upgrade_wizard_http.php
 
       - name: Restore, upgrade and activate encrypted disaster recovery packages
         env:

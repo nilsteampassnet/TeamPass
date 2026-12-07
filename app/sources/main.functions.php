@@ -58,6 +58,7 @@ require_once __DIR__ . '/security_posture_logic.php';
 require_once __DIR__ . '/operational_statistics_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
 require_once __DIR__ . '/item_revisions_logic.php';
+require_once __DIR__ . '/upgrade_requirement_logic.php';
 require_once __DIR__ . '/folder_cache_logic.php';
 require_once __DIR__ . '/api_auth_logic.php';
 require_once __DIR__ . '/ldap_config_logic.php';
@@ -70,6 +71,8 @@ require_once __DIR__ . '/sharekeys_repair_logic.php';
 require_once __DIR__ . '/main_queries_logic.php';
 require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
+require_once __DIR__ . '/item_attachment_storage.php';
+require_once __DIR__ . '/item_access_logic.php';
 // Directory access shared by the login and by the LDAP settings page test.
 require_once __DIR__ . '/ldap.functions.php';
 require_once __DIR__ . '/password_strength.functions.php';
@@ -87,12 +90,17 @@ if (PHP_SAPI !== 'cli' || !defined('TEAMPASS_FUNCTIONS_ONLY') || TEAMPASS_FUNCTI
     header('Cache-Control: no-cache, must-revalidate');
 
     loadClasses('DB');
-    $session = SessionManager::getSession();
+    // Installer status checks the advisory lock before reading the session or settings.
+    $deferUpgradeState = defined('TEAMPASS_UPGRADE_STATUS')
+        && teampassNetworkAclRequestIsExempt((string) ($_SERVER['SCRIPT_FILENAME'] ?? ''), false);
+    if (!$deferUpgradeState) {
+        $session = SessionManager::getSession();
 
-    $configManager = new ConfigManager();
-    $SETTINGS = $configManager->getAllSettings();
-    if (PHP_SAPI !== 'cli') {
-        teampassEnforceNetworkAccess($SETTINGS);
+        $configManager = new ConfigManager();
+        $SETTINGS = $configManager->getAllSettings();
+        if (PHP_SAPI !== 'cli') {
+            teampassEnforceNetworkAccess($SETTINGS);
+        }
     }
 }
 
@@ -1619,19 +1627,20 @@ function securityPasswordHealthSql(string $itemAlias = 'i'): array
  * would hide folders granted through a directory group.
  *
  * @param int $userId User whose roles are read.
+ * @param bool $fresh Bypass the request cache when rechecking a write.
  *
  * @return int[] Role ids, empty when the user holds none.
  */
-function securityPostureUserRoleIds(int $userId): array
+function securityPostureUserRoleIds(int $userId, bool $fresh = false): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if (!$fresh && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
     loadClasses('DB');
 
-    $cache[$userId] = array_map(
+    $roleIds = array_map(
         'intval',
         DB::queryFirstColumn(
             'SELECT role_id FROM ' . prefixTable('users_roles') . ' WHERE user_id = %i',
@@ -1639,7 +1648,10 @@ function securityPostureUserRoleIds(int $userId): array
         )
     );
 
-    return $cache[$userId];
+    if (!$fresh) {
+        $cache[$userId] = $roleIds;
+    }
+    return $roleIds;
 }
 
 /**
@@ -1652,13 +1664,14 @@ function securityPostureUserRoleIds(int $userId): array
  * Memoized per user: get_score alone resolves this three times per page load.
  *
  * @param int $userId User whose read scope is resolved.
+ * @param array|null $liveSettings Settings for an uncached authorization check.
  *
  * @return int[] Readable folder ids, unique and sorted ascending.
  */
-function securityPostureAuthorizedFolderIds(int $userId): array
+function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
@@ -1681,7 +1694,7 @@ function securityPostureAuthorizedFolderIds(int $userId): array
 
     // Readable role types, identical to identUserGetFoldersFromRoles().
     $roleGrantFolders = [];
-    $userRoleIds = securityPostureUserRoleIds($userId);
+    $userRoleIds = securityPostureUserRoleIds($userId, $liveSettings !== null);
     if (count($userRoleIds) > 0) {
         $roleGrantFolders = array_map(
             'intval',
@@ -1697,8 +1710,7 @@ function securityPostureAuthorizedFolderIds(int $userId): array
     // Personal tree: only when the feature is enabled globally AND for this user, as in
     // identUserGetPFList().
     $ownPersonalFolders = [];
-    $configManager = new ConfigManager();
-    $postureSettings = $configManager->getAllSettings();
+    $postureSettings = $liveSettings ?? (new ConfigManager())->getAllSettings();
     if ((int) ($postureSettings['enable_pf_feature'] ?? 0) === 1) {
         $userPersonalFolderEnabled = (int) DB::queryFirstField(
             'SELECT personal_folder FROM ' . prefixTable('users') . ' WHERE id = %i',
@@ -1709,6 +1721,16 @@ function securityPostureAuthorizedFolderIds(int $userId): array
         }
     }
 
+    $allPersonalFolders = getPersonalFolderIdsWithDescendants();
+    if ($liveSettings !== null) {
+        return itemAccessScopeFolderIds(
+            array_merge($directGrantFolders, $roleGrantFolders),
+            $ownPersonalFolders,
+            $deniedFolders,
+            array_diff($allPersonalFolders, $ownPersonalFolders)
+        );
+    }
+
     $cache[$userId] = securityPostureResolveAuthorizedFolders(
         $directGrantFolders,
         $roleGrantFolders,
@@ -1716,7 +1738,7 @@ function securityPostureAuthorizedFolderIds(int $userId): array
         $ownPersonalFolders,
         // Containment, not the flag: a personal sub-folder whose personal_folder was never
         // written would survive the subtraction and stay authorized through a role grant.
-        getPersonalFolderIdsWithDescendants()
+        $allPersonalFolders
     );
 
     return $cache[$userId];
@@ -6603,8 +6625,8 @@ function attemptTransparentRecovery(array $userInfo, string $newPassword, array 
  *   account has no private key yet (nothing to re-encrypt: the login generates the keys)
  * - 'reason' (string): '' on success, 'no_recovery_data' for legacy users without a backup
  *   seed or backup ciphertext, 'integrity_check_failed' when the stored integrity hash
- *   does not match (non-disabling: modal shown), 'recovery_failed' when decryption
- *   genuinely fails with valid recovery data (account disabled as security measure)
+ *   does not match, 'recovery_failed' when the backup does not give the key back.
+ *   In every case the account stays enabled and the re-encryption modal is shown.
  *
  * @param int    $userId      User ID
  * @param string $newPassword New password (clear)
@@ -6716,13 +6738,17 @@ function handleExternalPasswordChange(int $userId, string $newPassword, array $u
         return ['success' => false, 'reason' => 'integrity_check_failed'];
     }
 
-    // Recovery data exists but decryption failed — genuine crypto failure.
-    // Disable the account as a security measure.
+    // Recovery data exists but does not give the key back, typically a backup 3.1.5 created from an
+    // empty key (#5494). Treat like the two cases above: the directory has just verified the password,
+    // and the stored key still opens with the previous one, which the modal asks for. Disabling the
+    // account locked it again at every attempt, since the password hash was never updated.
+    $passwordManager = new PasswordManager();
     DB::update(
         prefixTable('users'),
         [
-            'disabled' => 1,
-            'special'  => 'recrypt-private-key',
+            'pw'             => $passwordManager->hashPassword($newPassword),
+            'special'        => 'recrypt-private-key',
+            'last_pw_change' => time(),
         ],
         'id = %i',
         $userId
@@ -6733,7 +6759,7 @@ function handleExternalPasswordChange(int $userId, string $newPassword, array $u
         'security_alert',
         'auto_reencryption_critical_failure',
         (string) $userId,
-        'User: ' . $userInfo['login'] . ' - disabled due to key recovery failure'
+        'User: ' . $userInfo['login'] . ' - key recovery failure, manual re-encryption required via modal'
     );
 
     return ['success' => false, 'reason' => 'recovery_failed'];
@@ -7368,40 +7394,29 @@ function updateMigrationStatistics(string $sharekeyTable): void
  * @param string $fileInName File name
  * @param string $fileInPath Path to file
  *
- * @return array
+ * @return array{fileHash: string, objectKey: string}
  */
 function encryptFile(string $fileInName, string $fileInPath): array
 {
-    if (defined('FILE_BUFFER_SIZE') === false) {
-        define('FILE_BUFFER_SIZE', 128 * 1024);
+    $reference = bin2hex(random_bytes(16));
+    $source = $fileInPath . '/' . $fileInName;
+    $destination = $fileInPath . '/' . TP_FILE_PREFIX . $reference;
+    $partial = $destination . '.part';
+
+    $objectKey = itemAttachmentEncryptPart($source, $partial);
+    if (!@rename($partial, $destination)) {
+        @unlink($partial);
+        throw new RuntimeException('Cannot publish encrypted attachment');
     }
 
-    // Create AES cipher using CryptoManager (phpseclib v3)
-    $cipher = \TeampassClasses\CryptoManager\CryptoManager::createAESCipher('cbc');
+    if (!@unlink($source)) {
+        @unlink($destination);
+        throw new RuntimeException('Cannot remove attachment plaintext');
+    }
 
-    // Generate an object key
-    $objectKey = uniqidReal(32);
-    // Set it as password
-    $cipher->setIV(str_repeat("\0", 16));
-    $cipher->setPassword($objectKey);
-    // Prevent against out of memory
-    $cipher->enableContinuousBuffer();
-
-    // Encrypt the file content
-    $filePath = filter_var($fileInPath . '/' . $fileInName, FILTER_SANITIZE_URL);
-    $fileContent = file_get_contents($filePath);
-    $plaintext = $fileContent;
-    $ciphertext = $cipher->encrypt($plaintext);
-
-    // Save new file
-    // deepcode ignore InsecureHash: is simply used to get a unique name
-    $hash = uniqid('', true);
-    $fileOut = $fileInPath . '/' . TP_FILE_PREFIX . $hash;
-    file_put_contents($fileOut, $ciphertext);
-    unlink($fileInPath . '/' . $fileInName);
     return [
-        'fileHash' => base64_encode($hash),
-        'objectKey' => base64_encode($objectKey),
+        'fileHash' => base64_encode($reference),
+        'objectKey' => $objectKey,
     ];
 }
 
@@ -7411,28 +7426,18 @@ function encryptFile(string $fileInName, string $fileInPath): array
  * @param string $fileName File name
  * @param string $filePath Path to file
  * @param string $key      Key to use
+ * @param int    $fileSize Size of the original file (files.size), 0 when unknown. Tells which release
+ *                         encrypted the file when its content alone cannot.
  *
- * @return string|array
+ * @return string|array Content (base64), empty when it cannot be decrypted, or an error when the file is missing
  */
-function decryptFile(string $fileName, string $filePath, string $key): string|array
+function decryptFile(string $fileName, string $filePath, string $key, int $fileSize = 0): string|array
 {
-    if (! defined('FILE_BUFFER_SIZE')) {
-        define('FILE_BUFFER_SIZE', 128 * 1024);
-    }
-
-    // Create AES cipher using CryptoManager (phpseclib v3)
-    $cipher = \TeampassClasses\CryptoManager\CryptoManager::createAESCipher('cbc');
     $antiXSS = new AntiXSS();
 
     // Get file name
     $safeFileName = $antiXSS->xss_clean(base64_decode($fileName));
 
-    // Set the object key
-    $objectKey = base64_decode($key);
-    $cipher->setIV(str_repeat("\0", 16));
-    $cipher->setPassword($objectKey);
-    // Prevent against out of memory
-    $cipher->enableContinuousBuffer();
     // Get file content
     $safeFilePath = realpath($filePath . '/' . TP_FILE_PREFIX . $safeFileName);
     if ($safeFilePath !== false && file_exists($safeFilePath)) {
@@ -7448,16 +7453,21 @@ function decryptFile(string $fileName, string $filePath, string $key): string|ar
     if (WIP) error_log('DEBUG: File image url -> '.filter_var($safeFilePath, FILTER_SANITIZE_URL));
 
     // Decrypt file content and return.
-    // Attachments uploaded before the phpseclib v1 -> v3 migration were encrypted with
-    // v1's parameterless setPassword(), which derives a different AES key than v3 for the
-    // same object key. Try v3 first, then transparently fall back to v1 for legacy files.
+    // Attachments uploaded before the phpseclib v1 -> v3 migration use another key derivation
+    // for the same object key: CryptoManager finds which one applies.
     try {
-        return base64_encode($cipher->decrypt($ciphertext));
-    } catch (\Throwable $e) {
-        // Legacy phpseclib v1 attachment: reproduce the original key derivation.
         return base64_encode(
-            \TeampassClasses\CryptoManager\CryptoManager::decryptFileLegacyV1($ciphertext, $objectKey)
+            \TeampassClasses\CryptoManager\CryptoManager::decryptAttachment(
+                (string) $ciphertext,
+                base64_decode($key),
+                $fileSize > 0 ? $fileSize : null
+            )
         );
+    } catch (Exception $e) {
+        if (defined('LOG_TO_SERVER') && LOG_TO_SERVER === true) {
+            error_log('TEAMPASS decryptFile failed: ' . $e->getMessage());
+        }
+        return '';
     }
 }
 
@@ -7830,7 +7840,7 @@ function movePersonalItemToSharedFolderSynchronously(
     // Phase 1 — read-only preparation, deliberately outside the transaction.
     // -----------------------------------------------------------------------------------
     $item = DB::queryFirstRow(
-        'SELECT id, id_tree, label, updated_at, pw
+        'SELECT id, id_tree, label, updated_at, pw, revision
         FROM ' . prefixTable('items') . '
         WHERE id = %i',
         $itemId
@@ -8020,7 +8030,7 @@ function movePersonalItemToSharedFolderSynchronously(
         // Lock the item row alone. Joining nested_tree here would also lock the folder row
         // and needlessly block unrelated folder operations for the whole fan-out.
         $lockedItem = DB::queryFirstRow(
-            'SELECT id_tree, updated_at, pw
+            'SELECT id_tree, updated_at, pw, revision
             FROM ' . prefixTable('items') . '
             WHERE id = %i
             FOR UPDATE',
@@ -8032,10 +8042,12 @@ function movePersonalItemToSharedFolderSynchronously(
 
         // Another request moved the item or rotated its object keys while phase 1 was running:
         // the keys in hand may already be stale, so abort rather than distribute them.
+        // Attachment writes advance the revision independently of updated_at.
         // `updated_at` has a one-second resolution, hence the ciphertext comparison as well:
         // rotating the object key always rewrites `pw`, even within the same second.
         if (
             (int) $lockedItem['id_tree'] !== (int) $item['id_tree']
+            || (int) $lockedItem['revision'] !== (int) $item['revision']
             || (string) $lockedItem['updated_at'] !== (string) $item['updated_at']
             || (string) $lockedItem['pw'] !== (string) $item['pw']
         ) {
@@ -8878,7 +8890,7 @@ function secureOutput(mixed $data, array $fields = []): mixed
  * @param array $SETTINGS
  * @param string $field_update
  * @param string $visible_folders Dropdown JSON built with the tree
- * @param array{cache_id: int, started_at: int, invalidated_at: int}|null $build Identity captured before the build
+ * @param array{cache_id: int, started_at: int, invalidated_at: int, built_at: int}|null $build Identity captured before the build
  * @return bool Whether a row was changed (false also for an identical write)
  */
 function cacheTreeUserHandler(int $user_id, string $data, array $SETTINGS, string $field_update = '', string $visible_folders = '', ?array $build = null): bool
@@ -8888,9 +8900,19 @@ function cacheTreeUserHandler(int $user_id, string $data, array $SETTINGS, strin
         return false;
     }
     loadClasses('DB');
+    // Read here rather than before the build, so that a change made meanwhile is not missed.
+    $treeIsStale = $field_update !== '' && folderCacheTreeIsStale(
+        $build['built_at'],
+        $build['invalidated_at'],
+        (int) DB::queryFirstField(
+            'SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s',
+            'timestamp',
+            'last_folder_change'
+        )
+    );
     DB::update(
         prefixTable('cache_tree'),
-        folderCacheWriteFields($data, $field_update, $visible_folders, $build['started_at']),
+        folderCacheWriteFields($data, $field_update, $visible_folders, $build['started_at'], $treeIsStale),
         'user_id = %i AND increment_id = %i AND IFNULL(invalidated_at, 0) < %i
         AND IFNULL(invalidated_at, 0) = %i AND CAST(timestamp AS UNSIGNED) <= %i',
         $user_id,
@@ -8913,15 +8935,15 @@ function cacheTreeUserHandler(int $user_id, string $data, array $SETTINGS, strin
  * No transaction is held while building the tree.
  *
  * @param int $userId Cache owner (no web session required)
- * @return array{cache_id: int, started_at: int, invalidated_at: int} Build identity and start time
+ * @return array{cache_id: int, started_at: int, invalidated_at: int, built_at: int} Build identity, start time and previous build time
  */
 function beginUserFolderCacheBuild(int $userId): array
 {
     loadClasses('DB');
     if ($userId <= 0) {
-        return ['cache_id' => 0, 'started_at' => time(), 'invalidated_at' => 0];
+        return ['cache_id' => 0, 'started_at' => time(), 'invalidated_at' => 0, 'built_at' => 0];
     }
-    $query = 'SELECT increment_id, IFNULL(invalidated_at, 0) AS invalidated_at FROM ' . prefixTable('cache_tree') . '
+    $query = 'SELECT increment_id, timestamp, IFNULL(invalidated_at, 0) AS invalidated_at FROM ' . prefixTable('cache_tree') . '
         WHERE user_id = %i ORDER BY increment_id LIMIT 1';
     $row = DB::queryFirstRow($query, $userId);
     if (empty($row)) {
@@ -8932,6 +8954,7 @@ function beginUserFolderCacheBuild(int $userId): array
         'cache_id' => (int) ($row['increment_id'] ?? 0),
         'started_at' => time(),
         'invalidated_at' => (int) ($row['invalidated_at'] ?? 0),
+        'built_at' => (int) ($row['timestamp'] ?? 0),
     ];
 }
 
@@ -9328,6 +9351,9 @@ function getFullUserInfos(
 /**
  * Is required an upgrade
  *
+ * Reads the database, never the cached settings, so a stale cache cannot keep users out once the
+ * upgrade is done. See tpSchemaUpgradeRequired() for the rule.
+ *
  * @return boolean
  */
 function upgradeRequired(): bool
@@ -9335,19 +9361,27 @@ function upgradeRequired(): bool
     // Get settings.php
     include_once TEAMPASS_APP. '/config/settings.php';
 
-    // Get timestamp in DB
-    $val = DB::queryFirstRow(
-        'SELECT valeur
-        FROM ' . prefixTable('misc') . '
-        WHERE type = %s AND intitule = %s',
-        'admin',
-        'upgrade_timestamp'
-    );
+    if (defined('UPGRADE_MIN_DATE') === false) {
+        return true;
+    }
 
-    // Check if upgrade is required
-    return (
-        is_null($val) || count($val) === 0 || !defined('UPGRADE_MIN_DATE') || 
-        empty($val['valeur']) || (int) $val['valeur'] < (int) UPGRADE_MIN_DATE
+    $rows = DB::query(
+        'SELECT intitule, valeur
+        FROM ' . prefixTable('misc') . '
+        WHERE type = %s AND intitule IN %ls',
+        'admin',
+        ['upgrade_timestamp', 'teampass_schema_level']
+    );
+    $values = [];
+    foreach ($rows as $row) {
+        $values[(string) $row['intitule']] = (string) $row['valeur'];
+    }
+
+    // A missing timestamp reads 0: the upgrade is required, as before.
+    return tpSchemaUpgradeRequired(
+        (int) ($values['upgrade_timestamp'] ?? 0),
+        $values['teampass_schema_level'] ?? '',
+        (int) UPGRADE_MIN_DATE
     );
 }
 
@@ -9513,87 +9547,148 @@ function handleUserKeys(
         $userKeys = generateUserKeys($passwordClear, null);
     }
 
-    // Captured before the update: extension tokens are tied to the key pair they were issued with
-    $previousPublicKey = (string) DB::queryFirstField(
-        'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i',
-        $userId
-    );
-
-    // Save in DB (must happen BEFORE insertPrivateKeyWithCurrentFlag to avoid desync)
-    $updateData = array(
-        'pw' => $hashedPassword,
-        'public_key' => $userKeys['public_key'],
-        'private_key' => $userKeys['private_key'],
-        'keys_recovery_time' => NULL,
-    );
-
-    // Include transparent recovery data if available
-    if (isset($userKeys['user_seed'])) {
-        $updateData['user_derivation_seed'] = $userKeys['user_seed'];
-        $updateData['private_key_backup'] = $userKeys['private_key_backup'];
-        $updateData['key_integrity_hash'] = $userKeys['key_integrity_hash'];
-        $updateData['last_pw_change'] = time();
-    }
-
-    DB::update(
-        prefixTable('users'),
-        $updateData,
-        'id=%i',
-        $userId
-    );
-
-    // Store private key in dedicated table (after users table update to prevent desync)
-    insertPrivateKeyWithCurrentFlag(
-        $userId,
-        $userKeys['private_key'],
-    );
-
-    // A Personal Access Token wraps the private key it was issued with. Once the key pair
-    // changes it can only unwrap an obsolete key, so the extension would sign in and then
-    // decrypt nothing: remove those tokens instead of leaving them to fail silently.
-    if ($previousPublicKey !== (string) $userKeys['public_key']) {
-        invalidateUserPasskeyWraps($userId);
-        DB::delete(prefixTable('api_tokens'), 'user_id = %i', $userId);
-        if (DB::affectedRows() > 0) {
-            logEvents(
-                (new ConfigManager())->getAllSettings(),
-                'user_mngt',
-                'at_extension_token_revoked',
-                (string) $session->get('user-id'),
-                (string) $session->get('user-login'),
-                // User management rows name their target user by id
-                (string) $userId
-            );
-        }
-    }
-
-    // Regenerate API key with new public key
-    $newApiKey = encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']);
-    $existingApiKey = DB::queryFirstRow(
-        'SELECT increment_id FROM ' . prefixTable('api') . ' WHERE user_id = %i',
-        $userId
-    );
-    if ($existingApiKey) {
-        DB::update(
-            prefixTable('api'),
-            array(
-                'value' => $newApiKey,
-                'timestamp' => time(),
-            ),
-            'user_id = %i',
+    $extensionTokensRevoked = false;
+    DB::startTransaction();
+    try {
+        // Captured before the update: extension tokens are tied to the key pair they were issued with
+        $previousPublicKey = (string) DB::queryFirstField(
+            'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i FOR UPDATE',
             $userId
         );
-    } else {
+
+        // Save in DB (must happen BEFORE insertPrivateKeyWithCurrentFlag to avoid desync)
+        $updateData = array(
+            'pw' => $hashedPassword,
+            'public_key' => $userKeys['public_key'],
+            'private_key' => $userKeys['private_key'],
+            'keys_recovery_time' => NULL,
+        );
+
+        // Include transparent recovery data if available
+        if (isset($userKeys['user_seed'])) {
+            $updateData['user_derivation_seed'] = $userKeys['user_seed'];
+            $updateData['private_key_backup'] = $userKeys['private_key_backup'];
+            $updateData['key_integrity_hash'] = $userKeys['key_integrity_hash'];
+            $updateData['last_pw_change'] = time();
+        }
+
+        DB::update(
+            prefixTable('users'),
+            $updateData,
+            'id=%i',
+            $userId
+        );
+
+        // Store private key in dedicated table (after users table update to prevent desync)
+        insertPrivateKeyWithCurrentFlag(
+            $userId,
+            $userKeys['private_key'],
+        );
+
+        // A Personal Access Token wraps the private key it was issued with. Once the key pair
+        // changes it can only unwrap an obsolete key, so the extension would sign in and then
+        // decrypt nothing: remove those tokens instead of leaving them to fail silently.
+        if ($previousPublicKey !== (string) $userKeys['public_key']) {
+            invalidateUserPasskeyWraps($userId);
+            DB::delete(prefixTable('api_tokens'), 'user_id = %i', $userId);
+            $extensionTokensRevoked = DB::affectedRows() > 0;
+        }
+
+        // Regenerate API key with new public key
+        $newApiKey = encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']);
+        $existingApiKey = DB::queryFirstRow(
+            'SELECT increment_id FROM ' . prefixTable('api') . ' WHERE user_id = %i',
+            $userId
+        );
+        if ($existingApiKey) {
+            DB::update(
+                prefixTable('api'),
+                array(
+                    'value' => $newApiKey,
+                    'timestamp' => time(),
+                ),
+                'user_id = %i',
+                $userId
+            );
+        } else {
+            DB::insert(
+                prefixTable('api'),
+                array(
+                    'type' => 'user',
+                    'user_id' => $userId,
+                    'value' => $newApiKey,
+                    'timestamp' => time(),
+                    // API access is never granted implicitly: an administrator enables it per user
+                    'enabled' => 0,
+                )
+            );
+        }
+
+        // Manage empty encryption key
+        // Let's take the user's password if asked and if no encryption key provided
+        $encryptionKey = $encryptWithUserPassword === true && empty($encryptionKey) === true ? $passwordClear : $encryptionKey;
+
+        // Create process
         DB::insert(
-            prefixTable('api'),
+            prefixTable('background_tasks'),
             array(
-                'type' => 'user',
-                'user_id' => $userId,
-                'value' => $newApiKey,
-                'timestamp' => time(),
-                // API access is never granted implicitly: an administrator enables it per user
-                'enabled' => 0,
+                'created_at' => time(),
+                'process_type' => 'create_user_keys',
+                'arguments' => json_encode([
+                    'new_user_id' => (int) $userId,
+                    'target_public_key_hash' => hash('sha256', $userKeys['public_key']),
+                    'new_user_pwd' => cryption($passwordClear, '','encrypt')['string'],
+                    'new_user_code' => cryption(empty($encryptionKey) === true ? uniqidReal(20) : $encryptionKey, '','encrypt')['string'],
+                    'owner_id' => (int) TP_USER_ID,
+                    'creator_pwd' => $userTP['pw'],
+                    'send_email' => $sendEmailToUser === true ? 1 : 0,
+                    'otp_provided_new_value' => 1,
+                    'email_body' => $emailBody,
+                    'user_self_change' => $user_self_change === true ? 1 : 0,
+                    'userHasToEncryptPersonalItemsAfter' => $userHasToEncryptPersonalItemsAfter === true ? 1 : 0,
+                    'final_special_after_generation' => $finalSpecialAfterGeneration,
+                ]),
             )
+        );
+        $processId = DB::insertId();
+
+        // Delete existing keys
+        if ($deleteExistingKeys === true) {
+            deleteUserObjetsKeys(
+                (int) $userId,
+            );
+        }
+
+        // Create tasks
+        createUserTasks($processId, $nbItemsToTreat);
+
+        // update user's new status
+        DB::update(
+            prefixTable('users'),
+            [
+                'is_ready_for_usage' => 0,
+                'otp_provided' => 1,
+                'ongoing_process_id' => $processId,
+                'special' => 'generate-keys',
+            ],
+            'id=%i',
+            $userId
+        );
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+
+    if ($extensionTokensRevoked) {
+        logEvents(
+            (new ConfigManager())->getAllSettings(),
+            'user_mngt',
+            'at_extension_token_revoked',
+            (string) $session->get('user-id'),
+            (string) $session->get('user-login'),
+            // User management rows name their target user by id
+            (string) $userId
         );
     }
 
@@ -9604,56 +9699,6 @@ function handleUserKeys(
         // Notify user that he must re download his keys:
         $session->set('user-keys_recovery_time', NULL);
     }
-
-    // Manage empty encryption key
-    // Let's take the user's password if asked and if no encryption key provided
-    $encryptionKey = $encryptWithUserPassword === true && empty($encryptionKey) === true ? $passwordClear : $encryptionKey;
-
-    // Create process
-    DB::insert(
-        prefixTable('background_tasks'),
-        array(
-            'created_at' => time(),
-            'process_type' => 'create_user_keys',
-            'arguments' => json_encode([
-                'new_user_id' => (int) $userId,
-                'new_user_pwd' => cryption($passwordClear, '','encrypt')['string'],
-                'new_user_code' => cryption(empty($encryptionKey) === true ? uniqidReal(20) : $encryptionKey, '','encrypt')['string'],
-                'owner_id' => (int) TP_USER_ID,
-                'creator_pwd' => $userTP['pw'],
-                'send_email' => $sendEmailToUser === true ? 1 : 0,
-                'otp_provided_new_value' => 1,
-                'email_body' => $emailBody,
-                'user_self_change' => $user_self_change === true ? 1 : 0,
-                'userHasToEncryptPersonalItemsAfter' => $userHasToEncryptPersonalItemsAfter === true ? 1 : 0,
-                'final_special_after_generation' => $finalSpecialAfterGeneration,
-            ]),
-        )
-    );
-    $processId = DB::insertId();
-
-    // Delete existing keys
-    if ($deleteExistingKeys === true) {
-        deleteUserObjetsKeys(
-            (int) $userId,
-        );
-    }
-
-    // Create tasks
-    createUserTasks($processId, $nbItemsToTreat);
-
-    // update user's new status
-    DB::update(
-        prefixTable('users'),
-        [
-            'is_ready_for_usage' => 0,
-            'otp_provided' => 1,
-            'ongoing_process_id' => $processId,
-            'special' => 'generate-keys',
-        ],
-        'id=%i',
-        $userId
-    );
 
     // Trigger background handler
     triggerBackgroundHandler();
@@ -9729,6 +9774,77 @@ function createUserTasks($processId, $nbItemsToTreat): void
             ]),
         )
     );
+}
+
+/**
+ * Insert an OAuth2 key distribution and its batches inside the caller's transaction.
+ *
+ * @param array<string, mixed> $arguments Worker arguments with encrypted credentials
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @return int The task ID to record on the account before committing
+ */
+function enqueueOauth2KeyDistribution(array $arguments, array $SETTINGS): int
+{
+    $publicKey = (string) DB::queryFirstField(
+        'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i',
+        (int) $arguments['new_user_id']
+    );
+    if ($publicKey === '') {
+        throw new RuntimeException('The OAuth2 account has no public key for distribution.');
+    }
+    $arguments['target_public_key_hash'] ??= hash('sha256', $publicKey);
+    DB::insert(prefixTable('background_tasks'), [
+        'created_at' => time(),
+        'process_type' => 'create_user_keys',
+        'arguments' => json_encode($arguments, JSON_THROW_ON_ERROR),
+    ]);
+    $taskId = (int) DB::insertId();
+    createUserTasks($taskId, max(1, (int) ($SETTINGS['maximum_number_of_items_to_treat'] ?? NUMBER_ITEMS_IN_BATCH)));
+
+    return $taskId;
+}
+
+/**
+ * Queue distribution for a newly imported OAuth2 account or an interrupted legacy import.
+ *
+ * @param int $userId Target account
+ * @param string $keyPassword Protection currently used by the target private key
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param bool $keySetupComplete Whether the provider session already protected the key
+ * @return int The task ID to record on the account before committing
+ */
+function queueImportedOauth2KeyDistribution(int $userId, string $keyPassword, array $SETTINGS, bool $keySetupComplete = false): int
+{
+    $tpPassword = DB::queryFirstField('SELECT pw FROM ' . prefixTable('users') . ' WHERE id = %i', TP_USER_ID);
+    $protectedPassword = cryption($keyPassword, '', 'encrypt', $SETTINGS);
+    if (empty($tpPassword) || $protectedPassword['string'] === '') {
+        throw new RuntimeException('Could not protect the credentials for OAuth2 key distribution.');
+    }
+
+    return enqueueOauth2KeyDistribution([
+        'new_user_id' => $userId,
+        'new_user_pwd' => $protectedPassword['string'],
+        'owner_id' => (int) TP_USER_ID,
+        'creator_pwd' => $tpPassword,
+        'email_body' => 'email_body_user_config_2',
+        'send_email' => 1,
+        'otp_provided_new_value' => 1,
+        // Imports and their recoveries use the same pair, so keep any keys already distributed.
+        'user_self_change' => 1,
+        'final_special_after_generation' => $keySetupComplete ? 'none' : 'oauth2-key-setup',
+    ], $SETTINGS);
+}
+
+/**
+ * Log an exception from directory key setup without its stack trace or query arguments.
+ *
+ * @param string $operation A fixed diagnostic identifying the operation
+ * @param Throwable $error The exception reported by that operation
+ */
+function logDirectoryKeySetupException(string $operation, Throwable $error): void
+{
+    error_log('TEAMPASS - ' . $operation . ' (' . get_class($error) . '): '
+        . json_encode($error->getMessage(), JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE));
 }
 
 /**
@@ -10581,7 +10697,7 @@ function userHasAccessToFile(int $userId, int $fileId): bool
         'SELECT f.id_item, i.id_tree
         FROM ' . prefixTable('files') . ' as f
         INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = f.id_item
-        WHERE f.id = %i',
+        WHERE f.id = %i AND f.confirmed = 1',
         $fileId
     );
     if (DB::count() === 0) {
@@ -10730,6 +10846,66 @@ function EnsurePersonalItemHasOnlyKeysForOwner(int $userId, int $itemId): bool
     }
 
     return true;
+}
+
+/**
+ * Apply the Web move's sharekey rules while holding the same item lock as an attachment upload.
+ *
+ * The ordinary Web authorization checks must have run before calling this function.
+ */
+function moveSharedItemToPersonalFolderWithAttachmentLock(
+    int $itemId,
+    int $sourceFolderId,
+    int $targetFolderId,
+    int $ownerId,
+    bool $bulkMove = false
+): void {
+    // The existing single and bulk moves preserve different keys.
+    $itemRecipients = $bulkMove
+        ? [$ownerId, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
+        : [$ownerId, TP_USER_ID];
+    $attachmentRecipients = $bulkMove ? [$ownerId] : $itemRecipients;
+
+    DB::startTransaction();
+    try {
+        $folderId = DB::queryFirstField(
+            'SELECT id_tree FROM ' . prefixTable('items') . '
+            WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0) FOR UPDATE',
+            $itemId
+        );
+        if ($folderId === null || (int) $folderId !== $sourceFolderId) {
+            throw new RuntimeException('The source item changed while preparing the move.');
+        }
+
+        DB::delete(prefixTable('sharekeys_items'), 'object_id = %i AND user_id NOT IN %ls', $itemId, $itemRecipients);
+        DB::query(
+            'DELETE FROM ' . prefixTable('sharekeys_fields') . '
+            WHERE object_id IN (SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id = %i)
+            AND user_id NOT IN %ls',
+            $itemId, $attachmentRecipients
+        );
+        DB::query(
+            'DELETE FROM ' . prefixTable('sharekeys_files') . '
+            WHERE object_id IN (SELECT id FROM ' . prefixTable('files') . ' WHERE id_item = %i)
+            AND user_id NOT IN %ls',
+            $itemId, $attachmentRecipients
+        );
+        DB::query(
+            'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
+            WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
+            AND user_id NOT IN %ls',
+            $itemId, $itemRecipients
+        );
+        DB::update(prefixTable('items'), [
+            'id_tree' => $targetFolderId,
+            'perso' => 1,
+            'updated_at' => time(),
+        ], 'id = %i', $itemId);
+        DB::commit();
+    } catch (Throwable $exception) {
+        DB::rollback();
+        throw $exception;
+    }
 }
 
 /**
@@ -10897,8 +11073,11 @@ function userHoldsEveryItemSharekey(int $itemId, int $userId): bool
  * @return void
  */
 function insertPrivateKeyWithCurrentFlag(int $userId, string $privateKey) {    
+    $ownsTransaction = DB::transactionDepth() === 0;
     try {
-        DB::startTransaction();
+        if ($ownsTransaction === true) {
+            DB::startTransaction();
+        }
         
         // Disable is_current for existing records of the user
         DB::update(
@@ -10919,11 +11098,113 @@ function insertPrivateKeyWithCurrentFlag(int $userId, string $privateKey) {
             )
         );
         
-        DB::commit();
+        if ($ownsTransaction === true) {
+            DB::commit();
+        }
         
     } catch (Exception $e) {
-        DB::rollback();
+        if ($ownsTransaction === true) {
+            DB::rollback();
+        }
         throw $e;
+    }
+}
+
+/**
+ * Make users.private_key the current key of every account for which user_private_keys holds another one.
+ *
+ * Keys are read from user_private_keys since 3.1.6.4. Until then only users.private_key was read, and
+ * several writers (password change, transparent recovery, new key pair) left the other table behind. An
+ * account upgraded from there signed in with an older key, which did not open with its password (#5494).
+ *
+ * users.private_key is the reference: it is always written with users.public_key, which the sharekeys are
+ * encrypted for. The key it replaces stays in the history (is_current = 0). The internal TP account is
+ * checked with its own password instead, because migrate_tp_user_to_v3.php only updates user_private_keys.
+ *
+ * Replayable: an account already in order is not touched.
+ *
+ * @param array $SETTINGS Teampass settings
+ *
+ * @return int Number of accounts whose current key was replaced
+ */
+function restoreCurrentPrivateKeys(array $SETTINGS): int
+{
+    // A key saved from an empty one by 3.1.5 is a few bytes long: what user_private_keys holds is better.
+    // CAST: the two tables do not always share their collation, and base64 is case-sensitive.
+    $userIds = DB::queryFirstColumn(
+        'SELECT DISTINCT u.id
+        FROM ' . prefixTable('users') . ' AS u
+        LEFT JOIN ' . prefixTable('user_private_keys') . ' AS pk ON (u.id = pk.user_id AND pk.is_current = 1)
+        WHERE LENGTH(u.private_key) > 1000
+        AND (pk.id IS NULL OR CAST(pk.private_key AS BINARY) <> CAST(u.private_key AS BINARY))
+        ORDER BY u.id'
+    );
+
+    $restored = 0;
+    foreach ($userIds as $userId) {
+        $account = DB::queryFirstRow(
+            'SELECT pw, public_key, private_key FROM ' . prefixTable('users') . ' WHERE id = %i',
+            $userId
+        );
+        if ((int) $userId === (int) TP_USER_ID && tpPrivateKeyMustBeRestored($account, $SETTINGS) === false) {
+            continue;
+        }
+        insertPrivateKeyWithCurrentFlag((int) $userId, (string) $account['private_key']);
+        ++$restored;
+    }
+
+    return $restored;
+}
+
+/**
+ * Is users.private_key the right key of the internal TP account, when its current one is not?
+ *
+ * @param array $account  pw, public_key and private_key columns of the account
+ * @param array $SETTINGS Teampass settings
+ *
+ * @return bool
+ */
+function tpPrivateKeyMustBeRestored(array $account, array $SETTINGS): bool
+{
+    $publicKey = (string) $account['public_key'];
+
+    try {
+        if (privateKeyMatchesPublicKey(tpUserKeyDiagnosis($SETTINGS)['private_key'], $publicKey) === true) {
+            return false;
+        }
+        $password = cryption((string) $account['pw'], '', 'decrypt', $SETTINGS);
+
+        return $password['error'] === false && privateKeyMatchesPublicKey(
+            (string) decryptPrivateKey((string) $password['string'], (string) $account['private_key']),
+            $publicKey
+        );
+    } catch (Throwable $e) {
+        // Unreadable instance key: the Tools page reports it and can rebuild the account's keys
+        return false;
+    }
+}
+
+/**
+ * Does a private key open what is encrypted for a public key?
+ *
+ * One RSA round trip on a random probe.
+ *
+ * @param string $privateKey Private key in clear, as base64 encoded PEM
+ * @param string $publicKey  Public key, as base64 encoded PEM
+ *
+ * @return bool False as well when one of them is empty or unreadable
+ */
+function privateKeyMatchesPublicKey(string $privateKey, string $publicKey): bool
+{
+    if ($privateKey === '' || $publicKey === '') {
+        return false;
+    }
+    $probe = base64_encode(random_bytes(32));
+
+    try {
+        return hash_equals($probe, decryptUserObjectKey(encryptUserObjectKey($probe, $publicKey), $privateKey));
+    } catch (Throwable $e) {
+        return false;
     }
 }
 
@@ -12470,6 +12751,7 @@ function tpNotifyLocalPasswordExpiry(
  * @param string $label The item label
  * @param string $userLogin The user who performed the action
  * @param int|null $excludeUserId User to exclude from notification
+ * @param bool $invalidateFolderOnly Send a folder refresh without item metadata
  * @return bool True if event was queued
  */
 function emitItemEvent(
@@ -12478,8 +12760,13 @@ function emitItemEvent(
     int $folderId,
     string $label,
     string $userLogin,
-    ?int $excludeUserId = null
+    ?int $excludeUserId = null,
+    bool $invalidateFolderOnly = false
 ): bool {
+    if ($invalidateFolderOnly) {
+        return emitWebSocketEvent('folder_items_changed', 'folder', $folderId, ['folder_id' => $folderId], $excludeUserId);
+    }
+
     $eventType = 'item_' . $action;
 
     $payload = [

@@ -19,8 +19,10 @@ class DB
     public static function query(...$args): array { self::$calls[] = ['query', ...$args]; return []; }
     /** Record a single-row read and return nothing. */
     public static function queryFirstRow(...$args): ?array { self::$calls[] = ['queryFirstRow', ...$args]; return null; }
-    /** No user holds the role in this fixture. */
-    public static function queryFirstColumn(...$args): array { self::$calls[] = ['queryFirstColumn', ...$args]; return []; }
+    /** Users holding the role, none unless a test sets them. */
+    public static array $usersWithRole = [];
+    /** Record the lookup of the users holding a role. */
+    public static function queryFirstColumn(...$args): array { self::$calls[] = ['queryFirstColumn', ...$args]; return self::$usersWithRole; }
     /** Row count of the last read. */
     public static function count(): int { return 0; }
     /** Record a transaction start. */
@@ -59,6 +61,8 @@ function getPersonalFolderIdsWithDescendants(): array { return [6, 7]; }
 function prepareExchangedData($data, string $mode) { return $mode === 'decode' ? json_decode((string) $data, true) : json_encode($data); }
 /** Cache invalidation is outside these fixtures. */
 function invalidateCacheForFolderUsers(...$args): void {}
+/** Record whose folder tree is dropped. */
+function invalidateUserFolderCache(array $userIds): void { DB::$calls[] = ['invalidate', $userIds]; }
 /** No WebSocket in these fixtures. */
 function emitWebSocketEvent(...$args): void {}
 /** Folder categories are outside these fixtures. */
@@ -141,6 +145,29 @@ class RoleRightsScopeTest extends TestCase
         [$response, $calls] = $this->handle('delete_role', [], ['roleId' => 7]);
         $this->assertFalse($response['error']);
         $this->assertSame(['delete', 'teampass_roles_title', 'id = %i', 7], $calls[0]);
+    }
+
+    /** #5497: the holders are read before the deletion, and lose the folders from their tree after it. */
+    public function testDeletingARoleDropsTheTreeOfItsUsers(): void
+    {
+        DB::$usersWithRole = ['12', '15'];
+        try {
+            [$response, $calls] = $this->handle('delete_role', [], ['roleId' => 7]);
+        } finally {
+            DB::$usersWithRole = [];
+        }
+
+        $this->assertFalse($response['error']);
+        $steps = [];
+        foreach ($calls as $index => $call) {
+            if ($call[0] === 'queryFirstColumn' || $call[0] === 'invalidate') {
+                $steps[$call[0]] = $index;
+            } elseif ($call[0] === 'query' && str_contains($call[1], 'DELETE FROM teampass_users_roles') === true) {
+                $steps['delete'] = $index;
+            }
+        }
+        $this->assertSame(['queryFirstColumn', 'delete', 'invalidate'], array_keys($steps));
+        $this->assertSame(['invalidate', ['12', '15']], $calls[$steps['invalidate']]);
     }
 
     public function testAdGroupMappingIsReservedToAdministrators(): void

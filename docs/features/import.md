@@ -69,6 +69,18 @@ label,login,password,url,comments
 
 > 🚧 Under construction
 
+### TOTP secrets
+
+A KeePass entry's TOTP is imported with it and enabled on the new item. Three layouts are recognized; when an entry holds several, the first one in this list wins:
+
+| Written by | Entry fields |
+| --- | --- |
+| KeePassXC, KeeWeb | `otp`, holding an `otpauth://totp/…` URI |
+| KeePass 2.47+ | `TimeOtp-Secret-Base32`, with optional `TimeOtp-Length`, `TimeOtp-Period` and `TimeOtp-Algorithm` |
+| Pleasant Password Server | `TOTPSecret`, with optional `TOTPDigits` and `TOTPPeriod` |
+
+A TOTP that TeamPass cannot use (invalid Base32 secret, code length other than 6 or 8, unsupported algorithm) is skipped: the item itself is still imported, without its TOTP.
+
 
 ## Importing from another password manager
 

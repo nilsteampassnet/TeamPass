@@ -122,15 +122,30 @@ In the edit form, scroll to the **Files** section:
 
 1. Click **Choose file** or drag and drop a file onto the drop zone.
 2. The file uploads immediately.
-3. Save the item.
+3. Use **Remove attachment** on a newly uploaded file to discard it before saving.
+4. Save the item to keep the remaining files, or cancel the form to discard its pending uploads.
+
+To remove an attachment that was already saved, mark it for removal and save the item. Until then, you can undo the removal on the file card or cancel the form to keep it.
+
+Saving attachment changes uses the item's normal validation. If the folder requires a stronger password or a mandatory field is missing, complete those changes before saving. If attachment storage fails after other changes were saved, Teampass shows a warning and reloads the item. Reopen the editor to retry the attachment changes.
+
+The scheduled maintenance task discards unfinished uploads older than 24 hours, including uploads left behind when a tab closes or a session expires.
 
 ### Downloading an attachment
 
 In the item detail view, attached files appear as download links in the **Attachments** section. Click the file name to download it.
 
+TeamPass displays the filename in the item and in Secure Send. The attachment-name filter matches the name as displayed, including older names stored with HTML entities.
+
 > 🔔 If **Secure image display** is enabled by the administrator, images are served through Teampass rather than as direct links, providing an additional layer of access control.
 
 ### Limits
+
+The Web uploader assembles fragments in plaintext in the private
+`.web-item-attachments` directory under the configured upload path. Completed
+uploads remove the assembled plaintext after encryption. Abandoned fragments
+become eligible for removal after five hours and are removed by the next
+cleanup.
 
 The maximum file size is defined by the administrator in **Settings**. Exceeding it will show an error at upload time.
 
@@ -414,6 +429,10 @@ The secret alone does not contain the algorithm. Bare secrets therefore default 
 
 The **Show OTP** toggle drives the display: an item whose secret is filled in but whose toggle is off stores the configuration without showing any code.
 
+To remove the OTP secret, empty the **Secret key** field and save the item. Teampass turns off OTP for the item and keeps the recovery phone number if one was entered.
+
+If the saved key is unreadable, enter a replacement or select **Remove the saved OTP key when saving**. Saving other changes leaves the unreadable key in place.
+
 All users with access to the item will then see the same rotating code.
 
 ---
@@ -446,5 +465,13 @@ If the **Manual insertions in item history log** option is enabled by the admini
 An item can be restricted to a subset of users within the folder. When a restriction is set, only the listed users (or members of the listed roles) can see the item — even if they otherwise have access to the folder.
 
 Restrictions are configured in the edit form under the **Details** tab → **Restricted to** field.
+
+What other folder members see depends on the kind of restriction:
+
+- an item restricted to **users** is not listed for anyone else;
+- an item restricted to **roles** is listed for members of other roles by its label only, with the restricted access icon, so they can request access. Its login, URL, email and description are not sent to them;
+- the search returns neither of them.
+
+Managers see restricted items when the administrator enables **Managers may edit or delete any items they can view**.
 
 > 🔔 Item restrictions narrow access within a folder; they cannot expand it. A user who does not have folder access will never see the item regardless of restrictions.

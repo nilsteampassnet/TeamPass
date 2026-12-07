@@ -28,8 +28,8 @@ declare(strict_types=1);
 use Defuse\Crypto\File;
 use Defuse\Crypto\Key;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
-use Symfony\Component\HttpFoundation\HeaderUtils;
 
+require_once __DIR__ . '/attachment_filenames.php';
 require_once __DIR__ . '/secure_send_item_attachments.php';
 require_once __DIR__ . '/secure_send_audit.php';
 
@@ -61,12 +61,7 @@ function secureSendAttachmentSchemaSql(string $table): string
  */
 function secureSendUploadLimit(array $settings): int
 {
-    $value = trim((string) ($settings['upload_maxfilesize'] ?? ''));
-    if (preg_match('/^\d+(?:\.\d+)?\s*(?:mb)?$/iD', $value) !== 1) {
-        return 0;
-    }
-
-    return (int) min(2147483647, (float) $value * 1048576);
+    return itemAttachmentUploadLimit($settings);
 }
 
 /**
@@ -100,12 +95,27 @@ function secureSendReadUpload(UploadedFile $upload, array $settings): array
  */
 function secureSendAttachmentName(string $name): string
 {
-    $name = basename(str_replace('\\', '/', $name));
-    $name = trim((string) preg_replace('/[\x00-\x1f\x7f]/', '', $name));
+    $name = trim(attachmentBasename($name));
 
     return $name === '' || $name === '.' || $name === '..' || !mb_check_encoding($name, 'UTF-8')
         ? 'document'
         : mb_strcut($name, 0, 255, 'UTF-8');
+}
+
+/**
+ * Read the display name from current or previously issued attachment grants.
+ * Old item-backed copies inherited HTML entities from the vault. Standalone
+ * notes have always copied the original upload name.
+ *
+ * @param array{name: string, source_id: int, name_is_plain?: bool} $file
+ */
+function secureSendAttachmentDisplayName(array $file): string
+{
+    if ($file['source_id'] > 0 && ($file['name_is_plain'] ?? false) !== true) {
+        return secureSendAttachmentName(html_entity_decode($file['name'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    return $file['name'];
 }
 
 /**
@@ -148,7 +158,7 @@ function secureSendAttachmentDirectory(array $settings, string $reference, bool 
  * Encrypt the supplied files before they become reachable through a committed share.
  *
  * @param list<array{name: string, source_id: int, open: Closure}> $files
- * @return array{reference: string, manifest: list<array{name: string, size: int, key: string, source_id: int}>}
+ * @return array{reference: string, manifest: list<array{name: string, name_is_plain: bool, size: int, key: string, source_id: int}>}
  */
 function secureSendStageAttachments(array $files, array $settings): array
 {
@@ -180,7 +190,7 @@ function secureSendStageAttachments(array $files, array $settings): array
                 }
                 fclose($input);
             }
-            $manifest[] = ['name' => $file['name'], 'size' => $size, 'source_id' => $file['source_id'],
+            $manifest[] = ['name' => $file['name'], 'name_is_plain' => true, 'size' => $size, 'source_id' => $file['source_id'],
                 'key' => $key->saveToAsciiSafeString()];
         }
 
@@ -337,7 +347,7 @@ function secureSendGrantDownloads(array $link, array $manifest, array $settings,
     return [
         'token' => bin2hex(random_bytes(32)),
         'grant' => ['expires' => $expires, 'sealed' => $sealed['string']],
-        'names' => array_map(static fn (array $file): string => $file['name'], $manifest),
+        'names' => array_map('secureSendAttachmentDisplayName', $manifest),
     ];
 }
 
@@ -466,7 +476,7 @@ function secureSendStreamAttachment(array $file): void
             header('Content-Type: application/octet-stream');
             header('X-Content-Type-Options: nosniff');
             header('Content-Length: ' . $file['size']);
-            header('Content-Disposition: ' . HeaderUtils::makeDisposition('attachment', $file['name'], 'document'));
+            header('Content-Disposition: ' . attachmentContentDisposition(secureSendAttachmentDisplayName($file)));
             File::decryptResource($fileHandle, $output, $key);
         } finally {
             fclose($output);

@@ -19,7 +19,7 @@ final class FullVersionRecordTest extends TestCase
         $source = (string) file_get_contents(dirname(__DIR__, 2) . '/' . $path);
         self::assertNotSame('', $source, $path . ' not found');
 
-        return $source;
+        return str_replace("\r\n", "\n", $source);
     }
 
     public function testInstallerSeedsTheCompleteRelease(): void
@@ -35,7 +35,6 @@ final class FullVersionRecordTest extends TestCase
         $wizard = self::read('public/install/upgrade_ajax.php');
         $version = strpos($wizard, "WHERE intitule = 'teampass_version' AND type = 'admin';");
         $full = strpos($wizard, "'teampass_version_full', '\".TP_VERSION.\".\".TP_VERSION_MINOR.\"'");
-        $cacheFlush = strpos($wizard, 'ConfigManager::invalidateCache();', (int) $version);
 
         $this->assertIsInt($version);
         $this->assertIsInt($full, 'the wizard must insert teampass_version_full');
@@ -44,9 +43,11 @@ final class FullVersionRecordTest extends TestCase
             $wizard,
             'the wizard must update an existing teampass_version_full'
         );
-        // Written after the version and before the settings cache is flushed.
         $this->assertGreaterThan($version, $full);
-        $this->assertLessThan((int) $cacheFlush, $full);
+        $checkpoint = self::read('app/sources/upgrade_wizard.php');
+        $this->assertStringContainsString("\$wizard->track(\$checkpoint, 'complete');", $wizard);
+        $this->assertStringContainsString("(\$version['teampass_version_full'] ?? '') !== TP_VERSION . '.' . TP_VERSION_MINOR", $checkpoint);
+        $this->assertLessThan(strpos($checkpoint, 'ConfigManager::invalidateCache();'), strpos($checkpoint, '$this->db->commit();'));
     }
 
     public function testDockerHelperRecordsTheCompleteReleaseOnceTheChainReachesTheFiles(): void
@@ -78,7 +79,7 @@ final class FullVersionRecordTest extends TestCase
         $schema = strpos($wizard, "'teampass_schema_level', '\" . (int) UPGRADE_MIN_DATE . \"'");
         $this->assertIsInt($schema, 'the wizard must record teampass_schema_level');
         $this->assertGreaterThan((int) $full, $schema);
-        $this->assertLessThan((int) strpos($wizard, 'ConfigManager::invalidateCache();', (int) $full), $schema);
+        $this->assertStringContainsString("(\$version['teampass_schema_level'] ?? '') !== (string) UPGRADE_MIN_DATE", self::read('app/sources/upgrade_wizard.php'));
 
         $writer = self::read('app/scripts/write-db-version.php');
         $block = substr($writer, (int) strpos($writer, "if (\$ok === true && \$version === TP_VERSION && defined('TP_VERSION_MINOR') === true) {"));

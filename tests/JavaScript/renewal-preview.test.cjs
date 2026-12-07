@@ -298,6 +298,7 @@ test('Expired cards continue loading authorized details and preserve the denial 
   for (const showDetails of [0, 1]) {
     let loaded = 0
     let history = 0
+    const otpRequest = {itemId: 1}
     const fields = new Map()
     const $ = selector => {
       if (!fields.has(selector)) fields.set(selector, {
@@ -309,8 +310,15 @@ test('Expired cards continue loading authorized details and preserve the denial 
     }
     vm.runInNewContext(block, {
       $, data: { show_details: showDetails, expired_item: 1, show_detail_option: 0 },
-      itemId: 1, actionType: 'show', _editPrivilegesPromise: null, _editPasswordPromise: null,
-      store: { get: () => ({ id: 1 }) }, showDetailsStep2: () => { loaded++ }, loadItemHistory: () => { history++ }
+      itemId: 1, actionType: 'show', otpRequest, _editPrivilegesPromise: null, _editPasswordPromise: null,
+      store: { get: () => ({ id: 1 }) },
+      showDetailsStep2: (id, action, request) => {
+        assert.equal(id, 1)
+        assert.equal(action, 'show')
+        assert.equal(request, otpRequest)
+        loaded++
+      },
+      loadItemHistory: () => { history++ }
     })
     assert.equal(loaded, showDetails)
     assert.equal(history, showDetails)

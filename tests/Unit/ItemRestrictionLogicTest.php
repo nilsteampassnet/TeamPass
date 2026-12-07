@@ -112,6 +112,100 @@ class ItemRestrictionLogicTest extends TestCase
         self::assertStringNotContainsString('OR 1=1', $sql);
     }
 
+    public function testRequestedIdsAreNormalizedToUniquePositiveIntegers(): void
+    {
+        self::assertSame([], itemRestrictionNormalizeRequestedIds(null, 'restricted_to'));
+        self::assertSame([], itemRestrictionNormalizeRequestedIds([], 'restricted_to'));
+        self::assertSame([42, 7], itemRestrictionNormalizeRequestedIds([42, '7', ' 42 '], 'restricted_to'));
+    }
+
+    /**
+     * @return array<string, array{0: mixed}>
+     */
+    public static function malformedRequestedIdsProvider(): array
+    {
+        return [
+            'scalar string' => ['5;7'],
+            'integer' => [5],
+            'zero' => [[0]],
+            'negative' => [[-3]],
+            'float' => [[5.0]],
+            'boolean' => [[true]],
+            'junk string' => [['7 OR 1=1']],
+            'empty string' => [['']],
+            'nested list' => [[[5]]],
+        ];
+    }
+
+    /**
+     * A dropped restriction would leave the item open to the whole folder, so malformed input is
+     * refused rather than filtered.
+     *
+     * @dataProvider malformedRequestedIdsProvider
+     */
+    public function testMalformedRequestedIdsAreRefused($raw): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('restricted_to_roles must be an array of positive integer IDs.');
+        itemRestrictionNormalizeRequestedIds($raw, 'restricted_to_roles');
+    }
+
+    public function testRequestedIdsAreCapped(): void
+    {
+        self::assertCount(3, itemRestrictionNormalizeRequestedIds([1, 2, 3, 3], 'restricted_to', 3));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('restricted_to accepts at most 3 IDs.');
+        itemRestrictionNormalizeRequestedIds([1, 2, 3, 4], 'restricted_to', 3);
+    }
+
+    public function testAuthorIsKeptInAnyRestriction(): void
+    {
+        // No restriction: nothing is stored, the author is not added.
+        self::assertSame([], itemRestrictionUsersWithAuthor([], [], 42));
+
+        self::assertSame([7, 42], itemRestrictionUsersWithAuthor([7], [], 42));
+        self::assertSame([42, 7], itemRestrictionUsersWithAuthor([42, 7], [], 42));
+
+        // Role-only restriction: without the author, the creator loses its own item.
+        self::assertSame([42], itemRestrictionUsersWithAuthor([], [5], 42));
+        self::assertTrue(itemRestrictionAllows(
+            implode(';', itemRestrictionUsersWithAuthor([], [5], 42)),
+            [5],
+            42,
+            []
+        ));
+    }
+
+    public function testListSendsEverythingWhenTheRestrictionLetsTheCallerThrough(): void
+    {
+        self::assertSame('full', itemRestrictionListExposure(null, [], 42, [], false));
+        self::assertSame('full', itemRestrictionListExposure('0', [], 42, [], false));
+        self::assertSame('full', itemRestrictionListExposure('7;42', [], 42, [], false));
+        self::assertSame('full', itemRestrictionListExposure('', [5], 42, [5], false));
+        // A held role opens an item also restricted to named users, as on the item card.
+        self::assertSame('full', itemRestrictionListExposure('7', [5], 42, [5], false));
+    }
+
+    public function testListHidesAnItemRestrictedToOtherUsers(): void
+    {
+        // GHSA-9r39-r99w-3494: the UI never shows these rows, so the server must not send them.
+        self::assertSame('hidden', itemRestrictionListExposure('7', [], 42, [], false));
+        self::assertSame('hidden', itemRestrictionListExposure('7;9', [5], 42, [3], false));
+    }
+
+    public function testListKeepsOnlyTheLabelOfAnItemRestrictedToRolesTheCallerLacks(): void
+    {
+        self::assertSame('label_only', itemRestrictionListExposure(null, [5], 42, [3], false));
+        self::assertSame('label_only', itemRestrictionListExposure('', [5, 6], 42, [], false));
+    }
+
+    public function testManagerOverrideOpensEveryRestrictedItem(): void
+    {
+        self::assertSame('full', itemRestrictionListExposure('7', [], 42, [], true));
+        self::assertSame('full', itemRestrictionListExposure(null, [5], 42, [], true));
+    }
+
     public function testPostureWrappersDelegateToTheCanonicalDecision(): void
     {
         require_once __DIR__ . '/../../app/sources/security_posture_logic.php';

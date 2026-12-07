@@ -28,8 +28,9 @@ final class WebauthnLifecycleTest extends TestCase
             'new user keys worker' => ['/app/scripts/traits/UserHandlerTrait.php', 'private function generateNewUserStep70(', 'private function generateNewUserStep99('],
             'hard delete' => ['/app/sources/utilities.queries.php', 'function tpHardDeleteItem(', 'function tpFormatDbVersionShort('],
             'orphan cleanup' => ['/app/scripts/task_maintenance_clean_orphan_objects.php', 'function cleanOrphanObjectsAndScanIntegrity(', 'updateCacheTable('],
-            'web move shared to personal' => ['/app/sources/items.queries.php', "case 'move_item':", "case 'mass_move_items':"],
-            'web mass move shared to personal' => ['/app/sources/items.queries.php', "case 'mass_move_items':", "\n        break;\n"],
+            'web move shared to personal' => ['/app/sources/items.queries.php', "case 'move_item':", "case 'mass_move_items':", 'moveSharedItemToPersonalFolderWithAttachmentLock('],
+            'web mass move shared to personal' => ['/app/sources/items.queries.php', "case 'mass_move_items':", "\n        break;\n", 'moveSharedItemToPersonalFolderWithAttachmentLock('],
+            'web move sharekey purge' => ['/app/sources/main.functions.php', 'function moveSharedItemToPersonalFolderWithAttachmentLock(', "\n}\n"],
             'lost password personal reset' => ['/app/sources/main.queries.php', 'function setUserOnlyPersonalItemsEncryption(', 'findValidPreviousPrivateKey('],
         ];
     }
@@ -71,7 +72,7 @@ final class WebauthnLifecycleTest extends TestCase
 
     private function section(string $file, string $startMarker, string $endMarker): string
     {
-        $source = (string) file_get_contents(__DIR__ . '/../..' . $file);
+        $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../..' . $file));
         $start = strpos($source, $startMarker);
         $this->assertIsInt($start, $file . ': start marker not found: ' . $startMarker);
         $end = strpos($source, $endMarker, $start + strlen($startMarker));

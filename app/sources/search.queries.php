@@ -543,11 +543,12 @@ if ($featureClassification === true) {
     $classificationSelect = ', COALESCE(dc.level, 0) AS classification_level';
 }
 
-$fromClause = ' FROM ' . prefixTable('cache') . ' AS c'
+$joins = ' FROM ' . prefixTable('cache') . ' AS c'
     . ' INNER JOIN ' . prefixTable('items') . ' AS i ON (i.id = c.id)'
     . ' INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON (n.id = i.id_tree)'
-    . $classificationJoin
-    . ' WHERE ' . $built['sql'];
+    . $classificationJoin;
+$whereClause = ' WHERE ' . $built['sql'];
+$fromClause = $joins . $whereClause;
 
 // cache.id and all joined object IDs are unique. Grouping their non-aggregated
 // metadata is unnecessary and is rejected by MariaDB's ONLY_FULL_GROUP_BY mode.
@@ -571,7 +572,8 @@ $selectSql = 'SELECT c.id, c.label, c.login, c.description, c.tags, c.url, c.fol
         ' . renewalBaseDateSql('c.timestamp') . ' AS timestamp'
     . $classificationSelect;
 
-if ($filters['terms'] === []) {
+$attachmentName = (string) $filters['attachment_name'];
+if ($filters['terms'] === [] && $attachmentName === '') {
     // Facet-only searches retain their bounded SQL count and page query.
     $countRow = DB::queryFirstRow('SELECT COUNT(DISTINCT c.id) AS nb' . $fromClause, $built['params']);
     $iTotal = (int) ($countRow['nb'] ?? 0);
@@ -580,13 +582,31 @@ if ($filters['terms'] === []) {
     preg_match('/^ORDER BY c\.(label|login|description|tags|url|folder) (ASC|DESC)$/', $sOrder, $sortMatch);
     $sortField = $sortMatch[1] ?? 'label';
     $sortDirection = ($sortMatch[2] ?? 'ASC') === 'DESC' ? -1 : 1;
-    $textFields = array_values(array_intersect((array) $filters['fields'], array_keys(searchTextFieldMap())));
+    $textFields = $filters['terms'] === []
+        ? []
+        : array_values(array_intersect((array) $filters['fields'], array_keys(searchTextFieldMap())));
     $candidateColumns = array_unique(array_merge($textFields, [$sortField]));
     $candidateSelect = 'SELECT c.id, ' . implode(', ', array_map(static fn (string $field): string => 'c.' . $field, $candidateColumns));
+    if ($attachmentName !== '') {
+        // Join only confirmed attachments of candidate items, applying the extension
+        // facet to the same file. Group by item in the stream before counting pages.
+        $attachmentJoin = ' INNER JOIN ' . prefixTable('files') . ' AS candidate_file'
+            . ' ON candidate_file.id_item = c.id AND candidate_file.confirmed = 1'
+            . ($filters['attachment_extensions'] === [] ? '' : ' AND LOWER(candidate_file.extension) IN %ls_attachmentext');
+        $cursor = DB::queryWalk(
+            $candidateSelect . ', candidate_file.name AS attachment_name, candidate_file.extension AS attachment_extension'
+            . $joins . $attachmentJoin . $whereClause
+            . ($filters['terms'] === [] ? ' ' . $sOrder . ', c.id ASC' : ' ORDER BY c.id'),
+            $built['params']
+        );
+        $candidates = searchAttachmentNameRows(storedTextSearchRows($cursor), $attachmentName);
+    } else {
+        $candidates = DB::queryWalk($candidateSelect . $fromClause, $built['params']);
+    }
     $page = storedTextSearchPage(
-        DB::queryWalk($candidateSelect . $fromClause, $built['params']),
+        $candidates,
         (array) $filters['terms'], $textFields, $start, $length,
-        static fn (array $left, array $right): int => $sortDirection * strcmp($left['sort_key'], $right['sort_key'])
+        $filters['terms'] === [] ? null : static fn (array $left, array $right): int => $sortDirection * strcmp($left['sort_key'], $right['sort_key'])
             ?: $left['id'] <=> $right['id'],
         [],
         static fn (array $row): array => ['id' => (int) $row['id'], 'sort_key' => storedTextSearchFold($sortField === 'description'

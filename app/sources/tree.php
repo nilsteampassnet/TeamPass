@@ -869,18 +869,12 @@ function loadTreeStrategy(
     if (empty($userCacheTree['data']) === false
         && folderCacheTreeMatchesCounters($userCacheTree['data'], $treeCounters)
     ) {
-        // Check per-user invalidation
+        // Check per-user invalidation and global folder changes
         /** @var int|string $invalidatedAt */
         $invalidatedAt = $userCacheTree['invalidated_at'];
         /** @var int|string $cacheTimestamp */
         $cacheTimestamp = $userCacheTree['timestamp'];
-        if ((int) $invalidatedAt > (int) $cacheTimestamp) {
-            return [
-                'state' => true,
-                'data' => [],
-            ];
-        }
-        if ((int) $lastTreeChange > (int) $cacheTimestamp) {
+        if (folderCacheTreeIsStale((int) $cacheTimestamp, (int) $invalidatedAt, $lastTreeChange)) {
             return [
                 'state' => true,
                 'data' => [],

@@ -140,3 +140,24 @@ inserted as text. It also covers the outcome icons, the allowed groups in bold, 
 name, the roles of an account the sign-in would create and the fallback role. The verdicts
 themselves come from `oauth2_test_user_logic.php` (`Oauth2TestUserLogicTest`). Check the panel in
 the browser against a real Entra tenant before release.
+
+## OAuth2 user synchronization search
+
+`oauth2-sync-search.test.cjs` runs the shipped `refreshListUsersOAuth2()` renderer and the
+`filterDirectoryUsersTable()` filter shared with the LDAP page, with controlled jQuery and HTTP
+adapters. It covers matching on the login, display name, given name, surname, mail, UPN and
+groups (case and surrounding spaces ignored), the query reapplied after a refresh, the empty-result
+notice, the clear button, directory names holding `&`, quotes or `<...>` shown as text and never
+matched by their entity spelling, and the first and last name handed to the add-user dialog.
+`LdapSynchronizationSearchTest` guards the markup of both toolbars. In a configured browser,
+check the page against a real Entra tenant with a long user list, the role creation card hiding
+the search, and the add-user dialog.
+
+## Item attachment preview
+
+`item-image-preview.test.cjs` runs the shipped `.preview-image` click handler and `previewImage()`
+with controlled jQuery, DOM and HTTP adapters. It covers the image built directly in the preview
+dialog (issue #5485), the escaped card filename used as the title, the response filename fallback,
+the image removed when the dialog closes, and an error response that opens no dialog. In a
+configured browser, check PNG and JPEG previews from the item view and the edit form, a long or
+special-character filename, a small screen and the dark theme.

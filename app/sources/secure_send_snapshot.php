@@ -38,7 +38,7 @@ declare(strict_types=1);
  * @param array $item Authorized item as stored in TeamPass
  * @param string $password Decrypted password
  * @param array{secret:string, algorithm:string, digits:int, period:int}|null $totp Enabled TOTP profile
- * @param list<array{name:string, size:int, key:string, source_id:int}> $attachments Private file manifest
+ * @param list<array{name:string, name_is_plain?:bool, size:int, key:string, source_id:int}> $attachments Private file manifest
  * @return array{plaintext:string, description_truncated:bool}
  * @throws InvalidArgumentException When required fields exceed the storage budget or contain invalid UTF-8
  */

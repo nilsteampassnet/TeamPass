@@ -73,6 +73,38 @@ class FolderCacheLogicTest extends TestCase
         self::assertSame($row['visible_folders'], $updated['visible_folders']);
     }
 
+    /** #5497: a partial write must not make an outdated tree look current. */
+    public function testPartialWritesDropAnOutdatedTree(): void
+    {
+        foreach (['visible_folders', 'folders'] as $field) {
+            $fields = folderCacheWriteFields('[10]', $field, '', 101, true);
+            self::assertSame('[]', $fields['data'], $field);
+            self::assertSame('[10]', $fields[$field]);
+            self::assertArrayNotHasKey('data', folderCacheWriteFields('[10]', $field, '', 101, false), $field);
+        }
+        // A tree build replaces the outdated tree itself.
+        self::assertSame('[{"id":"li_10"}]', folderCacheWriteFields('[{"id":"li_10"}]', '', '', 101, true)['data']);
+    }
+
+    /** A tree is outdated as soon as its user or any folder changed after the build. */
+    public function testTreeIsStaleAfterAnyLaterChange(): void
+    {
+        self::assertFalse(folderCacheTreeIsStale(100, 0, 0));
+        self::assertFalse(folderCacheTreeIsStale(100, 100, 100));
+        self::assertTrue(folderCacheTreeIsStale(100, 101, 0));
+        self::assertTrue(folderCacheTreeIsStale(100, 0, 101));
+    }
+
+    /** The directory roles are rewritten at every login: only a different set is a change. */
+    public function testSameIdsIgnoresOrderTypeAndDuplicates(): void
+    {
+        self::assertTrue(folderCacheSameIds(['3', '1'], [1, 3, 3]));
+        self::assertTrue(folderCacheSameIds([], []));
+        self::assertFalse(folderCacheSameIds([1], [1, 3]));
+        self::assertFalse(folderCacheSameIds([1], [3]));
+        self::assertFalse(folderCacheSameIds([1], []));
+    }
+
     /** An unsupported field cannot overwrite ownership or invalidation metadata. */
     public function testUnsupportedCacheFieldIsRejected(): void
     {

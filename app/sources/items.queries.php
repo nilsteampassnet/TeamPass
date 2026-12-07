@@ -47,6 +47,7 @@ require_once 'find.functions.php';
 require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/attachment_pending_storage.php';
 require_once __DIR__ . '/secure_send_access.php';
 require_once __DIR__ . '/secure_send_active.php';
 require_once __DIR__ . '/secure_send_snapshot.php';
@@ -471,6 +472,13 @@ switch ($inputData['type']) {
                 || (isset($SETTINGS['duplicate_item']) === true
                     && (int) $SETTINGS['duplicate_item'] === 1)
             ) {
+                try {
+                    $otp = prepareItemOtpForm($dataReceived);
+                } catch (InvalidArgumentException $exception) {
+                    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_otp_secret')], 'encode');
+                    break;
+                }
+
                 // Handle case where pw is empty
                 // if not allowed then warn user
                 if (($session->has('user-create_item_without_password')
@@ -528,6 +536,11 @@ switch ($inputData['type']) {
                         )
                     );
                     $newID = DB::insertId();
+
+                    if ($otp !== null && ($otp['secret'] !== '' || $otp['phone_number'] !== '')) {
+                        $otp['secret'] = encryptItemOtpSecret($otp['secret']);
+                        DB::insert(prefixTable('items_otp'), $otp + ['item_id' => $newID, 'timestamp' => time()]);
+                    }
 
                     // Create sharekeys for the user itself
                     storeUsersShareKey(
@@ -796,30 +809,24 @@ switch ($inputData['type']) {
                 // the client and may designate any other item (GHSA-r6r4-5mr3-rppm)
                 if (empty($post_uploaded_file_id) === false) {
                     $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
-                    $stagedFileIds = attachmentPendingFileIds($pendingAttachments, (int) $post_uploaded_file_id);
-                    $rows = empty($stagedFileIds) === true ? [] : DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('files') . '
-                        WHERE id IN %li AND id_item = %i AND confirmed = 0',
-                        $stagedFileIds,
-                        (int) $post_uploaded_file_id
-                    );
-                    $session->set(
-                        'user-pending_attachments',
-                        attachmentPendingForget($pendingAttachments, (int) $post_uploaded_file_id)
-                    );
-                    foreach ($rows as $record) {
-                        // update item_id in files table
-                        DB::update(
-                            prefixTable('files'),
-                            array(
-                                'id_item' => $newID,
-                                'confirmed' => 1,
-                            ),
-                            'id=%i',
-                            $record['id']
+                    $requestedFileIds = $dataReceived['attachment_file_ids'] ?? null;
+                    if ($requestedFileIds !== null && (!is_array($requestedFileIds) || !array_is_list($requestedFileIds))) {
+                        $requestedFileIds = [];
+                    }
+                    $stagedFileIds = attachmentPendingFileIds($pendingAttachments, (int) $post_uploaded_file_id, $requestedFileIds);
+                    if ($stagedFileIds !== []) {
+                        DB::query(
+                            'UPDATE ' . prefixTable('files') . ' SET id_item = %i, confirmed = 1
+                            WHERE id IN %li AND id_item = %i AND confirmed = 0',
+                            $newID,
+                            $stagedFileIds,
+                            (int) $post_uploaded_file_id
                         );
                     }
+                    $session->set(
+                        'user-pending_attachments',
+                        array_diff_key($pendingAttachments, array_fill_keys($stagedFileIds, true))
+                    );
                 }
 
                 // Create new task for the new item
@@ -994,6 +1001,13 @@ switch ($inputData['type']) {
             break;
         }
 
+        $removedAttachmentIds = $dataReceived['removed_attachment_ids'] ?? [];
+        if (!is_array($removedAttachmentIds) || !array_is_list($removedAttachmentIds)
+            || array_filter($removedAttachmentIds, static fn (mixed $id): bool => !is_int($id) || $id <= 0) !== []) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('json_error_format')], 'encode');
+            break;
+        }
+
         // Prepare variables
         $itemInfos = array();
         $inputData['label'] = isset($dataReceived['label']) && is_string($dataReceived['label']) ? filter_var($dataReceived['label'], FILTER_SANITIZE_FULL_SPECIAL_CHARS) : '';
@@ -1075,45 +1089,6 @@ switch ($inputData['type']) {
         }
         $post_description = $antiXss->xss_clean(strval($dataReceived['description']));
         $post_fa_icon = isset($dataReceived['fa_icon']) === true ? filter_var(($dataReceived['fa_icon']), FILTER_SANITIZE_FULL_SPECIAL_CHARS) : '';
-        $post_otp_is_enabled = (int) filter_var($dataReceived['otp_is_enabled'], FILTER_SANITIZE_NUMBER_INT);
-        $post_otp_phone_number = (int) filter_var($dataReceived['otp_phone_number'], FILTER_SANITIZE_NUMBER_INT);
-        $post_otp_secret = isset($dataReceived['otp_secret']) === true && is_string($dataReceived['otp_secret'])
-            ? trim($dataReceived['otp_secret'])
-            : '';
-        $post_otp_algorithm = isset($dataReceived['otp_algorithm']) === true
-            ? strtolower(trim((string) $dataReceived['otp_algorithm']))
-            : ITEM_TOTP_DEFAULT_ALGORITHM;
-        $post_otp_digits = isset($dataReceived['otp_digits']) === true
-            ? (int) filter_var($dataReceived['otp_digits'], FILTER_SANITIZE_NUMBER_INT)
-            : ITEM_TOTP_DEFAULT_DIGITS;
-        $post_otp_period = isset($dataReceived['otp_period']) === true
-            ? (int) filter_var($dataReceived['otp_period'], FILTER_SANITIZE_NUMBER_INT)
-            : ITEM_TOTP_DEFAULT_PERIOD;
-
-        if ($post_otp_secret !== '') {
-            try {
-                $otpConfiguration = normalizeItemTotpConfiguration(
-                    $post_otp_secret,
-                    $post_otp_algorithm,
-                    $post_otp_digits,
-                    $post_otp_period
-                );
-                $post_otp_secret = $otpConfiguration['secret'];
-                $post_otp_algorithm = $otpConfiguration['algorithm'];
-                $post_otp_digits = $otpConfiguration['digits'];
-                $post_otp_period = $otpConfiguration['period'];
-            } catch (InvalidArgumentException $exception) {
-                echo (string) prepareExchangedData(
-                    [
-                        'error' => true,
-                        'message' => $lang->get('error_otp_secret'),
-                    ],
-                    'encode'
-                );
-                break;
-            }
-        }
-
         //-> DO A SET OF CHECKS
         // Perform a check in case of Read-Only user creating an item in his PF
         if (
@@ -1455,6 +1430,49 @@ switch ($inputData['type']) {
                     'encode'
                 );
                 break;
+            }
+
+            $currentOtp = null;
+            $otp = null;
+            $otpSecretChanged = false;
+            $otpCiphertext = '';
+            if (array_key_exists('otp_secret', $dataReceived)) {
+                $otpRow = DB::queryFirstRow(
+                    'SELECT secret, algorithm, digits, period, enabled, phone_number
+                    FROM ' . prefixTable('items_otp') . ' WHERE item_id = %i',
+                    $inputData['itemId']
+                );
+                try {
+                    if ($otpRow !== null) {
+                        $otpCiphertext = (string) $otpRow['secret'];
+                        // Clearing an OTP must also work if its stored secret cannot be decoded.
+                        $clearing = is_string($dataReceived['otp_secret']) && trim($dataReceived['otp_secret']) === '';
+                        $currentOtp = [
+                            'secret' => !$clearing && $otpCiphertext !== '' ? cryption($otpCiphertext, '', 'decrypt')['string'] : '',
+                            'algorithm' => (string) $otpRow['algorithm'],
+                            'digits' => (int) $otpRow['digits'],
+                            'period' => (int) $otpRow['period'],
+                            'enabled' => (int) $otpRow['enabled'],
+                            'phone_number' => normalizeItemOtpPhoneNumber((string) $otpRow['phone_number']),
+                        ];
+                    }
+
+                    $otp = prepareItemOtpForm($dataReceived, $currentOtp);
+                    if ($otp !== null) {
+                        $otpSecretChanged = $otp['secret'] === ''
+                            ? $otpCiphertext !== ''
+                            : $otp['secret'] !== ($currentOtp['secret'] ?? '');
+                        if ($otpSecretChanged) {
+                            $otpCiphertext = encryptItemOtpSecret($otp['secret']);
+                        }
+                    }
+                } catch (InvalidArgumentException $exception) {
+                    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_otp_secret')], 'encode');
+                    break;
+                } catch (Throwable $exception) {
+                    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_unknown')], 'encode');
+                    break;
+                }
             }
 
             // Personal item taken into a shared folder: hand its keys to the users of that
@@ -2236,135 +2254,65 @@ switch ($inputData['type']) {
             }
 
 
-            // Manage OTP status
-            // Get current status
-            $otpStatus = DB::queryFirstRow(
-                'SELECT enabled AS otp_is_enabled, phone_number, secret, algorithm, digits, period
-                FROM ' . prefixTable('items_otp') . '
-                WHERE item_id = %i',
-                $inputData['itemId']
-            );
-            $otpExists = DB::count() > 0;
-
-            // If previous OTP secret is not empty, decrypt it
-            if ($otpExists === true && $otpStatus['secret'] !== '') {
-                // Get current secret
-                $currentsecret = cryption(
-                    $otpStatus['secret'],
-                    '',
-                    'decrypt'
-                )['string'];
-            } else {
-                $currentsecret='';
-            }
-            $currentAlgorithm = $otpExists === true
-                ? (string) ($otpStatus['algorithm'] ?? ITEM_TOTP_DEFAULT_ALGORITHM)
-                : ITEM_TOTP_DEFAULT_ALGORITHM;
-            $currentDigits = $otpExists === true
-                ? (int) ($otpStatus['digits'] ?? ITEM_TOTP_DEFAULT_DIGITS)
-                : ITEM_TOTP_DEFAULT_DIGITS;
-            $currentPeriod = $otpExists === true
-                ? (int) ($otpStatus['period'] ?? ITEM_TOTP_DEFAULT_PERIOD)
-                : ITEM_TOTP_DEFAULT_PERIOD;
-
-            // If OTP secret provided then encrypt it
-            if (empty($post_otp_secret) === false) {
-                // Encrypt secret
-                $encryptedSecret = cryption(
-                    $post_otp_secret,
-                    '',
-                    'encrypt'
-                );
-           }
-
-            // Check if status or secret or phone number has changed
-            if ($otpExists === true
-                && (
-                    (intval($otpStatus['otp_is_enabled']) !== (int) $post_otp_is_enabled)
-                    || ($otpStatus['phone_number'] !== $post_otp_phone_number)
-                    || ($currentsecret !== $post_otp_secret)
-                    || ($currentAlgorithm !== $post_otp_algorithm)
-                    || ($currentDigits !== $post_otp_digits)
-                    || ($currentPeriod !== $post_otp_period)
-                )
-                && isset($encryptedSecret['string']) === true
+            if ($otp !== null && ($otpSecretChanged || $otp !== $currentOtp)
+                && ($currentOtp !== null || $otp['secret'] !== '' || $otp['phone_number'] !== '')
             ) {
-                // Update status
-                DB::update(
-                    prefixTable('items_otp'),
-                    array(
-                        'enabled' => (int) $post_otp_is_enabled,
-                        'secret' => $encryptedSecret['string'],
-                        'algorithm' => $post_otp_algorithm,
-                        'digits' => $post_otp_digits,
-                        'period' => $post_otp_period,
-                        'phone_number' => $post_otp_phone_number,
+                $itemId = (int) $inputData['itemId'];
+                if ($otp['secret'] === '' && $otp['phone_number'] === '') {
+                    DB::delete(prefixTable('items_otp'), 'item_id = %i', $itemId);
+                } else {
+                    DB::insertUpdate(prefixTable('items_otp'), [
+                        'item_id' => $itemId,
+                        'secret' => $otpCiphertext,
+                        'algorithm' => $otp['algorithm'],
+                        'digits' => $otp['digits'],
+                        'period' => $otp['period'],
+                        'enabled' => $otp['enabled'],
+                        'phone_number' => $otp['phone_number'],
                         'timestamp' => time(),
-                    ),
-                    'item_id = %i',
-                    $inputData['itemId']
-                );
+                    ]);
+                }
 
-                // Store updates performed
-                array_push(
-                    $arrayOfChanges,
-                    $lang->get('otp_status')
-                );
-
-                // update LOG
-                if (intval($otpStatus['otp_is_enabled']) !== (int) $post_otp_is_enabled) {
+                $arrayOfChanges[] = $lang->get('otp_status');
+                if ($otp['enabled'] !== ($currentOtp['enabled'] ?? 0)) {
                     logItems(
                         $SETTINGS,
-                        (int) $inputData['itemId'],
+                        $itemId,
                         $inputData['label'],
                         $session->get('user-id'),
                         'at_modification',
                         $session->get('user-login'),
-                        'at_otp_status:' . ((int) $post_otp_is_enabled === 0 ? 'disabled' : 'enabled')
+                        'at_otp_status:' . ($otp['enabled'] === 0 ? 'disabled' : 'enabled')
                     );
                 }
-                if ($otpStatus['phone_number'] !== $post_otp_phone_number) {
+                $previousPhone = $currentOtp['phone_number'] ?? '';
+                if ($previousPhone !== $otp['phone_number']) {
                     logItems(
                         $SETTINGS,
-                        (int) $inputData['itemId'],
+                        $itemId,
                         $inputData['label'],
                         $session->get('user-id'),
                         'at_modification',
                         $session->get('user-login'),
-                        'at_phone_number:' . strval($otpStatus['phone_number']) . ' => ' . $post_otp_phone_number
+                        'at_phone_number:' . $previousPhone . ' => ' . $otp['phone_number']
                     );
                 }
-                if ($currentsecret !== $post_otp_secret) {
-                    // Only record that the secret changed: the previous value is a live
-                    // credential, and the history renderer prints this payload as-is.
+                if ($otpSecretChanged || ($otp['secret'] !== '' && (
+                    $otp['algorithm'] !== $currentOtp['algorithm']
+                    || $otp['digits'] !== $currentOtp['digits']
+                    || $otp['period'] !== $currentOtp['period']
+                ))) {
+                    // Record the action only. The previous value is a live credential.
                     logItems(
                         $SETTINGS,
-                        (int) $inputData['itemId'],
+                        $itemId,
                         $inputData['label'],
                         $session->get('user-id'),
                         'at_modification',
                         $session->get('user-login'),
-                        'at_otp_secret:updated'
+                        'at_otp_secret:' . ($otp['secret'] === '' ? 'otp_secret_removed' : 'updated')
                     );
                 }
-            } elseif ($otpExists === false && empty($post_otp_secret) === false) {
-                // Create the entry in items_otp table
-                // OTP doesn't exist then create it
-                
-                // insert in table
-                DB::insert(
-                    prefixTable('items_otp'),
-                    array(
-                        'item_id' => $inputData['itemId'],
-                        'secret' => $encryptedSecret['string'],
-                        'algorithm' => $post_otp_algorithm,
-                        'digits' => $post_otp_digits,
-                        'period' => $post_otp_period,
-                        'phone_number' => $post_otp_phone_number,
-                        'timestamp' => time(),
-                        'enabled' => (int) $post_otp_is_enabled,
-                    )
-                );
             }
 
             //---- Log all modifications done ----
@@ -2568,6 +2516,30 @@ switch ($inputData['type']) {
                 }
             }
 
+            // Commit the attachment changes together before releasing the editor.
+            $attachmentSaveFailed = false;
+            if ($removedAttachmentIds !== [] || !empty($dataReceived['attachment_file_ids'])) {
+                try {
+                    $attachmentChanges = saveItemAttachments(
+                        $SETTINGS,
+                        (int) $inputData['itemId'],
+                        (int) $session->get('user-id'),
+                        (string) $session->get('user-login'),
+                        (array) ($session->get('user-pending_attachments') ?? []),
+                        $dataReceived['attachment_file_ids'] ?? [],
+                        $removedAttachmentIds
+                    );
+                    $session->set('user-pending_attachments', $attachmentChanges['pending']);
+                    if ($attachmentChanges['removed'] > 0) {
+                        $arrayOfChanges[] = $lang->get('at_del_file');
+                    }
+                } catch (Throwable $e) {
+                    error_log('TEAMPASS could not save item attachments (' . get_class($e) . ')');
+                    // Field writes already happened. Finish the normal save lifecycle.
+                    $attachmentSaveFailed = true;
+                }
+            }
+
             // generate 2d key
             $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
 
@@ -2649,8 +2621,9 @@ switch ($inputData['type']) {
 
             // Prepare some stuff to return
             $arrData = array(
-                'error' => false,
-                'message' => '',
+                'error' => $attachmentSaveFailed,
+                'item_saved' => true,
+                'message' => $attachmentSaveFailed ? $lang->get('item_attachments_save_failed') : '',
                 'encryption_task_created' => ($encryptionTaskIsRequested === true && intval($dataItem['perso']) !== 1),
                 // Custom fields submitted empty but kept because their stored value
                 // could not be decrypted by this user (#5342)
@@ -2985,7 +2958,7 @@ switch ($inputData['type']) {
                 f.size AS size, f.type AS type, s.share_key AS share_key, s.increment_id AS increment_id
                 FROM ' . prefixTable('files') . ' AS f
                 INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
-                WHERE s.user_id = %i AND f.id_item = %i',
+                WHERE s.user_id = %i AND f.id_item = %i AND f.confirmed = 1',
                 $session->get('user-id'),
                 $inputData['itemId']
             );
@@ -3003,7 +2976,8 @@ switch ($inputData['type']) {
                             $session->get('user-public_key'),
                             intval($record['increment_id'] ?? 0),
                             'sharekeys_files'
-                        )
+                        ),
+                        (int) $record['size']
                     );
 
                     // Step2 - create file
@@ -4053,6 +4027,40 @@ switch ($inputData['type']) {
         );
         break;
 
+    // Load only the current attachment cards without recording a new item view.
+    case 'refreshItemAttachments':
+        $sessionKey = $session->get('key');
+        if (!is_string($sessionKey) || $sessionKey === '' || !hash_equals($sessionKey, (string) $inputData['key'])) {
+            echo (string) prepareExchangedData(['error' => true], 'encode');
+            break;
+        }
+
+        DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+        DB::startTransaction();
+        try {
+            $item = DB::queryFirstRow(
+                'SELECT id, id_tree FROM ' . prefixTable('items') . '
+                WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)',
+                (int) $inputData['id']
+            );
+            $access = $item === null ? ['access' => false] : getCurrentAccessRights(
+                (int) $session->get('user-id'), (int) $item['id'], (int) $item['id_tree'], 'show'
+            );
+            $response = ['error' => !$access['access']];
+            if ($item !== null && $access['access']) {
+                if (!$session->get('user-key_tmp')) {
+                    $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
+                }
+                $response['attachments'] = getItemAttachmentCards((int) $item['id'], (string) $session->get('user-key_tmp'));
+            }
+            DB::commit();
+        } catch (Throwable $e) {
+            DB::rollback();
+            $response = ['error' => true];
+        }
+        echo (string) prepareExchangedData($response, 'encode');
+        break;
+
     /*
      * CASE
      * Display History of the selected Item
@@ -4157,35 +4165,7 @@ switch ($inputData['type']) {
             // generate 2d key
             $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
 
-            // Prepare files listing
-            $attachments = [];
-            
-            // launch query
-            $rows = DB::query(
-                'SELECT id, name, file, extension, size
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i AND confirmed = 1',
-                $inputData['id']
-            );
-            foreach ($rows as $record) {
-                $filename = basename(strval($record['name']), '.' . strval($record['extension']));
-                $filename = isBase64($filename) === true ? base64_decode($filename) : $filename;
-
-                array_push(
-                    $attachments,
-                    array(
-                        'icon' => fileFormatImage(strtolower(strval($record['extension']))),
-                        'filename' => $filename,
-                        'extension' => $record['extension'],
-                        'size' => formatSizeUnits(intval($record['size'])),
-                        'is_image' => in_array(strtolower(strval($record['extension'])), TP_IMAGE_FILE_EXT) === true ? 1 : 0,
-                        'id' => $record['id'],
-                        'key' => $session->get('user-key_tmp'),
-                        'internalFilename' => basename(strval($record['name']), '.' . strval($record['extension'])),
-                    )
-                );
-            }
-            $returnArray['attachments'] = $attachments;
+            $returnArray['attachments'] = getItemAttachmentCards((int) $inputData['id'], (string) $session->get('user-key_tmp'));
 
             // Passkeys attached to the item: metadata only, never key material. Labels come from
             // the relying party's page and are escaped by the client.
@@ -4219,7 +4199,7 @@ switch ($inputData['type']) {
 
             // get OTP enabled for item
             $returnArray['otp_for_item_enabled'] = intval($dataItem['otp_for_item_enabled']);
-            $returnArray['otp_phone_number'] = strval($dataItem['otp_phone_number']);
+            $returnArray['otp_phone_number'] = normalizeItemOtpPhoneNumber((string) $dataItem['otp_phone_number']);
             $returnArray['otp_algorithm'] = empty($dataItem['otp_algorithm']) === false
                 ? (string) $dataItem['otp_algorithm']
                 : ITEM_TOTP_DEFAULT_ALGORITHM;
@@ -4229,16 +4209,18 @@ switch ($inputData['type']) {
             $returnArray['otp_period'] = empty($dataItem['otp_period']) === false
                 ? (int) $dataItem['otp_period']
                 : ITEM_TOTP_DEFAULT_PERIOD;
-            if (empty($dataItem['otp_secret']) === false) {
-                $secret = cryption(
-                    $dataItem['otp_secret'],
-                    '',
-                    'decrypt'
-                )['string'];
-            } else {
-                $secret = '';
+            $returnArray['otp_secret_unreadable'] = false;
+            if ((string) $dataItem['otp_secret'] !== '') {
+                try {
+                    $decryptedOtp = cryption((string) $dataItem['otp_secret'], '', 'decrypt');
+                    if ($decryptedOtp['error'] === false) {
+                        $returnArray['otp_secret'] = $decryptedOtp['string'];
+                    }
+                } catch (Throwable $exception) {
+                    // The rest of the form can still be edited when OTP decryption fails.
+                }
+                $returnArray['otp_secret_unreadable'] = $returnArray['otp_secret'] === '';
             }
-            $returnArray['otp_secret'] = (string) $secret;
 
             // Add this item to the latests list. The session array is a de-duplicated
             // display list, hence the in_array() guard.
@@ -5214,11 +5196,16 @@ switch ($inputData['type']) {
             $idManaged = '';
             $itemsToMarkPerso = [];
             $currentUserId = (string) $session->get('user-id');
+            $restrictionUserRoleIds = array_map('intval', (array) $session->get('user-roles_array'));
+            $restrictionManagerOverride = ((int) $session->get('user-manager') === 1
+                    || (int) $session->get('user-can_manage_all_users') === 1)
+                && (int) ($SETTINGS['manager_edit'] ?? 0) === 1;
 
             // --- Batch fetch data for all items to avoid N+1 queries ---
             $allItemIds = array_column($rows, 'id');
             $batchRestrictedToRoles = [];
             $batchUserIncludedInRole = [];
+            $batchItemRestrictionRoleIds = [];
             $batchExpirationDates = [];
             $batchCorruptedItems = [];
 
@@ -5255,16 +5242,22 @@ switch ($inputData['type']) {
                 }
 
                 // Batch: get all role restrictions for these items.
-                // INNER JOIN with roles_title filters out orphaned entries from deleted roles.
+                // The rights below ignore orphaned entries from deleted roles (no roles_title
+                // row). The exposure decision keeps them, like the item card does: an item
+                // restricted to a deleted role only stays closed to everyone outside restricted_to.
                 $roleRestrictions = DB::query(
-                    'SELECT r.item_id, r.role_id
+                    'SELECT r.item_id, r.role_id, t.id AS existing_role_id
                     FROM ' . prefixTable('restriction_to_roles') . ' AS r
-                    INNER JOIN ' . prefixTable('roles_title') . ' AS t ON t.id = r.role_id
+                    LEFT JOIN ' . prefixTable('roles_title') . ' AS t ON t.id = r.role_id
                     WHERE r.item_id IN %ls',
                     $allItemIds
                 );
                 $userRolesArray = $session->get('user-roles_array');
                 foreach ($roleRestrictions as $rr) {
+                    $batchItemRestrictionRoleIds[(int) $rr['item_id']][] = (int) $rr['role_id'];
+                    if ($rr['existing_role_id'] === null) {
+                        continue;
+                    }
                     $batchRestrictedToRoles[$rr['item_id']] = true;
                     if (in_array($rr['role_id'], $userRolesArray)) {
                         $batchUserIncludedInRole[$rr['item_id']] = true;
@@ -5320,6 +5313,20 @@ switch ($inputData['type']) {
                         }
                     } else {
                         $user_is_in_restricted_list = false;
+                    }
+
+                    // What the list may send about this item (GHSA-9r39-r99w-3494): the same
+                    // decision as the item card, so no field the card withholds leaves the server.
+                    $listExposure = itemRestrictionListExposure(
+                        $record['restricted_to'] ?? null,
+                        $batchItemRestrictionRoleIds[(int) $record['id']] ?? [],
+                        (int) $currentUserId,
+                        $restrictionUserRoleIds,
+                        $restrictionManagerOverride
+                    );
+                    if ($listExposure === 'hidden') {
+                        $idManaged = $record['id'];
+                        continue;
                     }
 
                     // Get Expiration date (batch pre-fetched)
@@ -5386,6 +5393,15 @@ switch ($inputData['type']) {
                             $corruptedState['reason']
                         )
                         : '';
+
+                    // Restricted to roles the caller does not hold: only the label is shown.
+                    if ($listExposure === 'label_only') {
+                        $html_json[$record['id']]['desc'] = '';
+                        $html_json[$record['id']]['login'] = '';
+                        $html_json[$record['id']]['link'] = '';
+                        $html_json[$record['id']]['email'] = '';
+                        $html_json[$record['id']]['webauthn_count'] = 0;
+                    }
 
                     // Possible values:
                     // 0 -> no access to item
@@ -5510,6 +5526,13 @@ switch ($inputData['type']) {
                         } else {
                             $right = 10;
                         }
+                    }
+
+                    // The cases above can grant edit rights before the role restriction is
+                    // checked (anyone_can_modify, folder granted to the user directly). An item
+                    // the caller may not open is listed without any right on it.
+                    if ($listExposure === 'label_only') {
+                        $right = 10;
                     }
 
                     // Is drag and drop enabled?
@@ -5789,6 +5812,24 @@ switch ($inputData['type']) {
             }
         }
 
+        // The answer lists the folder's members (names and e-mails). The access level computed
+        // below only looks at the caller's roles, so it let through a folder explicitly denied
+        // to the caller (users_groups_forbidden). user-accessible_folders already subtracts those.
+        if (in_array(
+            (int) $inputData['folderId'],
+            array_map('intval', (array) $session->get('user-accessible_folders')),
+            true
+        ) === false) {
+            echo (string) prepareExchangedData(
+                [
+                    'error' => true,
+                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
+                ],
+                'encode'
+            );
+            break;
+        }
+
         // do query on this folder
         $data_this_folder = DB::queryFirstRow(
             'SELECT id, personal_folder, title
@@ -5898,28 +5939,46 @@ switch ($inputData['type']) {
             );
         }
 
-        // Batch-load all users for all folder roles in a single query instead of one per role.
+        // Users who can open the folder: members of its roles, whatever the source of the role
+        // (manual, AD/LDAP group mapping, OAuth2), and users granted the folder directly. Listing
+        // only manual role members hid directory users, and an edit-form save then silently
+        // dropped them from a restriction set elsewhere (API, #5476).
+        $candidateUsers = [];
         if (!empty($listOptionsForRoles)) {
             $roleIds = array_column($listOptionsForRoles, 'id');
-            $allRoleUsers = DB::query(
+            $candidateUsers = DB::query(
                 'SELECT DISTINCT u.id, u.login, u.email, u.name, u.lastname
                 FROM ' . prefixTable('users') . ' AS u
                 INNER JOIN ' . prefixTable('users_roles') . ' AS ur ON (u.id = ur.user_id)
-                WHERE u.admin = 0 AND ur.role_id IN %ls AND ur.source = %s',
-                $roleIds,
-                'manual'
+                WHERE u.admin = 0 AND ur.role_id IN %ls',
+                $roleIds
             );
-            foreach ($allRoleUsers as $user) {
-                array_push(
-                    $listOptionsForUsers,
-                    array(
-                        'id' => $user['id'],
-                        'login' => $user['login'],
-                        'name' => strval($user['name']) . ' ' . strval($user['lastname']),
-                        'email' => $user['email'],
-                    )
-                );
+        }
+        $candidateUsers = array_merge(
+            $candidateUsers,
+            DB::query(
+                'SELECT DISTINCT u.id, u.login, u.email, u.name, u.lastname
+                FROM ' . prefixTable('users') . ' AS u
+                INNER JOIN ' . prefixTable('users_groups') . ' AS ug ON (u.id = ug.user_id)
+                WHERE u.admin = 0 AND ug.group_id = %i',
+                $inputData['folderId']
+            )
+        );
+        $listedUserIds = [];
+        foreach ($candidateUsers as $user) {
+            if (isset($listedUserIds[(int) $user['id']]) === true) {
+                continue;
             }
+            $listedUserIds[(int) $user['id']] = true;
+            array_push(
+                $listOptionsForUsers,
+                array(
+                    'id' => $user['id'],
+                    'login' => $user['login'],
+                    'name' => strval($user['name']) . ' ' . strval($user['lastname']),
+                    'email' => $user['email'],
+                )
+            );
         }
 
         // Get access level for this folder
@@ -6057,127 +6116,6 @@ switch ($inputData['type']) {
                 'item_id = %i AND user_id = %i',
                 $itemId,
                 $session->get('user-id')
-            );
-        }
-
-        echo (string) prepareExchangedData(
-            array(
-                'error' => false,
-                'message' => '',
-            ),
-            'encode'
-        );
-        break;
-
-    /*
-     * CASE
-     * DELETE attached file from an item
-     */
-    case 'delete_attached_file':
-        // Check KEY
-        if ($inputData['key'] !== $session->get('key')) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('key_is_not_correct'),
-                ),
-                'encode'
-            );
-            break;
-        }
-
-        // decrypt and retreive data in JSON format
-        $dataReceived = prepareExchangedData(
-            $inputData['data'],
-            'decode'
-        );
-        $fileId = filter_var($dataReceived['file_id'], FILTER_SANITIZE_NUMBER_INT);
-
-        // Get some info before deleting
-        $data = DB::queryFirstRow(
-            'SELECT name, id_item, file
-            FROM ' . prefixTable('files') . '
-            WHERE id = %i',
-            $fileId
-        );
-
-        // Load item data
-        $data_item = empty($data) === true ? null : DB::queryFirstRow(
-            'SELECT id_tree, label
-            FROM ' . prefixTable('items') . '
-            WHERE id = %i',
-            $data['id_item']
-        );
-        if (empty($data_item) === true) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ),
-                'encode'
-            );
-            break;
-        }
-
-        // Removing an attachment modifies the item: the edit right is required, as for adding
-        // one. Folder visibility alone also admits read-only folders (GHSA-r6r4-5mr3-rppm).
-        $deleteFileRights = getCurrentAccessRights(
-            (int) $session->get('user-id'),
-            (int) $data['id_item'],
-            (int) $data_item['id_tree']
-        );
-        if ($deleteFileRights['error'] || $deleteFileRights['edit'] !== true) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_no_edit_right'),
-                ),
-                'encode'
-            );
-            break;
-        }
-
-        if (empty($data['id_item']) === false) {
-            // Delete from FILES table
-            DB::delete(
-                prefixTable('files'),
-                'id = %i',
-                $fileId
-            );
-
-            // Update the log
-            logItems(
-                $SETTINGS,
-                intval($data['id_item']),
-                $data['name'],
-                $session->get('user-id'),
-                'at_modification',
-                $session->get('user-login'),
-                'at_del_file : ' . strval($data['name'])
-            );
-
-            // Delete sharekeys
-            DB::delete(
-                prefixTable('sharekeys_files'),
-                'object_id = %i',
-                $fileId
-            );
-
-            // Delete file from server
-            $fileToDelete = $SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . base64_decode($data['file']);
-            $fileToDelete = realpath($fileToDelete);
-            if ($fileToDelete && strpos($fileToDelete, $SETTINGS['path_to_upload_folder']) === 0) {
-                fileDelete($fileToDelete, $SETTINGS);
-            }
-
-            // Notify other folder members that the item was modified
-            emitItemEvent(
-                'updated',
-                intval($data['id_item']),
-                intval($data_item['id_tree']),
-                $data_item['label'] ?? '',
-                $session->get('user-login') ?? '',
-                intval($session->get('user-id'))
             );
         }
 
@@ -6513,74 +6451,18 @@ switch ($inputData['type']) {
             // ---
             // ---
         } elseif (intval($dataSource['personal_folder']) === 0 && intval($dataDestination['personal_folder']) === 1) {
-            // Source is public and destination is personal
-            // Decrypt and remove all sharekeys (items, fields, files)
-            // Encrypt only for the user
-
-            // Remove all item sharekeys items
-            DB::delete(
-                prefixTable('sharekeys_items'),
-                'object_id = %i AND user_id NOT IN %ls',
-                $inputData['itemId'],
-                [$session->get('user-id'), TP_USER_ID]
-            );
-
-            // Remove all item sharekeys fields
-            // Get fields for this Item
-            $rows = DB::query(
-                'SELECT id
-                FROM ' . prefixTable('categories_items') . '
-                WHERE item_id = %i',
-                $inputData['itemId']
-            );
-            foreach ($rows as $field) {
-                DB::delete(
-                    prefixTable('sharekeys_fields'),
-                    'object_id = %i AND user_id NOT IN %ls',
-                    $field['id'],
-                    [$session->get('user-id'), TP_USER_ID]
+            try {
+                moveSharedItemToPersonalFolderWithAttachmentLock(
+                    $inputData['itemId'], (int) $dataSource['id_tree'], $inputData['folderId'], (int) $session->get('user-id')
                 );
+            } catch (Throwable $exception) {
+                error_log('[TeamPass] Shared-to-personal move failed (' . get_class($exception) . ')');
+                echo (string) prepareExchangedData([
+                    'error' => true,
+                    'message' => $lang->get('error_item_currently_being_updated'),
+                ], 'encode');
+                break;
             }
-
-            // Remove all item sharekeys files
-            // Get FILES for this Item
-            $rows = DB::query(
-                'SELECT id
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i',
-                $inputData['itemId']
-            );
-            foreach ($rows as $attachment) {
-                DB::delete(
-                    prefixTable('sharekeys_files'),
-                    'object_id = %i AND user_id NOT IN %ls',
-                    $attachment['id'],
-                    [$session->get('user-id'), TP_USER_ID]
-                );
-            }
-
-            // Remove all passkey sharekeys but the owner's and the recovery one
-            DB::query(
-                'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-                WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
-                AND user_id NOT IN %ls',
-                $inputData['itemId'],
-                [$session->get('user-id'), TP_USER_ID]
-            );
-
-            // update pw
-            DB::update(
-                prefixTable('items'),
-                array(
-                    'id_tree' => $inputData['folderId'],
-                    'perso' => 1,
-                    'updated_at' => time(),
-                ),
-                'id=%i',
-                $inputData['itemId']
-            );
-            // ---
-            // ---
         } elseif (intval($dataSource['personal_folder']) === 1 && intval($dataDestination['personal_folder']) === 1) {
             // If previous is personal folder and new is personal folder too => no key exist on item
             // just update is needed. Item key is the same
@@ -6826,75 +6708,16 @@ switch ($inputData['type']) {
                 } elseif (
                     intval($dataSource['personal_folder']) === 0 && intval($dataDestination['personal_folder']) === 1
                 ) {
-                    // Source is public and destination is personal
-                    // Decrypt and remove all sharekeys (items, fields, files)
-                    // Encrypt only for the user
-
-                    // Remove all item sharekeys items
-                    DB::delete(
-                        prefixTable('sharekeys_items'),
-                        'object_id = %i AND user_id NOT IN %ls',
-                        $item_id,
-                        [$session->get('user-id'), TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-                    );
-
-                    // Remove all item sharekeys fields
-                    // Get fields for this Item
-                    $rows = DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('categories_items') . '
-                        WHERE item_id = %i',
-                        $item_id
-                    );
-                    foreach ($rows as $field) {
-                        DB::delete(
-                            prefixTable('sharekeys_fields'),
-                            'object_id = %i AND user_id != %i',
-                            $field['id'],
-                            $session->get('user-id')
+                    try {
+                        moveSharedItemToPersonalFolderWithAttachmentLock(
+                            (int) $item_id, (int) $dataSource['id_tree'], (int) $inputData['folderId'],
+                            (int) $session->get('user-id'), bulkMove: true
                         );
+                    } catch (Throwable $exception) {
+                        error_log('[TeamPass] Shared-to-personal bulk move failed (' . get_class($exception) . ')');
+                        $failedItems++;
+                        continue;
                     }
-
-                    // Remove all item sharekeys files
-                    // Get FILES for this Item
-                    $rows = DB::query(
-                        'SELECT id
-                        FROM ' . prefixTable('files') . '
-                        WHERE id_item = %i',
-                        $item_id
-                    );
-                    foreach ($rows as $attachment) {
-                        DB::delete(
-                            prefixTable('sharekeys_files'),
-                            'object_id = %i AND user_id != %i',
-                            $attachment['id'],
-                            $session->get('user-id')
-                        );
-                    }
-
-                    // Remove all passkey sharekeys but the owner's and the recovery one
-                    DB::query(
-                        'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-                        WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id = %i)
-                        AND user_id NOT IN %ls',
-                        $item_id,
-                        [$session->get('user-id'), TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-                    );
-
-                    // update pw
-                    DB::update(
-                        prefixTable('items'),
-                        array(
-                            'id_tree' => $inputData['folderId'],
-                            'perso' => 1,
-                            'updated_at' => time(),
-                        ),
-                        'id = %i',
-                        $item_id
-                    );
-                    // ---
-                    // ---
-                    // ---
                 } elseif (
                     intval($dataSource['personal_folder']) === 1
                     && intval($dataDestination['personal_folder']) === 1
@@ -7571,7 +7394,7 @@ switch ($inputData['type']) {
         // get file info
         $file_info = DB::queryFirstRow(
             'SELECT f.id AS id, f.file AS file, f.name AS name, f.status AS status,
-            f.extension AS extension, f.type AS type,
+            f.extension AS extension, f.type AS type, f.size AS size,
             s.share_key AS share_key, s.increment_id AS increment_id
             FROM ' . prefixTable('files') . ' AS f
             INNER JOIN ' . prefixTable('sharekeys_files') . ' AS s ON (f.id = s.object_id)
@@ -7605,11 +7428,7 @@ switch ($inputData['type']) {
             break;
         }
 
-        //$fileName = basename($file_info['name'], '.'.$file_info['extension']);
-
-        // prepare image info
-        $post_title = basename(strval($file_info['name']), '.' . strval($file_info['extension']));
-        $post_title = isBase64($post_title) === true ? base64_decode($post_title) : $post_title;
+        $post_title = attachmentDecodeFilename((string) $file_info['name'], (string) $file_info['extension']);
 
         // Get image content
         // deepcode ignore PT: File and path are secured directly inside the function decryptFile()
@@ -7622,7 +7441,8 @@ switch ($inputData['type']) {
                 $session->get('user-public_key'),
                 intval($file_info['increment_id']),
                 'sharekeys_files'
-            )
+            ),
+            (int) $file_info['size']
         );
 
         // Check error
@@ -7641,7 +7461,7 @@ switch ($inputData['type']) {
         echo (string) prepareExchangedData(
             array(
                 'error' => false,
-                'filename' => $post_title . '.' . strval($file_info['extension']),
+                'filename_b64' => base64_encode($post_title),
                 'file_type' => $file_info['type'],
                 'file_content' => $fileContent,
             ),
@@ -7951,6 +7771,7 @@ switch ($inputData['type']) {
         };
 
         foreach ($rows as $record) {
+            $attachmentNameBase64 = '';
             $parsedReason = parseItemLogReasonSource(isset($record['raison']) === true ? (string) $record['raison'] : null);
             $record['raison'] = $parsedReason['reason'];
             $isApiSource = $parsedReason['is_api'];
@@ -8051,11 +7872,13 @@ switch ($inputData['type']) {
                 } elseif ($reason[0] === 'at_anyoneconmodify' || $reason[0] === 'at_otp_status' || $reason[0] === 'at_otp_secret' || $reason[0] === 'at_phone_number') {
                     $detail = $lang->get($reason[1]);
                 } elseif ($reason[0] === 'at_add_file' || $reason[0] === 'at_del_file') {
-                    $tmp = explode(':', $reason[1]);
-                    $tmp = explode('.', $tmp[0]);
-                    $detail = $escapeDetail(
-                        isBase64($tmp[0]) === true ? base64_decode($tmp[0]) . '.' . $tmp[1] : $tmp[0]
-                    );
+                    // Keep the storage marker intact and strip the file id only from upload events.
+                    $storedName = trim(explode(':', (string) $record['raison'], 2)[1] ?? '');
+                    if ($reason[0] === 'at_add_file') {
+                        $storedName = (string) preg_replace('/:[0-9]+\z/', '', $storedName);
+                    }
+                    $attachmentNameBase64 = base64_encode(attachmentDecodeFilename($storedName));
+                    $detail = '';
                 } elseif ($reason[0] === 'at_webauthn_credential_added' || $reason[0] === 'at_webauthn_credential_deleted') {
                     $detail = $escapeDetail($reason[1] ?? '');
                 } elseif ($reason[0] === 'at_import') {
@@ -8080,6 +7903,7 @@ switch ($inputData['type']) {
                     'date' => date($SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'], intval($record['date'])),
                     'action' => $action,
                     'detail' => $detail,
+                    'attachment_name_b64' => $attachmentNameBase64,
                     'is_api' => $isApiSource,
                 )
             );
@@ -8279,92 +8103,48 @@ switch ($inputData['type']) {
             'decode'
         );
 
-        // prepare variables
-        $inputData['itemId'] = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
-
-        // For existing items, enforce edit permission before deleting pending files
-        $itemExists = false;
-        if ($inputData['itemId'] > 0) {
-            $itemRowDelete = DB::queryFirstRow(
-                'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
-                $inputData['itemId']
-            );
-            if (DB::count() > 0) {
-                $itemExists = true;
-                $deleteAccessRights = getCurrentAccessRights(
-                    (int) $session->get('user-id'),
-                    $inputData['itemId'],
-                    (int) $itemRowDelete['id_tree']
-                );
-                if ($deleteAccessRights['edit'] !== true) {
-                    echo (string) prepareExchangedData(
-                        array('error' => true, 'message' => $lang->get('error_no_edit_right')),
-                        'encode'
-                    );
-                    break;
-                }
-            }
+        $targetId = $dataReceived['item_id'] ?? 0;
+        $requestedFileIds = $dataReceived['file_ids'] ?? null;
+        if (!is_int($targetId) || $targetId <= 0 || !is_array($requestedFileIds) || !array_is_list($requestedFileIds)) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
         }
 
-        // Delete non confirmed files for this item
-        // And related logs
-        // An editor clears every upload left unsaved on the item. Any other id can only be the
-        // staging id of an item being created, whose files belong to the session that staged
-        // them (GHSA-r6r4-5mr3-rppm)
-        $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
-        if ($itemExists === true) {
-            $rows = DB::query(
-                'SELECT id, file AS filename
-                FROM ' . prefixTable('files') . '
-                WHERE id_item = %i AND confirmed = %i',
-                $inputData['itemId'],
-                0
-            );
-        } else {
-            $stagedFileIds = attachmentPendingFileIds($pendingAttachments, $inputData['itemId']);
-            $rows = empty($stagedFileIds) === true ? [] : DB::query(
-                'SELECT id, file AS filename
-                FROM ' . prefixTable('files') . '
-                WHERE id IN %li AND id_item = %i AND confirmed = %i',
-                $stagedFileIds,
-                $inputData['itemId'],
-                0
-            );
-        }
-        $session->set(
-            'user-pending_attachments',
-            attachmentPendingForget($pendingAttachments, $inputData['itemId'])
+        // Check the real folder and edit right for an existing item. For a staging id,
+        // the session's pending map is the authorization.
+        $itemRowDelete = DB::queryFirstRow(
+            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
+            $targetId
         );
-        foreach ($rows as $file) {
-            // Delete file in DB
-            DB::delete(
-                prefixTable('files'),
-                'id = %i',
-                $file['id']
+        if ($itemRowDelete !== null) {
+            $deleteAccessRights = getCurrentAccessRights(
+                (int) $session->get('user-id'),
+                $targetId,
+                (int) $itemRowDelete['id_tree']
             );
-
-            // Delete file on server
-            unlink($SETTINGS['path_to_upload_folder'] . '/' . TP_FILE_PREFIX . base64_decode($file['filename']));
-
-            // Delete related logs
-            $logFile = DB::query(
-                'SELECT increment_id, raison
-                FROM ' . prefixTable('log_items') . '
-                WHERE id_item = %i AND id_user = %i AND action = %s AND raison LIKE "at_add_file :%"',
-                $inputData['itemId'],
-                $session->get('user-id'),
-                'at_modification'
-            );
-            foreach ($logFile as $log) {
-                $tmp = explode(':', $log['raison']);
-                if (count($tmp) === 3 && intval($tmp[2]) === intval($file['id'])) {
-                    DB::delete(
-                        prefixTable('log_items'),
-                        'increment_id = %i',
-                        $log['increment_id']
-                    );
-                }
+            if ($deleteAccessRights['error'] || $deleteAccessRights['edit'] !== true) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_no_edit_right')], 'encode');
+                break;
             }
+        }
+
+        // Restrict removal to the files selected in this form and uploaded by this session.
+        $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
+        try {
+            foreach (attachmentPendingFileIds($pendingAttachments, $targetId, $requestedFileIds) as $fileId) {
+                discardPendingItemAttachment(
+                    $fileId,
+                    $targetId,
+                    (int) $session->get('user-id'),
+                    (string) ($SETTINGS['path_to_upload_folder'] ?? '')
+                );
+                unset($pendingAttachments[$fileId]);
+                $session->set('user-pending_attachments', $pendingAttachments);
+            }
+        } catch (Throwable $e) {
+            error_log('TEAMPASS could not discard a pending item attachment (' . get_class($e) . ')');
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
         }
 
         $data = array(
@@ -8381,87 +8161,6 @@ switch ($inputData['type']) {
         break;
 
         /*
-    * CASE
-    * confirm_attachments
-    */
-    case 'confirm_attachments':
-        // Check KEY
-        if ($inputData['key'] !== $session->get('key')) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => 'key_not_conform',
-                    'message' => $lang->get('key_is_not_correct'),
-                ),
-                'encode'
-            );
-            break;
-        }
-        // decrypt and retrieve data in JSON format
-        $dataReceived = prepareExchangedData(
-            $inputData['data'],
-            'decode'
-        );
-
-        // prepare variables
-        $inputData['itemId'] = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
-
-        // Enforce edit permission before confirming attachments
-        $itemRow = DB::queryFirstRow(
-            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
-            $inputData['itemId']
-        );
-        if (DB::count() === 0) {
-            echo (string) prepareExchangedData(
-                array('error' => true, 'message' => $lang->get('error_item_not_found')),
-                'encode'
-            );
-            break;
-        }
-        $confirmAccessRights = getCurrentAccessRights(
-            (int) $session->get('user-id'),
-            $inputData['itemId'],
-            (int) $itemRow['id_tree']
-        );
-        if ($confirmAccessRights['edit'] !== true) {
-            echo (string) prepareExchangedData(
-                array('error' => true, 'message' => $lang->get('error_no_edit_right')),
-                'encode'
-            );
-            break;
-        }
-
-        // Confirm attachments
-        // Only those this session uploaded for the item: any other unconfirmed row was not
-        // chosen by this editor (GHSA-r6r4-5mr3-rppm)
-        $pendingAttachments = (array) ($session->get('user-pending_attachments') ?? []);
-        $fileIdsToConfirm = attachmentPendingFileIds($pendingAttachments, $inputData['itemId']);
-        if (!empty($fileIdsToConfirm)) {
-            DB::query(
-                'UPDATE ' . prefixTable('files') . ' SET confirmed=1
-                WHERE id IN %li AND id_item = %i AND confirmed = 0',
-                $fileIdsToConfirm,
-                $inputData['itemId']
-            );
-        }
-        $session->set(
-            'user-pending_attachments',
-            attachmentPendingForget($pendingAttachments, $inputData['itemId'])
-        );
-
-        $data = array(
-            'error' => false,
-            'message' => '',
-        );
-
-        // send data
-        echo (string) prepareExchangedData(
-            $data,
-            'encode'
-        );
-
-        break;
-
-    /*
     * CASE
     * check_current_access_rights
     */
@@ -9290,7 +8989,7 @@ function isProcessOnGoing(int $itemId): bool
 {
     // Check if there's an ongoing background encryption process for the item
     $ongoingProcess = DB::queryFirstRow(
-        'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = "" LIMIT 1', 
+        'SELECT 1 FROM ' . prefixTable('background_tasks') . ' WHERE item_id = %i AND finished_at = "" LIMIT 1',
         $itemId
     );
 
@@ -9430,6 +9129,38 @@ function getAccessResponse(bool $error, bool $access, bool $edit, bool $delete, 
         'edition_locked' => $editionLocked['status'] ?? false,
         'edition_locked_delay' => $editionLocked['delay'] ?? null,
     ];
+}
+
+/** Return the attachment card fields of an item the caller has authorized. */
+function getItemAttachmentCards(int $itemId, string $downloadKey): array
+{
+    $files = DB::query(
+        'SELECT id, name, extension, size FROM ' . prefixTable('files') . ' WHERE id_item = %i AND confirmed = 1 ORDER BY id',
+        $itemId
+    );
+    return array_map(static function (array $file) use ($downloadKey): array {
+        $name = (string) $file['name'];
+        $extension = (string) $file['extension'];
+        $suffix = $extension === '' ? '' : '.' . $extension;
+        $internalName = $suffix !== '' && str_ends_with($name, $suffix)
+            ? substr($name, 0, -strlen($suffix))
+            : $name;
+        $displayName = itemAttachmentDisplayName($name, $extension);
+        return [
+            'icon' => fileFormatImage(strtolower($extension)),
+            'filename' => $suffix !== '' && str_ends_with($displayName, $suffix)
+                ? substr($displayName, 0, -strlen($suffix))
+                : $displayName,
+            'displayName' => $displayName,
+            'filename_b64' => base64_encode($displayName),
+            'extension' => $extension,
+            'size' => formatSizeUnits((int) $file['size']),
+            'is_image' => in_array(strtolower($extension), TP_IMAGE_FILE_EXT, true) ? 1 : 0,
+            'id' => $file['id'],
+            'key' => $downloadKey,
+            'internalFilename' => $internalName,
+        ];
+    }, $files);
 }
 
 /**

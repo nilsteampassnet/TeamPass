@@ -628,7 +628,7 @@
             "post": {
                 "operationId": "itemCreate",
                 "summary": "Create a new item",
-                "description": "All required fields must be present, even if empty. renewal_period is optional and defaults to 0. Idempotency-Key is optional; within the configured offline synchronization window (90 days by default, 0 for no limit) the same user, key and canonical creation intent return the original 201 response without repeating side effects.",
+                "description": "All required fields must be present, even if empty. renewal_period is optional and defaults to 0. restricted_to and restricted_to_roles are optional and restrict the item to those users and role members, like the web form; a restriction that cannot be applied returns 422 and creates nothing. Idempotency-Key is optional; within the configured offline synchronization window (90 days by default, 0 for no limit) the same user, key and canonical creation intent return the original 201 response without repeating side effects.",
                 "parameters": [
                     {
                         "$ref": "#/components/parameters/IdempotencyKey"
@@ -693,11 +693,372 @@
                 }
             }
         },
+        "/item/attachments": {
+            "parameters": [
+                {
+                    "name": "id",
+                    "in": "query",
+                    "required": true,
+                    "description": "ID of an existing item.",
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 2147483647
+                    }
+                }
+            ],
+            "get": {
+                "operationId": "itemAttachmentsList",
+                "summary": "List confirmed attachments on an item",
+                "description": "Requires the API read permission and current access to the item. The result is sorted by attachment ID and contains only confirmed attachments.",
+                "responses": {
+                    "200": {
+                        "description": "Attachment metadata, or an empty array",
+                        "headers": {
+                            "X-TeamPass-Recovery-Generation": {
+                                "$ref": "#/components/headers/X-TeamPass-Recovery-Generation"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "required": [
+                                            "id",
+                                            "name",
+                                            "size"
+                                        ],
+                                        "properties": {
+                                            "id": {
+                                                "type": "integer",
+                                                "minimum": 1
+                                            },
+                                            "name": {
+                                                "type": "string"
+                                            },
+                                            "size": {
+                                                "type": "integer",
+                                                "minimum": 0,
+                                                "description": "Stored size in bytes."
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "405": {
+                        "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    },
+                    "503": {
+                        "description": "API access is disabled or the attachment upload limit is unavailable.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "operationId": "itemAttachmentUpload",
+                "summary": "Attach one file to an existing item",
+                "description": "Requires the API update permission and current edit access to the item. Send the original bytes as a single binary body with a known Content-Length. Files are stored encrypted and kept byte-for-byte, including images. PHP and web server limits apply to all requests. TeamPass extension and size settings apply to new writes. Before an upload that may be retried, read and save the X-TeamPass-Recovery-Generation response header from the attachment list. After a lost response, resend the same bytes, exact name, key and saved generation with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry in the same generation returns the original attachment ID if the item is still writable and the attachment still exists. Recovery clears the replay journal. A stale generation returns 409 and the current generation. Verify the current item and its attachment SHA-256 values before starting a new upload after recovery.",
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true,
+                        "description": "Opaque 1–128 visible ASCII characters. Scoped to the account and upload operation.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 128,
+                            "pattern": "^[!-~]+$"
+                        }
+                    },
+                    {
+                        "name": "X-Attachment-Name",
+                        "in": "header",
+                        "required": true,
+                        "description": "Original UTF-8 filename encoded with raw percent encoding, as produced by PHP rawurlencode or Python urllib.parse.quote with safe=''. Encode spaces as %20. The original name is part of the idempotency fingerprint. The stored name drops leading and trailing spaces.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 765,
+                            "pattern": "^(?:[a-zA-Z0-9._~-]|%[0-9a-fA-F]{2})+$"
+                        }
+                    },
+                    {
+                        "name": "X-TeamPass-Recovery-Generation",
+                        "in": "header",
+                        "required": false,
+                        "description": "Generation observed before the first attempt. Preserve it for every retry. A mismatch prevents the write and returns 409. The header may only be omitted before the first recovery.",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(initial|[0-9a-f]{32})$"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/octet-stream": {
+                            "schema": {
+                                "type": "string",
+                                "format": "binary",
+                                "description": "The non-empty source file as raw bytes."
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Attachment created or an existing upload replayed",
+                        "headers": {
+                            "X-TeamPass-Recovery-Generation": {
+                                "$ref": "#/components/headers/X-TeamPass-Recovery-Generation"
+                            },
+                            "Location": {
+                                "description": "Path-absolute reference to the attachment download.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "Idempotency-Replayed": {
+                                "$ref": "#/components/headers/Idempotency-Replayed"
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "id",
+                                        "item_id"
+                                    ],
+                                    "properties": {
+                                        "id": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        },
+                                        "item_id": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "405": {
+                        "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "409": {
+                        "description": "The vault recovery generation differs or is required, the key was used with a different upload, or the upload or item is busy. Transient conflicts include Retry-After.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        },
+                        "headers": {
+                            "X-TeamPass-Recovery-Generation": {
+                                "$ref": "#/components/headers/X-TeamPass-Recovery-Generation"
+                            },
+                            "Retry-After": {
+                                "description": "How many seconds to wait before resending.",
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 1
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "The uploaded file exceeds the allowed size.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "An unencoded binary body is required or the attachment extension is not allowed.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Empty file, invalid filename or the account cannot encrypt attachments.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    },
+                    "503": {
+                        "description": "API access is disabled.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/item/attachment": {
+            "get": {
+                "operationId": "itemAttachmentDownload",
+                "summary": "Download a confirmed item attachment",
+                "description": "Requires the API read permission, current item access, and a usable caller sharekey for encrypted files. The attachment must belong to this item. Compare the SHA-256 of the response body with the source file to verify the transfer.",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "query",
+                        "required": true,
+                        "description": "ID of the parent item.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    },
+                    {
+                        "name": "file_id",
+                        "in": "query",
+                        "required": true,
+                        "description": "ID of the attachment.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Original file bytes",
+                        "headers": {
+                            "Content-Disposition": {
+                                "description": "Attachment filename with an ASCII fallback.",
+                                "schema": {
+                                    "type": "string"
+                                }
+                            },
+                            "Content-Length": {
+                                "schema": {
+                                    "type": "integer",
+                                    "minimum": 0
+                                }
+                            },
+                            "Cache-Control": {
+                                "schema": {
+                                    "type": "string",
+                                    "const": "no-store"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "405": {
+                        "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    },
+                    "503": {
+                        "description": "API access is disabled or the attachment upload limit is unavailable.",
+                        "content": {
+                            "application/problem+json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Problem"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/item/update": {
             "put": {
                 "operationId": "itemUpdate",
                 "summary": "Update an existing item",
-                "description": "Requires 'id' plus at least one updatable field (label, password, description, login, email, url, tags, anyone_can_modify, icon, folder_id, totp, fields, renewal_period). Moving an item out of a personal folder into a shared one redistributes its encryption keys synchronously, so it must be requested on its own: combining it with any other updatable field returns 422. It returns 422 as well when a source encryption key cannot be recovered (the item stays personal), and 409 when the item was modified concurrently. Moving a shared item into the caller's personal folder deletes the other users' encryption keys in the same step; it returns 422 when the caller does not hold every key of the item yet. A move requires the delete right on the item's current folder and the edit right on the target folder, like the web interface: it returns 403 on a current folder granted as ND or NDNE, or a target folder granted as NE, NDNE or R. Omitting renewal_period preserves it; 0 disables the individual policy without resetting password age. A change to renewal_period returns 409 for an item linked to LAPR while the module is enabled (managed account or endpoint connection credential); an unchanged value is accepted.",
+                "description": "Requires 'id' plus at least one updatable field (label, password, description, login, email, url, tags, anyone_can_modify, icon, folder_id, totp, fields, renewal_period, restricted_to, restricted_to_roles). Each restriction list that is sent replaces the stored one ([] clears it); only added entries are validated, and an entry that cannot be applied returns 422. Moving an item out of a personal folder into a shared one redistributes its encryption keys synchronously, so it must be requested on its own: combining it with any other updatable field returns 422. It returns 422 as well when a source encryption key cannot be recovered (the item stays personal), and 409 when the item was modified concurrently. Moving a shared item into the caller's personal folder deletes the other users' encryption keys in the same step; it returns 422 when the caller does not hold every key of the item yet. A move requires the delete right on the item's current folder and the edit right on the target folder, like the web interface: it returns 403 on a current folder granted as ND or NDNE, or a target folder granted as NE, NDNE or R. Omitting renewal_period preserves it; 0 disables the individual policy without resetting password age. A change to renewal_period returns 409 for an item linked to LAPR while the module is enabled (managed account or endpoint connection credential); an unchanged value is accepted.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -2116,6 +2477,13 @@
                     "type": "integer"
                 }
             },
+            "X-TeamPass-Recovery-Generation": {
+                "description": "Current vault recovery generation. The value is initial before the first recovery.",
+                "schema": {
+                    "type": "string",
+                    "pattern": "^(initial|[0-9a-f]{32})$"
+                }
+            },
             "Idempotency-Replayed": {
                 "description": "Present with value true when the stored response was replayed without executing the mutation.",
                 "schema": {
@@ -2418,6 +2786,24 @@
                         "maximum": 36500,
                         "default": 0,
                         "description": "Stored individual password renewal period in days; 0 disables only the individual policy. Available for personal and shared items, independently of folder expiration. The shortest active item/folder period applies. This value is not the calculated effective period. Expiration is advisory and does not block authorized reading. Ordinary renewal is inactive for all LAPR-linked items while the LAPR module is enabled."
+                    },
+                    "restricted_to": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "maxItems": 100,
+                        "description": "User IDs the item is restricted to. Each user must be able to open the target folder (disabled users and administrators are refused). The creating account is always added when any restriction is set. Requires the 'Restricted to' setting and a shared folder; otherwise 422."
+                    },
+                    "restricted_to_roles": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "maxItems": 100,
+                        "description": "Role IDs the item is restricted to. Each role must have access to the target folder. Requires the 'Restricted to' and 'Restricted to roles' settings and a shared folder; otherwise 422."
                     }
                 }
             },
@@ -2507,6 +2893,30 @@
                         "minimum": 0,
                         "maximum": 36500,
                         "description": "Stored individual password renewal period in days; 0 disables only the individual policy. Available for personal and shared items, independently of folder expiration. The shortest active item/folder period applies. This value is not the calculated effective period. Expiration is advisory and does not block authorized reading. Omission preserves the stored value. Changing the period does not reset password age. While LAPR is enabled, changing this value for a managed account or an endpoint connection credential returns HTTP 409; omitting it or resending the current value is allowed."
+                    },
+                    "restricted_to": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "maxItems": 100,
+                        "description": "User IDs the item is restricted to, replacing the stored list; [] removes the user restriction, omission or null keeps it. Only added users are validated (they must be able to open the folder, otherwise 422). The caller is kept in the list whenever a restriction remains. An effective change is logged as at_restriction and allocates a revision."
+                    },
+                    "restricted_to_roles": {
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {
+                            "type": "integer",
+                            "minimum": 1
+                        },
+                        "maxItems": 100,
+                        "description": "Role IDs the item is restricted to, replacing the stored list; [] removes the role restriction, omission or null keeps it. Only added roles are validated (they must have access to the folder, otherwise 422)."
                     }
                 }
             },

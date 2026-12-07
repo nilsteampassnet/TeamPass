@@ -28,8 +28,189 @@ declare(strict_types=1);
 use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 use TeampassClasses\ConfigManager\ConfigManager;
 
+require_once __DIR__ . '/../../Model/ItemAttachmentModel.php';
+
 class ItemController extends BaseController
 {
+    /** List confirmed attachments or upload a single attachment on an existing item. */
+    public function attachmentsAction(array $userData): void
+    {
+        header('Cache-Control: no-store');
+        $request = symfonyRequest::createFromGlobals();
+        $method = $request->getMethod();
+        if (!in_array($method, ['GET', 'POST'], true)) {
+            $this->sendProblem(405, 'Method not supported.', ['Allow: GET, POST']);
+            return;
+        }
+
+        try {
+            $settings = $this->attachmentSettings($userData, $method === 'POST' ? 'allowed_to_update' : 'allowed_to_read');
+            $itemId = $this->attachmentQueryId($request, 'id');
+            $model = new ItemAttachmentModel();
+            $generation = $model->recoveryGeneration();
+            header('X-TeamPass-Recovery-Generation: ' . $generation);
+            if ($method === 'GET') {
+                $files = $model->listForItem($itemId, (int) $userData['id'], $settings);
+                $this->markApiFunctionalActivity($userData);
+                $this->sendOutput(json_encode($files, JSON_THROW_ON_ERROR), ['Content-Type: application/json', $this->statusLine(200)]);
+                return;
+            }
+
+            $expectedGeneration = $request->headers->get('X-TeamPass-Recovery-Generation');
+            if (($expectedGeneration === null && $generation !== 'initial')
+                || ($expectedGeneration !== null && !hash_equals($generation, $expectedGeneration))) {
+                throw new ItemAttachmentApiRefusal(409, 'The vault was restored. Verify the current attachments before retrying.');
+            }
+
+            try {
+                $key = ApiIdempotencyModel::validateKey((string) $request->headers->get('Idempotency-Key', ''));
+            } catch (InvalidArgumentException $e) {
+                throw new ItemAttachmentApiRefusal(400, $e->getMessage());
+            }
+            $upload = $this->attachmentUpload($request);
+            try {
+                $result = $model->upload($itemId, $upload, $key, $userData, $settings, $generation);
+            } finally {
+                fclose($upload['stream']);
+            }
+            $requestPath = '/' . ltrim((string) parse_url($request->getRequestUri(), PHP_URL_PATH), '/');
+            $location = preg_replace('~/attachments/?$~', '/attachment', $requestPath);
+            $headers = ['Content-Type: application/json', $this->statusLine(201),
+                'Location: ' . $location . '?id=' . $itemId . '&file_id=' . $result['id']];
+            if ($result['replayed']) {
+                $headers[] = 'Idempotency-Replayed: true';
+            }
+            unset($result['replayed']);
+            $this->sendOutput(json_encode($result, JSON_THROW_ON_ERROR), $headers);
+        } catch (Throwable $e) {
+            $this->sendAttachmentFailure($e);
+        }
+    }
+
+    /** Download the exact bytes of a confirmed attachment authorized through its parent item. */
+    public function attachmentAction(array $userData): void
+    {
+        header('Cache-Control: no-store');
+        $request = symfonyRequest::createFromGlobals();
+        if ($request->getMethod() !== 'GET') {
+            $this->sendProblem(405, 'Method not supported.', ['Allow: GET']);
+            return;
+        }
+
+        $stream = null;
+        try {
+            $settings = $this->attachmentSettings($userData, 'allowed_to_read');
+            $itemId = $this->attachmentQueryId($request, 'id');
+            $fileId = $this->attachmentQueryId($request, 'file_id');
+            $file = (new ItemAttachmentModel())->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
+            $keys = [];
+            if (itemAttachmentIsEncrypted($file)) {
+                if (empty($file['share_key'])) {
+                    throw new ItemAttachmentApiRefusal(403, 'The account does not hold a key for this attachment.');
+                }
+                $keys = get_user_keys(
+                    (int) $userData['id'], (string) ($userData['key_tempo'] ?? ''),
+                    isset($userData['jti']) ? (string) $userData['jti'] : null
+                );
+                if ($keys === null) {
+                    throw new ItemAttachmentApiRefusal(401, 'Invalid session or user keys not found.');
+                }
+            }
+            $stream = itemAttachmentOpen($file, $keys, $settings);
+            $stat = fstat($stream);
+            if ($stat === false) {
+                throw new ItemAttachmentStorageException('Cannot determine attachment length');
+            }
+            $disposition = itemAttachmentContentDisposition(itemAttachmentDisplayName(
+                (string) $file['name'], (string) $file['extension']
+            ));
+            $this->markApiFunctionalActivity($userData);
+            $this->sendOutput('', [
+                $this->statusLine(200), 'Content-Type: application/octet-stream',
+                'Content-Length: ' . $stat['size'], 'Content-Disposition: ' . $disposition,
+            ]);
+            fpassthru($stream);
+        } catch (Throwable $e) {
+            if (!headers_sent()) {
+                $this->sendAttachmentFailure($e);
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+    }
+
+    /** Check the API-wide switch and the operation-specific account permission. */
+    private function attachmentSettings(array $userData, string $permission): array
+    {
+        $settings = (new ConfigManager())->getAllSettings();
+        if ((int) ($settings['api'] ?? 0) !== 1) {
+            throw new ItemAttachmentApiRefusal(503, 'API usage is not allowed.');
+        }
+        if ((int) ($userData[$permission] ?? 0) !== 1) {
+            throw new ItemAttachmentApiRefusal(403, 'Access denied: insufficient permissions for this action.');
+        }
+        return $settings;
+    }
+
+    /** Parse a required positive identifier from the URL only. */
+    private function attachmentQueryId(symfonyRequest $request, string $field): int
+    {
+        $id = filter_var($request->query->all()[$field] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 2147483647],
+        ]);
+        if ($id === false) {
+            throw new ItemAttachmentApiRefusal(400, 'A valid ' . $field . ' query parameter is required.');
+        }
+        return $id;
+    }
+
+    /**
+     * Read the metadata of a single binary body. PHP's multipart parser may
+     * collapse repeated scalar field names before the application sees them.
+     *
+     * @return array{stream: resource, name: string, length: int}
+     */
+    private function attachmentUpload(symfonyRequest $request): array
+    {
+        $contentType = explode(';', (string) $request->headers->get('Content-Type'), 2)[0];
+        $encoding = strtolower(trim((string) $request->headers->get('Content-Encoding', 'identity')));
+        if (strtolower(trim($contentType)) !== 'application/octet-stream' || $encoding !== 'identity') {
+            throw new ItemAttachmentApiRefusal(415, 'An unencoded application/octet-stream body is required.');
+        }
+        $encodedName = (string) $request->headers->get('X-Attachment-Name', '');
+        if (strlen($encodedName) > 765 || preg_match('/\A(?:[a-zA-Z0-9._~-]|%[0-9a-fA-F]{2})+\z/', $encodedName) !== 1) {
+            throw new ItemAttachmentApiRefusal(400, 'A percent-encoded X-Attachment-Name header is required.');
+        }
+
+        $limit = itemAttachmentPhpUploadLimit();
+        $contentLength = $request->headers->get('Content-Length');
+        if ($contentLength === null || !ctype_digit($contentLength)) {
+            throw new ItemAttachmentApiRefusal(400, 'A valid Content-Length header is required.');
+        }
+        $length = (int) $contentLength;
+        if ($length > $limit) {
+            throw new ItemAttachmentApiRefusal(413, 'Attachment exceeds the PHP upload limit.');
+        }
+        return ['stream' => $request->getContent(true), 'name' => rawurldecode($encodedName), 'length' => $length];
+    }
+
+    /** Return a safe problem response without logging filenames, contents or keys. */
+    private function sendAttachmentFailure(Throwable $exception): void
+    {
+        if ($exception instanceof ItemAttachmentApiRefusal) {
+            $headers = $exception->retryAfter === null ? [] : ['Retry-After: ' . max(1, $exception->retryAfter)];
+            if ($exception->recoveryGeneration !== null) {
+                $headers[] = 'X-TeamPass-Recovery-Generation: ' . $exception->recoveryGeneration;
+            }
+            $this->sendProblem($exception->getCode(), $exception->getMessage(), $headers);
+            return;
+        }
+        error_log('[API] Item attachment operation failed (' . get_class($exception) . ')');
+        $this->sendProblem(500, 'The attachment operation could not be completed.');
+    }
+
 
     /**
      * Get user's private key from database
@@ -138,6 +319,12 @@ class ItemController extends BaseController
         // Preserve existing idempotency fingerprints when the optional policy is absent.
         if (array_key_exists('renewal_period', $params)) {
             $intent['renewal_period'] = $params['renewal_period'];
+        }
+        // An empty restriction is no restriction: keep it out so legacy fingerprints still match.
+        foreach (['restricted_to', 'restricted_to_roles'] as $restrictionField) {
+            if (empty($params[$restrictionField]) === false) {
+                $intent[$restrictionField] = $params[$restrictionField];
+            }
         }
         return $intent;
     }
@@ -399,6 +586,20 @@ class ItemController extends BaseController
                         if (array_key_exists('renewal_period', $arrQueryStringParams)) {
                             try {
                                 $arrItemParams['renewal_period'] = renewalValidatePeriod($arrQueryStringParams['renewal_period']);
+                            } catch (InvalidArgumentException $exception) {
+                                $this->sendProblemFromHeader('HTTP/1.1 422 Unprocessable Entity', $exception->getMessage());
+                                return;
+                            }
+                        }
+
+                        // Optional item-level restriction. Malformed lists are refused here, before
+                        // any idempotency reservation; rights and settings are checked by the model.
+                        foreach (['restricted_to', 'restricted_to_roles'] as $restrictionField) {
+                            try {
+                                $arrItemParams[$restrictionField] = itemRestrictionNormalizeRequestedIds(
+                                    $arrQueryStringParams[$restrictionField] ?? null,
+                                    $restrictionField
+                                );
                             } catch (InvalidArgumentException $exception) {
                                 $this->sendProblemFromHeader('HTTP/1.1 422 Unprocessable Entity', $exception->getMessage());
                                 return;
@@ -1200,6 +1401,8 @@ class ItemController extends BaseController
                                         'totp_digits',
                                         'totp_period',
                                         'fields',
+                                        'restricted_to',
+                                        'restricted_to_roles',
                                     ];
                                     $hasUpdateField = false;
                                     foreach ($updateableFields as $field) {

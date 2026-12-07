@@ -103,6 +103,19 @@ class OpenApiContractTest extends TestCase
         self::assertStringContainsString('LAPR', $spec['paths']['/item/update']['put']['responses']['409']['description']);
     }
 
+    public function testAttachmentUploadAcceptsOneBinaryBodyWithNamedHeaders(): void
+    {
+        $attachments = $this->getSpec()['paths']['/item/attachments'];
+        $upload = $attachments['post'];
+        self::assertSame(['application/octet-stream'], array_keys($upload['requestBody']['content']));
+        $generation = 'X-TeamPass-Recovery-Generation';
+        self::assertSame(['Idempotency-Key', 'X-Attachment-Name', $generation], array_column($upload['parameters'], 'name'));
+        self::assertSame([true, true, false], array_column($upload['parameters'], 'required'));
+        foreach ([$attachments['get']['responses']['200'], $upload['responses']['201'], $upload['responses']['409']] as $response) {
+            self::assertArrayHasKey($generation, $response['headers']);
+        }
+    }
+
     public function testEveryDocumentedPathMapsToAControllerAction(): void
     {
         $spec = $this->getSpec();

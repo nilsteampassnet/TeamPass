@@ -764,6 +764,7 @@ switch ($inputData['type']) {
                         ]
                     );
                 }
+                invalidateCacheForFolderUsers($folderId);
                 return;
             }
 
@@ -778,6 +779,7 @@ switch ($inputData['type']) {
                     ]
                 );
             }
+            invalidateCacheForFolderUsers($folderId);
         };
 
         // Get all folders from objects in DB
@@ -1627,10 +1629,18 @@ switch ($inputData['type']) {
         // encrypted and never rendered as HTML, so escaping them corrupts the value
         // (& -> &amp;, " -> &quot;). Same rule as the CSV import.
         $rawPasswords = [];
+        // The TOTP is read from the raw entry for the same reason: an otpauth:// URI holds '&'.
+        $totpConfigurations = [];
         foreach ((array) ($receivedParameters['items'] ?? []) as $itemKey => $receivedItem) {
             $rawPasswords[$itemKey] = is_array($receivedItem) && is_scalar($receivedItem['Password'] ?? null)
                 ? (string) $receivedItem['Password']
                 : '';
+            try {
+                $totpConfigurations[$itemKey] = is_array($receivedItem) ? keepassEntryTotpConfiguration($receivedItem) : null;
+            } catch (InvalidArgumentException $exception) {
+                // An unusable TOTP must not cost the whole entry: the item is imported without it.
+                $totpConfigurations[$itemKey] = null;
+            }
         }
 
         $post_folders = filter_var_array(
@@ -1727,6 +1737,24 @@ switch ($inputData['type']) {
                 (int) $newId,
                 $cryptedStuff['objectKey'],
             );
+
+            // TOTP exported by KeePass, KeePassXC or Pleasant: stored like the item form does.
+            $totpConfiguration = $totpConfigurations[$itemKey] ?? null;
+            if ($totpConfiguration !== null) {
+                DB::insert(
+                    prefixTable('items_otp'),
+                    array(
+                        'item_id' => $newId,
+                        'secret' => cryption($totpConfiguration['secret'], '', 'encrypt')['string'],
+                        'algorithm' => $totpConfiguration['algorithm'],
+                        'digits' => $totpConfiguration['digits'],
+                        'period' => $totpConfiguration['period'],
+                        'phone_number' => '',
+                        'timestamp' => time(),
+                        'enabled' => 1,
+                    )
+                );
+            }
 
             //if asked, anyone in role can modify
             if ((int) $inputData['editRole'] === 1) {
@@ -1894,9 +1922,6 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
             )
         );
 
-        // Invalidate cache for users with access to this folder
-        invalidateCacheForFolderUsers((int) $id);
-
         //For each role to which the user depends on, add the folder just created.
         // (if not personal, otherwise, add to user-personal_folders)
         if ( $isPersonalFolder ) {
@@ -1937,6 +1962,9 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
             }
         }
 
+        // Invalidate cache for users with access to this folder, once its rights are written
+        invalidateCacheForFolderUsers((int) $id);
+
         //Add this new folder to the list of visible folders for the user.
         $session->set('user-accessible_folders', array_unique(array_merge($session->get('user-accessible_folders'), [$id]), SORT_NUMERIC));
 
@@ -1975,6 +2003,7 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
                     )
                 );
             }
+            invalidateCacheForFolderUsers($existingId);
         }
     }
 

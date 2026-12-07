@@ -108,6 +108,8 @@
   // Current folder tracking
   var currentFolderId = null
   var activeItemView = null
+  var attachmentRefreshTimer = null
+  var attachmentRefreshSequence = 0
   var activeKbView = null
   var kbSubscriptionRequested = false
 
@@ -184,7 +186,7 @@
     // Item events
     tpWs.on('item_created', function(data) {
       if (parseInt(data.folder_id) === parseInt(currentFolderId)) {
-        showNotification('success', L.new_item, '"' + escapeHtml(data.label) + '" ' + L.item_created_by + ' ' + escapeHtml(data.created_by))
+        showNotification('success', L.new_item, '"' + escapeStoredLabel(data.label) + '" ' + L.item_created_by + ' ' + escapeHtml(data.created_by))
         announcedCreations[parseInt(data.item_id)] = Date.now()
         refreshItemsList()
       }
@@ -196,7 +198,7 @@
         var createdAt = announcedCreations[parseInt(data.item_id)]
         delete announcedCreations[parseInt(data.item_id)]
         if (createdAt === undefined || Date.now() - createdAt > CREATION_UPDATE_FOLD_MS) {
-          showNotification('info', L.item_updated, '"' + escapeHtml(data.label) + '" ' + L.item_updated_by + ' ' + escapeHtml(data.updated_by))
+          showNotification('info', L.item_updated, '"' + escapeStoredLabel(data.label) + '" ' + L.item_updated_by + ' ' + escapeHtml(data.updated_by))
         }
         refreshItemsList()
 
@@ -208,10 +210,15 @@
           if (isEditing) {
             // Warn without reloading to avoid losing unsaved changes
             toastr.remove()
+            var conflictTemplate = L.item_modified_while_editing ||
+              'This item was just modified by {USER}. Save or discard your changes before reloading.'
+            // Keep the author visible even if a translation lost the {USER} token
+            if (conflictTemplate.indexOf('{USER}') === -1) {
+              conflictTemplate += ' ({USER})'
+            }
             toastr.warning(
-              (L.item_modified_while_editing ||
-                'This item was just modified by ' + escapeHtml(data.updated_by) +
-                '. Save or discard your changes before reloading.'),
+              escapeHtml(conflictTemplate)
+                .replace('{USER}', function() { return escapeHtml(data.updated_by) }),
               L.conflict_warning || 'Edit conflict',
               { timeOut: 0, closeButton: true }
             )
@@ -229,9 +236,32 @@
       }
     })
 
+    tpWs.on('folder_items_changed', function(data) {
+      var view = activeItemView
+      var folderId = Number(data.folder_id)
+      if (!view || folderId !== Number(currentFolderId) || folderId !== Number(view.folderId) ||
+        typeof window.refreshViewedItemAttachments !== 'function') {
+        return
+      }
+      var sequence = ++attachmentRefreshSequence
+      function viewIsCurrent() {
+        return activeItemView === view && folderId === Number(currentFolderId) &&
+          sequence === attachmentRefreshSequence && $('.form-item').hasClass('hidden')
+      }
+      if (attachmentRefreshTimer !== null) {
+        clearTimeout(attachmentRefreshTimer)
+      }
+      attachmentRefreshTimer = setTimeout(function() {
+        attachmentRefreshTimer = null
+        if (viewIsCurrent()) {
+          window.refreshViewedItemAttachments(view.itemId, viewIsCurrent)
+        }
+      }, 150)
+    })
+
     tpWs.on('item_deleted', function(data) {
       if (parseInt(data.folder_id) === parseInt(currentFolderId)) {
-        showNotification('warning', L.item_deleted, '"' + escapeHtml(data.label) + '" ' + L.item_deleted_by + ' ' + escapeHtml(data.deleted_by))
+        showNotification('warning', L.item_deleted, '"' + escapeStoredLabel(data.label) + '" ' + L.item_deleted_by + ' ' + escapeHtml(data.deleted_by))
         refreshItemsList()
       }
     })
@@ -239,7 +269,7 @@
     tpWs.on('item_copied', function(data) {
       if (parseInt(data.folder_id) === parseInt(currentFolderId)) {
         showNotification('success', L.new_item,
-          '"' + escapeHtml(data.label) + '" ' + (L.item_copied_by || 'copied by') + ' ' + escapeHtml(data.copied_by))
+          '"' + escapeStoredLabel(data.label) + '" ' + (L.item_copied_by || 'copied by') + ' ' + escapeHtml(data.copied_by))
         refreshItemsList()
       }
     })
@@ -351,7 +381,7 @@
             $container.find('.item-view-detail-badge').remove()
             toastr.remove()
             toastr.warning(
-              '"' + escapeHtml(data.label) + '" ' + (L.item_moved_away || 'has been moved to another folder by') + ' ' + escapeHtml(data.moved_by),
+              '"' + escapeStoredLabel(data.label) + '" ' + (L.item_moved_away || 'has been moved to another folder by') + ' ' + escapeHtml(data.moved_by),
               L.item_moved || 'Item moved',
               { timeOut: 6000, progressBar: true }
             )
@@ -360,7 +390,7 @@
           } else {
             showNotification('info',
               L.item_moved || 'Item moved',
-              '"' + escapeHtml(data.label) + '" ' + (L.item_moved_by || 'moved by') + ' ' + escapeHtml(data.moved_by)
+              '"' + escapeStoredLabel(data.label) + '" ' + (L.item_moved_by || 'moved by') + ' ' + escapeHtml(data.moved_by)
             )
           }
         }
@@ -374,12 +404,12 @@
 
     // Folder events
     tpWs.on('folder_created', function(data) {
-      showNotification('success', L.new_folder, '"' + escapeHtml(data.title) + '" ' + L.folder_created)
+      showNotification('success', L.new_folder, '"' + escapeStoredLabel(data.title) + '" ' + L.folder_created)
       refreshFolderTree()
     })
 
     tpWs.on('folder_updated', function(data) {
-      showNotification('info', L.folder_updated, '"' + escapeHtml(data.title) + '" ' + L.folder_has_been_updated)
+      showNotification('info', L.folder_updated, '"' + escapeStoredLabel(data.title) + '" ' + L.folder_has_been_updated)
       refreshFolderTree()
     })
 
@@ -673,17 +703,22 @@
    * Handle task completion
    */
   function handleTaskCompleted(data) {
-    var type = data.status === 'completed' ? 'success' : 'error'
-    var message = data.message || (data.status === 'completed' ? (L.operation_completed || 'Operation completed') : (L.operation_failed || 'Operation failed'))
+    var succeeded = data.status === 'completed'
+    var isItemEncryption = data.task_type === 'Item encryption'
+    var title = data.task_type || L.task || 'Task'
+    var message = data.message || (succeeded ? (L.operation_completed || 'Operation completed') : (L.operation_failed || 'Operation failed'))
+    if (isItemEncryption) {
+      title = L.item_encryption || title
+      message = (succeeded ? L.item_encryption_completed : L.item_encryption_failed) || message
+    }
 
-    showNotification(type, escapeHtml(data.task_type || (L.task || 'Task')), escapeHtml(message), 5000)
+    showNotification(succeeded ? 'success' : 'error', escapeHtml(title), escapeHtml(message), 5000)
 
     // Auto-refresh item details when encryption task completes for the viewed item
-    if (data.status === 'completed' && data.task_type === 'Item encryption' && data.item_id) {
-      if (store.get('teampassItem').id == data.item_id) {
-        if (typeof window.refreshItemDetails === 'function') {
-          window.refreshItemDetails(data.item_id)
-        }
+    if (succeeded && isItemEncryption && data.item_id && typeof window.refreshItemDetails === 'function') {
+      var currentItem = typeof store !== 'undefined' ? store.get('teampassItem') : null
+      if (currentItem && parseInt(currentItem.id, 10) === parseInt(data.item_id, 10)) {
+        window.refreshItemDetails(data.item_id)
       }
     }
 
@@ -761,8 +796,22 @@
   }
 
   function escapeHtml(value) {
-    if (typeof $ === 'undefined') return String(value || '')
+    if (typeof $ === 'undefined') {
+      return String(value || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    }
     return $('<span>').text(value || '').html()
+  }
+
+  /** Decode legacy storage entities once, then escape the label for Toastr HTML. */
+  function escapeStoredLabel(value) {
+    var decoder = document.createElement('template')
+    var label = String(value ?? '').replace(/&(?:#[0-9]+|#x[0-9a-f]+|[a-z][a-z0-9]*);/gi, function(entity) {
+      // Only the matched entity reaches the inert template. Attribute parsing also
+      // leaves an unknown named entity intact when it starts with a valid entity name.
+      decoder.innerHTML = '<span data-entity="' + entity + '"></span>'
+      return decoder.content.firstElementChild.getAttribute('data-entity')
+    })
+    return escapeHtml(label)
   }
 
   function escapeAttribute(value) {

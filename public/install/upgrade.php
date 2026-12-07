@@ -72,6 +72,15 @@ $post_cpm_isUTF8 = filter_input(INPUT_POST, 'cpm_isUTF8', FILTER_SANITIZE_FULL_S
 $post_session_salt = filter_input(INPUT_POST, 'session_salt', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 $post_url_path = filter_input(INPUT_POST, 'url_path', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 $post_infotmp = filter_input(INPUT_POST, 'infotmp', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+if (($_SESSION['user_granted'] ?? '') === '1' && empty($_SESSION['upgrade_csrf'])) {
+    $_SESSION['upgrade_csrf'] = bin2hex(random_bytes(32));
+}
+require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+$statusProof = UpgradeWizardCheckpoint::statusProof();
+$showPermissionsReview = ($post_step ?? ($_GET['step'] ?? null)) === '6'
+    && ($_SESSION['user_granted'] ?? '') === '1';
+$showRestartControls = in_array((int) $post_step, [2, 3, 4, 5], true)
+    && ($_SESSION['user_granted'] ?? '') === '1';
 
 //###############
 //# Function permits to get the value from a line
@@ -218,6 +227,9 @@ echo '
                 <input type="hidden" id="cpm_isUTF8" name="cpm_isUTF8" value="', isset($post_cpm_isUTF8) ? $post_cpm_isUTF8 : '', '" />
                 <input type="hidden" name="menu_action" id="menu_action" value="" />
                 <input type="hidden" name="infotmp" id="infotmp" value="', isset($post_infotmp) ? $post_infotmp : '', '" />
+                <input type="hidden" id="upgrade_csrf" value="', $_SESSION['upgrade_csrf'] ?? '', '" />
+                <input type="hidden" id="upgrade_status_proof" value="', $statusProof, '" />
+                <input type="hidden" id="wizard_revision" value="" />
                 <input type="hidden" name="url_path" id="url_path" value="'.$protocol.$_SERVER['HTTP_HOST'].substr($_SERVER['PHP_SELF'], 0, strrpos($_SERVER['PHP_SELF'], '/') - 8).'" />
                 <input type="hidden" name="session_salt" id="session_salt" value="', (isset($post_session_salt) && !empty($post_session_salt)) ? $post_session_salt : @$_SESSION['encrypt_key'], '" />';
 
@@ -644,7 +656,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                     </div>
                 </div>
 
-                <div style="margin-top:20px;font-weight:bold;text-align:center;height:27px;" id="res_step2"></div>
+                <div style="margin-top:20px;font-weight:bold;text-align:center;min-height:27px;" id="res_step2"></div>
                 <input type="hidden" id="step2" name="step2" value="">
 
             </div>
@@ -656,11 +668,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
     && isset($post_actual_cpm_version)
     && ($_SESSION['user_granted'] ?? '') === '1'
 ) {
-    if (version_compare($post_actual_cpm_version, '2.1.26', '<')) {
-        $conversion_utf8 = true;
-    } else {
-        $conversion_utf8 = false;
-    }
+    $conversion_utf8 = ($_SESSION['upgrade_needs_conversion'] ?? false) === true;
     echo '
         <div class="card card-primary">
             <div class="card-header">
@@ -676,6 +684,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                 </div>' :
                 'The database is currently using UTF-8 charset <i class="fas fa-check-circle fa-lg text-success ml-3"></i>', '
                 </div>
+                <div class="alert alert-info mt-4 hidden" id="res_step3"></div>
             </div>
         </div>';
 // STEP4
@@ -754,14 +763,29 @@ if (!isset($_GET['step']) && !isset($post_step)) {
 
     echo '
         <div class="alert alert-info mt-4 hidden" id="res_step5"></div>';
-} elseif (((isset($post_step) && $post_step == 6)
-    || (isset($_GET['step']) && $_GET['step'] == 6))
-    && ($_SESSION['user_granted'] ?? '') === '1'
-) {
+} elseif ($showPermissionsReview) {
     // STEP 6
+    $permissionsFlow = 'upgrade';
+    $upgradeComplete = false;
+    try {
+        $wizard = UpgradeWizardCheckpoint::connect();
+        $checkpoint = $wizard->read();
+        $upgradeComplete = $checkpoint !== null && $checkpoint['phase'] === 'complete'
+            && !$checkpoint['pending'] && $wizard->compatible($checkpoint);
+    } catch (Throwable $error) {
+        error_log('TeamPass could not verify completion for the permission review: ' . get_class($error) . ': ' . $error->getMessage());
+    }
+    if ($upgradeComplete && ($_SESSION['setup_permissions_ready'] ?? '') !== $permissionsFlow) {
+        // Rebuild the grant in the active wizard session when returning to the final page.
+        unset($_SESSION['setup_permissions_csrf']);
+        $_SESSION['setup_permissions_ready'] = $permissionsFlow;
+    } elseif (!$upgradeComplete && ($_SESSION['setup_permissions_ready'] ?? '') === $permissionsFlow) {
+        unset($_SESSION['setup_permissions_ready'], $_SESSION['setup_permissions_csrf']);
+    }
+
     $homeUrl = ((isset($_SERVER['HTTPS']) && ($_SERVER['HTTPS'] == 'on' || $_SERVER['HTTPS'] == 1) || isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] == 'https') ? 'https' : 'http').'://'.$_SERVER['HTTP_HOST'].substr($_SERVER['PHP_SELF'], 0, strrpos($_SERVER['PHP_SELF'], '/') - 8).'/index.php';
     echo '
-        <h4>Database upgrade completed — review file permissions</h4>
+        <h4>' . ($upgradeComplete ? 'Database upgrade completed — review file permissions' : 'Database upgrade — review file permissions') . '</h4>
         <div class="callout callout-info mt-4">
             <div>
                 For news, help and information, visit <a href="https://teampass.net" target="_blank" class="text-info">TeamPass website</a>
@@ -784,8 +808,10 @@ if (!isset($_GET['step']) && !isset($post_step)) {
             <i class="far fa-lightbulb text-warning mr-2 fa-lg"></i>It is recommended to clean the cache of your Web Browser before trying to log in.
         </div>
         ';
-    $permissionsFlow = 'upgrade';
     require __DIR__ . '/permissions.view.php';
+    if (!$upgradeComplete) {
+        echo '<p><a href="upgrade.php">Return to the upgrade wizard</a></p>';
+    }
 } else {
     // A step was requested but the upgrade was never granted, or the session expired
     // before it could be used. Without this branch the page would simply show an empty
@@ -798,32 +824,70 @@ if (!isset($_GET['step']) && !isset($post_step)) {
 }
 
 echo '
-            <div class="card-footer">';
+            <div class="card-footer">
+                <div class="d-flex flex-column flex-sm-row align-items-start align-items-sm-center justify-content-between">
+                    <div>';
 //buttons
-if (!isset($post_step)) {
+if ($showPermissionsReview) {
+    // The permission review has its own controls.
+} elseif (!isset($post_step)) {
     echo '
             <input type="button" id="but_launch" data-step="step0" class="btn btn-primary" value="START">
             <input type="button" id="but_next" data-target="1" style="" class="btn btn-primary" value="NEXT" disabled="disabled">';
 } elseif (intVal($post_step) === 3 && $conversion_utf8 === false && ($_SESSION['user_granted'] ?? null) === '1') {
     echo '
-            <input type="button" id="but_next" target_id="'.(intval($post_step) + 1).'" class="btn btn-primary" value="NEXT">';
+            <input type="button" id="but_next" data-target="4" class="btn btn-primary" value="NEXT">';
 } elseif (intVal($post_step) === 3 && $conversion_utf8 === true && ($_SESSION['user_granted'] ?? null) === '1') {
     echo '
             <input type="button" id="but_launch" data-step="step'.$post_step.'" class="btn btn-primary" value="START">
             <input type="button" id="but_next" data-target="'.(intval($post_step) + 1).'" class="btn btn-primary" value="NEXT" disabled="disabled">';
-} elseif (intVal($post_step) === 6 && ($_SESSION['user_granted'] ?? null) === '1') {
-    // Nothong to do
 } else {
     echo '
             <input type="button" id="but_launch" data-step="step'.$post_step.'" class="btn btn-primary" value="START" />
             <input type="button" id="but_next" data-target="'.(intval($post_step) + 1).'" class="btn btn-primary" value="NEXT" disabled="disabled">';
 }
 
+echo '</div>';
+if ($showRestartControls) {
+    echo '
+                <button type="button" id="wizard_restart" class="btn btn-outline-secondary mt-3 mt-sm-0 d-none"
+                    aria-haspopup="dialog" data-toggle="modal" data-target="#wizard_restart_modal" disabled>
+                    <i class="fas fa-redo mr-1" aria-hidden="true"></i>
+                    Restart from the first script
+                </button>';
+}
 echo '
+                </div>
             </div>
         </div>
         </form>
     </div>';
+if ($showRestartControls) {
+    echo '
+    <div class="modal fade" id="wizard_restart_modal" tabindex="-1" role="dialog"
+        aria-labelledby="wizard_restart_title" aria-describedby="wizard_restart_description" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" role="document">
+            <div class="modal-content">
+                <div class="modal-header bg-warning">
+                    <h5 class="modal-title" id="wizard_restart_title">
+                        <i class="fas fa-exclamation-triangle mr-2" aria-hidden="true"></i>Restart the upgrade?
+                    </h5>
+                    <button type="button" class="close" data-dismiss="modal" aria-label="Close">
+                        <span aria-hidden="true">&times;</span>
+                    </button>
+                </div>
+                <div class="modal-body" id="wizard_restart_description">
+                    <p>Restarting clears the saved progress and reruns the migration scripts from the beginning.</p>
+                    <p class="mb-0">Make sure you have a usable pre-upgrade backup and have addressed the cause of any previous failure.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" id="wizard_restart_cancel" class="btn btn-default" data-dismiss="modal">Cancel</button>
+                    <button type="button" id="wizard_restart_confirm" class="btn btn-warning">Restart upgrade</button>
+                </div>
+            </div>
+        </div>
+    </div>';
+}
 //FOOTER
 echo '
     <div id="footer">
@@ -858,11 +922,20 @@ echo '
 
 
 <script type="text/javascript">
-var timeTaken = '',
-    total_scripts = 0;
+var wizardStatusChecks = 0;
+var wizardWriteRetries = 0;
 
 
 $(function(){
+    $('#wizard_restart_modal')
+        .on('show.bs.modal', function() {
+            alertify.dismissAll();
+        })
+        .on('shown.bs.modal', function() {
+            document.getElementById('wizard_restart_cancel').focus({ preventScroll: true });
+        });
+    $('#wizard_restart_confirm').on('click', restartWizardUpgrade);
+
     // click on button NEXT
     $("#but_next").click(function(event) {
         $("#step").val($(this).data("target"));
@@ -887,9 +960,10 @@ $(function(){
     });
 
     // click on button START
-    $('#but_launch').click(function(event) {
+    $('#but_launch').click(function() {
         var currentStep = $(this).data('step'),
             postData = '';
+        offerWizardRestart(null);
         // STEP 0
         if (currentStep === 'step0') {
             $("#res_step0").html("").addClass("hidden");
@@ -928,9 +1002,10 @@ $(function(){
             }
 
         } else if (currentStep === "step4") {
-            upgrade_file = "";
-            timeTaken = getTime();
-            manageUpgradeScripts("0");
+            $('#but_launch').prop('disabled', true);
+            wizardStatusChecks = 0;
+            wizardWriteRetries = 0;
+            manageUpgradeScripts();
             return false;
 
         } else if (currentStep === "step5") {
@@ -939,6 +1014,8 @@ $(function(){
                 url_path : $("#url_path").val()
             }
         }
+
+        postData.upgrade_csrf = $('#upgrade_csrf').val();
 
         alertify
             .message('<i class="fas fa-cog fa-spin fa-2x"></i>', 0)
@@ -952,24 +1029,22 @@ $(function(){
             $("#res_"+currentStep).html("").addClass("hidden");
         }
 
-        // EXECUTE AJAX REQUEST
-        return $.ajax({
+        const upgradeRequest = {
             url: "upgrade_ajax.php",
             type : "POST",
             dataType : "json",
             data : postData,
-            complete : function(result, status){
-                //console.log(result.responseText)
-                var data = upgradeParseAjaxResponse(result);
-                if (data === false) {
-                    // Non JSON answer (PHP fatal, 500 page, stray output).
-                    upgradeAjaxFailure(result, "#res_" + currentStep);
+            success : function(response, status, jqXHR){
+                $('#but_launch').prop('disabled', false);
+                const data = upgradeParseAjaxResponse(response);
+                if (data === false || typeof data.error !== 'string') {
+                    upgradeAjaxFailure(jqXHR, 'parsererror', '#res_' + currentStep, 'upgrade_ajax.php (' + currentStep + ')');
                     return;
                 }
-                console.log(data)
                 // manage error
                 if (data.error !== "") {
-                    $('#but_next').attr('disabled');
+                    const errorText = $('<div>').text(data.error).html();
+                    $('#but_next').prop('disabled', true);
 
                     if (currentStep === 'step1' && data.checks) {
                         var iconMapErr = {
@@ -992,15 +1067,19 @@ $(function(){
                         $('#res_'+currentStep).html(data.info).removeClass("hidden");
                     }
                     alertify
-                        .error('<i class="fas fa-exclamation-triangle mr-2"></i>  '+data.error, 5)
+                        .error('<i class="fas fa-exclamation-triangle mr-2"></i>  '+errorText, 5)
                         .dismissOthers();
 
                     if (currentStep === 'step0') {
-                        $("#res_step0").html('<i class="fa-solid fa-exclamation-triangle mr-2"></i>'+data.error).removeClass("hidden");
+                        $("#res_step0").html('<i class="fa-solid fa-exclamation-triangle mr-2"></i>'+errorText).removeClass("hidden");
                     }
                 } else {
+                    if (currentStep === 'step5' && (!data.checkpoint || data.checkpoint.phase !== 'complete')) {
+                        showWizardBlocked(data.checkpoint, '#res_step5');
+                        return;
+                    }
                     $("#step").val(data.index);
-                    $('#but_next').removeAttr('disabled');
+                    $('#but_next').prop('disabled', false);
 
                     // Special
                     if (currentStep === 'step0') {
@@ -1025,12 +1104,20 @@ $(function(){
                         }
                         $('#res_step1').removeClass('hidden');
                     } else if (currentStep === 'step2') {
-                        
-                        $('#res_step2').html(data.info).removeClass('hidden');
-                        $('#cpm_isUTF8').val(data.isUtf8);
-                        if (parseInt(data.isUtf8) === 1) {
-                            $('#step').val(4);
-                            $('#but_next').data('target', "4");
+
+                        $('#res_step2').text(data.info).removeClass('hidden');
+                        const checkpoint = data.checkpoint;
+                        if (!checkpoint || checkpoint.state !== 'ready') {
+                            showWizardBlocked(checkpoint, '#res_step2');
+                            return;
+                        }
+                        const nextStep = { conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase] || 4;
+                        $('#but_next').data('target', nextStep);
+                        offerWizardRestart(checkpoint, '#res_step2');
+                    } else if (currentStep === 'step3') {
+                        if (!data.checkpoint || data.checkpoint.phase !== 'manifest') {
+                            showWizardBlocked(data.checkpoint, '#res_step3');
+                            return;
                         }
                     } else if (currentStep === 'step5') {
                         $("#res_step5").html("Operations are successfully completed.").removeClass("hidden");
@@ -1057,8 +1144,37 @@ $(function(){
                         .success('<i class="fas fa-thumbs-up mr-2">  Done</i>', 5)
                         .dismissOthers();
                 }
+            },
+            error : function(jqXHR, textStatus) {
+                $('#but_launch').prop('disabled', false);
+                upgradeAjaxFailure(jqXHR, textStatus, '#res_' + currentStep, 'upgrade_ajax.php (' + currentStep + ')');
             }
-        });
+        };
+
+        function sendUpgradeStep() {
+            $('#but_launch').prop('disabled', true);
+            return $.ajax(upgradeRequest);
+        }
+
+        if (currentStep === 'step3' || currentStep === 'step5') {
+            $('#but_launch').prop('disabled', true);
+            const readyPhase = currentStep === 'step3' ? 'conversion' : 'finalize';
+            const completedPhase = currentStep === 'step3' ? 'manifest' : 'complete';
+            const resultContainer = '#res_' + currentStep;
+            return requestWizardCheckpoint(function(checkpoint) {
+                if (checkpoint.state === 'ready' && checkpoint.phase === completedPhase) {
+                    $(resultContainer).text('The server confirmed that this step completed.').removeClass('hidden');
+                    $('#but_next').prop('disabled', false);
+                    alertify.success('Step completed', 5).dismissOthers();
+                } else if (checkpoint.state === 'ready' && checkpoint.phase === readyPhase) {
+                    postData.revision = checkpoint.revision;
+                    sendUpgradeStep();
+                } else {
+                    showWizardBlocked(checkpoint, resultContainer);
+                }
+            }, null, resultContainer);
+        }
+        return sendUpgradeStep();
     });
 
 });
@@ -1080,76 +1196,139 @@ function updateProgressBar(current, total)
     $('#step4_progress_label').text('Script ' + current + ' / ' + total);
 }
 
-function manageUpgradeScripts(file_number)
-{
-    var start_at = 0;
-    var noitems_by_loop = 1000;
-    var loop_number = 0;
+function requestWizardCheckpoint(onSuccess, onFailure, container = '#res_step5') {
+    return $.ajax({
+        url: 'upgrade_scripts_manager.php',
+        type: 'POST',
+        dataType: 'json',
+        timeout: 5000,
+        data: { upgrade_csrf: $('#upgrade_csrf').val(), upgrade_status_proof: $('#upgrade_status_proof').val() },
+    }).done(function(response, status, jqXHR) {
+        const checkpoint = upgradeParseAjaxResponse(response);
+        if (checkpoint && ['ready', 'busy', 'idle', 'review'].includes(checkpoint.state)) {
+            onSuccess(checkpoint);
+        } else {
+            (onFailure || defaultFailure)(jqXHR, 'parsererror');
+        }
+    }).fail(onFailure || defaultFailure);
 
-    if (file_number == 0) {
-        $("#step4_progress").html("");
-        $('#step4_progress_bar').css('width', '0%').attr('aria-valuenow', 0).text('');
-        $('#step4_progress_label').text('');
-        alertify
-            .success('Done', 1)
-            .dismissOthers();
+    function defaultFailure(jqXHR, textStatus) {
+        $('#but_launch').prop('disabled', false);
+        upgradeAjaxFailure(jqXHR, textStatus, container, 'upgrade_scripts_manager.php (status)');
     }
+}
 
-    request = $.post(
-        "upgrade_scripts_manager.php",
-        {
-            file_number : parseInt(file_number)
-        },
-        function(data) {
-            //console.log(data[0])
-            // Store total on first call
-            if (data[0].total && parseInt(data[0].total) > 0) {
-                total_scripts = parseInt(data[0].total);
-            }
-            // Update progress bar
-            updateProgressBar(file_number, total_scripts);
+function showWizardBlocked(checkpoint, container) {
+    $('#but_next').prop('disabled', true);
+    $('#but_launch').prop('disabled', false);
+    if (container === '#step4_progress' || container === '#res_step3' || container === '#res_step5') {
+        $('#but_launch').val('Check upgrade status');
+    }
+    let message = 'The server could not confirm a safe next step. Check the upgrade and PHP logs before proceeding.';
+    if (checkpoint && checkpoint.state === 'busy') {
+        message = 'An upgrade request is still running. Check the status again in a moment.';
+    } else if (checkpoint && checkpoint.state === 'review') {
+        const context = checkpoint.file ? checkpoint.file + ' (' + checkpoint.operation + ', batch ' + checkpoint.batch + ')' : checkpoint.operation;
+        message = 'Review required for ' + context + '. The step was not replayed.';
+    } else if (checkpoint && checkpoint.state === 'idle') {
+        message = 'No upgrade checkpoint was found. Complete the preparation step first.';
+    }
+    $(container).prepend($('<div>').addClass('text-danger').text(message)).removeClass('hidden');
+    offerWizardRestart(checkpoint, container);
+    alertify.error('Upgrade paused', 5).dismissOthers();
+}
 
-            // work not finished
-            if (data[0].finish !== "1") {
-                // loop
-                runUpdate(data[0].scriptname, data[0].parameter, start_at, noitems_by_loop, loop_number, file_number);
-            }
-            // work finished
-            else {
-                // refresh categories cache
-                rand_number = createRandomId();
-                $("#step4_progress")
-                    .html(
-                        "<div>" + getTime() + " - <span id='user_"+rand_number+"'>Performing database update operations ... <i class=\"fas fa-cog fa-spin\" style=\"color:orange\"></i></span></div>"+ 
-                        $("#step4_progress").html()
-                    );
-                $.ajax({
-                    url: "upgrade_ajax.php",
-                    type : "POST",
-                    dataType : "json",
-                    async: false,
-                    data : {
-                        type : "perform_nestedtree_categories_population_3.0.0.18"
-                    },
-                    complete : function(result, status) {
-                        console.log("Tash perform_nestedtree_categories_population_3.0.0.18 DONE");
-                        $("#user_"+rand_number)
-                            .html('Database update operations done <i class="fas fa-thumbs-up" style="color:green"></i>');
-                        // Show 100% only after all scripts + the final ajax task
-                        updateProgressBar(total_scripts, total_scripts);
-                        migrateUsersToV3('step1', '', 'init', createRandomId(), 0, false, 0);
+function offerWizardRestart(checkpoint, container) {
+    const action = checkpoint && /^[0-9a-f]{32}$/.test(checkpoint.restartRevision)
+        ? { revision: checkpoint.restartRevision, container: container } : null;
+    $('#wizard_restart').data('action', action).toggleClass('d-none', !action).prop('disabled', !action);
+}
 
-                        alertify
-                            .success('Done with initialization phase', 3)
-                            .dismissOthers();
-                    }
-                });
+function restartWizardUpgrade() {
+    const button = $('#wizard_restart');
+    const action = button.data('action');
+    if (!action) {
+        return;
+    }
+    button.data('action', null).prop('disabled', true);
+    $('#but_launch, #but_next').prop('disabled', true);
+    $('#wizard_restart_modal').modal('hide');
+    $.post('upgrade_ajax.php', {
+        type: 'wizard_restart',
+        upgrade_csrf: $('#upgrade_csrf').val(),
+        revision: action.revision,
+        no_maintenance_mode: $('#no_maintenance_mode').prop('checked') === true ? 1 : 0,
+    }, function(response, status, jqXHR) {
+        const result = upgradeParseAjaxResponse(response);
+        const next = result && result.checkpoint;
+        if (result && result.error === '' && next && next.state === 'ready'
+            && ['conversion', 'manifest'].includes(next.phase)) {
+            $('#step').val(next.phase === 'conversion' ? 3 : 4);
+            document.install.submit();
+            return;
+        }
+        showRestartFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror');
+    }, 'json').fail(showRestartFailure);
+
+    function showRestartFailure(jqXHR, textStatus) {
+        $('#but_launch').prop('disabled', false).trigger('focus');
+        upgradeAjaxFailure(jqXHR, textStatus, action.container, 'upgrade_ajax.php (restart)');
+    }
+}
+
+function manageUpgradeScripts(previous) {
+    requestWizardCheckpoint(function(checkpoint) {
+        wizardStatusChecks = 0;
+        if (checkpoint.state === 'busy') {
+            if ($('#wizard_waiting').length === 0) {
+                $('#step4_progress').append($('<div>', { id: 'wizard_waiting' }).text('Waiting for the running upgrade request to finish.'));
             }
-        },
-        "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+            setTimeout(function() { manageUpgradeScripts(previous); }, 2000);
+            return;
+        }
+        $('#wizard_waiting').remove();
+        if (checkpoint.state !== 'ready') {
+            showWizardBlocked(checkpoint, '#step4_progress');
+        } else if (previous && previous.revision === checkpoint.revision && wizardWriteRetries++ >= 1) {
+            showWizardBlocked(checkpoint, '#step4_progress');
+        } else {
+            if (previous && previous.revision !== checkpoint.revision) {
+                wizardStatusChecks = 0;
+                wizardWriteRetries = 0;
+            }
+            continueUpgrade(checkpoint);
+        }
+    }, function(jqXHR, textStatus) {
+        if (previous && jqXHR.status !== 403 && wizardStatusChecks++ < 5) {
+            setTimeout(function() { manageUpgradeScripts(previous); }, 2000);
+        } else {
+            $('#wizard_waiting').remove();
+            $('#but_launch').prop('disabled', false);
+            upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_scripts_manager.php (status)', true);
+        }
     });
+}
+
+function continueUpgrade(checkpoint) {
+    if (!checkpoint || checkpoint.state !== 'ready' || !/^[0-9a-f]{32}$/.test(checkpoint.revision)) {
+        showWizardBlocked(checkpoint, '#step4_progress');
+        return;
+    }
+    $('#wizard_revision').val(checkpoint.revision);
+    if (checkpoint.phase === 'manifest' || checkpoint.phase === 'categories') {
+        updateProgressBar(Math.min(checkpoint.index, checkpoint.total - 1), checkpoint.total);
+        runUpdate(checkpoint);
+    } else if (checkpoint.phase === 'users') {
+        updateProgressBar(checkpoint.total, checkpoint.total);
+        migrateUsersToV3('step1', '', 'init', createRandomId(), 0, false, 0);
+    } else if (['prepare', 'conversion', 'finalize', 'complete'].includes(checkpoint.phase)) {
+        const step = { prepare: 2, conversion: 3, finalize: 5, complete: 6 }[checkpoint.phase];
+        $('#but_next').data('target', step).prop('disabled', false);
+        offerWizardRestart(checkpoint, '#step4_progress');
+        alertify.success('The server confirmed the migration checkpoint.', 5).dismissOthers();
+    } else {
+        showWizardBlocked(checkpoint, '#step4_progress');
+    }
 }
 
 var usersList = [],
@@ -1163,11 +1342,8 @@ var usersList = [],
     */
 function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_finished, tp_user_done)
 {
-    console.log("> "+step+" - Number: "+number + " - Previous step: "+previousStep);
-    console.log(usersList);
-    var d = new Date(),
-        count_in_loop = <?php echo (int) NUMBER_ITEMS_IN_BATCH;?>,
-        userSteps = {};
+    const count_in_loop = <?php echo (int) NUMBER_ITEMS_IN_BATCH;?>;
+    let userSteps = {};
 
 
     // Decode data
@@ -1175,7 +1351,6 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
     if (data !== '' && step === 'step1') {
         newData = JSON.parse(window.atob(data));
     }
-    console.log("TO DO : "+step+" -- "+number+" -- "+loop_start+" -- "+loop_finished+" -- "+newData.id)
 
     if (step === 'step1') {
         userInfo = '';
@@ -1185,8 +1360,6 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
         if (newData !== '') {
             usersList.push(newData);
         }
-        console.log('List of users');
-        console.log(JSON.stringify(usersList))
         
         if (usersRestList.length > 0) {
             number = usersRestList[0];
@@ -1308,9 +1481,6 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
                         }
                     });
 
-                    console.log(usersList);
-                    // Now send passwords
-                    console.log("Send emails to users from now");
                     sendPwdToUsers(usersList, true, 0, usersList.length);
                 }
 
@@ -1319,12 +1489,7 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
         }
         
         if (usersList.length === 0 && step === 'step2' && loop_finished === 'true' && number === 0 && loop_start === 0) {
-            /* Unlock this step */
-            document.getElementById("but_next").disabled = "";
-            document.getElementById("but_launch").disabled = "disabled";
-            
-            $("#user_"+rand_number).parent()
-                .prepend('<div>' + getTime() +' - All steps have been successfully performed <i class="fas fa-thumbs-up" style="color:green"></i></div>'); 
+            finishWizardUsers();
             return;
         } else {
             // Show progress
@@ -1348,6 +1513,8 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
     $.post(
         "upgrade_run_3.0.0_users.php",
         {
+            upgrade_csrf : $('#upgrade_csrf').val(),
+            revision : $('#wizard_revision').val(),
             step : step,
             number : number === 'init' ? '' : number,
             userInfo : window.btoa(unescape(encodeURIComponent(JSON.stringify(userInfo)))),
@@ -1357,8 +1524,13 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
             extra : number === 'end' ? 'all_users_created' : '',
             tp_user_done : tp_user_done,
         },
-        function(data) {
-            console.log(data[0]);
+        function(data, status, jqXHR) {
+            const result = upgradeParseAjaxResponse(data);
+            if (result === false || result.error !== '' || !['0', '1'].includes(result.finish) || !acceptWizardUserCheckpoint(result)) {
+                $('#user_' + rand_number).text('User migration interrupted');
+                upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_run_3.0.0_users.php (' + step + ')', true);
+                return;
+            }
             //console.log(JSON.parse(window.atob(data[0].rest)));
             //console.log(JSON.parse(window.atob(data[0].data)));
             previousStep = step;
@@ -1371,7 +1543,6 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
                     }else {
                         usersRestList = '';
                     }
-                    console.log("USERLIST = "+usersRestList);
                 }
 
                 // loop
@@ -1385,15 +1556,14 @@ function migrateUsersToV3(step, data, number, rand_number, loop_start, loop_fini
                     1
                 );
             } else {
-                // Done
-                /* Unlock this step */
-                document.getElementById("but_next").disabled = "";
-                document.getElementById("but_launch").disabled = "disabled";
+                finishWizardUsers();
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+    ).fail(function(jqXHR, textStatus) {
+        $('#user_' + rand_number).text('User migration interrupted');
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_run_3.0.0_users.php (' + step + ')', true);
+        $('#but_launch').prop('disabled', false);
     });
 }
 
@@ -1426,94 +1596,108 @@ function sendPwdToUsers(usersList, init, cpt, total)
     $.post(
         "upgrade_run_3.0.0_users.php",
         {
+            upgrade_csrf : $('#upgrade_csrf').val(),
+            revision : $('#wizard_revision').val(),
             step : 'send_pwd_by_email',
             userInfo : window.btoa(JSON.stringify(userInfo))
         },
-        function(data) {
-            //console.log(data);
-            //console.log('----');
+        function(data, status, jqXHR) {
+            const result = upgradeParseAjaxResponse(data);
+            if (result === false || result.error !== '' || result.finish !== '1' || !acceptWizardUserCheckpoint(result)) {
+                upgradeAjaxFailure(jqXHR, result && result.error ? 'applicationerror' : 'parsererror', '#step4_progress', 'upgrade_run_3.0.0_users.php (send_pwd_by_email)', true);
+                return;
+            }
             // Done with sending the user email
             if (usersList.length === 0) {
                 // all users have received their email
                 $("#user_"+rand_number)
                     .html("Emails were sent <i class=\"fas fa-thumbs-up\" style=\"color:green\"></i>");
 
-                /* Unlock this step */
-                document.getElementById("but_next").disabled = "";
-                document.getElementById("but_launch").disabled = "disabled";
-                
-                $("#user_"+rand_number).parent()
-                .prepend('<div>' + getTime() +' - All steps have been successfully performed <i class="fas fa-thumbs-up" style="color:green"></i></div>'); 
+                finishWizardUsers();
                 
             } else {
                 // current user received his email
                 // Send to the next one
                 $("#sending_emails_pct").text(Math.round((cpt / total) * 100) + "%");
 
-                sendPwdToUsers(usersList, false, cpt++, total);
+                sendPwdToUsers(usersList, false, cpt + 1, total);
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+    ).fail(function(jqXHR, textStatus) {
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_run_3.0.0_users.php (send_pwd_by_email)', true);
+        $('#but_launch').prop('disabled', false);
     });
 }
 
-function runUpdate (script_file, type_parameter, start_at, noitems_by_loop, loop_number, file_number)
-{
-    var d = new Date(),
-        info = '',
-        text_action_in_progress = script_file;
-    loop_number ++;
-    var rand_number = createRandomId();
-
-    // Inform
-    if (script_file === 'upgrade_operations.php') {
-        text_action_in_progress = 'Performing operation ' + type_parameter;
+function acceptWizardUserCheckpoint(result) {
+    const checkpoint = result.checkpoint;
+    if (!checkpoint || checkpoint.phase !== 'users_active' || !/^[0-9a-f]{32}$/.test(checkpoint.revision)) {
+        $('#but_launch').prop('disabled', false);
+        return false;
     }
+    $('#wizard_revision').val(checkpoint.revision);
+    return true;
+}
 
-    $("#step4_progress").html("<div>" + getTime() +" - <i>"+text_action_in_progress+"</i> - Loop #"+loop_number+" <span id='span_"+rand_number+"'>is now running ... <i class=\"fas fa-cog fa-spin\" style=\"color:orange\"></i></span></div>"+ $("#step4_progress").html());
-
-    if (type_parameter === 'user_id') {
-        info = $("#infotmp").val();
-    }
-
-    request = $.post(
-        script_file,
-        {
-            type        : type_parameter,
-            start       : start_at,
-            total       : start_at,
-            nb          : noitems_by_loop,
-            session_salt: $("#session_salt").val(),
-            info        : info,
-        },
-        function(data) {
-            console.info(type_parameter)
-            console.log(data)
-            // work not finished
-            if (data[0].finish !== "1") {
-                $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-up\" style=\"color:green\"></i>")
-                // loop
-                runUpdate(script_file, type_parameter, data[0].next, noitems_by_loop, loop_number, file_number);
-            // is there an error
-            } else if (data[0].finish === "1" && data[0].error !== "") {
-                $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-down\" style=\"color:red\"></i>");
-                $("#step4_progress").html("<div style=\"margin:15px 0 15px 0; font-style:italic;\">"+getTime() +" - <b>ERROR</b>: "+data[0].error+"</div>"+ $("#step4_progress").html());
-                $("#step4_progress").html("<div>An error occurred. Please check and relaunch.</div>"+ $("#step4_progress").html());
-            // work finished
-            } else {
-                $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-up\" style=\"color:green\"></i>")
-                // continue with next script file
-                file_number ++;
-                manageUpgradeScripts(file_number);
-            }
-        },
-        "json"
-    ).fail(function(jqXHR) {
-        $("#span_"+rand_number).html("<i class=\"fas fa-thumbs-down\" style=\"color:red\"></i>");
-        upgradeAjaxFailure(jqXHR, "#step4_progress", true);
+function finishWizardUsers() {
+    $.post('upgrade_ajax.php', {
+        type: 'wizard_users_done',
+        upgrade_csrf: $('#upgrade_csrf').val(),
+        revision: $('#wizard_revision').val(),
+    }, function(response, status, jqXHR) {
+        const result = upgradeParseAjaxResponse(response);
+        if (result && result.error === '' && result.checkpoint && result.checkpoint.phase === 'finalize') {
+            continueUpgrade(result.checkpoint);
+        } else {
+            upgradeAjaxFailure(jqXHR, 'parsererror', '#step4_progress', 'upgrade_ajax.php (user migration confirmation)', true);
+            $('#but_launch').prop('disabled', false);
+        }
+    }, 'json').fail(function(jqXHR, textStatus) {
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', 'upgrade_ajax.php (user migration confirmation)', true);
+        $('#but_launch').prop('disabled', false);
     });
+}
+
+function runUpdate(checkpoint) {
+    const context = checkpoint.file + ' (' + checkpoint.operation + ', batch ' + checkpoint.batch + ')';
+    const progress = $('<span>').text('Running');
+    $('#step4_progress').prepend($('<div>').text(getTime() + ' - ' + context + ' ').append(progress));
+
+    $.post(checkpoint.file, {
+        type: checkpoint.operation,
+        start: checkpoint.start,
+        total: checkpoint.start,
+        nb: 1000,
+        session_salt: $('#session_salt').val(),
+        info: checkpoint.operation === 'user_id' ? $('#infotmp').val() : '',
+        upgrade_csrf: $('#upgrade_csrf').val(),
+        revision: checkpoint.revision,
+    }, function(response, status, jqXHR) {
+        const result = upgradeParseAjaxResponse(response);
+        if (!result || typeof result.error !== 'string' || (result.error === '' && !result.checkpoint)) {
+            interrupted(jqXHR, 'parsererror');
+        } else if (result.error !== '') {
+            interrupted(jqXHR, 'applicationerror');
+        } else {
+            progress.text('Done').addClass('text-success');
+            wizardStatusChecks = 0;
+            wizardWriteRetries = 0;
+            continueUpgrade(result.checkpoint);
+        }
+    }, 'json').fail(interrupted);
+
+    function interrupted(jqXHR, textStatus) {
+        progress.text('Interrupted').addClass('text-danger');
+        upgradeAjaxFailure(jqXHR, textStatus, '#step4_progress', context, true);
+        if (textStatus === 'timeout' || textStatus === 'parsererror'
+            || (textStatus !== 'abort' && [0, 502, 503, 504].includes(jqXHR.status))) {
+            manageUpgradeScripts(checkpoint);
+        } else {
+            $('#but_launch').prop('disabled', false);
+            $('#but_launch').val('Check upgrade status');
+        }
+    }
 }
 
 function newEncryptPw(suggestion)
@@ -1557,9 +1741,9 @@ function newEncryptPw(suggestion)
             }
         },
         "json"
-    ).fail(function(jqXHR) {
+    ).fail(function(jqXHR, textStatus) {
         $("#change_pw_encryption_progress").html("Failed");
-        upgradeAjaxFailure(jqXHR, "#res_step4");
+        upgradeAjaxFailure(jqXHR, textStatus, '#res_step4', 'upgrade_ajax.php (password encryption)');
     });
 
 }
@@ -1593,8 +1777,8 @@ function launch_database_dump() {
             }
         },
         "json"
-    ).fail(function(jqXHR) {
-        upgradeAjaxFailure(jqXHR, "#dump_result");
+    ).fail(function(jqXHR, textStatus) {
+        upgradeAjaxFailure(jqXHR, textStatus, '#dump_result', 'upgrade_ajax.php (database dump)');
     });
 }
 
@@ -1607,20 +1791,13 @@ function launch_database_dump() {
  * exception in a jQuery callback leaves the alertify spinner - opened with a `0`
  * timeout - running forever and the wizard looks frozen (issue #5329).
  *
- * @param {object} jqXHR jQuery XHR object of the completed request
+ * @param {*} parsed Decoded response of the completed request
  * @returns {object|boolean} the first element of the envelope, or false
  */
-function upgradeParseAjaxResponse(jqXHR)
+function upgradeParseAjaxResponse(parsed)
 {
-    var parsed;
-
-    try {
-        parsed = JSON.parse(jqXHR.responseText);
-    } catch (e) {
-        return false;
-    }
-
-    if (Array.isArray(parsed) === false || parsed.length === 0 || parsed[0] === null || typeof parsed[0] !== 'object') {
+    if (!Array.isArray(parsed) || parsed.length !== 1 || parsed[0] === null
+        || typeof parsed[0] !== 'object' || Array.isArray(parsed[0])) {
         return false;
     }
 
@@ -1630,29 +1807,55 @@ function upgradeParseAjaxResponse(jqXHR)
 /**
  * Report an upgrade step that could not be completed.
  *
- * Dismisses the progress spinner and shows both a toast and, when available, the
- * raw server answer in the step result area so the failure can be diagnosed.
+ * Dismisses the spinner and gives the authenticated operator a bounded text excerpt.
  *
  * @param {object}  jqXHR             jQuery XHR object of the failed request
+ * @param {string}  textStatus        jQuery status or applicationerror
  * @param {string}  containerSelector selector of the result area to fill in
+ * @param {string}  context           Step, script or operation being executed
  * @param {boolean} prepend           prepend to the container instead of replacing it
  * @returns {void}
  */
-function upgradeAjaxFailure(jqXHR, containerSelector, prepend)
+function upgradeAjaxFailure(jqXHR, textStatus, containerSelector, context, prepend)
 {
-    var status = (jqXHR && jqXHR.status) ? jqXHR.status : 0,
-        body = (jqXHR && typeof jqXHR.responseText === 'string') ? jqXHR.responseText : '',
-        message = 'The server returned an unexpected answer (HTTP ' + status + '). '
-            + 'Please check the web server and PHP error logs.',
-        html = '<i class="fa-solid fa-exclamation-triangle mr-2"></i>' + message
-            + (body === '' ? '' : '<pre class="mt-2 mb-0 text-left" style="max-height:250px;overflow:auto;white-space:pre-wrap;">'
-                + $('<div>').text(body.substring(0, 2000)).html() + '</pre>');
+    const status = jqXHR ? jqXHR.status : 0;
+    let detail;
+    switch (textStatus) {
+        case 'timeout': detail = 'The request timed out.'; break;
+        case 'abort': detail = 'The request was cancelled.'; break;
+        case 'parsererror': detail = 'The response was not a valid upgrade response.'; break;
+        case 'applicationerror': detail = 'TeamPass reported an error.'; break;
+        default: detail = status ? 'The request failed.' : 'No HTTP response was available.';
+    }
+    const response = upgradeParseAjaxResponse(jqXHR && jqXHR.responseJSON);
+    if (response && response.code === 'csrf_configuration') {
+        detail = 'TeamPass could not refresh its CSRF configuration. Check that PHP can read the configuration and write to its directory.';
+    }
+    const message = context + ' — ' + detail + (status ? ' HTTP ' + status + '.' : '')
+        + ' The outcome may be unknown. Check the web server and PHP error logs.';
+    const escapedMessage = $('<div>').text(message).html();
+    let html = '<i class="fa-solid fa-exclamation-triangle mr-2"></i>' + escapedMessage;
 
     alertify
-        .error('<i class="fas fa-exclamation-triangle mr-2"></i>' + message, 10)
+        .error('<i class="fas fa-exclamation-triangle mr-2"></i>' + escapedMessage, 10)
         .dismissOthers();
 
     if (containerSelector && $(containerSelector).length > 0) {
+        let excerpt = '';
+        if (status && !context.includes('(step0)') && $('#upgrade_csrf').val() && (!response || response.code !== 'csrf_configuration')) {
+            if (response) {
+                excerpt = typeof response.diagnostic === 'string' ? response.diagnostic : response.error;
+            } else if (typeof jqXHR.responseText === 'string') {
+                // Keep stray output or an error page, without any following JSON envelope.
+                excerpt = jqXHR.responseText.split(/\r?\n\s*Stack trace:|\[\s*\{|^\s*\{/i, 1)[0];
+            }
+            if (typeof excerpt === 'string' && !/<\?php|-----BEGIN .*PRIVATE KEY-----|\b(?:authorization|password|db_passwd|upgrade_csrf|session_salt|secret|token)\s*[:=]/i.test(excerpt)) {
+                excerpt = excerpt.replace(/[a-z0-9+/=_.-]{48,}/gi, '[redacted]').trim();
+                if (excerpt !== '') {
+                    html += '<pre class="mt-2 mb-0 text-left text-wrap">' + $('<div>').text(excerpt.slice(0, 400)).html() + '</pre>';
+                }
+            }
+        }
         if (prepend === true) {
             $(containerSelector).html('<div class="text-danger">' + getTime() + ' - ' + html + '</div>' + $(containerSelector).html());
         } else {

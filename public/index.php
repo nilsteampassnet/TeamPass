@@ -151,7 +151,11 @@ if (isset($SETTINGS['teampass_version']) === true && version_compare(TP_VERSION,
 // The cached setting spares a query on every page; upgradeRequired() reads the database,
 // so a stale cache cannot log users out once the upgrade is done.
 if ($session->has('user-id') === true
-    && (int) ($SETTINGS['upgrade_timestamp'] ?? 0) < (int) UPGRADE_MIN_DATE
+    && tpSchemaUpgradeRequired(
+        (int) ($SETTINGS['upgrade_timestamp'] ?? 0),
+        (string) ($SETTINGS['teampass_schema_level'] ?? ''),
+        (int) UPGRADE_MIN_DATE
+    ) === true
     && upgradeRequired() === true
 ) {
     $session->invalidate();
@@ -1796,7 +1800,8 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             item_updated: <?php echo json_encode($lang->get('ws_item_updated')); ?>,
             item_updated_by: <?php echo json_encode($lang->get('ws_item_updated_by')); ?>,
             item_deleted: <?php echo json_encode($lang->get('ws_item_deleted')); ?>,
-            item_deleted_by: <?php echo json_encode($lang->get('ws_item_deleted_by')); ?>,
+            item_deleted_by: <?php echo json_encode($lang->get('ws_item_deleted_by_user'), JSON_HEX_TAG); ?>,
+            item_copied_by: <?php echo json_encode($lang->get('ws_item_copied_by'), JSON_HEX_TAG); ?>,
             new_folder: <?php echo json_encode($lang->get('ws_new_folder')); ?>,
             folder_created: <?php echo json_encode($lang->get('ws_folder_created')); ?>,
             folder_updated: <?php echo json_encode($lang->get('ws_folder_updated')); ?>,
@@ -1805,6 +1810,8 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             folder_has_been_deleted: <?php echo json_encode($lang->get('ws_folder_has_been_deleted')); ?>,
             permissions_changed: <?php echo json_encode($lang->get('ws_permissions_changed')); ?>,
             folder_permissions_changed: <?php echo json_encode($lang->get('ws_folder_permissions_changed')); ?>,
+            fields_updated: <?php echo json_encode($lang->get('ws_fields_updated'), JSON_HEX_TAG); ?>,
+            fields_schema_changed: <?php echo json_encode($lang->get('ws_fields_schema_changed'), JSON_HEX_TAG); ?>,
             account_ready: <?php echo json_encode($lang->get('ws_account_ready')); ?>,
             account_operational: <?php echo json_encode($lang->get('ws_account_operational')); ?>,
             session_expired: <?php echo json_encode($lang->get('ws_session_expired')); ?>,
@@ -1817,6 +1824,9 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             progress: <?php echo json_encode($lang->get('ws_progress')); ?>,
             operation_completed: <?php echo json_encode($lang->get('ws_operation_completed')); ?>,
             operation_failed: <?php echo json_encode($lang->get('ws_operation_failed')); ?>,
+            item_encryption: <?php echo json_encode($lang->get('notification_theme_item_encryption'), JSON_HEX_TAG); ?>,
+            item_encryption_completed: <?php echo json_encode($lang->get('ws_item_encryption_completed'), JSON_HEX_TAG); ?>,
+            item_encryption_failed: <?php echo json_encode($lang->get('ws_item_encryption_failed'), JSON_HEX_TAG); ?>,
             task: <?php echo json_encode($lang->get('ws_task')); ?>,
             being_edited_by: <?php echo json_encode($lang->get('ws_being_edited_by')); ?>,
             item_now_available: <?php echo json_encode($lang->get('ws_item_now_available')); ?>,
@@ -1826,8 +1836,11 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             kb_edition_released: <?php echo json_encode($lang->get('kb_edition_released')); ?>,
             kb_viewed_by: <?php echo json_encode($lang->get('kb_viewed_by')); ?>,
             item_reloading: <?php echo json_encode($lang->get('ws_item_reloading')); ?>,
+            conflict_warning: <?php echo json_encode($lang->get('ws_conflict_warning'), JSON_HEX_TAG); ?>,
+            item_modified_while_editing: <?php echo json_encode($lang->get('ws_item_modified_while_editing'), JSON_HEX_TAG); ?>,
             click_to_reload: <?php echo json_encode($lang->get('ws_click_to_reload')); ?>,
-            item_moved_away: <?php echo json_encode($lang->get('ws_click_to_reload')); ?>,
+            item_moved_away: <?php echo json_encode($lang->get('ws_item_moved_away'), JSON_HEX_TAG); ?>,
+            item_moved_by: <?php echo json_encode($lang->get('ws_item_moved_by'), JSON_HEX_TAG); ?>,
             item_moved: <?php echo json_encode($lang->get('ws_item_moved')); ?>
         };
     </script>

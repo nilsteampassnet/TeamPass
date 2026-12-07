@@ -33,6 +33,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
 require_once __DIR__.'/../sources/backup.functions.php';
+require_once __DIR__.'/../sources/attachment_pending_storage.php';
 
 // init
 loadClasses('DB');
@@ -61,6 +62,7 @@ $logID = doLog('ongoing', 'do_maintenance - purge-old-files', 1);
 
 // Perform maintenance tasks
 purgeTemporaryFiles();
+purgeAbandonedItemAttachments((string) ($SETTINGS['path_to_upload_folder'] ?? ''), time() - 86400);
 
 // log end
 doLog('completed', '', 1, $logID);
@@ -107,14 +109,30 @@ function purgeTemporaryFiles(): void
             //delete file
             while (false !== ($f = readdir($dir))) {
                 if ($f !== '.' && $f !== '..') {
-                    if (strpos($f, '_delete.') > 0) {
-                        fileDelete($SETTINGS['path_to_upload_folder'] . '/' . $f, $SETTINGS);
+                    $path = $SETTINGS['path_to_upload_folder'] . '/' . $f;
+                    if (strpos($f, '_delete.') > 0
+                        || (str_ends_with($f, '.part') && is_file($path) && !is_link($path)
+                            && filemtime($path) < time() - 18000)) {
+                        fileDelete($path, $SETTINGS);
                     }
                 }
             }
             //Close dir
             closedir($dir);
         }
+    }
+
+    try {
+        itemAttachmentPurgeWebStaging((string) $SETTINGS['path_to_upload_folder'], time() - 18000);
+    } catch (Throwable $e) {
+        error_log('[TeamPass] Web attachment staging cleanup failed (' . get_class($e) . ')');
+    }
+
+    // Reconcile interrupted API attachment writes after their staging window.
+    try {
+        itemAttachmentPurgePending($SETTINGS, time() - 86400);
+    } catch (Throwable $e) {
+        error_log('[TeamPass] Item attachment reconciliation failed (' . get_class($e) . ')');
     }
 
     // Purge stale backup/externalized restore staging directories in system temp.

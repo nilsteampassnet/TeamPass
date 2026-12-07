@@ -288,7 +288,7 @@ register_shutdown_function(static function () use ($databaseLock): void {
 $initiatorId = (int) ($payload['initiator']['id'] ?? 0);
 if (!$resume) {
     $authorizer = DB::queryFirstRow('SELECT admin, disabled, deleted_at FROM %b WHERE id=%i',
-        prefixTable('users'), (int) ($payload['initiator']['id'] ?? 0));
+        prefixTable('users'), $initiatorId);
     if (!is_array($authorizer) || (int) ($authorizer['admin'] ?? 0) !== 1
         || (int) ($authorizer['disabled'] ?? 0) !== 0 || ($authorizer['deleted_at'] ?? null) !== null) {
         $log('ERROR', 'The authorizing administrator is no longer eligible.');
@@ -536,7 +536,6 @@ if (tpBackupIsPackageFilename($file) === true) {
 }
 
 // Complete validation precedes maintenance, the worker hold and every destructive SQL statement.
-$totalExecuted = 0;
 $restoreCompleted = false;
 $importStarted = false;
 $holdCreated = false;
@@ -576,49 +575,9 @@ try {
         DB::update(prefixTable('misc'), ['valeur' => '1'], 'type=%s AND intitule=%s', 'admin', 'maintenance_mode');
         ConfigManager::invalidateCache();
     }
-    DB::query('SET SESSION sql_mode=%s', tpBackupRestoreSqlMode((string) DB::queryFirstField('SELECT @@SESSION.sql_mode')));
-    DB::query('SET SESSION FOREIGN_KEY_CHECKS=0');
-    $pendingInserts = 0;
-    try {
-        $statementCount = array_sum($inventory['rows']) + 2 * count($inventory['tables']);
-        foreach (tpRecoverySqlStatements($tmpSql) as $statement) {
-            $statementInfo = tpRecoverySqlStatementInfo($statement, prefixTable(''));
-            if ($statementInfo['type'] !== 'insert' && $pendingInserts > 0) {
-                DB::commit();
-                $pendingInserts = 0;
-            }
-            if ($statementInfo['type'] === 'insert' && $pendingInserts === 0) {
-                DB::startTransaction();
-            }
-            try {
-                $importStarted = true;
-                DB::query($statement);
-            } catch (Throwable $exception) {
-                // Driver messages can contain archived SQL values. Never put them in logs or token payloads.
-                throw new TeamPassRecoveryException('SQL_IMPORT_FAILED');
-            }
-            if ($statementInfo['type'] === 'insert' && ++$pendingInserts >= 500) {
-                DB::commit();
-                $pendingInserts = 0;
-            }
-            $totalExecuted++;
-            tpCliProgressBar((int) min(100, floor(100 * $totalExecuted / max(1, $statementCount))), $totalExecuted, $interactive);
-        }
-        if ($pendingInserts > 0) {
-            DB::commit();
-            $pendingInserts = 0;
-        }
-    } finally {
-        if ($pendingInserts > 0) {
-            DB::rollback();
-        }
-        DB::query('SET SESSION FOREIGN_KEY_CHECKS=1');
-    }
-    foreach ($inventory['rows'] as $table => $expectedRows) {
-        if ((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', $table) !== $expectedRows) {
-            throw new TeamPassRecoveryException('DATABASE_ROW_COUNT_MISMATCH');
-        }
-    }
+    $totalExecuted = tpBackupImportRestoreSql($tmpSql, $inventory, $importStarted, static function (int $executed, int $total) use ($interactive): void {
+        tpCliProgressBar((int) min(100, floor(100 * $executed / max(1, $total))), $executed, $interactive);
+    });
     $log('INFO', 'SQL import completed. Total statements executed: ' . $totalExecuted);
 
     if ($tmpPackageZip !== '') {

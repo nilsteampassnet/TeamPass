@@ -1110,30 +1110,6 @@ function isBase64(str) {
 }
 
 /**
- * Permits to decode a filename that may be encoded in base64
- * @param {*} encodedName 
- * @returns 
- */
-function decodeFilename(encodedName) {
-    try {
-        if (typeof encodedName !== 'string') return encodedName;
-
-        if (encodedName.startsWith('b64:')) {
-            return atob(encodedName.substring(4));
-        }
-
-        if (isBase64(encodedName)) {
-            return atob(encodedName);
-        }
-
-        // Else, return the string as is
-        return encodedName;
-    } catch (e) {
-        return encodedName; // If atob fails, return the original string
-    }
-}
-
-/**
  * Displays a generic confirmation modal and executes a callback on success.
  * * @param {string} title Modal title
  * @param {string} message Modal body message (HTML allowed)

@@ -92,6 +92,37 @@ class FolderCacheInvalidationTest extends TestCase
         self::assertStringNotContainsString("DB::delete(prefixTable('nested_tree')", $web);
     }
 
+    /** #5497: an import invalidates a folder once its rights exist, or it reaches nobody. */
+    public function testImportsInvalidateAfterWritingTheRights(): void
+    {
+        $import = $this->source('app/sources/import.queries.php');
+        $create = $this->body($import, 'createFolder');
+        // Last right written for a new folder, then for an existing folder that had none.
+        $this->before($create, "'role_id' => \$role['id']", 'invalidateCacheForFolderUsers((int) $id)');
+        $this->before($create, "'folder_id' => (int) \$existingId", 'invalidateCacheForFolderUsers($existingId)');
+
+        $start = strpos($import, '$ensureFolderPermissions = function');
+        self::assertNotFalse($start);
+        $ensure = substr($import, $start, strpos($import, "\n        };\n", $start) - $start);
+        self::assertSame(
+            substr_count($ensure, "prefixTable('roles_values'),"),
+            substr_count($ensure, 'invalidateCacheForFolderUsers($folderId);')
+        );
+    }
+
+    /** #5497: every change of one user's roles or folders drops that user's tree. */
+    public function testUserRightsChangesInvalidateTheUser(): void
+    {
+        $users = $this->source('app/sources/users.queries.php');
+        $propagation = substr($users, (int) strpos($users, "case 'update_users_rights_sharing':"));
+        $this->before($propagation, 'setUserForbiddenGroups(', "invalidateUserFolderCache(\$inputData['destination_ids'])");
+        $addRole = substr($users, (int) strpos($users, "\$post_context === 'add_one_role_to_user'"));
+        $this->before($addRole, 'addUserRole((int) $post_user_id', 'invalidateUserFolderCache([(int) $post_user_id])');
+
+        $maintenance = $this->body($this->source('app/scripts/task_maintenance_users_personal_folder.php'), 'createUserPersonalFolder');
+        $this->before($maintenance, '$tree->rebuild()', "invalidateUserFolderCache([(int) \$user['id']])");
+    }
+
     /** Keep consuming old tasks, but remove obsolete login/account/import producers. */
     public function testLegacyWorkerRemainsWithoutObsoleteProducers(): void
     {
