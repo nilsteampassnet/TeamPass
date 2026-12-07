@@ -43,6 +43,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/licence.functions.php';
 require_once __DIR__ . '/storage_folder_logic.php';
 $session = SessionManager::getSession();
@@ -3141,6 +3142,66 @@ case 'save_sending_statistics':
                 'currentDuration' => (int) $SETTINGS['task_maximum_run_time'], // Current setting
                 'setupProposal' => $isCurrentSettingSufficient, // true if current setting is sufficient, false otherwise
                 'error' => false,
+            ),
+            'encode'
+        );
+
+        break;
+
+    case 'save_users_api_access_bulk':
+        // Check KEY and rights
+        if ($post_key !== $session->get('key')) {
+            echo prepareExchangedData(
+                array(
+                    'error' => true,
+                    'message' => $lang->get('key_is_not_correct'),
+                ),
+                'encode'
+            );
+            break;
+        }
+
+        $dataReceived = prepareExchangedData($post_data, 'decode');
+        $change = apiBulkAccessChange($dataReceived['field'] ?? null, $dataReceived['value'] ?? null);
+        if ($change === null) {
+            echo prepareExchangedData(
+                array(
+                    'error' => true,
+                    'message' => $lang->get('error_not_allowed_to'),
+                ),
+                'encode'
+            );
+            break;
+        }
+
+        // Same accounts as the ones listed in Settings > API > Users
+        DB::query(
+            'UPDATE ' . prefixTable('api') . ' AS a
+            INNER JOIN ' . prefixTable('users') . ' AS u ON a.user_id = u.id
+            SET a.%l = %i
+            WHERE a.type = %s AND u.disabled = %i AND u.deleted_at IS NULL AND u.id NOT IN %li AND u.admin = %i',
+            $change['field'],
+            $change['value'],
+            'user',
+            0,
+            [API_USER_ID, SSH_USER_ID, TP_USER_ID],
+            0
+        );
+        $countUpdatedUsers = (int) DB::affectedRows();
+
+        logEvents(
+            $SETTINGS,
+            'system',
+            'api_users_bulk_change',
+            (string) $session->get('user-id'),
+            $session->get('user-login'),
+            $change['field'] . '=' . $change['value'] . ' (' . $countUpdatedUsers . ')'
+        );
+
+        echo prepareExchangedData(
+            array(
+                'error' => false,
+                'countUpdatedUsers' => $countUpdatedUsers,
             ),
             'encode'
         );
