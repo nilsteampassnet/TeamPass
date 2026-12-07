@@ -214,7 +214,7 @@ The exact cause is written to the logs, for administrators only. Open **Logs**, 
 | --------- | ----- | ---------- |
 | API login refused: unknown login | No active account has this login | Check the login configured in the client |
 | API login refused: account disabled | The account is disabled in TeamPass | Re-enable the account |
-| API login refused: API access is not enabled for this account | New accounts, including those created from LDAP or OAuth2, have no API access by default | Enable it in **Settings → API → Users**; the user's profile shows the same warning |
+| API login refused: API access is not enabled for this account | New accounts, including those created from LDAP or OAuth2, have no API access by default | Enable it in **Settings → API → Users**, for one user or with **Apply to all users**; **Enable API access for new users** covers later accounts. The user's profile shows the same warning |
 | API login refused: wrong password | Local account, password does not match | Check the password configured in the client |
 | API login refused: wrong password, or directory password changed since the last web sign-in | LDAP account. The API compares with the password TeamPass saw at the user's last **web** sign-in; it never contacts the directory | After a directory password change, the user must sign in once in the browser |
 | API login refused: an OAuth2 account must use an extension token, not a password | OAuth2 accounts have no password they know | Use a token and [`authorizeToken`](#authorize-token) |
