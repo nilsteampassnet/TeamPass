@@ -466,4 +466,12 @@ An item can be restricted to a subset of users within the folder. When a restric
 
 Restrictions are configured in the edit form under the **Details** tab → **Restricted to** field.
 
+What other folder members see depends on the kind of restriction:
+
+- an item restricted to **users** is not listed for anyone else;
+- an item restricted to **roles** is listed for members of other roles by its label only, with the restricted access icon, so they can request access. Its login, URL, email and description are not sent to them;
+- the search returns neither of them.
+
+Managers see restricted items when the administrator enables **Managers may edit or delete any items they can view**.
+
 > 🔔 Item restrictions narrow access within a folder; they cannot expand it. A user who does not have folder access will never see the item regardless of restrictions.

@@ -146,6 +146,24 @@ if (count($folders) === 0) {
     exit;
 }
 
+// Per-item restriction (GHSA-9r39-r99w-3494). The folder scope alone admits items
+// restricted to other users or to roles the caller does not hold, and the quick
+// search sent their label, login, URL and description. Filtering in SQL keeps those
+// rows out of both output branches, out of the count and out of the term match,
+// which would otherwise reveal the content of fields never returned. The predicate
+// is built on the items row: the cache stores '0' for "no restriction". Managers
+// keep the manager_edit derogation the item card grants them.
+if ((((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
+        && (int) ($SETTINGS['manager_edit'] ?? 0) === 1) === false
+) {
+    $sWhere .= ' AND ' . searchItemRestrictionSql(
+        (int) $session->get('user-id'),
+        array_map('intval', (array) $session->get('user-roles_array')),
+        'i',
+        prefixTable('restriction_to_roles')
+    );
+}
+
 $crit = [];
 
 /* BUILD QUERY */
@@ -230,6 +248,7 @@ DB::query(
     "SELECT c.id
     FROM " . prefixTable('cache') . " AS c
     LEFT JOIN " . prefixTable('categories_items') . " AS ci ON (ci.item_id = c.id)
+    INNER JOIN " . prefixTable('items') . " AS i ON (i.id = c.id)
     {$sWhere}
     {$sOrder}",
     $crit

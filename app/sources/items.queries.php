@@ -5196,11 +5196,16 @@ switch ($inputData['type']) {
             $idManaged = '';
             $itemsToMarkPerso = [];
             $currentUserId = (string) $session->get('user-id');
+            $restrictionUserRoleIds = array_map('intval', (array) $session->get('user-roles_array'));
+            $restrictionManagerOverride = ((int) $session->get('user-manager') === 1
+                    || (int) $session->get('user-can_manage_all_users') === 1)
+                && (int) ($SETTINGS['manager_edit'] ?? 0) === 1;
 
             // --- Batch fetch data for all items to avoid N+1 queries ---
             $allItemIds = array_column($rows, 'id');
             $batchRestrictedToRoles = [];
             $batchUserIncludedInRole = [];
+            $batchItemRestrictionRoleIds = [];
             $batchExpirationDates = [];
             $batchCorruptedItems = [];
 
@@ -5237,16 +5242,22 @@ switch ($inputData['type']) {
                 }
 
                 // Batch: get all role restrictions for these items.
-                // INNER JOIN with roles_title filters out orphaned entries from deleted roles.
+                // The rights below ignore orphaned entries from deleted roles (no roles_title
+                // row). The exposure decision keeps them, like the item card does: an item
+                // restricted to a deleted role only stays closed to everyone outside restricted_to.
                 $roleRestrictions = DB::query(
-                    'SELECT r.item_id, r.role_id
+                    'SELECT r.item_id, r.role_id, t.id AS existing_role_id
                     FROM ' . prefixTable('restriction_to_roles') . ' AS r
-                    INNER JOIN ' . prefixTable('roles_title') . ' AS t ON t.id = r.role_id
+                    LEFT JOIN ' . prefixTable('roles_title') . ' AS t ON t.id = r.role_id
                     WHERE r.item_id IN %ls',
                     $allItemIds
                 );
                 $userRolesArray = $session->get('user-roles_array');
                 foreach ($roleRestrictions as $rr) {
+                    $batchItemRestrictionRoleIds[(int) $rr['item_id']][] = (int) $rr['role_id'];
+                    if ($rr['existing_role_id'] === null) {
+                        continue;
+                    }
                     $batchRestrictedToRoles[$rr['item_id']] = true;
                     if (in_array($rr['role_id'], $userRolesArray)) {
                         $batchUserIncludedInRole[$rr['item_id']] = true;
@@ -5302,6 +5313,20 @@ switch ($inputData['type']) {
                         }
                     } else {
                         $user_is_in_restricted_list = false;
+                    }
+
+                    // What the list may send about this item (GHSA-9r39-r99w-3494): the same
+                    // decision as the item card, so no field the card withholds leaves the server.
+                    $listExposure = itemRestrictionListExposure(
+                        $record['restricted_to'] ?? null,
+                        $batchItemRestrictionRoleIds[(int) $record['id']] ?? [],
+                        (int) $currentUserId,
+                        $restrictionUserRoleIds,
+                        $restrictionManagerOverride
+                    );
+                    if ($listExposure === 'hidden') {
+                        $idManaged = $record['id'];
+                        continue;
                     }
 
                     // Get Expiration date (batch pre-fetched)
@@ -5368,6 +5393,15 @@ switch ($inputData['type']) {
                             $corruptedState['reason']
                         )
                         : '';
+
+                    // Restricted to roles the caller does not hold: only the label is shown.
+                    if ($listExposure === 'label_only') {
+                        $html_json[$record['id']]['desc'] = '';
+                        $html_json[$record['id']]['login'] = '';
+                        $html_json[$record['id']]['link'] = '';
+                        $html_json[$record['id']]['email'] = '';
+                        $html_json[$record['id']]['webauthn_count'] = 0;
+                    }
 
                     // Possible values:
                     // 0 -> no access to item
@@ -5492,6 +5526,13 @@ switch ($inputData['type']) {
                         } else {
                             $right = 10;
                         }
+                    }
+
+                    // The cases above can grant edit rights before the role restriction is
+                    // checked (anyone_can_modify, folder granted to the user directly). An item
+                    // the caller may not open is listed without any right on it.
+                    if ($listExposure === 'label_only') {
+                        $right = 10;
                     }
 
                     // Is drag and drop enabled?

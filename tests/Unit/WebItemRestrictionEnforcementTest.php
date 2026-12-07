@@ -214,6 +214,55 @@ class WebItemRestrictionEnforcementTest extends TestCase
     }
 
     /**
+     * GHSA-9r39-r99w-3494: the folder listing sent the login, URL, email and description of
+     * items restricted to other users or to roles, and only the browser hid them.
+     */
+    public function testFolderListingWithholdsRestrictedItemMetadata(): void
+    {
+        $block = $this->block('items.queries.php', "case 'do_items_list_in_folder':", '// Batch update `perso` flag');
+
+        // Orphaned role rows count for the exposure, like on the item card.
+        self::assertStringContainsString("LEFT JOIN ' . prefixTable('roles_title') . ' AS t ON t.id = r.role_id", $block);
+        self::assertStringContainsString(
+            "\$batchItemRestrictionRoleIds[(int) \$rr['item_id']][] = (int) \$rr['role_id'];",
+            $block
+        );
+
+        self::assertMatchesRegularExpression(
+            '/\$listExposure = itemRestrictionListExposure\(\s*\$record\[\'restricted_to\'\] \?\? null,'
+            . '\s*\$batchItemRestrictionRoleIds\[\(int\) \$record\[\'id\'\]\] \?\? \[\],/',
+            $block
+        );
+
+        // A hidden item is skipped before anything is written for it.
+        $skip = strpos($block, "if (\$listExposure === 'hidden') {");
+        $firstWrite = strpos($block, '$html_json[$record[\'id\']]');
+        self::assertNotFalse($skip);
+        self::assertNotFalse($firstWrite);
+        self::assertLessThan($firstWrite, $skip);
+
+        self::assertMatchesRegularExpression(
+            '/if \(\$listExposure === \'label_only\'\) \{\s*'
+            . '\$html_json\[\$record\[\'id\'\]\]\[\'desc\'\] = \'\';\s*'
+            . '\$html_json\[\$record\[\'id\'\]\]\[\'login\'\] = \'\';\s*'
+            . '\$html_json\[\$record\[\'id\'\]\]\[\'link\'\] = \'\';\s*'
+            . '\$html_json\[\$record\[\'id\'\]\]\[\'email\'\] = \'\';/',
+            $block
+        );
+
+        // The forced right comes after the whole cascade and before it is sent.
+        $forced = strpos($block, "if (\$listExposure === 'label_only') {\n                        \$right = 10;");
+        $cascadeEnd = strpos($block, '// Is drag and drop enabled?');
+        $sent = strpos($block, "\$html_json[\$record['id']]['rights'] = \$right;");
+        self::assertNotFalse($forced);
+        self::assertNotFalse($cascadeEnd);
+        self::assertNotFalse($sent);
+        self::assertLessThan($cascadeEnd, $forced);
+        self::assertLessThan($sent, $cascadeEnd);
+        self::assertGreaterThan(strpos($block, '// ----- END CASE 9 -----'), $forced);
+    }
+
+    /**
      * GHSA-9375-g3m3-9jvg: subscriptions taken before the fix, or before a restriction or a role
      * change, must not keep receiving notifications.
      */

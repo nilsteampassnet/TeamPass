@@ -110,6 +110,45 @@ if (function_exists('itemRestrictionParseIdList') === false) {
     }
 
     /**
+     * Decide what an item list may send about an item, given the item's own restrictions.
+     *
+     * A list must never send a field the item card withholds (GHSA-9r39-r99w-3494): the client
+     * hiding a row or a column is not a control, the decoded response is the caller's.
+     *   - 'full'       the caller passes the restriction (or no restriction exists);
+     *   - 'label_only' the item is restricted to roles only and the caller holds none of them:
+     *                  the row keeps its label with no view right ("appears in list but no view",
+     *                  with the request-access button), every other field is withheld;
+     *   - 'hidden'     the item is restricted to named users and the caller is not one of them:
+     *                  the UI never shows such a row, so nothing is sent.
+     *
+     * The manager_edit derogation is the caller's to resolve and pass in: the item card opens
+     * restricted items to managers when that setting is on, and the list follows the card.
+     *
+     * @param string|null $restrictedTo          Semicolon-separated user ids from items.restricted_to.
+     * @param int[]       $itemRestrictedRoleIds Role ids from restriction_to_roles for this item.
+     * @param int         $userId                User whose list is being built.
+     * @param int[]       $userRoleIds           Role ids held by that user.
+     * @param bool        $managerOverride       True when the manager_edit derogation applies.
+     *
+     * @return string One of 'full', 'label_only', 'hidden'.
+     */
+    function itemRestrictionListExposure(
+        ?string $restrictedTo,
+        array $itemRestrictedRoleIds,
+        int $userId,
+        array $userRoleIds,
+        bool $managerOverride
+    ): string {
+        if ($managerOverride === true
+            || itemRestrictionAllows($restrictedTo, $itemRestrictedRoleIds, $userId, $userRoleIds) === true
+        ) {
+            return 'full';
+        }
+
+        return count(itemRestrictionParseIdList($restrictedTo)) > 0 ? 'hidden' : 'label_only';
+    }
+
+    /**
      * Build the SQL form of the same decision, for list queries.
      *
      * Shape: the item's own restriction is checked against the small, item_id-indexed
