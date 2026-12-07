@@ -44,6 +44,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/webauthn_login.functions.php';
 require_once __DIR__ . '/oauth2_identity_logic.php';
 require_once __DIR__ . '/oauth2_self_register_logic.php';
@@ -2570,11 +2571,9 @@ function externalAdCreateUser(
             'user_id' => $newUserId,
             'value' => encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']),
             'timestamp' => time(),
-            'allowed_to_read' => 1,
             'allowed_folders' => '',
-            // API access is never granted implicitly: an administrator enables it per user
-            'enabled' => 0,
-        )
+        // Closed unless the administrator opted in for new accounts
+        ) + apiNewUserAccess($SETTINGS)
     );
 
     // Create personnal folder

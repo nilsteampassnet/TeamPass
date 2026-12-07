@@ -34,6 +34,12 @@ use TeampassClasses\Language\Language;
 
 $session = SessionManager::getSession();
 $lang = new Language($session->get('user-language') ?? 'english');
+$apiAccessRow = DB::queryFirstRow(
+    'SELECT enabled FROM ' . prefixTable('api') . ' WHERE user_id = %i AND type = %s',
+    (int) $session->get('user-id'),
+    'user'
+);
+$userHasApiAccess = (int) ($apiAccessRow['enabled'] ?? 0) === 1;
 ?>
 <script type="text/javascript">
     //<![CDATA[
@@ -52,11 +58,14 @@ $lang = new Language($session->get('user-language') ?? 'english');
         var SOURCE_WEBAPP = 'teampass-webapp'
         var SOURCE_EXTENSION = 'teampass-extension'
         var sessionKey = '<?php echo $session->get('key'); ?>'
+        var userHasApiAccess = <?php echo $userHasApiAccess ? 'true' : 'false'; ?>;
 
         var state = {
             detected: false,
             configured: null,
             version: null,
+            // the computer's policy lets this server configure without confirmation
+            silent: false,
             // true once the handshake was answered or given up
             probed: false
         }
@@ -75,6 +84,7 @@ $lang = new Language($session->get('user-language') ?? 'english');
             if (data.type === 'TP_EXT_PONG') {
                 state.detected = true
                 state.configured = data.configured === true
+                state.silent = data.silent === true
                 state.version = data.version || null
                 onExtensionDetected()
             } else if (data.type === 'TP_EXT_APPLY_RESULT') {
@@ -146,10 +156,14 @@ $lang = new Language($session->get('user-language') ?? 'english');
         function clearToasts() {
             if (typeof toastr !== 'undefined') toastr.remove()
         }
-        function errorToast() {
+        // `data` is the server refusal when there is one: its sentence names the cause.
+        function errorToast(data) {
             clearToasts()
             if (typeof toastr !== 'undefined') {
-                toastr.error('<?php echo $lang->get('extension_autoconfig_failed'); ?>', '', { timeOut: 5000 })
+                var message = data && data.message
+                    ? $('<div>').text(data.message).html()
+                    : '<?php echo $lang->get('extension_autoconfig_failed'); ?>'
+                toastr.error(message, '', { timeOut: 8000 })
             }
         }
 
@@ -164,11 +178,15 @@ $lang = new Language($session->get('user-language') ?? 'english');
             $('#extension-autoconfig-download').addClass('hidden')
             publishState()
 
-            if (state.configured === false) {
+            if (state.configured === false && userHasApiAccess) {
                 // Auto-prompt once per browser session.
                 if (sessionStorage.getItem('tpExtAutoconfigPrompted') !== '1') {
                     sessionStorage.setItem('tpExtAutoconfigPrompted', '1')
-                    promptAutoConfigure()
+                    if (state.silent) {
+                        configure()
+                    } else {
+                        promptAutoConfigure()
+                    }
                 }
             }
         }
@@ -257,7 +275,9 @@ $lang = new Language($session->get('user-language') ?? 'english');
                 onExtensionNotDetected()
                 toastr.remove()
                 toastr.warning('<?php echo $lang->get('extension_autoconfig_failed'); ?>', '', { timeOut: 5000 })
-            }, 6000)
+            // Without a confirmation window the answer only comes once the extension
+            // has signed in.
+            }, state.silent ? 30000 : 6000)
         }
 
         // --- Downloadable file fallback ----------------------------------------

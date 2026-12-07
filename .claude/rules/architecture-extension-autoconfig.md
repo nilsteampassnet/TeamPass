@@ -113,6 +113,21 @@ a file** — if the extension still does not answer it reveals the download butt
 
 ---
 
+## Fleet deployment (managed computers)
+
+- The extension reads `serverUrl` and `silentAutoConfig` from `chrome.storage.managed`. `TP_EXT_PONG`
+  then carries `silent: true` on pages of that server, and the page calls `configure()` without
+  waiting for a click. The extension skips its confirmation window only for an HTTPS page of that
+  server, and never over an existing configuration.
+- Policy files come from `app/sources/extension_deployment_logic.php` (DB-free, unit-tested). They
+  never hold a secret.
+- `build_extension_autoconfig` refuses an account without API access (`api.enabled`), and the page
+  does not prompt it.
+- New accounts get API access only when `api_enabled_for_new_users` is on
+  (`apiNewUserAccess()`, account creation paths only — rebuilding a missing key grants nothing).
+
+---
+
 ## Universal PAT and the two gates
 
 The PAT machinery (`teampass_api_tokens`, issuance in `users.queries.php`, consumption in
