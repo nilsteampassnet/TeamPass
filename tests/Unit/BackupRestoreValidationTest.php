@@ -94,26 +94,6 @@ final class BackupRestoreValidationTest extends TestCase
         tpBackupAssertRestoreFileUnchanged($this->path, $hash);
     }
 
-    public function testOnlyLegacyUpgradeCliAuthorizationSkipsTheAuthorizingAdministratorCheck(): void
-    {
-        $revert = ['initiator' => ['id' => 0, 'login' => 'upgrade-cli'],
-            'compat' => ['source' => 'upgrade_cli', 'run_id' => '20261127T155445-bb675197']];
-        self::assertTrue(tpBackupIsUpgradeCliRestoreAuthorization($revert));
-
-        $web = $revert;
-        $web['initiator']['id'] = 7;
-        $noSource = $revert;
-        unset($noSource['compat']['source']);
-        $otherLogin = $revert;
-        $otherLogin['initiator']['login'] = 'admin';
-        foreach ([$web, $noSource, $otherLogin, []] as $payload) {
-            self::assertFalse(tpBackupIsUpgradeCliRestoreAuthorization($payload));
-        }
-
-        $restore = (string) file_get_contents(__DIR__ . '/../../app/scripts/restore.php');
-        self::assertStringContainsString('tpBackupIsUpgradeCliRestoreAuthorization($payload)', $restore);
-    }
-
     public function testLiteralBytesSurviveTheDumpAndRestoreDialect(): void
     {
         $bytes = implode('', array_map('chr', range(0, 255)));

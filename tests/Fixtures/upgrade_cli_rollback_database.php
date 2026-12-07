@@ -76,6 +76,16 @@ function wizardTestCliRollback(string $root, string $keyPath, mysqli $db): void
     DB::update($users, ['disabled' => 1], 'id = %i', 1);
     $expectExit($classicRestore, 35, 'Classic restore accepted a disabled administrator');
 
+    // A legacy upgrade token must go through the same administrator check.
+    $legacy = tpRestoreAuthorizationCreate(0, 'upgrade-cli', $archive, '', basename($archive), 0, '', '',
+        ['source' => 'upgrade_cli', 'run_id' => $runId], 3600, []);
+    wizardTest($legacy['success'], 'Could not prepare a legacy upgrade authorization');
+    $legacyRestore = new Process([PHP_BINARY, $root . '/app/scripts/restore.php', '--file', $archive,
+        '--auth-token', $legacy['token'], '--force-disconnect'], $root);
+    $expectExit($legacyRestore, 35, 'Classic restore skipped the administrator check for a legacy upgrade token');
+    wizardTest(str_contains($legacyRestore->getErrorOutput(), 'The authorizing administrator is no longer eligible.'),
+        'Classic restore did not report the normal administrator denial');
+
     $installer = $root . '/public/install';
     $removedInstaller = $root . '/public/install-wizard-fixture';
     wizardTest(!file_exists($removedInstaller) && rename($installer, $removedInstaller), 'Could not stage installer removal');
