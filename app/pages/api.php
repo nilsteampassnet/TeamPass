@@ -563,27 +563,49 @@ $deploymentChecks = [
     'extension_deployment_check_users' => $usersWithoutApi === 0,
 ];
 ?>
-                                <div class='row mt-4 mb-2'>
-                                    <div class='col-12'>
-                                        <h6 class='mb-0'><?php echo htmlspecialchars($lang->get('extension_deployment_title'), ENT_QUOTES, 'UTF-8'); ?></h6>
-                                        <small class='form-text text-muted'>
-                                            <?php echo htmlspecialchars($lang->get('extension_deployment_tip'), ENT_QUOTES, 'UTF-8'); ?>
-                                        </small>
-                                        <ul class="list-unstyled mt-2 mb-2">
+                                <div class="card card-outline card-primary mt-4 mb-2">
+                                    <div class="card-header">
+                                        <h6 class="mb-0"><i class="fas fa-desktop mr-2"></i><?php echo htmlspecialchars($lang->get('extension_deployment_title'), ENT_QUOTES, 'UTF-8'); ?></h6>
+                                        <small class="form-text text-muted"><?php echo htmlspecialchars($lang->get('extension_deployment_tip'), ENT_QUOTES, 'UTF-8'); ?></small>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_prerequisites'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="row">
 <?php foreach ($deploymentChecks as $deploymentCheck => $deploymentCheckOk) { ?>
-                                            <li><i class="fas <?php echo $deploymentCheckOk === true ? 'fa-check text-success' : 'fa-exclamation-triangle text-warning'; ?> mr-2"></i><?php echo htmlspecialchars($lang->get($deploymentCheck), ENT_QUOTES, 'UTF-8'); ?><?php echo $deploymentCheck === 'extension_deployment_check_users' && $usersWithoutApi > 0 ? ' (' . $usersWithoutApi . ')' : ''; ?></li>
+                                            <div class="col-md-6 mb-1"><i class="fas <?php echo $deploymentCheckOk === true ? 'fa-check text-success' : 'fa-exclamation-triangle text-warning'; ?> fa-fw mr-2"></i><?php echo htmlspecialchars($lang->get($deploymentCheck), ENT_QUOTES, 'UTF-8'); ?><?php echo $deploymentCheck === 'extension_deployment_check_users' && $usersWithoutApi > 0 ? ' (' . $usersWithoutApi . ')' : ''; ?></div>
 <?php } ?>
-                                        </ul>
+                                        </div>
 <?php if ($deploymentUrl !== '') { ?>
-                                        <div class="custom-control custom-checkbox mb-2">
+                                        <hr>
+                                        <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_option'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="custom-control custom-switch">
                                             <input type="checkbox" class="custom-control-input" id="extension-deployment-silent"<?php echo $deploymentIsHttps === true ? '' : ' disabled'; ?>>
                                             <label class="custom-control-label" for="extension-deployment-silent"><?php echo htmlspecialchars($lang->get('extension_deployment_silent'), ENT_QUOTES, 'UTF-8'); ?></label>
-                                            <small class='form-text text-muted'><?php echo htmlspecialchars($lang->get('extension_deployment_silent_tip'), ENT_QUOTES, 'UTF-8'); ?></small>
+                                            <small class="form-text text-muted"><?php echo htmlspecialchars($lang->get('extension_deployment_silent_tip'), ENT_QUOTES, 'UTF-8'); ?></small>
                                         </div>
-<?php foreach (['teampass-extension-policy.reg' => 'extension_deployment_file_policy', 'teampass-extension-install.reg' => 'extension_deployment_file_install', 'policies.json' => 'extension_deployment_file_firefox'] as $deploymentFile => $deploymentLabel) { ?>
-                                        <button type="button" class="btn btn-sm btn-default mr-1 mb-1 extension-deployment-download" data-file="<?php echo $deploymentFile; ?>">
-                                            <i class="fas fa-download mr-1"></i><?php echo htmlspecialchars($lang->get($deploymentLabel), ENT_QUOTES, 'UTF-8'); ?>
-                                        </button>
+                                        <hr>
+                                        <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_files'), ENT_QUOTES, 'UTF-8'); ?></div>
+<?php
+    $deploymentFileGroups = [
+        ['fa-chrome', $lang->get('extension_deployment_browser_chromium'), [
+            'teampass-extension-policy.reg' => 'extension_deployment_file_policy',
+            'teampass-extension-install.reg' => 'extension_deployment_file_install',
+        ]],
+        ['fa-firefox-browser', 'Firefox', [
+            'policies.json' => 'extension_deployment_file_firefox',
+        ]],
+    ];
+    foreach ($deploymentFileGroups as [$deploymentIcon, $deploymentBrowser, $deploymentFiles]) { ?>
+                                        <div class="row align-items-center">
+                                            <div class="col-md-3 mb-1"><i class="fab <?php echo $deploymentIcon; ?> fa-fw mr-2"></i><?php echo htmlspecialchars($deploymentBrowser, ENT_QUOTES, 'UTF-8'); ?></div>
+                                            <div class="col-md-9">
+<?php foreach ($deploymentFiles as $deploymentFile => $deploymentLabel) { ?>
+                                                <button type="button" class="btn btn-sm btn-default mr-1 mb-1 extension-deployment-download" data-file="<?php echo $deploymentFile; ?>">
+                                                    <i class="fas fa-download mr-1"></i><?php echo htmlspecialchars($lang->get($deploymentLabel), ENT_QUOTES, 'UTF-8'); ?>
+                                                </button>
+<?php } ?>
+                                            </div>
+                                        </div>
 <?php } ?>
 <?php } ?>
                                     </div>
