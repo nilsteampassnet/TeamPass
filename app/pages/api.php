@@ -572,7 +572,7 @@ $deploymentChecks = [
                                         <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_prerequisites'), ENT_QUOTES, 'UTF-8'); ?></div>
                                         <div class="row">
 <?php foreach ($deploymentChecks as $deploymentCheck => $deploymentCheckOk) { ?>
-                                            <div class="col-md-6 mb-1"><i class="fas <?php echo $deploymentCheckOk === true ? 'fa-check text-success' : 'fa-exclamation-triangle text-warning'; ?> fa-fw mr-2"></i><?php echo htmlspecialchars($lang->get($deploymentCheck), ENT_QUOTES, 'UTF-8'); ?><?php echo $deploymentCheck === 'extension_deployment_check_users' && $usersWithoutApi > 0 ? ' (' . $usersWithoutApi . ')' : ''; ?></div>
+                                            <div class="col-md-6 mb-1" data-deployment-check="<?php echo $deploymentCheck; ?>"><i class="fas <?php echo $deploymentCheckOk === true ? 'fa-check text-success' : 'fa-exclamation-triangle text-warning'; ?> fa-fw mr-2"></i><?php echo htmlspecialchars($lang->get($deploymentCheck), ENT_QUOTES, 'UTF-8'); ?><?php if ($deploymentCheck === 'extension_deployment_check_users') { ?><span id="extension-deployment-users-missing"><?php echo $usersWithoutApi > 0 ? ' (' . $usersWithoutApi . ')' : ''; ?></span><?php } ?></div>
 <?php } ?>
                                         </div>
 <?php if ($deploymentUrl !== '') { ?>
