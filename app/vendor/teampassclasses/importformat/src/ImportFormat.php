@@ -328,13 +328,39 @@ class ImportFormat
     // ---------------------------------------------------------------------
 
     /**
+     * Read the header line of a TeamPass generic CSV file.
+     *
+     * The UTF-8 BOM is skipped before parsing: left in place, it hides the
+     * opening quote of a quoted first name and fgetcsv() keeps the quotes.
+     *
+     * @param string $path Path of a readable CSV file.
+     *
+     * @return array<int,mixed>|false Header cells, or false when there is no line to read.
+     */
+    public static function readTeampassCsvHeader(string $path): array|false
+    {
+        $stream = fopen($path, 'r');
+        if ($stream === false) {
+            return false;
+        }
+        if (fread($stream, 3) !== "\xEF\xBB\xBF") {
+            rewind($stream);
+        }
+        // No backslash escape, same RFC 4180 rule as the import lexer
+        $header = fgetcsv($stream, 0, ',', '"', '');
+        fclose($stream);
+
+        return $header;
+    }
+
+    /**
      * Normalise the header line of a TeamPass generic CSV file.
      *
      * Column names are matched case-insensitively: each name is trimmed and
      * lower-cased, and the UTF-8 BOM that Excel's "CSV UTF-8" format writes
      * before the first name is removed.
      *
-     * @param array<int,mixed> $header Header cells as returned by fgetcsv().
+     * @param array<int,mixed> $header Header cells as returned by readTeampassCsvHeader().
      *
      * @return array<int,string> Normalised column names, in file order.
      */
