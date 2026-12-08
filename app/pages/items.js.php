@@ -7464,7 +7464,11 @@ require __DIR__ . '/icon.picker.js.php';
             if (otpRequest !== itemDetailsState) return;
             closeItemDetailsCard();
             toastr.remove();
-            toastr.error(message || itemDetailsServerError, '', {timeOut: 5000, progressBar: true});
+            toastr.error(message || itemDetailsServerError, '', {
+                timeOut: 5000,
+                progressBar: true,
+                preventDuplicates: false,
+            });
         }
 
         // check if user still has access

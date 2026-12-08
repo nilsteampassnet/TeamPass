@@ -18,6 +18,7 @@ const source = page.slice(page.indexOf('    const itemDetailsServerError ='), pa
 function harness() {
   const requests = []
   const errors = []
+  const errorOptions = []
   let closed = 0
   let primaryAnswers = 0
   const $ = value => ({
@@ -43,7 +44,13 @@ function harness() {
       primaryAnswers += Number(value?.kind === 'details')
       return value
     },
-    toastr: {remove() {}, error: message => errors.push(message)},
+    toastr: {
+      remove() {},
+      error(message, title, options) {
+        errors.push(message)
+        errorOptions.push(options)
+      },
+    },
     savePreviousView() {},
     clearPendingItemDetailsFallback() {},
     refreshItemFormUnsavedBadge() {},
@@ -60,7 +67,7 @@ function harness() {
     closed: () => closed,
     answers: () => primaryAnswers,
     allow: async request => { request.respond({error: false, access: true, edit: false, delete: false}); await flush() },
-    flush, requests, errors,
+    flush, requests, errors, errorOptions,
   }
 }
 
@@ -92,17 +99,18 @@ test('reopening the same item discards the original response and failure', async
 })
 
 test('a current transport failure returns to the list and allows another request', async () => {
+  const ui = harness()
   for (const stage of ['check_current_access_rights', 'show_details_item']) {
-    const ui = harness()
     ui.open(10)
-    if (stage === 'show_details_item') await ui.allow(ui.requests[0])
+    if (stage === 'show_details_item') await ui.allow(ui.requests.at(-1))
     assert.equal(ui.requests.at(-1).type, stage)
     ui.requests.at(-1).reject()
     await ui.flush()
-    assert.equal(ui.closed(), 1)
     assert.equal(ui.state(), null)
-    assert.deepEqual(ui.errors, ['Server error'])
-    ui.open(11)
-    assert.equal(ui.state().itemId, 11)
   }
+  assert.equal(ui.closed(), 2)
+  assert.deepEqual(ui.errors, ['Server error', 'Server error'])
+  assert.ok(ui.errorOptions.every(options => options.preventDuplicates === false))
+  ui.open(11)
+  assert.equal(ui.state().itemId, 11)
 })
