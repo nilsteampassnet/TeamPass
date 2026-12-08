@@ -330,7 +330,6 @@ require __DIR__ . '/icon.picker.js.php';
         clipboardForPasswordListItems,
         clipboardForLink,
         clipboardOTPCode,
-        query_in_progress = 0,
         screenHeight = $(window).height(),
         quick_icon_query_status = true,
         first_group = 1,
@@ -354,6 +353,8 @@ require __DIR__ . '/icon.picker.js.php';
         pendingItemDetailsFallback = null,
         loadingToast = '',
         showCorruptedItemsInList = <?php echo ((int) ($session->get('user-admin') ?? 0) !== 1 && isset($SETTINGS['show_corrupted_items_in_list']) === true && (int) $SETTINGS['show_corrupted_items_in_list'] === 1) ? 'true' : 'false'; ?>;
+
+    let itemListRequest = null;
 
     /**
      * Build the role badges displayed in the item detail header.
@@ -1088,7 +1089,7 @@ require __DIR__ . '/icon.picker.js.php';
         );
         
         // Prepare list of items
-        if (startedItemsListQuery === false && treeCountersRefreshPending === false) {
+        if (data.event || (startedItemsListQuery === false && treeCountersRefreshPending === false)) {
             startedItemsListQuery = true;
             ListerItems(selectedFolderId, '', 0, 0, true);
         }
@@ -5919,14 +5920,10 @@ require __DIR__ . '/icon.picker.js.php';
      */
     function searchItems(criteria) {
         if (criteria !== '') {
+            const listRequest = beginItemListRequest();
+            startedItemsListQuery = false;
             tpRenewal.clear('#folder-renewal-notice');
-            // stop items loading (if on-going)
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 1;
-                }
-            );
+            tpFolderProgress.done();
 
             // wait
             toastr.remove();
@@ -5958,6 +5955,7 @@ require __DIR__ . '/icon.picker.js.php';
                 if (currentFolder !== undefined && currentFolder !== '') {
                     ListerItems(currentFolder, '', 0);
                 } else {
+                    beginItemListRequest();
                     $('#table_teampass_items_list thead th').html(
                         '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
                         + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
@@ -5973,7 +5971,8 @@ require __DIR__ . '/icon.picker.js.php';
                 $('#limited-search').is(":checked") === true ? store.get('teampassApplication').selectedFolder : false,
                 criteria,
                 0,
-                0
+                0,
+                listRequest
             );
         }
     }
@@ -5981,9 +5980,9 @@ require __DIR__ . '/icon.picker.js.php';
     /**
      * 
      */
-    function finishingItemsFind(type, limited, criteria, start, totalItems) {
+    function finishingItemsFind(type, limited, criteria, start, totalItems, listRequest) {
         // send query
-        $.get(
+        listRequest.xhr = $.get(
             'sources/find.queries.php', {
                 type: type,
                 limited: limited,
@@ -5994,14 +5993,12 @@ require __DIR__ . '/icon.picker.js.php';
                 key: '<?php echo $session->get('key'); ?>'
             },
             function(data) {
-                var pwd_error = '',
-                    icon_login,
-                    incon_link,
-                    icon_pwd,
-                    icon_favorite,
-                    total_items = 0;
-
-                data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>', 'find.queries.php', type);
+                if (listRequest !== itemListRequest) return;
+                data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'find.queries.php', type);
+                if (!data || !data.html_json) {
+                    failItemListRequest(listRequest, data?.message);
+                    return;
+                }
                 if (debugJavascript === true) {
                     console.log('CE que nous avons trouvé');
                     console.log(data);
@@ -6013,22 +6010,15 @@ require __DIR__ . '/icon.picker.js.php';
 
                 // Show Items list
                 sList(data.html_json);
-                total_items = parseInt(data.totalItems);
+                const totalItemsFound = parseInt(data.totalItems);
 
                 if (data.start !== -1 && (data.start <= data.total)) {
                     // Continu the list of results
-                    finishingItemsFind(
-                        'search_for_items',
-                        $('#limited-search').is(":checked") === true ?
-                        store.get('teampassApplication').selectedFolder : false,
-                        criteria,
-                        data.start,
-                        total_items
-                    )
+                    finishingItemsFind(type, limited, criteria, data.start, totalItemsFound, listRequest);
                 } else {
                     toastr.remove();
                     toastr.info(
-                        total_items + htmlEncode(data.message),
+                        totalItemsFound + htmlEncode(data.message),
                         '', {
                             timeOut: 5000,
                             progressBar: true
@@ -6046,7 +6036,9 @@ require __DIR__ . '/icon.picker.js.php';
                     PrepareCopyToClipboard();
                 }
             }
-        );
+        ).fail(function() {
+            failItemListRequest(listRequest);
+        });
     }
 
 
@@ -6239,6 +6231,7 @@ require __DIR__ . '/icon.picker.js.php';
      * @return void
      */
     function refreshFoldersInfo(folders, action) {
+        const listRequest = itemListRequest;
         var action = action || '',
             sending = '';
 
@@ -6262,6 +6255,7 @@ require __DIR__ . '/icon.picker.js.php';
                 key: '<?php echo $session->get('key'); ?>'
             },
             function(data) {
+                if (action === 'update' && listRequest !== itemListRequest) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'refresh_folders_other_info');
                 if (debugJavascript === true) {
@@ -6452,35 +6446,39 @@ require __DIR__ . '/icon.picker.js.php';
         }
     }
 
+    /** Give each folder selection or search ownership of its results. */
+    function beginItemListRequest() {
+        const previous = itemListRequest;
+        itemListRequest = {};
+        previous?.xhr?.abort();
+        store.update('teampassApplication', function(application) {
+            application.itemsList = '{}';
+        });
+        return itemListRequest;
+    }
+
+    function failItemListRequest(listRequest, message) {
+        if (listRequest !== itemListRequest) return;
+        itemListRequest = null;
+        startedItemsListQuery = false;
+        $('#teampass_items_list .tp-skeleton-row').remove();
+        tpFolderProgress.done();
+        toastr.remove();
+        toastr.error(message || itemDetailsServerError, '', {
+            timeOut: 5000,
+            progressBar: true,
+            preventDuplicates: false,
+        });
+    }
+
     /** List the items accessible in the selected folder. */
-    function ListerItems(groupe_id, restricted, start, stop_listing_current_folder = 0, showToastr = false) {
-        var me = $(this);
-        stop_listing_current_folder = stop_listing_current_folder || '0';
-        if (debugJavascript === true) console.log('LIST OF ITEMS FOR FOLDER ' + groupe_id);
-        // Exit if no folder is selected
-        if (groupe_id === undefined) return false;
-
-        // prevent launch of similar query in case of doubleclick
-        if (requestRunning === true) {
-            if (debugJavascript === true) console.log('Request ABORTED as already running!');
-            return false;
-        }
-        requestRunning = true;
-        // Inform user
-        if (start === 0) {
-            tpFolderProgress.start();
-        }
-
-        // case where we should stop listing the items
-        if (store.get('teampassApplication') !== undefined && store.get('teampassApplication').itemsListStop === 1) {
-            //requestRunning = false;
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 0;
-                }
-            );
-        }
+    function ListerItems(groupe_id, restricted, start = 0) {
+        const folderId = Number(groupe_id);
+        if (!Number.isInteger(folderId) || folderId <= 0) return false;
+        const firstBatch = Number(start) === 0;
+        const listRequest = firstBatch ? beginItemListRequest() : itemListRequest;
+        if (!listRequest) return false;
+        if (firstBatch) tpFolderProgress.start();
 
         // Evaluate number of items to display
         let nb_items_by_query = '<?php echo !empty($SETTINGS['nb_items_by_query']) ? htmlspecialchars($SETTINGS['nb_items_by_query']) : 'auto'; ?>';
@@ -6500,33 +6498,18 @@ require __DIR__ . '/icon.picker.js.php';
             }
         );
 
-        if (stop_listing_current_folder === 1) {
-            me.data('requestRunning', false);
-            // Store listing criteria
+        if (firstBatch) {
             store.update(
                 'teampassApplication',
                 function(teampassApplication) {
-                    teampassApplication.itemsListFolderId = parseInt(groupe_id),
-                        teampassApplication.itemsListRestricted = restricted,
-                        teampassApplication.itemsListStart = start,
-                        teampassApplication.itemsListStop = 0
-                }
-            );
-        } else {
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 0
+                    teampassApplication.selectedFolder = folderId;
+                    teampassApplication.itemsListFolderId = folderId;
                 }
             );
         }
         
         // Show list of sub directories - Load only once
-        if (store.get('teampassUser').show_subfolders === 1 && start === 0) {
-            // Normalize to integer: groupe_id may be a string (from .val()) or integer (from jstree).
-            // folder.parent_id in the store is encoded as integer by PHP JSON, so strict === would
-            // fail on a string, causing an empty subfolder list after item save.
-            const groupeIdInt = parseInt(groupe_id);
+        if (store.get('teampassUser').show_subfolders === 1 && firstBatch) {
             // foldersList is seeded as an empty array by load.js.php, so an empty list
             // means "not loaded yet", not "this folder has no subfolder".
             const cachedFoldersList = store.get('teampassApplication').foldersList;
@@ -6536,299 +6519,198 @@ require __DIR__ . '/icon.picker.js.php';
                 // This timeout is a last-resort fallback only (e.g. very slow network).
                 setTimeout(() => {
                     const fl = store.get('teampassApplication').foldersList
-                    if (fl !== undefined && fl.length > 0) {
-                        displaySubfolders(fl, groupeIdInt)
+                    if (listRequest === itemListRequest && fl !== undefined && fl.length > 0) {
+                        displaySubfolders(fl, folderId)
                     }
                 }, 3000);
             } else {
-                displaySubfolders(cachedFoldersList, groupeIdInt);
+                displaySubfolders(cachedFoldersList, folderId);
             }
         }
 
-        const showFolderRenewal = Number(start) === 0 ? tpRenewal.beginFolder('#folder-renewal-notice') : null;
+        const showFolderRenewal = firstBatch ? tpRenewal.beginFolder('#folder-renewal-notice') : null;
 
         // Hide any info
         $('#info_teampass_items_list').addClass('hidden');
 
-        if (groupe_id !== undefined || groupe_id !== '') {
-            //refreshTree(groupe_id);
-            if (query_in_progress != 0 && query_in_progress != groupe_id && request !== undefined) {
-                request.abort(); //kill previous query if needed
-            }
-            query_in_progress = groupe_id;
-            if (start == 0) {
-                //clean form
-                $('#items_folder_path').html('');
-                // Restore normal items header when entering folder view
-                $('#table_teampass_items_list thead th').html(
-                    '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
-                    + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
-                );
-                $('#count-items-badge').text('');
-                // Show skeleton rows while items load so the list is never blank
-                let skeletonRows = ''
-                for (let i = 0; i < 8; i++) {
-                    skeletonRows +=
-                        '<tr class="tp-skeleton-row"><td class="list-item-description px-3 py-2">' +
-                        '<span class="skeleton-line skeleton-sm mr-2"></span>' +
-                        '<span class="skeleton-line skeleton-lg"></span>' +
-                        '<span class="d-block mt-1"><span class="skeleton-line skeleton-md"></span></span>' +
-                        '</td></tr>'
-                }
-                $('#teampass_items_list').html(skeletonRows)
-            }
-
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.selectedFolder = parseInt(groupe_id),
-                    teampassApplication.itemsList = ''
-                }
+        if (firstBatch) {
+            //clean form
+            $('#items_folder_path').html('');
+            // Restore normal items header when entering folder view
+            $('#table_teampass_items_list thead th').html(
+                '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
+                + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
             );
-
-            if ($('.tr_fields') !== undefined) {
-                $('.tr_fields, .newItemCat, .editItemCat').addClass('hidden');
+            $('#count-items-badge').text('');
+            // Show skeleton rows while items load so the list is never blank
+            let skeletonRows = ''
+            for (let i = 0; i < 8; i++) {
+                skeletonRows +=
+                    '<tr class="tp-skeleton-row"><td class="list-item-description px-3 py-2">' +
+                    '<span class="skeleton-line skeleton-sm mr-2"></span>' +
+                    '<span class="skeleton-line skeleton-lg"></span>' +
+                    '<span class="d-block mt-1"><span class="skeleton-line skeleton-md"></span></span>' +
+                    '</td></tr>'
             }
-
-            // clear storage 
-            store.update(
-                'teampassUser',
-                function(teampassUser) {
-                    teampassUser.itemsList = '';
-                }
-            );
-
-            // Prepare data to be sent
-            var dataArray = {
-                id: store.get('teampassApplication').selectedFolder,
-                restricted: restricted === "" ? "" : restricted,
-                start: start !== undefined ? start : 0,
-                uniqueLoadData: store.get('teampassApplication').queryUniqueLoad !== undefined ? store.get('teampassApplication').queryUniqueLoad : "",
-                nb_items_to_display_once: store.get('teampassApplication').itemsShownByQuery,
-            };
-
-            if (debugJavascript === true) {
-                console.log('Do list of items in folder with next parameters:');
-                console.log(JSON.stringify(dataArray));
-            }
-
-            // Hide/show list of subfolders
-            $('#table_teampass_subfolders_list').toggleClass('hidden', store.get('teampassUser').show_subfolders !== 1);
-            
-            //ajax query
-            var request = $.post('sources/items.queries.php', {
-                    type: 'do_items_list_in_folder',
-                    data: prepareExchangedData(JSON.stringify(dataArray), 'encode', '<?php echo $session->get('key'); ?>'),
-                    key: '<?php echo $session->get('key'); ?>',
-                },
-                function(retData) {
-                    //get data
-                    data = decodeQueryReturn(retData, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'do_items_list_in_folder');
-
-                    if (debugJavascript === true) {
-                        console.log('LIST ITEMS');
-                        console.log(data);
-                    }
-
-                    // reset doubleclick prevention
-                    requestRunning = false;
-                    startedItemsListQuery = false;
-
-                    // Remove skeleton placeholder rows — the real content (or error) is now available
-                    $('#teampass_items_list .tp-skeleton-row').remove()
-
-                    // manage not allowed
-                    if (data.error === true) {
-                        toastr.remove();
-                        toastr.error(
-                            data.message,
-                            '', {
-                                timeOut: 5000,
-                                progressBar: true
-                            }
-                        );
-                        return false;
-                    }
-
-                    // Check if more items to be loaded
-                    const call_to_be_continued = !!data.list_to_be_continued;
-                    const isNotAuthorized = data.error === 'not_authorized';
-                    const hasUniqueLoadData = typeof data.uniqueLoadData === 'string' && data.uniqueLoadData !== '';
-                    if (Number(start) === 0 && !isNotAuthorized && hasUniqueLoadData) {
-                        showFolderRenewal($.parseJSON(data.uniqueLoadData).folder_renewal_days);
-                    }
-
-                    // Hide New button if restricted folder or folder is not accessible
-                    $('#btn-new-item').toggleClass('hidden', data.access_level === 10 || isNotAuthorized === true);
-                    
-                    // to be done only in 1st list load
-                    if (isNotAuthorized === true) {
-                        $('#items_folder_path').html('<i class="fa-solid fa-folder-open-o"></i>&nbsp;' + rebuildPath(data.arborescence));
-                    } else if (call_to_be_continued === false) {
-                        var initialQueryData = hasUniqueLoadData === true ? $.parseJSON(data.uniqueLoadData) : { path: [] };
-
-                        // Update hidden variables
-                        store.update(
-                            'teampassItem',
-                            function(teampassItem) {
-                                teampassItem.IsPersonalFolder = parseInt(data.IsPersonalFolder),
-                                    teampassItem.hasAccessLevel = parseInt(data.access_level),
-                                    teampassItem.folderComplexity = parseInt(data.folder_complexity),
-                                    teampassItem.hasCustomCategories = data.categoriesStructure
-                            }
-                        );
-
-                        // Keep both generators' options aligned with the
-                        // selected folder's complexity rules.
-                        syncPassphraseOptionsWithComplexity();
-                        syncRandomOptionsWithComplexity();
-
-
-                        // display path of folders
-                        $('#form-folder-path').html(
-                            initialQueryData.path.length > 0 ? rebuildPath(initialQueryData.path) : ''
-                        );
-
-                    } else {
-                        // Store query results
-                        store.update(
-                            'teampassApplication',
-                            function(teampassApplication) {
-                                teampassApplication.queryUniqueLoad = data.uniqueLoadData;
-                            }
-                        );
-                        if (data.counter_full > 0) {
-                            tpFolderProgress.update(
-                                Math.round(data.next_start * 100 / data.counter_full)
-                            );
-                        }
-                    }
-                    //-----
-                    if (data.array_items !== undefined &&
-                        data.array_items.length === 0 &&
-                        $('#teampass_items_list').html() === ''
-                    ) {
-                        // Show warning to user
-                        $('#info_teampass_items_list')
-                            .html('<div class="alert alert-info text-center col col-10" role="alert">' +
-                                '<i class="fa-solid fa-info-circle mr-2"></i><?php echo $lang->get('no_item_to_display'); ?></b>' +
-                                '</div>')
-                            .removeClass('hidden');
-                    }
-
-                    if (data.error === 'is_pf_but_no_saltkey') {
-                        //warn user about his saltkey
-                        toastr.remove();
-                        toastr.warning(
-                            '<?php echo $lang->get('home_personal_saltkey_label'); ?>',
-                            '', {
-                                timeOut: 10000
-                            }
-                        );
-                        return false;
-                    } else if (data.error === 'not_authorized' || data.access_level === '') {
-                        // Show warning to user
-                        $('#info_teampass_items_list')
-                            .html('<div class="alert alert-info text-center col col-lg-10" role="alert">' +
-                                '<i class="fa-solid fa-warning mr-2"></i><?php echo $lang->get('not_allowed_to_see_pw'); ?></b>' +
-                                '</div>')
-                            .removeClass('hidden');
-                            
-                    } else if ((store.get('teampassApplication').userIsReadOnly === 1) //&& data.folder_requests_psk == 0
-                        ||
-                        data.access_level === 10
-                    ) {
-                        //readonly user
-                        $('#item_details_no_personal_saltkey, #item_details_nok').addClass('hidden');
-                        $('#item_details_ok, #items_list').removeClass('hidden');
-                        //$('#more_items').remove();
-
-                        store.update(
-                            'teampassApplication',
-                            function(teampassApplication) {
-                                teampassApplication.bypassComplexityOnCreation = parseInt(data.bloquer_creation_complexite);
-                                teampassApplication.bypassComplexityOnEdition = parseInt(data.bloquer_modification_complexite);
-                                //teampassApplication.personalSaltkeyRequired = parseInt(data.saltkey_is_required);
-                            }
-                        );
-
-                        // show items
-                        sList(data.html_json);
-
-                        if (data.counter_full !== undefined) {
-                            $('#count-items-badge').text(data.counter_full);
-                            updateFolderTreeCounter(groupe_id, data.counter_full, data.tree_counters);
-                        }
-
-                        if (call_to_be_continued === true) {
-                            //set next start for query
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = parseInt(data.next_start);
-                                }
-                            );
-                        } else {
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = false;
-                                }
-                            );
-                            $('.card-item-category').addClass('hidden');
-                        }
-
-                        proceed_list_update(call_to_be_continued);
-                    } else {
-                        //Display items
-                        $('#item_details_no_personal_saltkey, #item_details_nok').addClass('hidden');
-                        $('#item_details_ok, #items_list').removeClass('hidden');
-
-                        store.update(
-                            'teampassApplication',
-                            function(teampassApplication) {
-                                teampassApplication.bypassComplexityOnCreation = parseInt(data.bloquer_creation_complexite);
-                                teampassApplication.bypassComplexityOnEdition = parseInt(data.bloquer_modification_complexite);
-                                //teampassApplication.personalSaltkeyRequired = parseInt(data.saltkey_is_required);
-                            }
-                        );
-
-                        // show items
-                        sList(data.html_json);
-                        if (data.counter_full !== undefined) {
-                            $('#count-items-badge').text(data.counter_full);
-                            updateFolderTreeCounter(groupe_id, data.counter_full, data.tree_counters);
-                        }
-
-                        // Prepare next iteration if needed
-                        if (call_to_be_continued === true) {
-                            //set next start for query
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = parseInt(data.next_start);
-                                }
-                            );
-                        } else {
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = false;
-                                }
-                            );
-                            $('.card-item-category').addClass('hidden');
-
-                            if (debugJavascript === true) {
-                                console.log('Liste complete des items')
-                                console.log(JSON.parse(store.get('teampassApplication').itemsList));
-                            }
-                        }
-
-                        proceed_list_update(call_to_be_continued);
-                    }
-                }
-            );
+            $('#teampass_items_list').html(skeletonRows)
         }
+
+        if ($('.tr_fields') !== undefined) {
+            $('.tr_fields, .newItemCat, .editItemCat').addClass('hidden');
+        }
+
+        // Clear storage.
+        store.update(
+            'teampassUser',
+            function(teampassUser) {
+                teampassUser.itemsList = '';
+            }
+        );
+
+        // Prepare data to be sent
+        const dataArray = {
+            id: folderId,
+            restricted,
+            start,
+            nb_items_to_display_once: store.get('teampassApplication').itemsShownByQuery,
+        };
+
+        if (debugJavascript === true) {
+            console.log('Do list of items in folder with next parameters:');
+            console.log(JSON.stringify(dataArray));
+        }
+
+        // Hide/show list of subfolders
+        $('#table_teampass_subfolders_list').toggleClass('hidden', store.get('teampassUser').show_subfolders !== 1);
+
+        //ajax query
+        listRequest.xhr = $.post('sources/items.queries.php', {
+                type: 'do_items_list_in_folder',
+                data: prepareExchangedData(JSON.stringify(dataArray), 'encode', '<?php echo $session->get('key'); ?>'),
+                key: '<?php echo $session->get('key'); ?>',
+            },
+            function(retData) {
+                if (listRequest !== itemListRequest) return;
+                //get data
+                const data = decodeQueryReturn(retData, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'do_items_list_in_folder');
+
+                if (debugJavascript === true) {
+                    console.log('LIST ITEMS');
+                    console.log(data);
+                }
+
+                // reset doubleclick prevention
+                startedItemsListQuery = false;
+
+                // Remove skeleton placeholder rows — the real content (or error) is now available
+                $('#teampass_items_list .tp-skeleton-row').remove()
+
+                // manage not allowed
+                if (!data || data.error === true) {
+                    failItemListRequest(listRequest, data?.message);
+                    return false;
+                }
+
+                // Check if more items to be loaded
+                const call_to_be_continued = !!data.list_to_be_continued;
+                const isNotAuthorized = data.error === 'not_authorized';
+                const hasUniqueLoadData = typeof data.uniqueLoadData === 'string' && data.uniqueLoadData !== '';
+                if (firstBatch && !isNotAuthorized && hasUniqueLoadData) {
+                    showFolderRenewal($.parseJSON(data.uniqueLoadData).folder_renewal_days);
+                }
+
+                // Hide New button if restricted folder or folder is not accessible
+                $('#btn-new-item').toggleClass('hidden', data.access_level === 10 || isNotAuthorized === true);
+
+                // to be done only in 1st list load
+                if (isNotAuthorized === true) {
+                    $('#items_folder_path').html('<i class="fa-solid fa-folder-open-o"></i>&nbsp;' + rebuildPath(data.arborescence));
+                } else if (call_to_be_continued === false) {
+                    var initialQueryData = hasUniqueLoadData === true ? $.parseJSON(data.uniqueLoadData) : { path: [] };
+
+                    // Update hidden variables
+                    store.update(
+                        'teampassItem',
+                        function(teampassItem) {
+                            teampassItem.IsPersonalFolder = parseInt(data.IsPersonalFolder),
+                                teampassItem.hasAccessLevel = parseInt(data.access_level),
+                                teampassItem.folderComplexity = parseInt(data.folder_complexity),
+                                teampassItem.hasCustomCategories = data.categoriesStructure
+                        }
+                    );
+
+                    // Keep both generators' options aligned with the
+                    // selected folder's complexity rules.
+                    syncPassphraseOptionsWithComplexity();
+                    syncRandomOptionsWithComplexity();
+
+
+                    // display path of folders
+                    $('#form-folder-path').html(
+                        initialQueryData.path.length > 0 ? rebuildPath(initialQueryData.path) : ''
+                    );
+
+                } else {
+                    if (data.counter_full > 0) {
+                        tpFolderProgress.update(
+                            Math.round(data.next_start * 100 / data.counter_full)
+                        );
+                    }
+                }
+                //-----
+                if (data.array_items !== undefined &&
+                    data.array_items.length === 0 &&
+                    $('#teampass_items_list').html() === ''
+                ) {
+                    // Show warning to user
+                    $('#info_teampass_items_list')
+                        .html('<div class="alert alert-info text-center col col-10" role="alert">' +
+                            '<i class="fa-solid fa-info-circle mr-2"></i><?php echo $lang->get('no_item_to_display'); ?></b>' +
+                            '</div>')
+                        .removeClass('hidden');
+                }
+
+                if (data.error === 'is_pf_but_no_saltkey') {
+                    tpFolderProgress.done();
+                    //warn user about his saltkey
+                    toastr.remove();
+                    toastr.warning(
+                        '<?php echo $lang->get('home_personal_saltkey_label'); ?>',
+                        '', {
+                            timeOut: 10000
+                        }
+                    );
+                    return false;
+                } else if (data.error === 'not_authorized' || data.access_level === '') {
+                    tpFolderProgress.done();
+                    // Show warning to user
+                    $('#info_teampass_items_list')
+                        .html('<div class="alert alert-info text-center col col-lg-10" role="alert">' +
+                            '<i class="fa-solid fa-warning mr-2"></i><?php echo $lang->get('not_allowed_to_see_pw'); ?></b>' +
+                            '</div>')
+                        .removeClass('hidden');
+
+                    return;
+                }
+
+                $('#item_details_no_personal_saltkey, #item_details_nok').addClass('hidden');
+                $('#item_details_ok, #items_list').removeClass('hidden');
+                store.update('teampassApplication', function(application) {
+                    application.bypassComplexityOnCreation = parseInt(data.bloquer_creation_complexite);
+                    application.bypassComplexityOnEdition = parseInt(data.bloquer_modification_complexite);
+                });
+
+                sList(data.html_json);
+                if (data.counter_full !== undefined) {
+                    $('#count-items-badge').text(data.counter_full);
+                    updateFolderTreeCounter(folderId, data.counter_full, data.tree_counters);
+                }
+
+                proceed_list_update(folderId, restricted, call_to_be_continued ? Number(data.next_start) : null, Number(start));
+            }
+        ).fail(function() {
+            failItemListRequest(listRequest);
+        });
     }
 
     function sList(listOfItems) {
@@ -6838,16 +6720,11 @@ require __DIR__ . '/icon.picker.js.php';
         }
         const $newRows = $('<tbody>');
 
-        // Manage store
-        if (store.get('teampassApplication').itemsList === '' || store.get('teampassApplication').itemsList === undefined) {
-            var stored_datas = listOfItems;
-        } else {
-            var stored_datas = String(JSON.parse(store.get('teampassApplication').itemsList)).concat(listOfItems);
-        }
         store.update(
             'teampassApplication',
             function(teampassApplication) {
-                teampassApplication.itemsList = JSON.stringify(stored_datas);
+                const itemsById = JSON.parse(teampassApplication.itemsList || '{}');
+                teampassApplication.itemsList = JSON.stringify({...itemsById, ...listOfItems});
             }
         );
         
@@ -7167,13 +7044,6 @@ require __DIR__ . '/icon.picker.js.php';
                     teampassApplication.selectedFolder = parseInt($(this).data('tree-id'));
                 }
             );
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStart = 0;
-                }
-            );
-
             // Prevent duplicate ListerItems via the select_node.jstree event handler
             startedItemsListQuery = true;
             
@@ -7213,62 +7083,22 @@ require __DIR__ . '/icon.picker.js.php';
     /**
 
      */
-    function proceed_list_update(stop_proceeding) {
-        stop_proceeding = stop_proceeding || '';
-
-        if (stop_proceeding === '1' ||
-            (store.get('teampassApplication').itemsListFolderId !== '' &&
-                Number.isFinite(store.get('teampassApplication').itemsListStart))
-        ) {
-            // Clear storage
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 0;
-                }
-            );
-            
-            // Perform listing
-            ListerItems(
-                store.get('teampassApplication').itemsListFolderId,
-                store.get('teampassApplication').itemsListRestricted,
-                store.get('teampassApplication').itemsListStart,
-                store.get('teampassApplication').itemsListStop
-            );
-            return false;
-        }
-
-        if (Number.isFinite(store.get('teampassApplication').itemsListStart)) {
-            //Check if nb of items do display > to 0
-            if (store.get('teampassApplication').itemsShownByQuery > 0) {
-                ListerItems(
-                    store.get('teampassApplication').selectedFolder,
-                    '',
-                    store.get('teampassApplication').itemsListStart
-                );
+    function proceed_list_update(folderId, restricted, nextStart, start) {
+        if (nextStart !== null) {
+            if (Number.isInteger(nextStart) && nextStart > start) {
+                ListerItems(folderId, restricted, nextStart);
+            } else {
+                failItemListRequest(itemListRequest);
             }
-        } else {
-            // Show tooltips
-            $('.infotip').tooltip();
-
-            // Update silently the info about the folder
-            // Success toastr is shown inside the refreshFoldersInfo callback
-            // so the loading toastr stays visible until the full operation completes
-            refreshFoldersInfo(
-                store.get('teampassApplication').selectedFolder,
-                'update'
-            );
-
-            // Do drag'n'drop for the folders
-            prepareFolderDragNDrop();
-
-            // Prepare copy to clipboard
-            PrepareCopyToClipboard();
-
-            // WebSocket: list fully rendered — let the realtime layer re-apply
-            // its presence badges (edition locks, viewers) on the fresh rows.
-            $(document).trigger('teampass:items:rendered');
+            return;
         }
+
+        $('.infotip').tooltip();
+        refreshFoldersInfo(folderId, 'update');
+        prepareFolderDragNDrop();
+        PrepareCopyToClipboard();
+        // Let the realtime layer reapply edition locks and viewer badges.
+        $(document).trigger('teampass:items:rendered');
     }
 
     function PrepareCopyToClipboard() {
