@@ -281,12 +281,13 @@ foreach ($backups as $bck) {
                     <?php
 // Users whose keys the repair may open the objects with (see restoreSharekeysSourceUser()), with
 // the number of shared item keys each one holds, to help choosing who can open the most.
+// No filter on share_key: it is in no index, and reading it means reading every row of a table
+// which holds millions of them on large installations (#5506).
 $sourceKeyCounts = [];
 foreach (DB::query(
     'SELECT sk.user_id, COUNT(*) AS nb
     FROM ' . prefixTable('sharekeys_items') . ' AS sk
     INNER JOIN ' . prefixTable('items') . ' AS i ON (i.id = sk.object_id AND i.perso = 0)
-    WHERE sk.share_key != ""
     GROUP BY sk.user_id'
 ) as $row) {
     $sourceKeyCounts[(int) $row['user_id']] = (int) $row['nb'];
