@@ -786,7 +786,8 @@ function tpUpgradeCliRevert(array $journal, array &$SETTINGS, TpUpgradeCliLogger
             return $result;
         }
         $ownsLock = true;
-        DB::query('SET SESSION wait_timeout = GREATEST(@@SESSION.wait_timeout, 86400)');
+        // MySQL 8.4 rejects the uncast GREATEST() result with error 1232.
+        DB::query('SET SESSION wait_timeout = CAST(GREATEST(@@SESSION.wait_timeout, 86400) AS UNSIGNED)');
         $expectedHash = (string) $journal['backup']['sha256'];
         tpBackupAssertRestoreFileUnchanged($file, $expectedHash);
         $master = \Defuse\Crypto\Key::loadFromAsciiSafeString((string) file_get_contents(TEAMPASS_SECRETS . '/' . SECUREFILE));
