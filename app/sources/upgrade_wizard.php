@@ -135,7 +135,8 @@ final class UpgradeWizardCheckpoint
 
     private function extendIdleTimeout(): void
     {
-        if ($this->db->query('SET SESSION wait_timeout = GREATEST(@@SESSION.wait_timeout, 86400)') === false) {
+        // MySQL 8.4 rejects the uncast GREATEST() result with error 1232.
+        if ($this->db->query('SET SESSION wait_timeout = CAST(GREATEST(@@SESSION.wait_timeout, 86400) AS UNSIGNED)') === false) {
             throw new RuntimeException('Cannot extend the idle timeout for the shared upgrade lock.');
         }
     }
