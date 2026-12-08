@@ -324,8 +324,7 @@ require __DIR__ . '/icon.picker.js.php';
         60: { minLength: 16, lowercase: true,  uppercase: true,  numbers: true,  symbols: true  },
     };
 
-    var requestRunning = false,
-        clipboardForLogin,
+    var clipboardForLogin,
         clipboardForPassword,
         clipboardForPasswordListItems,
         clipboardForLink,
@@ -1790,7 +1789,6 @@ require __DIR__ . '/icon.picker.js.php';
                     console.log(retData)
                 }
                 if (retData.error === true) {
-                    requestRunning = false;
                     toastr.remove();
                     toastr.error(
                         retData.message,
@@ -1939,9 +1937,8 @@ require __DIR__ . '/icon.picker.js.php';
             getPrivilegesOnItem(item_tree_id, 1, 'item_edit_current_folder').then(function(retData) {
                 if (itemRequest !== itemDetailsState) return;
                 // getPrivilegesOnItem() already showed a toastr for denied access —
-                // just clean up and bail out without duplicating the message.
+                // bail out without duplicating the message.
                 if (retData.error === true) {
-                    requestRunning = false;
                     return false;
                 }
 
@@ -2450,14 +2447,14 @@ require __DIR__ . '/icon.picker.js.php';
     // Manage if change is performed by user
     $('#form-item .form-item-control')
         .on('change', function() {
-            if (requestRunning === false && !itemDetailsState?.loading) {
+            if (!itemDetailsState?.loading) {
                 userDidAChange = true;
                 if (debugJavascript === true) console.log('User did a change on #form-item > ' + userDidAChange + " - Element " + $(this).attr('id'));
                 //$(this).attr('data-change-ongoing', true);
             }
         })
         .on('ifToggled', function() {
-            if (requestRunning === false && !itemDetailsState?.loading) {
+            if (!itemDetailsState?.loading) {
                 userDidAChange = true;
                 if (debugJavascript === true) console.log('User did a change on ifToggled > ' + userDidAChange);
                 //$(this).attr('data-change-ongoing', true);
@@ -3132,14 +3129,6 @@ require __DIR__ . '/icon.picker.js.php';
     // normal state back and the deletion context is dropped, so a future opener that
     // would forget showItemDeleteModal() cannot delete a previously targeted item.
     $('#modal-item-delete').on('hidden.bs.modal', function() {
-        const deleteContext = $('#form-item-delete-perform').data('deleteContext');
-
-        // Only a dismissal without confirmation releases the guard. Once a deletion is
-        // launched, goDeleteItem() owns the flag and clears it on every outcome.
-        if (deleteContext === undefined || deleteContext.launched !== true) {
-            requestRunning = false;
-        }
-
         $('#form-item-delete-perform')
             .prop('disabled', false)
             .html('<?php echo $lang->get('perform'); ?>')
@@ -3154,8 +3143,6 @@ require __DIR__ . '/icon.picker.js.php';
         if (deleteContext === undefined || !(parseInt(deleteContext.itemId, 10) > 0)) {
             return false;
         }
-        deleteContext.launched = true;
-
         $(this).prop('disabled', true).html('<i class="fa-solid fa-circle-notch fa-spin mr-1"></i>');
         goDeleteItem(
             deleteContext.itemId,
@@ -3197,7 +3184,6 @@ require __DIR__ . '/icon.picker.js.php';
                 }
             );
             $('#form-item-delete-perform').prop('disabled', false).html('<?php echo $lang->get('perform'); ?>');
-            requestRunning = false;
             return false;
         }
 
@@ -3229,7 +3215,6 @@ require __DIR__ . '/icon.picker.js.php';
                     if (closeItemCard === true) {
                         closeItemDetailsCard();
                     }
-                    requestRunning = false;
                 } else {
                     // ERROR
                     $('#form-item-delete-perform').prop('disabled', false).html('<?php echo $lang->get('perform'); ?>');
@@ -3237,7 +3222,6 @@ require __DIR__ . '/icon.picker.js.php';
                         (data && data.message) || <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                         { timeOut: 5000 }
                     );
-                    requestRunning = false;
                 }
             }
         ).fail(function() {
@@ -3246,7 +3230,6 @@ require __DIR__ . '/icon.picker.js.php';
                 <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                 { timeOut: 5000 }
             );
-            requestRunning = false;
         });
     }
 
@@ -5045,7 +5028,7 @@ require __DIR__ . '/icon.picker.js.php';
         // The token of the running batch only covers its own files.
         const editingExistingItem = $('#form-item-button-save').data('action') !== 'new_item';
         const itemId = Number(store.get('teampassItem').id);
-        const formIsLoading = editingExistingItem && (requestRunning || itemDetailsState?.loading
+        const formIsLoading = editingExistingItem && (itemDetailsState?.loading
             || itemId <= 0 || itemId !== Number($('#items-details-container').data('id')));
         if (attachmentUploadBatch || pendingAttachmentRemoval || itemFormSaving || formIsLoading) {
             $.each(files, function(i, file) {
@@ -5429,7 +5412,6 @@ require __DIR__ . '/icon.picker.js.php';
                         } catch (e) {
                             // error
                             $("#div_loading").addClass("hidden");
-                            //requestRunning = false;
                             $("#div_dialog_message_text").html("<?php echo addslashes($lang->get('server_answer_error')); ?><br />Returned data:<br />" + data);
                             $("#div_dialog_message").dialog("open");
 
@@ -5613,7 +5595,6 @@ require __DIR__ . '/icon.picker.js.php';
                         <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                         { timeOut: 5000 }
                     );
-                    requestRunning = false;
                 }).always(function() {
                     itemFormSaving = false;
                 });
@@ -7892,8 +7873,8 @@ require __DIR__ . '/icon.picker.js.php';
                             codeviewIframeFilter: true,
                             callbacks: {
                                 onChange: function(contents, $editable) {
-                                    if (debugJavascript === true) console.log('Editor onChange:' + userDidAChange + " - " + requestRunning);
-                                    if (userDidAChange === false && requestRunning === false && !itemDetailsState?.loading) {
+                                    if (debugJavascript === true) console.log('Editor onChange:' + userDidAChange);
+                                    if (userDidAChange === false && !itemDetailsState?.loading) {
                                         if (debugJavascript === true) console.log('onChange:', contents, $editable);
                                         userDidAChange = true;
                                         if (debugJavascript === true) console.log('User did a change on #form-item-description > ' + userDidAChange);
@@ -7921,7 +7902,7 @@ require __DIR__ . '/icon.picker.js.php';
                             codeviewIframeFilter: true,
                             callbacks: {
                                 onChange: function(contents, $editable) {
-                                    if (userDidAChange === false && requestRunning === false && !itemDetailsState?.loading) {
+                                    if (userDidAChange === false && !itemDetailsState?.loading) {
                                         if (debugJavascript === true) console.log('onChange:', contents, $editable);
                                         userDidAChange = true;
                                         if (debugJavascript === true) console.log('User did a change on #form-item-suggestion-description > ' + userDidAChange);
@@ -8672,7 +8653,7 @@ require __DIR__ . '/icon.picker.js.php';
     $('#form-item-attachments').on('click', '.delete-file', function() {
         const button = $(this);
         const fileId = Number(button.data('file-id'));
-        if (itemFormSaving || requestRunning || itemDetailsState?.loading || !Number.isSafeInteger(fileId) || fileId <= 0) {
+        if (itemFormSaving || itemDetailsState?.loading || !Number.isSafeInteger(fileId) || fileId <= 0) {
             return;
         }
 
@@ -9631,7 +9612,6 @@ require __DIR__ . '/icon.picker.js.php';
                         }
                     );
                     // Finished — resolve with error so callers' .then() always fires
-                    requestRunning = false;
                     resolve({ error: true, message: retData.message });
                     return;
                 }
@@ -9649,7 +9629,6 @@ require __DIR__ . '/icon.picker.js.php';
                     // Track this item so WebSocket can notify when it becomes available
                     window.tpBlockedEditItemId = parseInt(store.get('teampassItem').id);
                     // Finished — resolve with error so callers' .then() always fires
-                    requestRunning = false;
                     resolve({ error: true, message: '<?php echo $lang->get('error_item_currently_being_updated'); ?>' });
                     return;
                 }
@@ -9670,7 +9649,6 @@ require __DIR__ . '/icon.picker.js.php';
                         }
                     );
                     // Finished — resolve with error so callers' .then() always fires
-                    requestRunning = false;
                     resolve({ error: true, message: '<?php echo $lang->get('error_not_allowed_to'); ?>' });
                     return;
                 }

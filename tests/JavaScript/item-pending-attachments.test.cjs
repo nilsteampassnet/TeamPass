@@ -117,7 +117,6 @@ test('A confirmed file removal is an unsaved change and can be undone without a 
       return { data: () => selector.id, id: selector.id }
     },
     itemFormSaving: false,
-    requestRunning: false,
     itemDetailsState: null,
     userDidAChange: false,
     userUploadedFile: false,
