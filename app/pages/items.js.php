@@ -10545,6 +10545,7 @@ require __DIR__ . '/icon.picker.js.php';
     function prepareFolderDragNDrop()
     {
         $('.is-draggable').draggable({
+            handle: '.dragndrop',
             cursor: 'move',
             cursorAt: {
                 top: -5,
