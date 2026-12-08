@@ -88,9 +88,11 @@ Managed browsers install the extension through their usual policies.
 
 | File | Purpose |
 |---|---|
-| `teampass-extension-policy.reg` | Gives Chrome and Edge the server address (`serverUrl`, `silentAutoConfig`) |
+| `teampass-extension-policy.reg` | Gives Chrome and Edge the server address (`serverUrl`, `silentAutoConfig`, `defaultLanguage`) |
 | `teampass-extension-install.reg` | Optional forced installation, for fleets that do not have an installation policy yet |
 | `policies.json` | Installation and settings for Firefox |
+
+The files also carry the extension's default language (`defaultLanguage`), taken from the default language of TeamPass when the extension is translated into it (English, French, German or Spanish); otherwise the line is left out and the extension starts in English. It is a default: users can still pick another language in the extension. Extension versions released before this setting ignore it.
 
 Deploy the registry values by GPO (*Preferences → Windows Settings → Registry*, or import the file), then check them in `chrome://policy` or `edge://policy`. The policy holds no secret.
 

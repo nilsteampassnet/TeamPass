@@ -2343,6 +2343,8 @@ return array(
     'extension_deployment_option' => 'Option',
     'extension_deployment_files' => 'Fichiers à télécharger',
     'extension_deployment_browser_chromium' => 'Chrome et Edge',
+    'extension_deployment_language' => 'Langue par défaut de l’extension : #language#, d’après la langue par défaut de TeamPass. Les utilisateurs peuvent en choisir une autre dans l’extension.',
+    'extension_deployment_language_missing' => 'L’extension n’est pas traduite dans la langue par défaut de TeamPass : les utilisateurs l’auront en anglais tant qu’ils n’en choisissent pas une autre dans l’extension.',
     'extension_token_all_auth_types' => 'Autoriser l’auto-configuration de l’extension pour tous les utilisateurs',
     'extension_token_all_auth_types_tip' => 'Lorsque cette option est activée, tout utilisateur (local, LDAP ou SSO) peut laisser TeamPass configurer automatiquement l’extension de navigateur à l’aide d’un jeton d’accès personnel. Lorsqu’elle est désactivée, seuls les utilisateurs OAuth2/SSO peuvent utiliser l’accès par jeton.',
     'extension_autoconfig_detected' => 'Extension de navigateur TeamPass détectée',

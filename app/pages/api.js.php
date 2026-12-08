@@ -53,6 +53,7 @@ if ($session->get('key') === null) {
 $configManager = new ConfigManager();
 $SETTINGS = $configManager->getAllSettings();
 $deploymentScriptUrl = extensionDeploymentUrl((string) ($SETTINGS['cpassman_url'] ?? ''));
+$deploymentScriptLanguage = extensionDeploymentLanguage((string) ($SETTINGS['default_language'] ?? 'english'))[0] ?? '';
 
 // Do checks
 $checkUserAccess = new PerformChecks(
@@ -215,8 +216,8 @@ if (window.tpDevicePairing) window.tpDevicePairing.mountAdmin({
      */
     const extensionDeploymentFiles = <?php echo json_encode(
         [
-            'confirm' => extensionDeploymentFiles($deploymentScriptUrl, false),
-            'silent' => extensionDeploymentFiles($deploymentScriptUrl, true),
+            'confirm' => extensionDeploymentFiles($deploymentScriptUrl, false, $deploymentScriptLanguage),
+            'silent' => extensionDeploymentFiles($deploymentScriptUrl, true, $deploymentScriptLanguage),
         ],
         JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
     ); ?>;

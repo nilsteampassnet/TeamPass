@@ -316,6 +316,8 @@ return array(
     'extension_deployment_option' => 'Option',
     'extension_deployment_files' => 'Files to download',
     'extension_deployment_browser_chromium' => 'Chrome and Edge',
+    'extension_deployment_language' => 'Default language of the extension: #language#, from the default language of TeamPass. Users can still choose another one in the extension.',
+    'extension_deployment_language_missing' => 'The extension is not translated into the default language of TeamPass: users get English until they choose another language in the extension.',
     'extension_token_all_auth_types' => 'Allow extension auto-configuration for all users',
     'extension_token_all_auth_types_tip' => 'When enabled, any user (local, LDAP or SSO) can let TeamPass configure the browser extension automatically using a Personal Access Token. When disabled, only OAuth2/SSO users can use token-based access.',
     'extension_autoconfig_detected' => 'TeamPass browser extension detected',
