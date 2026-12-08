@@ -21,14 +21,27 @@ so the Composer binaries live under `app/vendor/bin/`, not `vendor/bin/`.
 
 ```bash
 php app/vendor/bin/phpstan analyse --memory-limit=2G   # PHPStan level 4 (config: phpstan.neon)
-php _tools/phpunit.phar                                # Unit tests
+PHP_INI_SCAN_DIR=":$PWD/_tools/sqlite/ini" php _tools/phpunit.phar   # Unit tests (see SQLite note)
 php app/vendor/bin/composer-license-checker            # License compliance
 php .github/scripts/check_table_prefix.php             # No hard-coded "teampass_" table name
 composer install                                       # PHP dependencies
 php app/scripts/background_tasks___handler.php         # Background tasks
 ```
 
-A full PHPStan run takes several minutes — launch it in the background rather than blocking on it.
+A full PHPStan or PHPUnit run takes several minutes — launch it in the background rather than blocking on it.
+
+**SQLite note: always run PHPUnit with `PHP_INI_SCAN_DIR=":$PWD/_tools/sqlite/ini"`, from the first
+run.** The local PHP CLI has no `sqlite3` / `pdo_sqlite` extension; this variable loads the copies
+kept in `_tools/sqlite/`, child processes included. Without it, `Class "SQLite3" not found` and
+`could not find driver` errors show up, and other SQLite tests are silently skipped. It applies to
+`scripts/release_check.sh` too. If `_tools/sqlite/` is missing, rebuild it (no root needed):
+
+```bash
+mkdir -p _tools/sqlite/ini && (cd _tools/sqlite \
+    && apt-get download "php$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')-sqlite3" \
+    && dpkg-deb -x php*-sqlite3_*.deb x)
+find "$PWD/_tools/sqlite/x" -name '*sqlite*.so' | sed 's/^/extension=/' > _tools/sqlite/ini/99-sqlite3.ini
+```
 
 **Run the tests with `_tools/phpunit.phar`, never with `app/vendor/phpunit/phpunit/phpunit`.**
 The Composer-installed entry point resolves its classes through `app/vendor/composer/`, and that
@@ -45,7 +58,7 @@ in `_tools/`, which is gitignored (`/_tools/*`) and excluded from the admin inte
 (`$excludeDirs` in `getAllFiles()`), so no checkout, merge or release can remove it.
 
 ```bash
-php _tools/phpunit.phar                         # expect: OK (~1500 tests, all green)
+PHP_INI_SCAN_DIR=":$PWD/_tools/sqlite/ini" php _tools/phpunit.phar   # expect: OK (~4500 tests, no error)
 php app/vendor/bin/phpstan analyse --memory-limit=2G
 ```
 
