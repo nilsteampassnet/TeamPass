@@ -158,10 +158,11 @@ require __DIR__ . '/icon.picker.js.php';
     )
   }
 
-  let itemOtpFormState = null
+  // The object identifies one item load, including the OTP form it initializes.
+  let itemDetailsState = null
 
-  function resetItemOtpForm(itemId = null) {
-    itemOtpFormState = itemId === null ? null : {itemId: Number(itemId), initial: null, unreadable: false}
+  function resetItemOtpForm(itemId = null, loading = false) {
+    itemDetailsState = itemId === null ? null : {itemId: Number(itemId), initial: null, unreadable: false, loading}
     $('#form-item-otp-config').prop('disabled', true)
     $('#form-item-otp').iCheck('uncheck')
     $('#form-item-otpSecret').val('')
@@ -172,11 +173,11 @@ require __DIR__ . '/icon.picker.js.php';
     $('#form-item-otp-unreadable').addClass('hidden')
     $('#form-item-otp-remove').prop('checked', false)
     refreshItemOtpSummary()
-    return itemOtpFormState
+    return itemDetailsState
   }
 
   function loadItemOtpForm(request, data) {
-    if (!request || request !== itemOtpFormState || typeof data?.otp_secret_unreadable !== 'boolean'
+    if (!request || request !== itemDetailsState || typeof data?.otp_secret_unreadable !== 'boolean'
       || typeof data.otp_secret !== 'string') {
       return
     }
@@ -206,7 +207,7 @@ require __DIR__ . '/icon.picker.js.php';
   }
 
   function itemOtpFormValues(action, itemId) {
-    const state = itemOtpFormState
+    const state = itemDetailsState
     const creating = action === 'new_item'
     if (!creating && (!state?.initial || state.itemId !== Number(itemId))) return {}
 
@@ -1502,6 +1503,9 @@ require __DIR__ . '/icon.picker.js.php';
 
     // Manage folders action
     $('.tp-action').click(function() {
+        if (itemDetailsState?.loading && $(this).hasClass('tp-item-view-action')) {
+            return false;
+        }
         // Ensure that the local storage data is consistent with what is
         // displayed on the screen.
         const item_dom_id = parseInt($('#items-details-container').data('id'));
@@ -1928,7 +1932,10 @@ require __DIR__ . '/icon.picker.js.php';
             }
 
             // Check privileges first — do not show form or fetch password until confirmed.
+            const itemRequest = itemDetailsState;
+            const itemId = store.get('teampassItem').id;
             getPrivilegesOnItem(item_tree_id, 1, 'item_edit_current_folder').then(function(retData) {
+                if (itemRequest !== itemDetailsState) return;
                 // getPrivilegesOnItem() already showed a toastr for denied access —
                 // just clean up and bail out without duplicating the message.
                 if (retData.error === true) {
@@ -1951,10 +1958,12 @@ require __DIR__ . '/icon.picker.js.php';
                 const _pwdPromise = getItemPassword(
                     'at_password_shown_edit_form',
                     'item_id',
-                    store.get('teampassItem').id
+                    itemId
                 );
                 _pwdPromise.then(function(item_pwd) {
-                    loadPasswordIntoEditForm(Promise.resolve(item_pwd), store.get('teampassItem').id);
+                    if (itemRequest === itemDetailsState) {
+                        loadPasswordIntoEditForm(Promise.resolve(item_pwd), itemId);
+                    }
                 });
 
                 // Store not a new item
@@ -2389,6 +2398,9 @@ require __DIR__ . '/icon.picker.js.php';
             || !await discardItemFormAttachments(pendingItemAttachmentIds()))) {
             return;
         }
+        if (itemDetailsState?.loading && $(this).closest('#form-item').length) {
+            itemDetailsState = null;
+        }
         userDidAChange = false;
         let itemIdToResumeConsultation = 0;
         if ($(this).hasClass('but-back-to-item') === false) {
@@ -2449,14 +2461,14 @@ require __DIR__ . '/icon.picker.js.php';
     // Manage if change is performed by user
     $('#form-item .form-item-control')
         .on('change', function() {
-            if (requestRunning === false) {
+            if (requestRunning === false && !itemDetailsState?.loading) {
                 userDidAChange = true;
                 if (debugJavascript === true) console.log('User did a change on #form-item > ' + userDidAChange + " - Element " + $(this).attr('id'));
                 //$(this).attr('data-change-ongoing', true);
             }
         })
         .on('ifToggled', function() {
-            if (requestRunning === false) {
+            if (requestRunning === false && !itemDetailsState?.loading) {
                 userDidAChange = true;
                 if (debugJavascript === true) console.log('User did a change on ifToggled > ' + userDidAChange);
                 //$(this).attr('data-change-ongoing', true);
@@ -3876,6 +3888,8 @@ require __DIR__ . '/icon.picker.js.php';
                 closeItemDetailsCard();
             });
         } else {
+            itemDetailsState = null;
+            clearPendingItemDetailsFallback();
             stopConsultationPresence(store.get('teampassItem').id);
             if (store.get('teampassUser').previousView === '.item-details-card' &&
                 $('.item-details-card').hasClass('hidden') === false
@@ -5029,7 +5043,7 @@ require __DIR__ . '/icon.picker.js.php';
         // The token of the running batch only covers its own files.
         const editingExistingItem = $('#form-item-button-save').data('action') !== 'new_item';
         const itemId = Number(store.get('teampassItem').id);
-        const formIsLoading = editingExistingItem && (requestRunning
+        const formIsLoading = editingExistingItem && (requestRunning || itemDetailsState?.loading
             || itemId <= 0 || itemId !== Number($('#items-details-container').data('id')));
         if (attachmentUploadBatch || pendingAttachmentRemoval || itemFormSaving || formIsLoading) {
             $.each(files, function(i, file) {
@@ -5109,7 +5123,7 @@ require __DIR__ . '/icon.picker.js.php';
      * Save item changes
      */
     $('#form-item-button-save').click(function() {
-        if (itemAttachmentOperationInProgress()) {
+        if (itemAttachmentOperationInProgress() || itemDetailsState?.loading) {
             return false;
         }
         // A tag still being typed (Ctrl+S keeps the focus in the entry) belongs to the save
@@ -5778,6 +5792,7 @@ require __DIR__ . '/icon.picker.js.php';
      * @param {number}       itemId                     The item whose password to load.
      */
     function loadPasswordIntoEditForm(prefetchedPasswordPromise, itemId) {
+        const itemRequest = itemDetailsState;
         // Clear the field and show the spinner (between input and buttons)
         $('#form-item-password')
             .val('')
@@ -5796,12 +5811,15 @@ require __DIR__ . '/icon.picker.js.php';
         // strength bar is updated (microtasks from Promise.resolve run before repaint).
         _pwdPromise.then(item_pwd => {
             setTimeout(() => {
+                if (itemRequest !== itemDetailsState || $('.form-item').hasClass('hidden')) return;
                 $('#form-item-password-loader').addClass('hidden');
                 $('#form-item-password').attr('placeholder', '<?php echo $lang->get('password'); ?>');
                 if (item_pwd || item_pwd === '') {
                     syncItemPasswordComplexity(item_pwd).then(function () {
                         // Surface the existing password's quality without regenerating one.
-                        showFieldPasswordCoaching(item_pwd);
+                        if (itemRequest === itemDetailsState && !$('.form-item').hasClass('hidden')) {
+                            showFieldPasswordCoaching(item_pwd);
+                        }
                     });
                 }
             }, 0);
@@ -7352,6 +7370,8 @@ require __DIR__ . '/icon.picker.js.php';
         });
     }
 
+    const itemDetailsServerError = <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+
     function checkAccess(itemId, treeId, userId, actionType) {
         var data = {
             'itemId': parseInt(itemId),
@@ -7363,8 +7383,8 @@ require __DIR__ . '/icon.picker.js.php';
             console.log(data);
         }
 
-        // Create a new Promise
-        return new Promise(function(resolve, reject) {
+        const failure = {error: true, message: itemDetailsServerError};
+        return new Promise(function(resolve) {
             $.post(
                 'sources/items.queries.php', {
                     type: 'check_current_access_rights',
@@ -7372,15 +7392,16 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'show_details_item');
-                    if (debugJavascript === true) {
-                        console.log("DEBUG: checkAccess");
-                        console.log(data);
+                    try {
+                        const result = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
+                        resolve(result?.error === true || typeof result?.access === 'boolean' ? result : failure);
+                    } catch (_) {
+                        resolve(failure);
                     }
-
-                    resolve(data);
                 }
-            );
+            ).fail(function() {
+                resolve(failure);
+            });
         });
     }
 
@@ -7390,6 +7411,7 @@ require __DIR__ . '/icon.picker.js.php';
      */
     function Details(itemDefinition, actionType, hotlink = false)
     {
+        clearPendingItemDetailsFallback();
         if (debugJavascript === true) {
             console.info('EXPECTED ACTION on ' + itemDefinition + ' is ' + actionType + ' -- ');
             console.log(itemDefinition);
@@ -7402,6 +7424,7 @@ require __DIR__ . '/icon.picker.js.php';
         // Reset badge and action buttons immediately so state from the previous item
         // doesn't bleed through while the new item's data is loading.
         if (actionType === 'show') {
+            $('.but-navigate-item').addClass('hidden');
             $('#card-item-readonly-badge').addClass('hidden');
             $('[data-item-action="edit"]').removeClass('hidden');
             $('[data-item-action="delete"], .tp-item-view-delete-divider').removeClass('hidden');
@@ -7435,78 +7458,46 @@ require __DIR__ . '/icon.picker.js.php';
             var itemFolder = '';
         }
 
-        const otpRequest = resetItemOtpForm(itemId);
+        const otpRequest = resetItemOtpForm(itemId, true);
+
+        function failItemDetailsLoad(message) {
+            if (otpRequest !== itemDetailsState) return;
+            closeItemDetailsCard();
+            toastr.remove();
+            toastr.error(message || itemDetailsServerError, '', {timeOut: 5000, progressBar: true});
+        }
 
         // check if user still has access
         $.when(
             checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType)
         ).then(function(retData) {
+            if (otpRequest !== itemDetailsState) return;
             // is there an error?
             if (retData.error === true) {
-                toastr.remove();
-                toastr.error(
-                    retData.message,
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-                // Finished
-                requestRunning = false;
+                failItemDetailsLoad(retData.message);
                 return false;
             }
 
             // if edition and retData.edition_locked === true then show message
             if (actionType === 'edit' && retData.edition_locked === true) {
-                toastr.remove();
-                toastr.error(
+                failItemDetailsLoad(
                     '<?php echo $lang->get('error_item_currently_being_updated').'<br/>'.
                         $lang->get('remaining_lock_time'); ?>' +
                         (retData.edition_locked_delay === null ?
                         ''
                         :
-                        ' : ' + retData.edition_locked_delay + ' <?php echo $lang->get('seconds');?>'),
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
+                        ' : ' + retData.edition_locked_delay + ' <?php echo $lang->get('seconds');?>')
                 );
                 // Track this item so WebSocket can notify when it becomes available
                 window.tpBlockedEditItemId = parseInt(itemId);
-                // Finished
-                requestRunning = false;
                 return false;
             }
-            
-            // Start edition lock heartbeat when editing is allowed
-            if (actionType === 'edit' && retData.edition_locked !== true) {
-                stopConsultationPresence(itemId)
-                startEditionLockHeartbeat(itemId)
-            }
-
             // Is the user allowed?
             if (retData.access === false
                 || (actionType === 'edit' && retData.edit === false)
                 || (actionType === 'delete' && retData.delete === false)
             ) {
-                toastr.remove();
-                toastr.error(
-                    '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-                // Restore previous view if skeleton was shown prematurely for an edit
-                if (actionType === 'edit') {
-                    $('.form-item, #form-item-attachments-zone').addClass('hidden');
-                    const prevView = store.get('teampassUser').previousView;
-                    if (prevView) {
-                        $(prevView).removeClass('hidden');
-                    }
-                }
-                // Finished
-                requestRunning = false;
+                failItemDetailsLoad('<?php echo $lang->get('error_not_allowed_to'); ?>');
                 return false;
             }
 
@@ -7543,10 +7534,6 @@ require __DIR__ . '/icon.picker.js.php';
                 savePreviousView();
             }
 
-            if (debugJavascript === true) console.log("Request is running: " + requestRunning)
-
-            // Store status query running
-            requestRunning = true;
             userDidAChange = false;
             refreshItemFormUnsavedBadge();
 
@@ -7563,7 +7550,7 @@ require __DIR__ . '/icon.picker.js.php';
                 );
 
                 // Clear ongoing request status
-                requestRunning = false;
+                otpRequest.loading = false;
 
                 // Finished
                 return false;
@@ -7592,7 +7579,7 @@ require __DIR__ . '/icon.picker.js.php';
                 });
             }
             const _editPrivilegesPromise = (actionType === 'edit')
-                ? getPrivilegesOnItem(itemTreeId, 1, 'item_edit_current_folder')
+                ? getPrivilegesOnItem(itemTreeId, 1, 'item_edit_current_folder', otpRequest)
                 : null;
             // OPT-C: prefetch password in parallel with show_details_item (no dependency)
             const _editPasswordPromise = (actionType === 'edit')
@@ -7624,9 +7611,18 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
+                    if (otpRequest !== itemDetailsState) return;
                     //decrypt data
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'show_details_item');
-                    requestRunning = true;
+                    try {
+                        data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
+                    } catch (_) {
+                        failItemDetailsLoad();
+                        return;
+                    }
+                    if (!data || typeof data !== 'object') {
+                        failItemDetailsLoad();
+                        return;
+                    }
                     if (debugJavascript === true) {
                         console.log("RECEIVED object details");
                         console.log(data);
@@ -7646,8 +7642,8 @@ require __DIR__ . '/icon.picker.js.php';
                     //$('.form-item-control').removeClass('track-change');
 
                     if (data.error === true) {
+                        closeItemDetailsCard();
                         toastr.remove();
-                        requestRunning = false;
 
                         // Manage personal items key error
                         if (data.error_type !== 'undefined' && data.error_type === 'private_items_to_encrypt') {
@@ -7713,18 +7709,14 @@ require __DIR__ . '/icon.picker.js.php';
                     } else if ((data.user_can_modify === 0 && actionType === 'edit') ||
                         parseInt(data.show_details) === 0
                     ) {
-                        toastr.remove();
-                        toastr.error(
-                            '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                            '', {
-                                timeOut: 5000,
-                                progressBar: true
-                            }
-                        );
-                        requestRunning = false;
+                        failItemDetailsLoad('<?php echo $lang->get('error_not_allowed_to'); ?>');
                         return false;
                     }
 
+                    if (actionType === 'edit') {
+                        stopConsultationPresence(itemId);
+                        startEditionLockHeartbeat(itemId);
+                    }
 
                     // Store scroll position
                     userScrollPosition = $(window).scrollTop();
@@ -8025,7 +8017,7 @@ require __DIR__ . '/icon.picker.js.php';
                             callbacks: {
                                 onChange: function(contents, $editable) {
                                     if (debugJavascript === true) console.log('Editor onChange:' + userDidAChange + " - " + requestRunning);
-                                    if (userDidAChange === false && requestRunning === false) {
+                                    if (userDidAChange === false && requestRunning === false && !itemDetailsState?.loading) {
                                         if (debugJavascript === true) console.log('onChange:', contents, $editable);
                                         userDidAChange = true;
                                         if (debugJavascript === true) console.log('User did a change on #form-item-description > ' + userDidAChange);
@@ -8053,7 +8045,7 @@ require __DIR__ . '/icon.picker.js.php';
                             codeviewIframeFilter: true,
                             callbacks: {
                                 onChange: function(contents, $editable) {
-                                    if (userDidAChange === false && requestRunning === false) {
+                                    if (userDidAChange === false && requestRunning === false && !itemDetailsState?.loading) {
                                         if (debugJavascript === true) console.log('onChange:', contents, $editable);
                                         userDidAChange = true;
                                         if (debugJavascript === true) console.log('User did a change on #form-item-suggestion-description > ' + userDidAChange);
@@ -8397,9 +8389,10 @@ require __DIR__ . '/icon.picker.js.php';
                         showDetailsStep2(itemId, actionType, otpRequest, _editPrivilegesPromise, _editPasswordPromise);
                         // OPT-A: load history in parallel with showDetailsStep2 (only needs itemId)
                         if (actionType === 'show') {
-                            loadItemHistory(store.get('teampassItem').id);
+                            loadItemHistory(itemId);
                         }
                     } else {
+                        otpRequest.loading = false;
                         //Dont show details
                         $('#item_details_nok').removeClass('hidden');
                         $('#item_details_nok_restriction_list').html('<div style="margin:10px 0 0 20px;"><b><?php echo $lang->get('author'); ?>: </b>' + data.author + '<br /><b><?php echo $lang->get('restricted_to'); ?>: </b>' + data.restricted_to + '<br /><br /><u><a href="#" onclick="openReasonToAccess()"><?php echo $lang->get('request_access_ot_item'); ?></a></u></div>');
@@ -8443,16 +8436,7 @@ require __DIR__ . '/icon.picker.js.php';
                     return true;
                 }
             ).fail(function() {
-                // HTTP-level failure (500, network...): close the spinner and unblock navigation
-                toastr.remove();
-                toastr.error(
-                    <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-                requestRunning = false;
+                failItemDetailsLoad();
             });
         });
     }
@@ -8486,8 +8470,7 @@ require __DIR__ . '/icon.picker.js.php';
      * Loading Item details step 2
      */
     function showDetailsStep2(id, actionType, otpRequest, editPrivilegesPromise = null, editPasswordPromise = null) {
-        if (otpRequest !== itemOtpFormState) return;
-        requestRunning = true;
+        if (otpRequest !== itemDetailsState) return;
         $.post(
             'sources/items.queries.php', {
                 type: 'showDetailsStep2',
@@ -8495,12 +8478,11 @@ require __DIR__ . '/icon.picker.js.php';
                 key: '<?php echo $session->get('key'); ?>'
             },
             function(data) {
-                if (otpRequest !== itemOtpFormState || Number(store.get('teampassItem')?.id) !== Number(id)) return;
+                if (otpRequest !== itemDetailsState || Number(store.get('teampassItem')?.id) !== Number(id)) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep2');
                 renderItemAttachmentCards(id, Array.isArray(data?.attachments) ? data.attachments : []);
                 if (!Array.isArray(data?.attachments) || data.error === true) {
-                    requestRunning = false;
                     return;
                 }
 
@@ -8548,6 +8530,7 @@ require __DIR__ . '/icon.picker.js.php';
                 // show_details_item has now hydrated the store, so restriction selection is correct.
                 if (actionType === 'edit') {
                     $.when(editPrivilegesPromise).then(function(retData) {
+                        if (otpRequest !== itemDetailsState) return;
                         if (debugJavascript === true) {
                             console.log('getPrivilegesOnItem 3');
                             console.log(retData);
@@ -8561,8 +8544,6 @@ require __DIR__ . '/icon.picker.js.php';
                                     progressBar: true
                                 }
                             );
-
-                            requestRunning = false;
 
                             // Finished
                             return false;
@@ -8591,10 +8572,11 @@ require __DIR__ . '/icon.picker.js.php';
                             // Re-sync complexity meter after privileges are confirmed;
                             // reuse the pre-fetched promise — no second network request.
                             $.when(editPasswordPromise).then(function(item_pwd) {
+                                if (otpRequest !== itemDetailsState) return;
                                 if (item_pwd || item_pwd === '') {
                                     syncItemPasswordComplexity(item_pwd).then(function () {
                                         // Keep the existing password's quality line after the re-sync.
-                                        showFieldPasswordCoaching(item_pwd);
+                                        if (otpRequest === itemDetailsState) showFieldPasswordCoaching(item_pwd);
                                     });
                                 }
                             });
@@ -8645,23 +8627,19 @@ require __DIR__ . '/icon.picker.js.php';
                 );
 
                 // Display OTP Code
-                showOTPCode(id);
+                showOTPCode(id, otpRequest);
             }
         ).fail(function() {
-            if (otpRequest === itemOtpFormState) {
+            if (otpRequest === itemDetailsState) {
                 renderItemAttachmentCards(id, []);
             }
         }).always(function() {
-            // A stale answer must not release the request that replaced it
-            if (otpRequest === itemOtpFormState) {
-                requestRunning = false;
-            }
+            otpRequest.loading = false;
         });
     };
 
-    function showOTPCode(id) {
-        if (store.get('teampassItem').otp_code_generate === false) {
-            clearInterval(intervalId);
+    function showOTPCode(id, otpRequest) {
+        if (otpRequest !== itemDetailsState || store.get('teampassItem').otp_code_generate === false) {
             return false;
         }
         return new Promise((resolve, reject) => {
@@ -8672,6 +8650,10 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
+                    if (otpRequest !== itemDetailsState) {
+                        resolve(false);
+                        return;
+                    }
                     //decrypt data
                     data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep3');
 
@@ -8734,7 +8716,7 @@ require __DIR__ . '/icon.picker.js.php';
                         // Prepare recursive call to get new OTP code
                         var replayDelayInMilliseconds = data.otp_expires_in*1000;
                         intervalId = setTimeout(function() {
-                            showOTPCode(id);
+                            showOTPCode(id, otpRequest);
                         }, replayDelayInMilliseconds);
 
                         resolve(replayDelayInMilliseconds);
@@ -8814,7 +8796,7 @@ require __DIR__ . '/icon.picker.js.php';
     $('#form-item-attachments').on('click', '.delete-file', function() {
         const button = $(this);
         const fileId = Number(button.data('file-id'));
-        if (itemFormSaving || requestRunning || !Number.isSafeInteger(fileId) || fileId <= 0) {
+        if (itemFormSaving || requestRunning || itemDetailsState?.loading || !Number.isSafeInteger(fileId) || fileId <= 0) {
             return;
         }
 
@@ -9071,6 +9053,7 @@ require __DIR__ . '/icon.picker.js.php';
 
     function loadItemHistory(item_id, collapsed = true)
     {
+        const itemRequest = itemDetailsState;
         $.post(
             "sources/items.queries.php", {
                 type: "load_item_history",
@@ -9078,6 +9061,7 @@ require __DIR__ . '/icon.picker.js.php';
                 key: "<?php echo $session->get('key'); ?>"
             },
             function(data) {
+                if (itemRequest !== itemDetailsState || Number(store.get('teampassItem').id) !== Number(item_id)) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'load_item_history');
                 if (debugJavascript === true) {
@@ -9733,7 +9717,7 @@ require __DIR__ . '/icon.picker.js.php';
 
     /**
      */
-    function getPrivilegesOnItem(val, edit, context) {
+    function getPrivilegesOnItem(val, edit, context, itemRequest = itemDetailsState) {
         context = context || ""; // make context optional
         tpRenewal.clear('#form-item-renewal-notice');
 
@@ -9756,6 +9740,10 @@ require __DIR__ . '/icon.picker.js.php';
             $.when(
                 checkAccess(store.get('teampassItem').id, val, <?php echo $session->get('user-id'); ?>, 'edit')
             ).then(function(retData) {
+                if (itemRequest !== itemDetailsState) {
+                    resolve({error: true});
+                    return;
+                }
                 // is there an error?
                 if (retData.error === true) {
                     toastr.remove();
@@ -9819,6 +9807,10 @@ require __DIR__ . '/icon.picker.js.php';
                         key: '<?php echo $session->get('key'); ?>'
                     },
                     function(data) {
+                        if (itemRequest !== itemDetailsState) {
+                            resolve({error: true});
+                            return;
+                        }
                         //decrypt data
                         data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'get_complixity_level');
 
