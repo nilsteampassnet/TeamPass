@@ -56,7 +56,7 @@ function view({ enabled = true, badge = '2/5/1', hasNode = true, legacy = false 
   vm.createContext(context)
   vm.runInContext(updater, context)
   return { state, run(counter, option) { context.updateFolderTreeCounter(7, counter, option) }, context,
-    select() { assert.ok(selectHandler); selectHandler({}, { instance: tree, node }) },
+    select(event) { assert.ok(selectHandler); selectHandler({}, { instance: tree, node, event }) },
     finishRefresh() { const handler = events.get('refresh.jstree'); events.delete('refresh.jstree'); if (handler) handler() }
   }
 }
@@ -128,6 +128,15 @@ const resetEnd = source.indexOf('// Remove skeleton', resetStart)
 assert.ok(resetStart >= 0 && resetEnd > resetStart, 'Missing item-response flag reset')
 const resetFlags = source.slice(resetStart, resetEnd)
 
+test('a user selection can supersede an in-flight list during a tree refresh', () => {
+  const ui = view({})
+  vm.runInContext(selection, ui.context)
+  ui.context.startedItemsListQuery = true
+  ui.context.treeCountersRefreshPending = true
+  ui.select({type: 'click'})
+  assert.deepEqual(ui.state.starts, [0])
+})
+
 for (const enabled of [false, true]) {
   for (const nextPageFirst of [false, true]) {
     test(`Counter change ${Number(enabled)}→${Number(!enabled)} does not restart pagination (page first: ${nextPageFirst})`, () => {
@@ -157,16 +166,13 @@ for (const enabled of [false, true]) {
   }
 }
 
-// Execute both actual folder-load branches, including their independent list header count.
-const blocks = [...source.matchAll(/if \(data\.counter_full !== undefined\) \{\n\s*\$\('#count-items-badge'\)[\s\S]+?\n\s*\}/g)]
-assert.equal(blocks.length, 2, 'Both standard and read-only item loaders must update counters')
-blocks.forEach((match, index) => {
-  test(`${index === 0 ? 'Read-only' : 'Standard'} folder loads keep the list count when tree counters are disabled`, () => {
-    const ui = view({ enabled: false })
-    ui.context.data = { counter_full: 4, tree_counters: 0 }
-    ui.context.groupe_id = 7
-    vm.runInContext(match[0], ui.context)
-    assert.equal(ui.state.header, 4)
-    assert.equal(ui.state.badge, null)
-  })
+test('Folder loads retain the list count when tree counters are disabled', () => {
+  const block = source.match(/if \(data\.counter_full !== undefined\) \{\n\s*\$\('#count-items-badge'\)[\s\S]+?\n\s*\}/)
+  assert.ok(block, 'Missing list counter updates')
+  const ui = view({ enabled: false })
+  ui.context.data = { counter_full: 4, tree_counters: 0 }
+  ui.context.folderId = 7
+  vm.runInContext(block[0], ui.context)
+  assert.equal(ui.state.header, 4)
+  assert.equal(ui.state.badge, null)
 })

@@ -850,11 +850,12 @@
    ============================================================ */
 #tp-folder-progress-wrap {
     position: relative;
-    height: 0;
+    height: 3px;
     overflow: hidden;
+    visibility: hidden;
 }
 #tp-folder-progress-wrap.tp-progress-active {
-    height: 3px;
+    visibility: visible;
 }
 #tp-folder-progress-bar {
     position: absolute;
