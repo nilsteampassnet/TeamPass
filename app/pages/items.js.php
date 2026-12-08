@@ -355,6 +355,7 @@ require __DIR__ . '/icon.picker.js.php';
         showCorruptedItemsInList = <?php echo ((int) ($session->get('user-admin') ?? 0) !== 1 && isset($SETTINGS['show_corrupted_items_in_list']) === true && (int) $SETTINGS['show_corrupted_items_in_list'] === 1) ? 'true' : 'false'; ?>;
 
     let itemListRequest = null;
+    let itemListPress = null;
 
     /**
      * Build the role badges displayed in the item detail header.
@@ -4143,6 +4144,31 @@ require __DIR__ . '/icon.picker.js.php';
     /**
      * Click on item
      */
+    $('#teampass_items_list').on('pointerdown', '.list-item-clicktoshow', function(event) {
+        const pointer = event.originalEvent;
+        if (!pointer?.isPrimary || pointer.button !== 0) return;
+        itemListPress?.release();
+        const press = {id: pointer.pointerId};
+        press.finished = new Promise(resolve => { press.release = resolve; });
+        itemListPress = press;
+    });
+
+    $(window).on('pointerup pointercancel blur', function(event) {
+        const press = itemListPress;
+        if (!press || (event.type !== 'blur' && press.id !== event.originalEvent?.pointerId)) return;
+        // Let the browser dispatch the click before inserting rows above its target.
+        setTimeout(() => {
+            if (itemListPress === press) itemListPress = null;
+            press.release();
+        }, 0);
+    });
+
+    async function waitForItemListClick(listRequest) {
+        while (itemListPress && listRequest === itemListRequest) {
+            await itemListPress.finished;
+        }
+    }
+
     $(document)
         .on('click', '.list-item-clicktoshow', function() {
             toastr.remove();
@@ -5992,7 +6018,8 @@ require __DIR__ . '/icon.picker.js.php';
                 totalItems: totalItems,
                 key: '<?php echo $session->get('key'); ?>'
             },
-            function(data) {
+            async function(data) {
+                if (itemListPress) await waitForItemListClick(listRequest);
                 if (listRequest !== itemListRequest) return;
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'find.queries.php', type);
                 if (!data || !data.html_json) {
@@ -6589,7 +6616,8 @@ require __DIR__ . '/icon.picker.js.php';
                 data: prepareExchangedData(JSON.stringify(dataArray), 'encode', '<?php echo $session->get('key'); ?>'),
                 key: '<?php echo $session->get('key'); ?>',
             },
-            function(retData) {
+            async function(retData) {
+                if (itemListPress) await waitForItemListClick(listRequest);
                 if (listRequest !== itemListRequest) return;
                 //get data
                 const data = decodeQueryReturn(retData, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'do_items_list_in_folder');

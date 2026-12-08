@@ -9,7 +9,7 @@ const path = require('node:path')
 const test = require('node:test')
 const vm = require('node:vm')
 
-const page = fs.readFileSync(path.join(__dirname, '../../app/pages/items.js.php'), 'utf8')
+const page = fs.readFileSync(path.join(__dirname, '../../app/pages/items.js.php'), 'utf8').replace(/\r\n/g, '\n')
 function section(start, finish) {
   const first = page.indexOf(start)
   const last = page.indexOf(finish, first)
@@ -18,6 +18,7 @@ function section(start, finish) {
 }
 
 const source = [
+  section("    $('#teampass_items_list').on('pointerdown'", "    $(document)\n        .on('click', '.list-item-clicktoshow'"),
   section('    function finishingItemsFind(', '    function internalRefreshVisibleFolders('),
   section('    function beginItemListRequest(', '    function sList('),
   section('    function proceed_list_update(', '    function PrepareCopyToClipboard('),
@@ -28,11 +29,14 @@ function harness() {
   const rows = []
   const errors = []
   const completed = []
+  const timers = []
+  const events = new Map()
   const stored = {teampassApplication: {}, teampassItem: {}, teampassUser: {}}
   const node = {
     addClass() { return this }, removeClass() { return this }, toggleClass() { return this },
     text() { return this }, html() { return this }, remove() { return this }, tooltip() {},
     trigger() {}, val() {},
+    on(name, selector, handler) { events.set(name, handler || selector) },
   }
   const $ = () => node
   const request = (url, args, respond) => {
@@ -48,8 +52,8 @@ function harness() {
   $.get = request
   $.parseJSON = JSON.parse
   const context = vm.createContext({
-    $, document: {}, debugJavascript: false, screenHeight: 950,
-    itemListRequest: null, startedItemsListQuery: false,
+    $, document: {}, window: {}, debugJavascript: false, screenHeight: 950,
+    itemListRequest: null, itemListPress: null, startedItemsListQuery: false,
     decodeQueryReturn: value => value,
     prepareExchangedData: value => JSON.parse(value),
     tpFolderProgress: {start() {}, update() {}, done() {}},
@@ -61,11 +65,15 @@ function harness() {
     sList: items => rows.push(...items),
     updateFolderTreeCounter() {}, refreshFoldersInfo: folderId => completed.push(folderId),
     prepareFolderDragNDrop() {}, PrepareCopyToClipboard() {}, htmlEncode: value => value,
+    setTimeout: run => timers.push(run),
   })
   vm.runInContext(source, context)
   return {
     select: id => context.ListerItems(id, '', 0),
     search: term => context.finishingItemsFind('search_for_items', false, term, 0, 0, context.beginItemListRequest()),
+    press: id => events.get('pointerdown')({originalEvent: {pointerId: id, isPrimary: true, button: 0}}),
+    release: (id, type = 'pointerup') => events.get('pointerup pointercancel blur')({type, originalEvent: {pointerId: id}}),
+    flushTimers: () => { for (const run of timers.splice(0)) run() },
     requests, rows, errors, completed,
   }
 }
@@ -125,4 +133,36 @@ test('a failed batch releases the selection so the same folder can start again',
   ui.requests[1].respond(batch('Retry'))
   assert.deepEqual(ui.rows, ['Retry'])
   assert.deepEqual(ui.errors, ['Server error'])
+})
+
+test('a batch cannot move a clicked row until the pointer gesture and click have finished', async () => {
+  for (const release of ['pointerup', 'pointercancel', 'blur']) {
+    const ui = harness()
+    ui.select(10)
+    ui.requests[0].respond(batch('Zebra', 18))
+    ui.press(1)
+    const pending = ui.requests[1].respond(batch('Alpha'))
+    ui.release(2)
+    ui.flushTimers()
+    assert.deepEqual(ui.rows, ['Zebra'])
+    ui.release(1, release)
+    assert.deepEqual(ui.rows, ['Zebra'])
+    ui.flushTimers()
+    await pending
+    assert.deepEqual(ui.rows, ['Zebra', 'Alpha'])
+  }
+})
+
+test('a deferred batch is ignored if the user switches folders before letting go', async () => {
+  const ui = harness()
+  ui.select(10)
+  ui.press(1)
+  const old = ui.requests[0].respond(batch('Old folder', 18))
+  ui.select(20)
+  const current = ui.requests[1].respond(batch('New folder'))
+  ui.release(1)
+  ui.flushTimers()
+  await Promise.all([old, current])
+  assert.deepEqual(ui.rows, ['New folder'])
+  assert.equal(ui.requests.length, 2)
 })
