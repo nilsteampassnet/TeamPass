@@ -97,6 +97,8 @@ try {
     $freshIdentityShape = $oauth2IdentityShape();
     emailTokenExpect($freshIdentityShape[0] !== null && $freshIdentityShape[1] === [['0', 'oauth2_identity']], 'Installer lacks the unique OAuth2 identity');
     DB::query('ALTER TABLE ' . prefixTable('users') . ' DROP INDEX oauth2_identity, DROP COLUMN oauth2_identity');
+    // The 3.2.4 script also aligns the current private keys of the accounts (#5494).
+    (new ReflectionMethod(DatabaseInstaller::class, 'user_private_keys'))->invoke($installer);
     DB::query('CREATE TABLE ' . prefixTable('misc') . ' (type VARCHAR(50), intitule VARCHAR(100), valeur MEDIUMTEXT,
         is_encrypted TINYINT DEFAULT 0, UNIQUE KEY settings_key (type, intitule))');
     $oldSecret = cryption('retained-synthetic-smtp-password', '', 'encrypt')['string'];
@@ -278,7 +280,7 @@ try {
     echo "OAuth2 identity binding: install, migration, replay and linking default checks passed.\n";
     echo "Secure Send invitations: cancellation, claims, rollback and retained outcomes passed.\n";
 } finally {
-    foreach (['secure_send_attachments', 'secure_send_email', 'secure_send_audit', 'email_oauth_state', 'emails', 'misc', 'background_subtasks', 'background_tasks', 'users'] as $table) {
+    foreach (['secure_send_attachments', 'secure_send_email', 'secure_send_audit', 'email_oauth_state', 'emails', 'misc', 'background_subtasks', 'background_tasks', 'user_private_keys', 'users'] as $table) {
         DB::query('DROP TABLE IF EXISTS ' . prefixTable($table));
     }
     DB::disconnect();
