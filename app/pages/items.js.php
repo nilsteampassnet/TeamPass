@@ -2046,20 +2046,7 @@ require __DIR__ . '/icon.picker.js.php';
             $.when(
                 checkAccess(store.get('teampassItem').id, store.get('teampassItem').folderId, <?php echo $session->get('user-id'); ?>, 'delete')
             ).then(function(retData) {
-                // Is the user allowed?
-                if (retData.access === false || retData.delete === false) {
-                    toastr.remove();
-                    toastr.error(
-                        '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                        '', {
-                            timeOut: 5000,
-                            progressBar: true
-                        }
-                    );
-
-                    requestRunning = false;
-
-                    // Finished
+                if (!canOpenItemDeleteConfirmation(retData)) {
                     return false;
                 }
 
@@ -4257,20 +4244,7 @@ require __DIR__ . '/icon.picker.js.php';
             $.when(
                 checkAccess(itemIdToDelete, $(this).data('item-tree-id'), <?php echo $session->get('user-id'); ?>, 'delete')
             ).then(function(retData) {
-                // Is the user allowed?
-                if (retData.access === false || retData.delete === false) {
-                    toastr.remove();
-                    toastr.error(
-                        '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                        '', {
-                            timeOut: 5000,
-                            progressBar: true
-                        }
-                    );
-
-                    requestRunning = false;
-
-                    // Finished
+                if (!canOpenItemDeleteConfirmation(retData)) {
                     return false;
                 }
 
@@ -7263,6 +7237,19 @@ require __DIR__ . '/icon.picker.js.php';
         });
     }
 
+    /** Open the confirmation only after the access check explicitly grants deletion. */
+    function canOpenItemDeleteConfirmation(result) {
+        if (result?.error !== true && result?.access === true && result?.delete === true) {
+            return true;
+        }
+
+        const message = result?.error === true
+            ? result.message || itemDetailsServerError
+            : <?php echo json_encode($lang->get('error_not_allowed_to'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+        toastr.remove();
+        toastr.error(message, '', {timeOut: 5000, progressBar: true, preventDuplicates: false});
+        return false;
+    }
 
     /**
      *

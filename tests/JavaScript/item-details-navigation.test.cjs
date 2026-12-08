@@ -9,9 +9,10 @@ const path = require('node:path')
 const test = require('node:test')
 const vm = require('node:vm')
 
-const page = fs.readFileSync(path.join(__dirname, '../../app/pages/items.js.php'), 'utf8')
+const page = fs.readFileSync(path.join(__dirname, '../../app/pages/items.js.php'), 'utf8').replace(/\r\n/g, '\n')
 const source = page.slice(page.indexOf('    const itemDetailsServerError ='), page.indexOf('    function renderItemAttachmentCards('))
   .replace(/<\?php echo json_encode\(\$lang->get\('server_answer_error'\)[\s\S]*?\?>/, "'Server error'")
+  .replace(/<\?php echo json_encode\(\$lang->get\('error_not_allowed_to'\)[\s\S]*?\?>/, "'Delete denied'")
   .replace(/<\?php echo \$session->get\('user-id'\); \?>/g, '42')
   .replace(/<\?php[\s\S]*?\?>/g, 'translated')
 
@@ -19,6 +20,7 @@ function harness() {
   const requests = []
   const errors = []
   const errorOptions = []
+  const modals = []
   let closed = 0
   let primaryAnswers = 0
   const $ = value => ({
@@ -36,7 +38,8 @@ function harness() {
   const context = vm.createContext({
     $, debugJavascript: false,
     store: {
-      get: key => key === 'teampassApplication' ? {selectedFolder: 8} : {},
+      get: key => key === 'teampassApplication' ? {selectedFolder: 8}
+        : {id: 10, folderId: 8, user_can_modify: 1},
       update() {},
     },
     prepareExchangedData(value, operation) {
@@ -57,17 +60,31 @@ function harness() {
     resetItemOtpForm: (itemId, loading) => (context.itemDetailsState = {itemId, loading}),
     closeItemDetailsCard() { closed++; context.itemDetailsState = null },
     itemDetailsState: null,
+    itemIdToDelete: 11,
+    selectedFolderId: 8,
+    showItemDeleteModal: (...args) => modals.push(args),
   })
   vm.runInContext(source, context)
   const flush = () => new Promise(resolve => setImmediate(resolve))
   return {
     open: id => context.Details(id, 'show', true),
+    checkDeleteFrom: entry => {
+      const start = page.lastIndexOf('            $.when(', page.indexOf(entry))
+      const end = page.indexOf('\n            });', start)
+      assert.ok(start >= 0 && end > start)
+      const handler = page.slice(start, end + '\n            });'.length)
+        .replace(/<\?php echo \$session->get\('user-id'\); \?>/g, '42')
+        .replace(/<\?php[\s\S]*?\?>/g, 'translated')
+      return vm.runInContext(entry.includes('itemIdToDelete')
+        ? '(function() {' + handler + '}).call({"item-tree-id": 8})'
+        : handler, context)
+    },
     close: context.closeItemDetailsCard,
     state: () => context.itemDetailsState,
     closed: () => closed,
     answers: () => primaryAnswers,
     allow: async request => { request.respond({error: false, access: true, edit: false, delete: false}); await flush() },
-    flush, requests, errors, errorOptions,
+    flush, requests, errors, errorOptions, modals,
   }
 }
 
@@ -114,3 +131,33 @@ test('a current transport failure returns to the list and allows another request
   ui.open(11)
   assert.equal(ui.state().itemId, 11)
 })
+
+for (const [view, entry, itemId] of [
+  ['card', "checkAccess(store.get('teampassItem').id, store.get('teampassItem').folderId", 10],
+  ['list', 'checkAccess(itemIdToDelete,', 11],
+]) {
+  test(`deleting from the ${view} requires an explicit grant and surfaces access check failures`, async () => {
+    const ui = harness()
+
+    ui.checkDeleteFrom(entry)
+    ui.requests.at(-1).reject()
+    await ui.flush()
+
+    ui.checkDeleteFrom(entry)
+    ui.requests.at(-1).respond('invalid')
+    await ui.flush()
+
+    ui.checkDeleteFrom(entry)
+    ui.requests.at(-1).respond({error: false, access: true, delete: false})
+    await ui.flush()
+
+    assert.deepEqual(ui.errors, ['Server error', 'Server error', 'Delete denied'])
+    assert.deepEqual(ui.modals, [])
+
+    ui.checkDeleteFrom(entry)
+    ui.requests.at(-1).respond({error: false, access: true, delete: true})
+    await ui.flush()
+    assert.equal(ui.modals.length, 1)
+    assert.equal(ui.modals[0][0], itemId)
+  })
+}
