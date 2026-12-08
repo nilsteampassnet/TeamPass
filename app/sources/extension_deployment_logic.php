@@ -22,11 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * DB-free decisions naming why an API authentication is refused.
- *
- * The API always answers a refusal with the same "Invalid credentials" message, so the client
- * cannot enumerate accounts. The exact cause only goes to log_system, for administrators: these
- * functions choose that log label.
+ * DB-free generation of the policy files that deploy the browser extension on managed computers.
  *
  * @file      extension_deployment_logic.php
  * @author    Nils Laumaillé (nils@teampass.net)
@@ -39,6 +35,26 @@ declare(strict_types=1);
 const TP_EXTENSION_CHROME_ID = 'cnlomomlocpdfojipnpkhhndpdbcolfn';
 const TP_EXTENSION_EDGE_ID = 'adgkighfbpgjgoldhcdjjjhceicdemem';
 const TP_EXTENSION_FIREFOX_ID = 'contact@teampass.net';
+
+// Interface languages of the extension, keyed by TeamPass language name.
+const TP_EXTENSION_LANGUAGES = [
+    'english' => ['en', 'English'],
+    'french' => ['fr', 'Français'],
+    'german' => ['de', 'Deutsch'],
+    'spanish' => ['es', 'Español'],
+];
+
+/**
+ * The extension language matching a TeamPass language.
+ *
+ * @param string $language TeamPass language name, as in the default_language setting
+ *
+ * @return array{0: string, 1: string}|null Code and own name, null when the extension is not translated
+ */
+function extensionDeploymentLanguage(string $language): ?array
+{
+    return TP_EXTENSION_LANGUAGES[strtolower(trim($language))] ?? null;
+}
 
 /**
  * The server address as it may be written into a policy file.
@@ -71,12 +87,14 @@ function extensionDeploymentUrl(string $url): string
  *
  * None of them holds a secret: the personal credential comes from each user's own session.
  *
- * @param string $url    Server address, as returned by extensionDeploymentUrl()
- * @param bool   $silent Configure without the confirmation window (HTTPS only)
+ * @param string $url      Server address, as returned by extensionDeploymentUrl()
+ * @param bool   $silent   Configure without the confirmation window (HTTPS only)
+ * @param string $language Default interface language, as returned by extensionDeploymentLanguage();
+ *                         empty to leave it to the extension
  *
  * @return array<string, string> File name => content, empty without a usable address
  */
-function extensionDeploymentFiles(string $url, bool $silent): array
+function extensionDeploymentFiles(string $url, bool $silent, string $language = ''): array
 {
     if ($url === '') {
         return [];
@@ -94,7 +112,13 @@ function extensionDeploymentFiles(string $url, bool $silent): array
 
         return implode("\r\n", $lines);
     };
+    $language = in_array($language, array_column(TP_EXTENSION_LANGUAGES, 0), true) ? $language : '';
     $policy = ['serverUrl' => '"' . $url . '"', 'silentAutoConfig' => 'dword:0000000' . ($silent ? '1' : '0')];
+    $firefoxPolicy = ['serverUrl' => $url, 'silentAutoConfig' => $silent];
+    if ($language !== '') {
+        $policy['defaultLanguage'] = '"' . $language . '"';
+        $firefoxPolicy['defaultLanguage'] = $language;
+    }
 
     return [
         'teampass-extension-policy.reg' => $registry([
@@ -120,7 +144,7 @@ function extensionDeploymentFiles(string $url, bool $silent): array
                 ],
                 '3rdparty' => [
                     'Extensions' => [
-                        TP_EXTENSION_FIREFOX_ID => ['serverUrl' => $url, 'silentAutoConfig' => $silent],
+                        TP_EXTENSION_FIREFOX_ID => $firefoxPolicy,
                     ],
                 ],
             ],

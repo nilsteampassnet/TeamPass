@@ -44,6 +44,26 @@ class ExtensionDeploymentLogicTest extends TestCase
         self::assertFalse($firefox['policies']['3rdparty']['Extensions']['contact@teampass.net']['silentAutoConfig']);
     }
 
+    public function testDefaultLanguageIsDeployedWhenTheExtensionShipsIt(): void
+    {
+        self::assertSame(['fr', 'Français'], extensionDeploymentLanguage('french'));
+        self::assertNull(extensionDeploymentLanguage('italian'));
+
+        $files = extensionDeploymentFiles('https://tp.example.com', false, 'fr');
+        self::assertSame(2, substr_count($files['teampass-extension-policy.reg'], '"defaultLanguage"="fr"'));
+        $firefox = json_decode($files['policies.json'], true);
+        self::assertSame('fr', $firefox['policies']['3rdparty']['Extensions']['contact@teampass.net']['defaultLanguage']);
+    }
+
+    public function testNoLanguageIsWrittenOutsideTheShippedOnes(): void
+    {
+        foreach (['', 'it', 'fr"' . "\r\n" . '"x"="y'] as $language) {
+            $files = extensionDeploymentFiles('https://tp.example.com', false, $language);
+            self::assertStringNotContainsString('defaultLanguage', $files['teampass-extension-policy.reg'], $language);
+            self::assertStringNotContainsString('defaultLanguage', $files['policies.json'], $language);
+        }
+    }
+
     public function testNothingIsGeneratedWithoutAnAddress(): void
     {
         self::assertSame([], extensionDeploymentFiles('', false));

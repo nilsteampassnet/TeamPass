@@ -607,6 +607,12 @@ $deploymentChecks = [
                                             </div>
                                         </div>
 <?php } ?>
+<?php $deploymentLanguage = extensionDeploymentLanguage((string) ($SETTINGS['default_language'] ?? 'english')); ?>
+                                        <small class="form-text text-muted">
+                                            <i class="fas fa-language fa-fw mr-1"></i><?php echo $deploymentLanguage !== null
+                                                ? htmlspecialchars(str_replace('#language#', $deploymentLanguage[1], $lang->get('extension_deployment_language')), ENT_QUOTES, 'UTF-8')
+                                                : htmlspecialchars($lang->get('extension_deployment_language_missing'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </small>
 <?php } ?>
                                     </div>
                                 </div>

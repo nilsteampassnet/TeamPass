@@ -120,7 +120,8 @@ a file** — if the extension still does not answer it reveals the download butt
   waiting for a click. The extension skips its confirmation window only for an HTTPS page of that
   server, and never over an existing configuration.
 - Policy files come from `app/sources/extension_deployment_logic.php` (DB-free, unit-tested). They
-  never hold a secret.
+  never hold a secret. `defaultLanguage` comes from `default_language` through
+  `extensionDeploymentLanguage()`; only the four languages the extension ships are written.
 - `build_extension_autoconfig` refuses an account without API access (`api.enabled`), and the page
   does not prompt it.
 - New accounts get API access only when `api_enabled_for_new_users` is on
