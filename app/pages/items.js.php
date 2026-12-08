@@ -6818,8 +6818,7 @@ require __DIR__ . '/icon.picker.js.php';
             console.log('DEBUG: sList start')
             console.log(listOfItems);
         }
-        var counter = 0,
-            prevIdForNextItem = -1;
+        const $newRows = $('<tbody>');
 
         // Manage store
         if (store.get('teampassApplication').itemsList === '' || store.get('teampassApplication').itemsList === undefined) {
@@ -6850,8 +6849,6 @@ require __DIR__ . '/icon.picker.js.php';
                 corruption_row_class = '',
                 visible_by_user = '';
 
-            counter += 1;
-
             // ENsure numbers are ints
             value.anyone_can_modify = parseInt(value.anyone_can_modify);
             value.canMove = parseInt(value.canMove);
@@ -6870,20 +6867,6 @@ require __DIR__ . '/icon.picker.js.php';
 
             // Check access restriction
             if (value.rights > 0 && value.user_restriction_allowed_for_user === true) {
-                // Should I populate previous item with this new id
-                if (debugJavascript === true) {
-                    console.log('current id: '+value.item_id);
-                    console.log(prevIdForNextItem);
-                }
-                if (prevIdForNextItem !== -1) {
-                    //$('#list-item-row_' + value.item_id).attr('data-next-item-id', prevIdForNextItem.item_id);
-                    //$('#list-item-row_' + value.item_id).attr('data-next-item-label', value.label);
-                    $('[data-item-key="'+value.item_key+'"]')
-                        //.attr('data-next-item-id', prevIdForNextItem.item_id)
-                        .attr('data-next-item-key', prevIdForNextItem.item_key)
-                        .attr('data-next-item-label', value.label);
-                }
-                
                 // Prepare anyone can modify icon
                 if (value.open_edit === 1) {
                     icon_all_can_modify = '<span class="fa-stack fa-clickable pointer infotip list-item-clicktoedit mr-2" title="<?php echo $lang->get('edit'); ?>"><i class="fa-solid fa-circle fa-stack-2x"></i><i class="fa-solid fa-pen fa-stack-1x fa-inverse"></i></span>';
@@ -6967,7 +6950,7 @@ require __DIR__ . '/icon.picker.js.php';
                     corruption_marker = '<i class="fa-solid fa-triangle-exclamation mr-1 infotip tp-item-corrupted-marker text-' + corruptionSeverity + '" title="' + htmlEncode(corruptionLabel) + '"></i>';
                 }
 
-                $('#teampass_items_list').append(
+                $newRows.append(
                     '<tr class="list-item-row' + corruption_row_class + (value.canMove === 1 ? ' is-draggable' : '') + ((store.get('teampassApplication').highlightFavorites === 1 && value.is_favourited === 1) ? ' bg-yellow' : '') + '" id="list-item-row_' + value.item_id + '" data-item-key="' + value.item_key + '" data-item-edition="' + value.open_edit + '" data-item-id="' + value.item_id + '" data-item-sk="' + value.sk + '" data-item-expired="' + value.expired + '" data-item-rights="' + value.rights + '" data-item-display="' + value.display + '" data-item-open-edit="' + value.open_edit + '" data-item-tree-id="' + value.tree_id + '" data-is-search-result="' + value.is_result_of_search + '" data-label="' + escape(value.label) + '" data-item-folder="' + escape(value.folder !== undefined ? value.folder : '') + '">' +
                     '<td class="list-item-description px-3 py-0 align-middle d-flex">' +
                     '<span class="icon-container">' +
@@ -7006,29 +6989,10 @@ require __DIR__ . '/icon.picker.js.php';
                     '</tr>'
                 );
 
-                // Save id for usage
-                prevIdForNextItem = {
-                    //'item_id' : value.item_id,
-                    'item_key' : value.item_key,
-                    'label': value.label,
-                };
-
-                //---------------------
             }
         });
 
-        
-
-        // Sort entries
-        var $tbody = $('#teampass_items_list');
-        $tbody.find('tr').sort(function(a, b) {
-            var tda = $(a).find('.list-item-row-description').text().toLowerCase();
-            var tdb = $(b).find('.list-item-row-description').text().toLowerCase();
-            // if a < b return 1
-            return tda > tdb ? 1 :
-                tda < tdb ? -1 :
-                0;
-        }).appendTo($tbody);
+        insertItemListRows(document.getElementById('teampass_items_list'), $newRows[0].rows);
 
         // Show tooltips
         $('.infotip').tooltip();
@@ -7051,6 +7015,29 @@ require __DIR__ . '/icon.picker.js.php';
         // F8: mark at-risk rows in the list (complements the item-card HIBP badge).
         applyHealthBadges();
 <?php } ?>
+    }
+
+    /**
+     * Merge each batch by displayed label without detaching rows already available to click.
+     */
+    function insertItemListRows(tbody, newRows) {
+        const byLabel = row => ({
+            row,
+            label: row.querySelector('.list-item-row-description').textContent.toLowerCase(),
+        });
+        const existing = Array.from(tbody.rows, byLabel);
+        const incoming = Array.from(newRows, byLabel).sort((a, b) => {
+            if (a.label < b.label) return -1;
+            if (a.label > b.label) return 1;
+            return 0;
+        });
+        let next = 0;
+        for (const {row, label} of incoming) {
+            while (next < existing.length && existing[next].label <= label) {
+                next++;
+            }
+            tbody.insertBefore(row, existing[next]?.row ?? null);
+        }
     }
 
     let healthBadgeRequestGeneration = 0
