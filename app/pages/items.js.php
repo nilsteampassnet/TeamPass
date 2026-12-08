@@ -4150,6 +4150,7 @@ require __DIR__ . '/icon.picker.js.php';
         }, 0);
     });
 
+    /** Wait for the pointer gesture before changing the current item list. */
     async function waitForItemListClick(listRequest) {
         while (itemListPress && listRequest === itemListRequest) {
             await itemListPress.finished;
@@ -5955,7 +5956,7 @@ require __DIR__ . '/icon.picker.js.php';
                 if (currentFolder !== undefined && currentFolder !== '') {
                     ListerItems(currentFolder, '', 0);
                 } else {
-                    beginItemListRequest();
+                    beginItemListRequest().finish();
                     $('#table_teampass_items_list thead th').html(
                         '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
                         + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
@@ -6035,6 +6036,7 @@ require __DIR__ . '/icon.picker.js.php';
 
                     // Prepare copy to clipboard
                     PrepareCopyToClipboard();
+                    listRequest.finish();
                 }
             }
         ).fail(function() {
@@ -6448,19 +6450,22 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
     /** Give each folder selection or search ownership of its results. */
-    function beginItemListRequest() {
+    function beginItemListRequest(folderId = null) {
         const previous = itemListRequest;
-        itemListRequest = {};
+        const request = {folderId, refreshQueued: false};
+        request.finished = new Promise(resolve => { request.finish = resolve; });
+        itemListRequest = request;
+        previous?.finish();
         previous?.xhr?.abort();
         store.update('teampassApplication', function(application) {
             application.itemsList = '{}';
         });
-        return itemListRequest;
+        return request;
     }
 
+    /** Report a failed list load and unblock a refresh queued for that list. */
     function failItemListRequest(listRequest, message) {
         if (listRequest !== itemListRequest) return;
-        itemListRequest = null;
         startedItemsListQuery = false;
         $('#teampass_items_list .tp-skeleton-row').remove();
         tpFolderProgress.done();
@@ -6470,6 +6475,27 @@ require __DIR__ . '/icon.picker.js.php';
             progressBar: true,
             preventDuplicates: false,
         });
+        listRequest.finish();
+    }
+
+    /** Coalesce real-time notifications into one refresh of the current folder. */
+    async function refreshVisibleItems() {
+        const folderId = Number(store.get('teampassApplication')?.selectedFolder);
+        if (!Number.isInteger(folderId) || folderId <= 0) return;
+
+        const listRequest = itemListRequest;
+        if (listRequest) {
+            if (listRequest.folderId !== folderId || listRequest.refreshQueued) return;
+            listRequest.refreshQueued = true;
+            await listRequest.finished;
+        }
+
+        if (itemListPress) await waitForItemListClick(listRequest);
+
+        if (listRequest) listRequest.refreshQueued = false;
+        if (listRequest === itemListRequest && folderId === Number(store.get('teampassApplication')?.selectedFolder)) {
+            ListerItems(folderId, '', 0);
+        }
     }
 
     /** List the items accessible in the selected folder. */
@@ -6477,7 +6503,7 @@ require __DIR__ . '/icon.picker.js.php';
         const folderId = Number(groupe_id);
         if (!Number.isInteger(folderId) || folderId <= 0) return false;
         const firstBatch = Number(start) === 0;
-        const listRequest = firstBatch ? beginItemListRequest() : itemListRequest;
+        const listRequest = firstBatch ? beginItemListRequest(folderId) : itemListRequest;
         if (!listRequest) return false;
         if (firstBatch) tpFolderProgress.start();
 
@@ -6682,6 +6708,7 @@ require __DIR__ . '/icon.picker.js.php';
                             timeOut: 10000
                         }
                     );
+                    listRequest.finish();
                     return false;
                 } else if (data.error === 'not_authorized' || data.access_level === '') {
                     tpFolderProgress.done();
@@ -6692,6 +6719,7 @@ require __DIR__ . '/icon.picker.js.php';
                             '</div>')
                         .removeClass('hidden');
 
+                    listRequest.finish();
                     return;
                 }
 
@@ -6708,7 +6736,7 @@ require __DIR__ . '/icon.picker.js.php';
                     updateFolderTreeCounter(folderId, data.counter_full, data.tree_counters);
                 }
 
-                proceed_list_update(folderId, restricted, call_to_be_continued ? Number(data.next_start) : null, Number(start));
+                proceed_list_update(listRequest, folderId, restricted, call_to_be_continued ? Number(data.next_start) : null, Number(start));
             }
         ).fail(function() {
             failItemListRequest(listRequest);
@@ -7082,15 +7110,13 @@ require __DIR__ . '/icon.picker.js.php';
         return new_path
     }
 
-    /**
-
-     */
-    function proceed_list_update(folderId, restricted, nextStart, start) {
+    /** Fetch the next batch or finalize the current folder list. */
+    function proceed_list_update(listRequest, folderId, restricted, nextStart, start) {
         if (nextStart !== null) {
             if (Number.isInteger(nextStart) && nextStart > start) {
                 ListerItems(folderId, restricted, nextStart);
             } else {
-                failItemListRequest(itemListRequest);
+                failItemListRequest(listRequest);
             }
             return;
         }
@@ -7101,6 +7127,7 @@ require __DIR__ . '/icon.picker.js.php';
         PrepareCopyToClipboard();
         // Let the realtime layer reapply edition locks and viewer badges.
         $(document).trigger('teampass:items:rendered');
+        listRequest.finish();
     }
 
     function PrepareCopyToClipboard() {
@@ -10681,12 +10708,7 @@ require __DIR__ . '/icon.picker.js.php';
         };
 
         // WebSocket: Expose refresh function for real-time updates
-        window.refreshVisibleItems = function() {
-            var currentFolder = store.get('teampassApplication') ? store.get('teampassApplication').selectedFolder : null;
-            if (currentFolder) {
-                ListerItems(currentFolder, '', 0);
-            }
-        };
+        window.refreshVisibleItems = refreshVisibleItems;
 
         // WebSocket: Listen for refresh events
         $(document).on('teampass:items:refresh', function() {

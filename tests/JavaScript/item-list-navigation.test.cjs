@@ -70,6 +70,7 @@ function harness() {
   vm.runInContext(source, context)
   return {
     select: id => context.ListerItems(id, '', 0),
+    refresh: () => context.refreshVisibleItems(),
     search: term => context.finishingItemsFind('search_for_items', false, term, 0, 0, context.beginItemListRequest()),
     press: id => events.get('pointerdown')({originalEvent: {pointerId: id, isPrimary: true, button: 0}}),
     release: (id, type = 'pointerup') => events.get('pointerup pointercancel blur')({type, originalEvent: {pointerId: id}}),
@@ -165,4 +166,66 @@ test('a deferred batch is ignored if the user switches folders before letting go
   await Promise.all([old, current])
   assert.deepEqual(ui.rows, ['New folder'])
   assert.equal(ui.requests.length, 2)
+})
+
+test('real-time notifications during pagination produce one refresh after the last batch', async () => {
+  const ui = harness()
+  ui.select(10)
+  await ui.requests[0].respond(batch('A1', 18))
+  const refreshes = [ui.refresh(), ui.refresh(), ui.refresh()]
+
+  assert.equal(ui.requests.length, 2)
+  assert.equal(ui.requests[1].aborted, false)
+  assert.deepEqual(ui.rows, ['A1'])
+
+  await ui.requests[1].respond(batch('A2'))
+  await Promise.all(refreshes)
+  assert.deepEqual(ui.completed, [10])
+  assert.deepEqual(ui.rows, ['A1', 'A2'])
+  assert.equal(ui.requests.length, 3)
+  assert.equal(ui.requests[2].args.data.start, 0)
+  assert.equal(ui.requests[2].args.data.id, 10)
+})
+
+test('real-time refresh waits for a pending item click even when pagination has finished', async () => {
+  const ui = harness()
+  ui.select(10)
+  await ui.requests[0].respond(batch('A1'))
+  ui.press(1)
+  const refresh = ui.refresh()
+  await Promise.resolve()
+  assert.equal(ui.requests.length, 1)
+
+  ui.release(1)
+  assert.equal(ui.requests.length, 1)
+  ui.flushTimers()
+  await refresh
+  assert.equal(ui.requests.length, 2)
+})
+
+test('a queued real-time refresh cannot supersede a folder or search selected by the user', async () => {
+  for (const [view, navigate] of [
+    ['folder', ui => ui.select(20)],
+    ['search', ui => ui.search('new search')],
+  ]) {
+    const ui = harness()
+    ui.select(10)
+    const refresh = ui.refresh()
+    navigate(ui)
+    await refresh
+    if (view === 'search') await ui.refresh()
+    assert.equal(ui.requests.length, 2)
+  }
+})
+
+test('a failed last batch still lets a queued real-time refresh retry the folder', async () => {
+  const ui = harness()
+  ui.select(10)
+  const refresh = ui.refresh()
+  ui.requests[0].reject()
+  await refresh
+  assert.deepEqual(ui.errors, ['Server error'])
+  assert.equal(ui.requests.length, 2)
+  assert.equal(ui.requests[1].args.data.start, 0)
+  assert.equal(ui.requests[1].args.data.id, 10)
 })
