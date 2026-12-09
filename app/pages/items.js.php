@@ -1227,22 +1227,6 @@ require __DIR__ . '/icon.picker.js.php';
         $('#table_teampass_subfolders_list').addClass('hidden');
     }
 
-    // Show details of item
-    if (showItemOnPageLoad === true) {
-        // Display item details (or jump straight to edit for an F8 "Fix it now" deep-link)
-        $.when(
-            Details(itemIdToShow, itemActionOnLoad, true)
-        ).then(function() {
-            // Force previous view to Tree folders
-            store.update(
-                'teampassUser',
-                function(teampassUser) {
-                    teampassUser.previousView = '#folders-tree-card';
-                }
-            );
-        });
-    }
-
     // Keep the scroll position
     $(window).on("scroll", function() {
         if ($('#folders-tree-card').hasClass('hidden') === false) {
@@ -10818,5 +10802,21 @@ require __DIR__ . '/icon.picker.js.php';
                 }
             }
         )
+    }
+
+    // Open deep links after the item page state has been initialized.
+    if (showItemOnPageLoad === true) {
+        // Display item details (or jump straight to edit for an F8 "Fix it now" deep-link)
+        $.when(
+            Details(itemIdToShow, itemActionOnLoad, true)
+        ).then(function() {
+            // Force previous view to Tree folders
+            store.update(
+                'teampassUser',
+                function(teampassUser) {
+                    teampassUser.previousView = '#folders-tree-card';
+                }
+            );
+        });
     }
 </script>

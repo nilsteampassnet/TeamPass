@@ -10,13 +10,14 @@ const test = require('node:test')
 const vm = require('node:vm')
 
 const page = fs.readFileSync(path.join(__dirname, '../../app/pages/items.js.php'), 'utf8').replace(/\r\n/g, '\n')
-const source = page.slice(page.indexOf('    const itemDetailsServerError ='), page.indexOf('    function renderItemAttachmentCards('))
+const detailsStart = page.indexOf('    const itemDetailsServerError =')
+const source = page.slice(detailsStart, page.indexOf('    function renderItemAttachmentCards('))
   .replace(/<\?php echo json_encode\(\$lang->get\('server_answer_error'\)[\s\S]*?\?>/, "'Server error'")
   .replace(/<\?php echo json_encode\(\$lang->get\('error_not_allowed_to'\)[\s\S]*?\?>/, "'Delete denied'")
   .replace(/<\?php echo \$session->get\('user-id'\); \?>/g, '42')
   .replace(/<\?php[\s\S]*?\?>/g, 'translated')
 
-function harness() {
+function harness(deepLink = null) {
   const requests = []
   const errors = []
   const errorOptions = []
@@ -31,12 +32,15 @@ function harness() {
   })
   $.when = value => Promise.resolve(value)
   $.post = (url, data, respond) => {
-    const request = {type: data.type, respond}
+    const request = {type: data.type, data: data.data, respond}
     requests.push(request)
     return {fail: reject => { request.reject = reject }}
   }
   const context = vm.createContext({
     $, debugJavascript: false,
+    showItemOnPageLoad: deepLink?.itemId !== undefined,
+    itemIdToShow: deepLink?.itemId,
+    itemActionOnLoad: deepLink?.action,
     store: {
       get: key => key === 'teampassApplication' ? {selectedFolder: 8}
         : {id: 10, folderId: 8, user_can_modify: 1},
@@ -57,6 +61,8 @@ function harness() {
     savePreviousView() {},
     clearPendingItemDetailsFallback() {},
     refreshItemFormUnsavedBadge() {},
+    getPrivilegesOnItem: async () => ({}),
+    getItemPassword: async () => '',
     resetItemOtpForm: (itemId, loading) => (context.itemDetailsState = {itemId, loading}),
     closeItemDetailsCard() { closed++; context.itemDetailsState = null },
     itemDetailsState: null,
@@ -64,7 +70,16 @@ function harness() {
     selectedFolderId: 8,
     showItemDeleteModal: (...args) => modals.push(args),
   })
-  vm.runInContext(source, context)
+  if (deepLink === null) {
+    vm.runInContext(source, context)
+  } else {
+    const start = page.lastIndexOf('\n    if (showItemOnPageLoad === true) {')
+    const end = page.indexOf('\n    }', start)
+    assert.ok(start >= 0 && end > start)
+    const openFromUrl = page.slice(start, end + '\n    }'.length)
+    // Keep the page's actual execution order, including any early access to its details state.
+    vm.runInContext(start < detailsStart ? openFromUrl + '\n' + source : source + '\n' + openFromUrl, context)
+  }
   const flush = () => new Promise(resolve => setImmediate(resolve))
   return {
     open: id => context.Details(id, 'show', true),
@@ -83,10 +98,38 @@ function harness() {
     state: () => context.itemDetailsState,
     closed: () => closed,
     answers: () => primaryAnswers,
-    allow: async request => { request.respond({error: false, access: true, edit: false, delete: false}); await flush() },
+    allow: async (request, edit = false) => {
+      request.respond({error: false, access: true, edit, delete: false})
+      await flush()
+    },
     flush, requests, errors, errorOptions, modals,
   }
 }
+
+for (const action of ['show', 'edit']) {
+  test(`an item deep link checks access on startup in ${action} mode`, async () => {
+    const ui = harness({itemId: '10', action})
+    assert.equal(ui.requests.length, 1)
+    assert.equal(ui.requests[0].type, 'check_current_access_rights')
+    assert.deepEqual(JSON.parse(ui.requests[0].data), {itemId: 10, treeId: 8, userId: 42, action})
+    await ui.allow(ui.requests[0], action === 'edit')
+    assert.equal(ui.requests[1].type, 'show_details_item')
+  })
+}
+
+test('a read-only user cannot open an item through an edit deep link', async () => {
+  const ui = harness({itemId: '10', action: 'edit'})
+  await ui.allow(ui.requests[0])
+  assert.equal(ui.requests.length, 1)
+  assert.equal(ui.state(), null)
+  assert.equal(ui.errors.length, 1)
+})
+
+test('opening a folder without an item leaves the details closed', () => {
+  const ui = harness({})
+  assert.deepEqual(ui.requests, [])
+  assert.equal(ui.state(), null)
+})
 
 test('closing while checking access prevents the details request', async () => {
   const ui = harness()
