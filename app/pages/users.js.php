@@ -179,6 +179,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         'autoWidth': true,
         'ajax': {
             url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/users.datatable.php',
+            // POST: the column definitions make a GET query string long enough to be refused
+            // with a 403 by reverse proxies that cap the URI length.
+            type: 'POST',
             error: function(d) {
                 loadingToast.remove();
                 toastr.error("<?php echo $lang->get('users_fetch_error'); ?>", '', {timeOut: 5000, progressBar: true, extendedCloseButton: true});
