@@ -1997,6 +1997,39 @@ class TaskWorker {
     }
 }
 
+/**
+ * Read a task payload from the database rather than from the command line.
+ * Passing the JSON payload as a shell argument is unreliable: on Windows,
+ * escapeshellarg() replaces every " % and ! with a space, which destroys the JSON
+ * and leaves the worker with an empty argument set. It also hits the ~8191-char
+ * Windows command-line limit and exposes credentials in the process list.
+ *
+ * @return array|null The decoded payload, or null when it cannot be decoded.
+ */
+function backgroundTaskWorkerLoadArguments(int $taskId): ?array
+{
+    $rawArguments = DB::queryFirstField(
+        'SELECT arguments FROM ' . prefixTable('background_tasks') . ' WHERE increment_id = %i',
+        $taskId
+    );
+    if (empty($rawArguments) === true) {
+        return [];
+    }
+    $taskData = json_decode((string) $rawArguments, true);
+    if (is_array($taskData) === false) {
+        // Do not silently fall back to an empty payload: the task would run with
+        // every argument missing and fail later with a confusing TypeError.
+        error_log("Task {$taskId}: unable to decode arguments (" . json_last_error_msg() . ")");
+        return null;
+    }
+    return $taskData;
+}
+
+// The handler loads this file to run a task in its own process when it cannot spawn one.
+if (defined('TP_BACKGROUND_WORKER_IN_PROCESS')) {
+    return;
+}
+
 // Prepare the environment
 // Get the task ID and process type from command line arguments
 if ($argc < 3) {
@@ -2006,24 +2039,9 @@ if ($argc < 3) {
 $taskId = (int)$argv[1];
 $processType = $argv[2];
 
-// Read the task payload from the database rather than from the command line.
-// Passing the JSON payload as a shell argument is unreliable: on Windows,
-// escapeshellarg() replaces every " % and ! with a space, which destroys the JSON
-// and leaves the worker with an empty argument set. It also hits the ~8191-char
-// Windows command-line limit and exposes credentials in the process list.
-$taskData = [];
-$rawArguments = DB::queryFirstField(
-    'SELECT arguments FROM ' . prefixTable('background_tasks') . ' WHERE increment_id = %i',
-    $taskId
-);
-if (empty($rawArguments) === false) {
-    $taskData = json_decode((string) $rawArguments, true);
-    if (is_array($taskData) === false) {
-        // Do not silently fall back to an empty payload: the task would run with
-        // every argument missing and fail later with a confusing TypeError.
-        error_log("Task {$taskId}: unable to decode arguments (" . json_last_error_msg() . ")");
-        exit(1);
-    }
+$taskData = backgroundTaskWorkerLoadArguments($taskId);
+if ($taskData === null) {
+    exit(1);
 }
 
 // Initialize the worker
