@@ -179,6 +179,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         'autoWidth': true,
         'ajax': {
             url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/users.datatable.php',
+            // POST: the column definitions make a GET query string long enough to be refused
+            // with a 403 by reverse proxies that cap the URI length.
+            type: 'POST',
             error: function(d) {
                 loadingToast.remove();
                 toastr.error("<?php echo $lang->get('users_fetch_error'); ?>", '', {timeOut: 5000, progressBar: true, extendedCloseButton: true});
@@ -902,6 +905,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             autoWidth: false,
             ajax: {
                 url: <?php echo json_encode($SETTINGS['cpassman_url'] . '/sources/users.logs.datatable.php', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+                type: 'POST',
                 data: function(request) {
                     request.userId = userLogsId
                     request.period = $userLogsPeriod.val()

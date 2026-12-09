@@ -101,8 +101,13 @@ $antiXss->removeEvilHtmlTags(['script', 'iframe', 'embed', 'object', 'applet', '
 // Load tree
 $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
 
+// DataTables parameters. The Users page posts them: with a dozen columns the GET query string
+// exceeds the URI length some reverse proxies and WAFs accept, which then answer 403 before
+// PHP runs. GET is still read for any other caller.
+$input = $request->isMethod('POST') ? $request->request : $request->query;
+
 // Build FUNCTIONS list
-$params = $request->query->all();
+$params = $input->all();
 $rolesList = [];
 $titles = DB::query('SELECT id,title FROM '.prefixTable('roles_title').' ORDER BY title ASC');
 foreach ($titles as $title) {
@@ -157,7 +162,7 @@ if ($order && in_array($order['dir'], $aSortTypes)) {
 // exclude any deleted user
 $sWhere = ' WHERE u.deleted_at IS NULL AND u.id NOT IN (9999991,9999997,9999998,9999999)';
 
-$letter = $request->query->filter('letter', '', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+$letter = $input->filter('letter', '', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 $searchValue = isset($params['search']) && isset($params['search']['value']) ? filter_var($params['search']['value'], FILTER_SANITIZE_FULL_SPECIAL_CHARS) : '';
 
 if ($letter !== '' && $letter !== 'None') {
@@ -229,7 +234,7 @@ $rows = DB::query(
 
 // Output
 $sOutput = '{';
-$sOutput .= '"sEcho": '.(int) $request->query->filter('draw', FILTER_SANITIZE_NUMBER_INT).', ';
+$sOutput .= '"sEcho": '.(int) $input->filter('draw', FILTER_SANITIZE_NUMBER_INT).', ';
 $sOutput .= '"iTotalRecords": '.$iTotal.', ';
 $sOutput .= '"iTotalDisplayRecords": '.$iTotal.', ';
 $sOutput .= '"aaData": ';
