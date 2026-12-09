@@ -123,6 +123,7 @@ if ($checkUserAccess->checkSession() === false
         'autoWidth': false,
         'ajax': {
             url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/expired.datatables.php',
+            type: 'POST',
             data: function(data) {
                 var selectedDate = $('#renewal-date').datepicker("getDate");
 

@@ -905,6 +905,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             autoWidth: false,
             ajax: {
                 url: <?php echo json_encode($SETTINGS['cpassman_url'] . '/sources/users.logs.datatable.php', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+                type: 'POST',
                 data: function(request) {
                     request.userId = userLogsId
                     request.period = $userLogsPeriod.val()

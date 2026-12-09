@@ -3126,7 +3126,8 @@ var tpExclusiveUsers = {
             'stateSave': true,
             'autoWidth': true,
             'ajax': {
-                url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=users_logged_in'
+                url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=users_logged_in',
+                type: 'POST'
             },
             'language': {
                 'url': '<?php echo $SETTINGS['cpassman_url']; ?>/includes/language/datatables.<?php echo $session->get('user-language'); ?>.txt'

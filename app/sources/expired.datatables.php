@@ -45,6 +45,12 @@ $session = SessionManager::getSession();
 // init
 loadClasses('DB');
 $request = SymfonyRequest::createFromGlobals();
+// DataTables posts its parameters: a dozen column definitions make a GET query string longer than
+// some reverse proxies and WAFs accept (403 before PHP runs). Fold the body into the query bag so
+// the reads below serve both methods; the URL keeps precedence (`action`).
+if ($request->isMethod('POST')) {
+    $request->query->replace(array_replace($request->request->all(), $request->query->all()));
+}
 $lang = new Language($session->get('user-language') ?? 'english');
 
 // Load config
