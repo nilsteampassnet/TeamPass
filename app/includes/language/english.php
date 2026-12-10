@@ -1280,6 +1280,7 @@ return array(
     'role_can_edit_any_visible_item_tip' => 'The normal setting is to let this checkbox unchecked. Indeed when checked, it will allow a user part of this role to edit any item the user can open which leads to an unsecure status. It should be only checked for a specific period of time and need.',
     'role_allow_security_posture_fix' => 'Show the Security posture Fix shortcuts',
     'role_allow_security_posture_fix_tip' => 'Members of this role get the Fix the most urgent button, the wrench on each flagged item and the Fix link of the reminder banner. These shortcuts only ever point to items the user is allowed to edit. When unchecked, they are hidden: the user still sees the Security posture and keeps the editing rights given by the folders. A user gets the shortcuts as soon as one of their roles allows them.',
+    'role_can_create_root_folder_tip' => 'Members of this role may create folders at the root of the tree, and rename, move or delete the shared folders they can access, exactly as with the per-user setting. A user has the right as soon as one of their roles, or their own account, grants it, roles mapped from LDAP or Active Directory groups included. Removing the role withdraws it.',
     'role_security_posture_fix_disabled' => 'Security posture Fix shortcuts hidden for this role',
     'edit_allowed' => 'Edit allowed',
     'delete_allowed' => 'Delete allowed',

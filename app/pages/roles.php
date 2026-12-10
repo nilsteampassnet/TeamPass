@@ -141,7 +141,8 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                                         data-complexity-icon="' . TP_PW_COMPLEXITY[$reccord['complexity']][2] . '"
                                         data-complexity="' . TP_PW_COMPLEXITY[$reccord['complexity']][0] . '"
                                         data-allow-edit-all="' . strval($reccord['allow_pw_change']) . '"
-                                        data-allow-security-posture-fix="' . (int) ($reccord['allow_security_posture_fix'] ?? 1) . '">'.
+                                        data-allow-security-posture-fix="' . (int) ($reccord['allow_security_posture_fix'] ?? 1) . '"
+                                        data-can-create-root-folder="' . (int) ($reccord['can_create_root_folder'] ?? 0) . '">'.
                                         strval($reccord['title']) . '</option>';
                                 }
                                 ?>
@@ -267,6 +268,15 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                     </label>
                     <small class="form-text text-muted">
                         <?php echo $lang->get('role_allow_security_posture_fix_tip'); ?>
+                    </small>
+                </div>
+                <div class="form-group mt-2">
+                    <input type="checkbox" class="form-check-input form-item-control" id="form-role-root-folder">
+                    <label class="form-check-label ml-2" for="form-role-root-folder">
+                        <?php echo $lang->get('can_create_root_folder'); ?>
+                    </label>
+                    <small class="form-text text-muted">
+                        <?php echo $lang->get('role_can_create_root_folder_tip'); ?>
                     </small>
                 </div>
                 <?php endif; ?>

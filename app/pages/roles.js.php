@@ -160,6 +160,10 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 (parseInt($(this).find(':selected').data('allow-security-posture-fix')) === 0 ?
                     '<i class="ml-3 fa-solid fa-wrench text-muted infotip" ' +
                     'title="<?php echo $lang->get('role_security_posture_fix_disabled'); ?>"></i>' :
+                    '') +
+                (parseInt($(this).find(':selected').data('can-create-root-folder')) === 1 ?
+                    '<i class="ml-3 fa-solid fa-code-branch text-info infotip" ' +
+                    'title="<?php echo $lang->get('can_create_root_folder'); ?>"></i>' :
                     '')
             );
 
@@ -600,6 +604,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             $('#form-role-label').val('')
             $('#form-role-privilege').iCheck('uncheck')
             $('#form-role-security-posture-fix').iCheck('check')
+            $('#form-role-root-folder').iCheck('uncheck')
             $('#form-complexity-list').val('').trigger('change')
             store.update('teampassApplication', function(app) { app.formUserAction = 'add_role' })
             $('#modal-role-definition').modal('show')
@@ -619,6 +624,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             } else {
                 $('#form-role-security-posture-fix').iCheck('check')
             }
+            $('#form-role-root-folder').iCheck(
+                parseInt($('#roles-list').find(':selected').data('can-create-root-folder')) === 1 ? 'check' : 'uncheck'
+            )
             store.update('teampassApplication', function(app) { app.formUserAction = 'edit_role' })
             $('#modal-role-definition').modal('show')
 
@@ -653,6 +661,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 // Only rendered for administrators: -1 keeps the stored value.
                 'allowSecurityPostureFix': $('#form-role-security-posture-fix').length === 0 ? -1 :
                     ($('#form-role-security-posture-fix').is(':checked') === true ? 1 : 0),
+                'canCreateRootFolder': $('#form-role-root-folder').length === 0 ? -1 :
+                    ($('#form-role-root-folder').is(':checked') === true ? 1 : 0),
                 'action': store.get('teampassApplication').formUserAction
             }
 
@@ -679,7 +689,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                                 (parseInt(data.allow_pw_change) === 1 ?
                                     '<i class="ml-3 fas fa-exclamation-triangle text-warning infotip" title="<?php echo $lang->get('role_can_edit_any_visible_item'); ?>"></i>' : '') +
                                 (parseInt(data.allow_security_posture_fix) === 0 ?
-                                    '<i class="ml-3 fa-solid fa-wrench text-muted infotip" title="<?php echo $lang->get('role_security_posture_fix_disabled'); ?>"></i>' : '')
+                                    '<i class="ml-3 fa-solid fa-wrench text-muted infotip" title="<?php echo $lang->get('role_security_posture_fix_disabled'); ?>"></i>' : '') +
+                                (parseInt(data.can_create_root_folder) === 1 ?
+                                    '<i class="ml-3 fa-solid fa-code-branch text-info infotip" title="<?php echo $lang->get('can_create_root_folder'); ?>"></i>' : '')
                             )
                             $('.infotip').tooltip()
                         } else {
@@ -693,6 +705,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         selectedOption.text($('#form-role-label').val())
                         selectedOption.data('allow-edit-all', data.allow_pw_change)
                         selectedOption.data('allow-security-posture-fix', data.allow_security_posture_fix)
+                        selectedOption.data('can-create-root-folder', data.can_create_root_folder)
                         selectedOption.data('complexity-text', data.text)
                         selectedOption.data('complexity-icon', data.icon)
                         selectedOption.data('complexity', data.value)

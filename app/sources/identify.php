@@ -1699,7 +1699,13 @@ function setupUserRolesAndPermissions($session, array &$userInfo, array $SETTING
                 $session->set('user-pw_complexity', (int) $role['complexity']);
             }
         }
-        
+
+        // Root-level folder creation may also be granted by a role (#5513)
+        $session->set('user-can_create_root_folder', getEffectiveRootFolderRight(
+            $userInfo['can_create_root_folder'] ?? 0,
+            $session->get('user-roles_array')
+        ));
+
         // If permissions were adjusted, update session and prepare DB update
         if ($adjustPermissions) {
             $session->set('user-admin', (int) $userInfo['admin']);
