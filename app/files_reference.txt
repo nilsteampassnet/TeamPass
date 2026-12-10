@@ -4658,10 +4658,12 @@ app/vendor/ratchet/rfc6455/src/Messaging/MessageBuffer.php f9fb6c971abecc66f81f4
 app/vendor/ratchet/rfc6455/src/Messaging/MessageInterface.php 0475c9b3bba694ec8b6a3aa783462a8f
 app/vendor/ratchet/rfc6455/tests/AbResultsTest.php a7a40f208a49248d80c5a5df58003e95
 app/vendor/ratchet/rfc6455/tests/ab/clientRunner.php 0a7572f64fec486a5878293910a0ccfe
+app/vendor/ratchet/rfc6455/tests/ab/docker_bootstrap.sh 324e090a699f7254fc298d3cf338e528
 app/vendor/ratchet/rfc6455/tests/ab/fuzzingclient.json 9e1de298fd54797a625aad57d499d488
 app/vendor/ratchet/rfc6455/tests/ab/fuzzingclient_skip_deflate.json d8fdc738039e67e1290c9472a3a4ce27
 app/vendor/ratchet/rfc6455/tests/ab/fuzzingserver.json 75ce960b3d2b57e37063099d113b0726
 app/vendor/ratchet/rfc6455/tests/ab/fuzzingserver_skip_deflate.json bc60a6aad273d7aca7036c20ca3692ed
+app/vendor/ratchet/rfc6455/tests/ab/run_ab_tests.sh a622f4f6157ee171a997e5d3ec4e53c0
 app/vendor/ratchet/rfc6455/tests/ab/startServer.php 9dc55339c5cfd3124e40eac796947e72
 app/vendor/ratchet/rfc6455/tests/bootstrap.php e7c928d45cb823ffa42bfddb528e3bb1
 app/vendor/ratchet/rfc6455/tests/unit/Handshake/PermessageDeflateOptionsTest.php 28d3da4334c5352db3ea91567ccd49dd
