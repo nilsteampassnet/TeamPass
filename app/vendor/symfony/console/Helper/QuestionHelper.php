@@ -34,11 +34,6 @@ use function Symfony\Component\String\s;
  */
 class QuestionHelper extends Helper
 {
-    /**
-     * @var resource|null
-     */
-    private $inputStream;
-
     private static bool $stty = true;
     private static bool $stdinIsInteractive;
 
@@ -59,16 +54,15 @@ class QuestionHelper extends Helper
             return $this->getDefaultAnswer($question);
         }
 
-        if ($input instanceof StreamableInputInterface && $stream = $input->getStream()) {
-            $this->inputStream = $stream;
-        }
+        $inputStream = $input instanceof StreamableInputInterface ? $input->getStream() : null;
+        $inputStream ??= \STDIN;
 
         try {
             if (!$question->getValidator()) {
-                return $this->doAsk($output, $question);
+                return $this->doAsk($inputStream, $output, $question);
             }
 
-            $interviewer = fn () => $this->doAsk($output, $question);
+            $interviewer = fn () => $this->doAsk($inputStream, $output, $question);
 
             return $this->validateAttempts($interviewer, $output, $question);
         } catch (MissingInputException $exception) {
@@ -89,10 +83,8 @@ class QuestionHelper extends Helper
 
     /**
      * Prevents usage of stty.
-     *
-     * @return void
      */
-    public static function disableStty()
+    public static function disableStty(): void
     {
         self::$stty = false;
     }
@@ -100,13 +92,14 @@ class QuestionHelper extends Helper
     /**
      * Asks the question to the user.
      *
+     * @param resource $inputStream
+     *
      * @throws RuntimeException In case the fallback is deactivated and the response cannot be hidden
      */
-    private function doAsk(OutputInterface $output, Question $question): mixed
+    private function doAsk($inputStream, OutputInterface $output, Question $question): mixed
     {
         $this->writePrompt($output, $question);
 
-        $inputStream = $this->inputStream ?: \STDIN;
         $autocomplete = $question->getAutocompleterCallback();
 
         if (null === $autocomplete || !self::$stty || !Terminal::hasSttyAvailable()) {
@@ -190,10 +183,8 @@ class QuestionHelper extends Helper
 
     /**
      * Outputs the question prompt.
-     *
-     * @return void
      */
-    protected function writePrompt(OutputInterface $output, Question $question)
+    protected function writePrompt(OutputInterface $output, Question $question): void
     {
         $message = $question->getQuestion();
 
@@ -228,10 +219,8 @@ class QuestionHelper extends Helper
 
     /**
      * Outputs an error message.
-     *
-     * @return void
      */
-    protected function writeError(OutputInterface $output, \Exception $error)
+    protected function writeError(OutputInterface $output, \Exception $error): void
     {
         if (null !== $this->getHelperSet() && $this->getHelperSet()->has('formatter')) {
             $message = $this->getHelperSet()->get('formatter')->formatBlock($error->getMessage(), 'error');
@@ -245,7 +234,8 @@ class QuestionHelper extends Helper
     /**
      * Autocompletes a question.
      *
-     * @param resource $inputStream
+     * @param resource                      $inputStream
+     * @param callable(string):list<string> $autocomplete
      */
     private function autocomplete(OutputInterface $output, Question $question, $inputStream, callable $autocomplete): string
     {
@@ -275,7 +265,7 @@ class QuestionHelper extends Helper
             if (false === $c || ('' === $ret && '' === $c && null === $question->getDefault())) {
                 // Restore the terminal so it behaves normally again
                 $inputHelper->finish();
-                throw new MissingInputException('Aborted.');
+                throw new MissingInputException('Aborted while asking: '.$question->getQuestion());
             } elseif ("\177" === $c) { // Backspace Character
                 if (0 === $numMatches && 0 !== $i) {
                     --$i;
@@ -401,12 +391,13 @@ class QuestionHelper extends Helper
             return $entered;
         }
 
-        $choices = explode(',', $entered);
-        if ('' !== $lastChoice = trim($choices[\count($choices) - 1])) {
-            return $lastChoice;
+        if (false === $lastCommaPos = strrpos($entered, ',')) {
+            return $entered;
         }
 
-        return $entered;
+        $lastChoice = trim(substr($entered, $lastCommaPos + 1));
+
+        return '' !== $lastChoice ? $lastChoice : $entered;
     }
 
     /**
@@ -518,11 +509,27 @@ class QuestionHelper extends Helper
      */
     private function readInput($inputStream, Question $question): string|false
     {
-        if (!$question->isMultiline()) {
-            $cp = $this->setIOCodepage();
-            $ret = $this->doReadInput($inputStream);
+        if (null !== $question->getTimeout() && $this->isInteractiveInput($inputStream)) {
+            $read = [$inputStream];
+            $write = null;
+            $except = null;
+            $timeoutSeconds = $question->getTimeout();
+            $changedStreams = stream_select($read, $write, $except, $timeoutSeconds);
 
-            return $this->resetIOCodepage($cp, $ret);
+            if (0 === $changedStreams) {
+                throw new MissingInputException(\sprintf('Timed out after waiting for input for %d second%s.', $timeoutSeconds, 1 === $timeoutSeconds ? '' : 's'));
+            }
+        }
+
+        if (!$question->isMultiline()) {
+            $cp = $this->setIOCodepage($inputStream);
+            try {
+                $ret = $this->doReadInput($inputStream);
+            } finally {
+                $ret = $this->resetIOCodepage($cp, $ret ?? false);
+            }
+
+            return $ret;
         }
 
         $multiLineStreamReader = $this->cloneInputStream($inputStream);
@@ -530,21 +537,37 @@ class QuestionHelper extends Helper
             return false;
         }
 
-        $cp = $this->setIOCodepage();
-        $ret = $this->doReadInput($multiLineStreamReader, "\x4");
+        $cp = $this->setIOCodepage($inputStream);
+        try {
+            $ret = $this->doReadInput($multiLineStreamReader, "\x4");
+        } finally {
+            $ret = $this->resetIOCodepage($cp, $ret ?? false);
+        }
 
         if (stream_get_meta_data($inputStream)['seekable']) {
             fseek($inputStream, ftell($multiLineStreamReader));
         }
 
-        return $this->resetIOCodepage($cp, $ret);
+        return $ret;
     }
 
-    private function setIOCodepage(): int
+    /**
+     * @param resource $inputStream
+     */
+    private function setIOCodepage($inputStream): int
     {
-        if (\function_exists('sapi_windows_cp_set')) {
+        // Only standard input needs OEM conversion on Windows.
+        if ('php://stdin' === (stream_get_meta_data($inputStream)['uri'] ?? null) && \function_exists('sapi_windows_cp_set')) {
             $cp = sapi_windows_cp_get();
-            sapi_windows_cp_set(sapi_windows_cp_get('oem'));
+
+            // The console code page has no effect when standard input is not a console
+            if ($this->isInteractiveInput($inputStream)) {
+                // Autoloading fails under the OEM codepage when the path to a class has non-ASCII characters
+                class_exists(TerminalInputHelper::class);
+                class_exists(MissingInputException::class);
+
+                sapi_windows_cp_set(sapi_windows_cp_get('oem'));
+            }
 
             return $cp;
         }
@@ -558,9 +581,12 @@ class QuestionHelper extends Helper
     private function resetIOCodepage(int $cp, string|false $input): string|false
     {
         if (0 !== $cp) {
-            sapi_windows_cp_set($cp);
+            if (self::$stdinIsInteractive) {
+                sapi_windows_cp_set($cp);
+            }
 
-            if (false !== $input && '' !== $input) {
+            // Piped input is converted only when it isn't valid UTF-8, as when it comes from cmd.exe
+            if (false !== $input && '' !== $input && (self::$stdinIsInteractive || !preg_match('//u', $input))) {
                 $input = sapi_windows_cp_conv(sapi_windows_cp_get('oem'), $cp, $input);
             }
         }
@@ -591,7 +617,7 @@ class QuestionHelper extends Helper
 
         // For seekable and writable streams, add all the same data to the
         // cloned stream and then seek to the same offset.
-        if (true === $seekable && !\in_array($mode, ['r', 'rb', 'rt'])) {
+        if (true === $seekable && !\in_array($mode, ['r', 'rb', 'rt'], true)) {
             $offset = ftell($inputStream);
             rewind($inputStream);
             stream_copy_to_stream($inputStream, $cloneStream);

@@ -4,6 +4,7 @@ namespace Illuminate\Validation\Concerns;
 
 use Closure;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -84,8 +85,8 @@ trait FormatsMessages
         $inlineEntry = $this->getFromLocalArray($attribute, Str::snake($rule));
 
         return is_array($inlineEntry) && in_array($rule, $this->sizeRules)
-                    ? $inlineEntry[$this->getAttributeType($attribute)]
-                    : $inlineEntry;
+            ? ($inlineEntry[$this->getAttributeType($attribute)] ?? null)
+            : $inlineEntry;
     }
 
     /**
@@ -102,6 +103,14 @@ trait FormatsMessages
 
         $keys = ["{$attribute}.{$lowerRule}", $lowerRule, $attribute];
 
+        if ($this->getAttributeType($attribute) !== 'file') {
+            $shortRule = "{$attribute}.".Str::snake(class_basename($lowerRule));
+
+            if (! in_array($shortRule, $keys)) {
+                $keys[] = $shortRule;
+            }
+        }
+
         // First we will check for a custom message for an attribute specific rule
         // message for the fields, then we will check for a general custom line
         // that is not attribute specific. If we find either we'll return it.
@@ -113,8 +122,8 @@ trait FormatsMessages
                     if (preg_match('#^'.$pattern.'\z#u', $key) === 1) {
                         $message = $source[$sourceKey];
 
-                        if (is_array($message) && isset($message[$lowerRule])) {
-                            return $message[$lowerRule];
+                        if (is_array($message)) {
+                            return $message[$lowerRule] ?? null;
                         }
 
                         return $message;
@@ -126,8 +135,8 @@ trait FormatsMessages
                 if (Str::is($sourceKey, $key)) {
                     $message = $source[$sourceKey];
 
-                    if ($sourceKey === $attribute && is_array($message) && isset($message[$lowerRule])) {
-                        return $message[$lowerRule];
+                    if ($sourceKey === $attribute && is_array($message)) {
+                        return $message[$lowerRule] ?? null;
                     }
 
                     return $message;
@@ -221,7 +230,7 @@ trait FormatsMessages
         // list doesn't have it we'll just consider it a string by elimination.
         return match (true) {
             $this->hasRule($attribute, $this->numericRules) => 'numeric',
-            $this->hasRule($attribute, ['Array']) => 'array',
+            $this->hasRule($attribute, ['Array', 'List']) => 'array',
             $this->getValue($attribute) instanceof UploadedFile,
             $this->getValue($attribute) instanceof File => 'file',
             default => 'string',
@@ -239,21 +248,41 @@ trait FormatsMessages
      */
     public function makeReplacements($message, $attribute, $rule, $parameters)
     {
-        $message = $this->replaceAttributePlaceholder(
-            $message, $this->getDisplayableAttribute($attribute)
+        $displayableAttribute = $this->replaceOrdinalPositionPlaceholder(
+            $this->replacePositionPlaceholder(
+                $this->replaceIndexPlaceholder($this->getDisplayableAttribute($attribute), $attribute), $attribute
+            ), $attribute
         );
 
-        $message = $this->replaceInputPlaceholder($message, $attribute);
-        $message = $this->replaceIndexPlaceholder($message, $attribute);
-        $message = $this->replacePositionPlaceholder($message, $attribute);
+        $values = [];
 
-        if (isset($this->replacers[Str::snake($rule)])) {
-            return $this->callReplacer($message, $attribute, Str::snake($rule), $parameters, $this);
-        } elseif (method_exists($this, $replacer = "replace{$rule}")) {
-            return $this->$replacer($message, $attribute, $rule, $parameters);
+        foreach ([':attribute', ':ATTRIBUTE', ':Attribute'] as $placeholder) {
+            $values[$placeholder] = $this->replaceAttributePlaceholder($placeholder, $displayableAttribute);
         }
 
-        return $message;
+        if (str_contains($message, ':input')) {
+            $values[':input'] = $this->replaceInputPlaceholder(':input', $attribute);
+        }
+
+        $nonce = random_int(100000000, PHP_INT_MAX);
+
+        $tokens = array_map(fn ($index) => "\0{$nonce}{$index}\0", array_flip(array_keys($values)));
+
+        $message = strtr($message, $tokens);
+
+        $message = $this->replaceIndexPlaceholder($message, $attribute);
+        $message = $this->replacePositionPlaceholder($message, $attribute);
+        $message = $this->replaceOrdinalPositionPlaceholder($message, $attribute);
+
+        $values = array_combine($tokens, $values);
+
+        if (isset($this->replacers[Str::snake($rule)])) {
+            return $this->callReplacer(strtr($message, $values), $attribute, Str::snake($rule), $parameters, $this);
+        } elseif (method_exists($this, $replacer = "replace{$rule}")) {
+            $message = $this->$replacer($message, $attribute, $rule, $parameters);
+        }
+
+        return strtr($message, $values);
     }
 
     /**
@@ -267,21 +296,22 @@ trait FormatsMessages
         $primaryAttribute = $this->getPrimaryAttribute($attribute);
 
         $expectedAttributes = $attribute != $primaryAttribute
-                    ? [$attribute, $primaryAttribute] : [$attribute];
+            ? [$attribute, $primaryAttribute]
+            : [$attribute];
 
         foreach ($expectedAttributes as $name) {
             // The developer may dynamically specify the array of custom attributes on this
             // validator instance. If the attribute exists in this array it is used over
             // the other ways of pulling the attribute name for this given attributes.
-            if (isset($this->customAttributes[$name])) {
-                return $this->customAttributes[$name];
+            if ($inlineAttribute = $this->getAttributeFromLocalArray($name)) {
+                return $inlineAttribute;
             }
 
             // We allow for a developer to specify language lines for any attribute in this
             // application, which allows flexibility for displaying a unique displayable
             // version of the attribute name instead of the name used in an HTTP POST.
-            if ($line = $this->getAttributeFromTranslations($name)) {
-                return $line;
+            if ($translatedAttribute = $this->getAttributeFromTranslations($name)) {
+                return $translatedAttribute;
             }
         }
 
@@ -290,8 +320,8 @@ trait FormatsMessages
         // modify it with any of these replacements before we display the name.
         if (isset($this->implicitAttributes[$primaryAttribute])) {
             return ($formatter = $this->implicitAttributesFormatter)
-                            ? $formatter($attribute)
-                            : $attribute;
+                ? $formatter($attribute)
+                : $attribute;
         }
 
         return str_replace('_', ' ', Str::snake($attribute));
@@ -301,11 +331,41 @@ trait FormatsMessages
      * Get the given attribute from the attribute translations.
      *
      * @param  string  $name
-     * @return string
+     * @return string|null
      */
     protected function getAttributeFromTranslations($name)
     {
-        return Arr::get($this->translator->get('validation.attributes'), $name);
+        if (! is_array($attributes = $this->translator->get('validation.attributes'))) {
+            return null;
+        }
+
+        return $this->getAttributeFromLocalArray($name, Arr::dot($attributes));
+    }
+
+    /**
+     * Get the custom name for an attribute if it exists in the given array.
+     *
+     * @param  string  $attribute
+     * @param  array|null  $source
+     * @return string|null
+     */
+    protected function getAttributeFromLocalArray($attribute, $source = null)
+    {
+        $source = $source ?: $this->customAttributes;
+
+        if (isset($source[$attribute])) {
+            return $source[$attribute];
+        }
+
+        foreach (array_keys($source) as $sourceKey) {
+            if (str_contains($sourceKey, '*')) {
+                $pattern = str_replace('\*', '([^.]*)', preg_quote($sourceKey, '#'));
+
+                if (preg_match('#^'.$pattern.'\z#u', $attribute) === 1) {
+                    return $source[$sourceKey];
+                }
+            }
+        }
     }
 
     /**
@@ -317,11 +377,11 @@ trait FormatsMessages
      */
     protected function replaceAttributePlaceholder($message, $value)
     {
-        return str_replace(
-            [':attribute', ':ATTRIBUTE', ':Attribute'],
-            [$value, Str::upper($value), Str::ucfirst($value)],
-            $message
-        );
+        return strtr($message, [
+            ':attribute' => $value,
+            ':ATTRIBUTE' => Str::upper($value),
+            ':Attribute' => Str::ucfirst($value),
+        ]);
     }
 
     /**
@@ -353,6 +413,24 @@ trait FormatsMessages
     }
 
     /**
+     * Replace the :ordinal-position placeholder in the given message.
+     *
+     * @param  string  $message
+     * @param  string  $attribute
+     * @return string
+     */
+    protected function replaceOrdinalPositionPlaceholder($message, $attribute)
+    {
+        if (! extension_loaded('intl')) {
+            return $message;
+        }
+
+        return $this->replaceIndexOrPositionPlaceholder(
+            $message, $attribute, 'ordinal-position', fn ($segment) => Number::ordinal($segment + 1)
+        );
+    }
+
+    /**
      * Replace the :index or :position placeholder in the given message.
      *
      * @param  string  $message
@@ -363,6 +441,11 @@ trait FormatsMessages
      */
     protected function replaceIndexOrPositionPlaceholder($message, $attribute, $placeholder, ?Closure $modifier = null)
     {
+        if (! str_contains(strtolower($message), ':'.$placeholder) &&
+            ! str_contains(strtolower($message), '-'.$placeholder)) {
+            return $message;
+        }
+
         $segments = explode('.', $attribute);
 
         $modifier ??= fn ($value) => $value;
@@ -419,6 +502,10 @@ trait FormatsMessages
      */
     protected function replaceInputPlaceholder($message, $attribute)
     {
+        if (! str_contains($message, ':input')) {
+            return $message;
+        }
+
         $actualValue = $this->getValue($attribute);
 
         if (is_scalar($actualValue) || is_null($actualValue)) {

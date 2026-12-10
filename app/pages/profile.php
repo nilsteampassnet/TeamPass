@@ -286,7 +286,7 @@ $profileMenu = [
     'advanced' => ['fa-solid fa-screwdriver-wrench', $lang->get('profile_section_advanced'), $lang->get('profile_section_advanced_tip')],
 ];
 // ?tab= opens a section directly; 'settings' and 'timeline' are the names existing links use
-$activeTab = is_string($get['tab']) === true && ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : 'overview';
+$activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : 'overview';
 
 ?>
 
