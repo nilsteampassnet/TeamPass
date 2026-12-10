@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'One-time change',
     'server_password_change_enable_tip' => 'Denne innstillingen legger til alternativ for automatisk endring av brukerpassord på server oppført i URL',
     'error_folder_complexity_lower_than_top_folder' => 'Undermapper må ha samme eller høyere passordstyrke enn overordnet mappe',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Mislykkede innlogginger',
     'error_only_numbers_in_folder_name' => 'Mappeetikett kan ikke bare være et tall. Gi mappen et navn med bokstaver',
     'encrypted_data' => 'Data er kryptert i databasen',

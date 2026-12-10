@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Egyszeri változtatás',
     'server_password_change_enable_tip' => 'Ez a beállítás lehetővé teszi a hivatkozásban szereplő szerver felhasználói jelszavának automatikus megváltoztatását. Ehhez szükség van arra, hogy a távoli UNIX szerver megengedje a jelszavak módosítását SSH-n keresztül. Az automatikusan ütemezett jelszó módosításhoz be kell állítani a crontab segítségével a <i>/files/script.ssh.php</i> napi egyszeri futtatását a jelszó menedzser szerveren.',
     'error_folder_complexity_lower_than_top_folder' => 'Az almappák jelszó erősségének azonosnak, vagy magasabb szintűnek kell lennie, mint a szülő mappa.',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Sikertelen belépések',
     'error_only_numbers_in_folder_name' => 'A mappa neve nem lehet csak egy szám. Adjon meg olyan nevet, ami tartalmaz betűket is.',
     'encrypted_data' => 'Az adatbázis adatai titkosítottak',

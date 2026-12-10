@@ -379,7 +379,7 @@ return array(
     'notify' => 'Notifier',
     'error_no_selected_folder' => 'Vous devez sélectionner un dossier',
     'email_subject_item_updated' => 'Mot de passe mis à jour',
-    'email_body_item_updated' => 'Bonjour,<br><br>Ceci est un e-mail généré par le gestionnaire de mots de passe Teampass.<br><br>Vous avez demandé à être informé des modifications apportées à l’élément `#item_label#` dans le dossier `#folder_name#`.<br ><br>L’utilisateur <b>#name# #lastname#</b> a effectué au moins une modification.<br><br>Vous pouvez le voir en cliquant sur le lien suivant <a href=’#url#/index.php?page=items&group=#item_category#&id=#item_id#’>ICI</a>.<br><br>Cordialement',
+    'email_body_item_updated' => 'Bonjour,<br><br>Ceci est un e-mail généré par le gestionnaire de mots de passe Teampass.<br><br>Vous avez demandé à être informé des modifications apportées à l’élément `#item_label#` dans le dossier `#folder_name#`.<br ><br>L’utilisateur <b>#name# #lastname#</b> a effectué au moins une modification.<br><br>Vous pouvez le voir en cliquant sur le lien suivant <a href=\'#url#/index.php?page=items&group=#item_category#&id=#item_id#\'>ICI</a>.<br><br>Cordialement',
     'password_is_empty' => 'L’élément n’a pas de mot de passe',
     'import_csv_anyone_can_modify_in_role_txt' => 'Permettre la modification par n’importe qui ayant le même rôle que les éléments importés.',
     'import_csv_anyone_can_modify_txt' => 'Permettre la modification par n’importe qui des éléments importés.',

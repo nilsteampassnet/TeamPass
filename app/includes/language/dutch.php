@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Eenmalige kans verandering',
     'server_password_change_enable_tip' => 'Deze optie zorgt ervoor dat gebruikers automatisch het wachtwoord op de server kunnen updaten via SSH.<br>Let op dat het automatisch ',
     'error_folder_complexity_lower_than_top_folder' => 'Submappen moeten een wachtwoordsterkte hebben die hetzelfde of hoger is dan de bovenliggende map',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Mislukte Logins',
     'error_only_numbers_in_folder_name' => 'Maplabel kan niet alleen bestaan uit een nummer. Geef je map een naam waarin letters zijn verwerkt. ',
     'encrypted_data' => 'Data is versleuteld in de database',

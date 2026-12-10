@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Cambio una tantum',
     'server_password_change_enable_tip' => 'Questa impostazione aggiunge un’opzione nella voce password per cambiare automaticamente la password utente su un indirizzo server elencato nell’url. Ciò richiede che il server UNIX remoto consenta l’accesso con nome utente e password tramite SSH. Le modifiche programmate automatiche della password possono essere eseguite dopo aver aggiunto <i>/files/script.ssh.php</i> a crontab in modo che venga eseguito una volta al giorno sul server web del gestore delle password.',
     'error_folder_complexity_lower_than_top_folder' => 'Le sottocartelle devono avere un livello di sicurezza della password uguale o superiore a quello della cartella principale',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Accessi non riusciti',
     'error_only_numbers_in_folder_name' => 'L’etichetta della cartella non può essere solo un numero. Assegna alla tua cartella un nome che includa lettere.',
     'encrypted_data' => 'I dati sono crittografati nel database',

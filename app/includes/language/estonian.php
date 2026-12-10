@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Ühekorraga muutmine',
     'server_password_change_enable_tip' => 'This setting adds an option in the password item to automatically change the user password on a server address listed in the url. This requires the remote UNIX server to allow username and password login via SSH. Automatic scheduled password changes can be performed after adding <i>/files/script.ssh.php</i> to crontab to run once a day on the password manager webserver.',
     'error_folder_complexity_lower_than_top_folder' => 'On nõutud, et parooli keerukus oleks võrdne või suurem ülemkausta omast',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Ebaõnnestunud sisselogimised',
     'error_only_numbers_in_folder_name' => 'Kausta nimi ei saa olla number. Palun sisesta nimi mis sisaldab ka tähti.',
     'encrypted_data' => 'Andmed on baasis krüpteeritud',

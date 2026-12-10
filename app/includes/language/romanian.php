@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Schimbare unică',
     'server_password_change_enable_tip' => 'Această setare adaugă o opțiune în elementul parolă pentru a schimba automat parola utilizatorului pe o adresă server listată în url. Aceasta necesită ca serverul UNIX îndepărtat să permită autentificarea numelui de utilizator și parolei prin SSH. Schimbările programate automate ale parolei pot fi efectuate după adăugarea <i>/files/script.ssh.php</i> la crontab pentru a rula o dată pe zi pe serverul web al managerului de parole.',
     'error_folder_complexity_lower_than_top_folder' => 'Subdosarele trebuie să aibă puterea parolei setată la fel sau mai mare decât dosarul părinte',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Autentificari esuate',
     'error_only_numbers_in_folder_name' => 'Eticheta dosarului nu poate fi doar un număr. Vă rugăm dați dosarului un nume care include litere.',
     'encrypted_data' => 'Datele sunt criptate in baza de date',

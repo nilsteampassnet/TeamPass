@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Jednorázová změna',
     'server_password_change_enable_tip' => 'Toto nastavení přidá k položce hesla možnost automaticky změnit uživatelské heslo na serveru udaném adresou URL. Zadaný vzdálený server musí umožnit přihlášení do systému přes SSH pomocí uživatelského jména a hesla. Automaticky naplánované změny hesla budou prováděny až po začlenění <i>/files/script.ssh.php</i> do systému crontab na webovém serveru Teampassu (provedení jednou denně).',
     'error_folder_complexity_lower_than_top_folder' => 'Dceřinné složky musí mít heslo o síle stejné nebo vyšší než složka nadřazená',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Chybná přihlášení',
     'error_only_numbers_in_folder_name' => 'Název složky nesmí obsahovat pouze číslice. Prosím zvolte název, který obsahuje i písmena.',
     'encrypted_data' => 'Data jsou v databázi zašifrována',

@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Alteração única',
     'server_password_change_enable_tip' => 'Esta definição adiciona uma opção no item de palavra-passe para alterar automaticamente a palavra-passe do utilizador num endereço de servidor listado no url. Isto requer que o servidor UNIX remoto permita início de sessão de nome de utilizador e palavra-passe via SSH. Alterações automáticas agendadas de palavra-passe podem ser realizadas após adicionar <i>/files/script.ssh.php</i> ao crontab para executar uma vez por dia no servidor web do gestor de palavras-passe.',
     'error_folder_complexity_lower_than_top_folder' => 'Subpastas devem ter força de palavra-passe definida igual ou superior à pasta pai',
-    'new_item_email_body' => 'Olá,<br><br>Este é um email gerado pelo gestor de palavras-passe Teampass.<br><br>O novo item ’#label#’ foi criado no Teampass.<br />Pode aceder-lhe clicando nesta <a href=’#link#’>LIGAÇÃO</a>.<br/><br />Cumprimentos.',
+    'new_item_email_body' => 'Olá,<br><br>Este é um email gerado pelo gestor de palavras-passe Teampass.<br><br>O novo item ’#label#’ foi criado no Teampass.<br />Pode aceder-lhe clicando nesta <a href=\'#link#\'>LIGAÇÃO</a>.<br/><br />Cumprimentos.',
     'failed_logins' => 'Inícios de Sessão Falhados',
     'error_only_numbers_in_folder_name' => 'Rótulo da pasta não pode ser apenas um número. Por favor dê à sua pasta um nome que inclua letras.',
     'encrypted_data' => 'Dados estão encriptados na base de dados',

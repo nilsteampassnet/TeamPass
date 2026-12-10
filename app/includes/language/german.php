@@ -745,7 +745,7 @@ return array(
     'ssh_one_shot_change' => 'Einmalige Änderung',
     'server_password_change_enable_tip' => 'Diese Option erlaubt die automatische, regelmäßige Änderung der Benutzer-Passworte des Servers im `URL`-Feld unter Verwendung einer SSH-Verbindung.<br />Beachten Sie, dass für diese regelmäßige Änderung die Datei <i>/files/script.ssh.php</i> in der crontab dieses Servers eingetragen ist. Sie sollte einmal täglich laufen.',
     'error_folder_complexity_lower_than_top_folder' => 'Unterordner müssen eine sichereres oder ähnliches Passwort haben als ihr übergeordneter Ordner',
-    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=’#link#’>LINK</a>.<br/><br />Greetings.',
+    'new_item_email_body' => 'Hello,<br><br>This is a generated email from Teampass passwords manager.<br><br>New item ’#label#’ has been created in Teampass.<br />You may access it clicking on this <a href=\'#link#\'>LINK</a>.<br/><br />Greetings.',
     'failed_logins' => 'Fehlgeschlagene Logins',
     'error_only_numbers_in_folder_name' => 'Ein Ordner darf nicht nur durch eine Nummer benannt werden. Bitte geben Sie dem Ordner einen Namen, der Buchstaben beinhaltet. ',
     'encrypted_data' => 'Daten sind in Datenbank verschlüsselt',
