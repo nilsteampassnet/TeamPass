@@ -1,6 +1,6 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-10 12:30:48
+**Generated:** 2026-12-10 12:48:44
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
@@ -60,7 +60,7 @@
 | phpdocumentor/reflection-common | 2.2.1 | MIT | ✅ Compatible |
 | phpdocumentor/reflection-docblock | 6.0.3 | MIT | ✅ Compatible |
 | phpdocumentor/type-resolver | 2.1.0 | MIT | ✅ Compatible |
-| phpmailer/phpmailer | v6.12.0 | LGPL-2.1-only | ✅ Compatible |
+| phpmailer/phpmailer | v7.5.0 | LGPL-2.1-only | ✅ Compatible |
 | phpseclib/phpseclib | 3.0.59 | MIT | ✅ Compatible |
 | phpstan/phpdoc-parser | 2.6.1 | MIT | ✅ Compatible |
 | psr/cache | 3.0.0 | MIT | ✅ Compatible |
@@ -191,4 +191,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-10 12:30:48*
+*Auto-generated report - Last updated: 2026-12-10 12:48:44*

@@ -191,7 +191,7 @@
         "tiben/crontab-manager": "^1.4",
         "sergeytsalkov/meekrodb": "^2.5",
         "owasp/csrf-protector-php": "^1.0",
-        "phpmailer/phpmailer": "^6.8",
+        "phpmailer/phpmailer": "^7.5",
         "guzzlehttp/guzzle": "^7.15",
         "league/oauth2-client": "^2.9",
         "moxiecode/plupload": "^3.1",
