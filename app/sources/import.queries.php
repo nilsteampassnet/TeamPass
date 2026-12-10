@@ -190,9 +190,7 @@ switch ($inputData['type']) {
         }
 
         // Ouvrir le fichier pour récupérer l'en-tête
-        $fp = fopen($file, 'r');
-        $header = fgetcsv($fp, 0, ',', '"', ''); // Same RFC 4180 rule as the lexer below
-        fclose($fp);
+        $header = ImportFormat::readTeampassCsvHeader($file);
 
         // Vérifier si l'en-tête est valide
         if ($header === false) {

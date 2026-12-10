@@ -511,6 +511,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 }
                 : {
                     'url': logsDataUrl + '?action=logs',
+                    'type': 'POST',
                     'data': function(params) {
                         params.filters = JSON.stringify(logFilters)
                         return params
@@ -877,7 +878,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'autoWidth': false,
             'scrollX': true,
             'ajax': {
-                url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=authentication_lockouts'
+                url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=authentication_lockouts',
+                type: 'POST'
             },
             'columns': [
                 {

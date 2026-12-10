@@ -486,6 +486,28 @@ class ImportFormatTest extends TestCase
         $this->assertTrue(ImportFormat::teampassCsvHeaderIsValid($header));
     }
 
+    public function testGenericCsvQuotedHeaderIsReadWithAndWithoutBom(): void
+    {
+        // Issue #5504: PowerShell 5.1 writes a BOM followed by a quoted header
+        foreach (["\xEF\xBB\xBF", ''] as $bom) {
+            $path = (string) tempnam(sys_get_temp_dir(), 'tpcsv');
+            file_put_contents($path, $bom . "\"label\",\"login\",\"pw\"\r\n\"Item\",\"u\",\"p\"\r\n");
+            $header = ImportFormat::readTeampassCsvHeader($path);
+            unlink($path);
+
+            $this->assertSame(['label', 'login', 'pw'], $header);
+        }
+    }
+
+    public function testGenericCsvEmptyFileHasNoHeader(): void
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'tpcsv');
+        $header = ImportFormat::readTeampassCsvHeader($path);
+        unlink($path);
+
+        $this->assertFalse($header);
+    }
+
     public function testGenericCsvHeaderWithoutLabelIsInvalid(): void
     {
         $this->assertFalse(ImportFormat::teampassCsvHeaderIsValid(

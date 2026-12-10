@@ -56,7 +56,7 @@ function initialize() {
     return chain
   }
   const context = vm.createContext({
-    $: lookup, document, requestRunning: false,
+    $: lookup, document,
     store: {get: () => ({id: 42})},
     decodeQueryReturn: value => value,
     renderItemAttachmentCards: (id, attachments) => attachmentRenders.push({id, attachments: Array.from(attachments)}),

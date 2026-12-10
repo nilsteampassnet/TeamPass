@@ -37,6 +37,7 @@ use TeampassClasses\Language\Language;
 
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
+require_once __DIR__ . '/../sources/folder_list_logic.php';
 require_once __DIR__ . '/../sources/secure_send_url.php';
 require_once __DIR__ . '/../sources/secure_send_email.php';
 
@@ -158,10 +159,11 @@ require __DIR__ . '/icon.picker.js.php';
     )
   }
 
-  let itemOtpFormState = null
+  // The object identifies one item load, including the OTP form it initializes.
+  let itemDetailsState = null
 
-  function resetItemOtpForm(itemId = null) {
-    itemOtpFormState = itemId === null ? null : {itemId: Number(itemId), initial: null, unreadable: false}
+  function resetItemOtpForm(itemId = null, loading = false) {
+    itemDetailsState = itemId === null ? null : {itemId: Number(itemId), initial: null, unreadable: false, loading}
     $('#form-item-otp-config').prop('disabled', true)
     $('#form-item-otp').iCheck('uncheck')
     $('#form-item-otpSecret').val('')
@@ -172,11 +174,11 @@ require __DIR__ . '/icon.picker.js.php';
     $('#form-item-otp-unreadable').addClass('hidden')
     $('#form-item-otp-remove').prop('checked', false)
     refreshItemOtpSummary()
-    return itemOtpFormState
+    return itemDetailsState
   }
 
   function loadItemOtpForm(request, data) {
-    if (!request || request !== itemOtpFormState || typeof data?.otp_secret_unreadable !== 'boolean'
+    if (!request || request !== itemDetailsState || typeof data?.otp_secret_unreadable !== 'boolean'
       || typeof data.otp_secret !== 'string') {
       return
     }
@@ -206,7 +208,7 @@ require __DIR__ . '/icon.picker.js.php';
   }
 
   function itemOtpFormValues(action, itemId) {
-    const state = itemOtpFormState
+    const state = itemDetailsState
     const creating = action === 'new_item'
     if (!creating && (!state?.initial || state.itemId !== Number(itemId))) return {}
 
@@ -323,13 +325,11 @@ require __DIR__ . '/icon.picker.js.php';
         60: { minLength: 16, lowercase: true,  uppercase: true,  numbers: true,  symbols: true  },
     };
 
-    var requestRunning = false,
-        clipboardForLogin,
+    var clipboardForLogin,
         clipboardForPassword,
         clipboardForPasswordListItems,
         clipboardForLink,
         clipboardOTPCode,
-        query_in_progress = 0,
         screenHeight = $(window).height(),
         quick_icon_query_status = true,
         first_group = 1,
@@ -353,6 +353,18 @@ require __DIR__ . '/icon.picker.js.php';
         pendingItemDetailsFallback = null,
         loadingToast = '',
         showCorruptedItemsInList = <?php echo ((int) ($session->get('user-admin') ?? 0) !== 1 && isset($SETTINGS['show_corrupted_items_in_list']) === true && (int) $SETTINGS['show_corrupted_items_in_list'] === 1) ? 'true' : 'false'; ?>;
+
+    // Same gate as update_folder; read from the session, not from the cached tree (issue #5512)
+    const userCanManageSharedFolders = <?php echo folderListUserCanManageSharedFolders(
+        (int) $session->get('user-admin'),
+        (int) $session->get('user-manager'),
+        (int) $session->get('user-can_manage_all_users'),
+        (int) $session->get('user-can_create_root_folder'),
+        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+    ) ? 'true' : 'false'; ?>;
+
+    let itemListRequest = null;
+    let itemListPress = null;
 
     /**
      * Build the role badges displayed in the item detail header.
@@ -1087,7 +1099,7 @@ require __DIR__ . '/icon.picker.js.php';
         );
         
         // Prepare list of items
-        if (startedItemsListQuery === false && treeCountersRefreshPending === false) {
+        if (data.event || (startedItemsListQuery === false && treeCountersRefreshPending === false)) {
             startedItemsListQuery = true;
             ListerItems(selectedFolderId, '', 0, 0, true);
         }
@@ -1223,22 +1235,6 @@ require __DIR__ . '/icon.picker.js.php';
         
         // Hide list of subfolders
         $('#table_teampass_subfolders_list').addClass('hidden');
-    }
-
-    // Show details of item
-    if (showItemOnPageLoad === true) {
-        // Display item details (or jump straight to edit for an F8 "Fix it now" deep-link)
-        $.when(
-            Details(itemIdToShow, itemActionOnLoad, true)
-        ).then(function() {
-            // Force previous view to Tree folders
-            store.update(
-                'teampassUser',
-                function(teampassUser) {
-                    teampassUser.previousView = '#folders-tree-card';
-                }
-            );
-        });
     }
 
     // Keep the scroll position
@@ -1502,6 +1498,9 @@ require __DIR__ . '/icon.picker.js.php';
 
     // Manage folders action
     $('.tp-action').click(function() {
+        if (itemDetailsState?.loading && $(this).hasClass('tp-item-view-action')) {
+            return false;
+        }
         // Ensure that the local storage data is consistent with what is
         // displayed on the screen.
         const item_dom_id = parseInt($('#items-details-container').data('id'));
@@ -1640,7 +1639,7 @@ require __DIR__ . '/icon.picker.js.php';
             // is PF 1st level
             if (store.get('teampassApplication').selectedFolderIsPF === 1 && store.get('teampassApplication').selectedFolderParentId !== 0) {
                 $('#form-folder-add-label, #form-folder-add-parent').prop('disabled', false);
-            } else if (store.get('teampassApplication').userCanEdit === 0) {
+            } else if (userCanManageSharedFolders === false) {
                 $('#form-folder-add-label, #form-folder-add-parent').prop('disabled', true);
             } else {
                 $('#form-folder-add-label, #form-folder-add-parent').prop('disabled', false);
@@ -1784,7 +1783,6 @@ require __DIR__ . '/icon.picker.js.php';
                     console.log(retData)
                 }
                 if (retData.error === true) {
-                    requestRunning = false;
                     toastr.remove();
                     toastr.error(
                         retData.message,
@@ -1928,11 +1926,13 @@ require __DIR__ . '/icon.picker.js.php';
             }
 
             // Check privileges first — do not show form or fetch password until confirmed.
+            const itemRequest = itemDetailsState;
+            const itemId = store.get('teampassItem').id;
             getPrivilegesOnItem(item_tree_id, 1, 'item_edit_current_folder').then(function(retData) {
+                if (itemRequest !== itemDetailsState) return;
                 // getPrivilegesOnItem() already showed a toastr for denied access —
-                // just clean up and bail out without duplicating the message.
+                // bail out without duplicating the message.
                 if (retData.error === true) {
-                    requestRunning = false;
                     return false;
                 }
 
@@ -1951,10 +1951,12 @@ require __DIR__ . '/icon.picker.js.php';
                 const _pwdPromise = getItemPassword(
                     'at_password_shown_edit_form',
                     'item_id',
-                    store.get('teampassItem').id
+                    itemId
                 );
                 _pwdPromise.then(function(item_pwd) {
-                    loadPasswordIntoEditForm(Promise.resolve(item_pwd), store.get('teampassItem').id);
+                    if (itemRequest === itemDetailsState) {
+                        loadPasswordIntoEditForm(Promise.resolve(item_pwd), itemId);
+                    }
                 });
 
                 // Store not a new item
@@ -2035,20 +2037,7 @@ require __DIR__ . '/icon.picker.js.php';
             $.when(
                 checkAccess(store.get('teampassItem').id, store.get('teampassItem').folderId, <?php echo $session->get('user-id'); ?>, 'delete')
             ).then(function(retData) {
-                // Is the user allowed?
-                if (retData.access === false || retData.delete === false) {
-                    toastr.remove();
-                    toastr.error(
-                        '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                        '', {
-                            timeOut: 5000,
-                            progressBar: true
-                        }
-                    );
-
-                    requestRunning = false;
-
-                    // Finished
+                if (!canOpenItemDeleteConfirmation(retData)) {
                     return false;
                 }
 
@@ -2389,6 +2378,9 @@ require __DIR__ . '/icon.picker.js.php';
             || !await discardItemFormAttachments(pendingItemAttachmentIds()))) {
             return;
         }
+        if (itemDetailsState?.loading && $(this).closest('#form-item').length) {
+            itemDetailsState = null;
+        }
         userDidAChange = false;
         let itemIdToResumeConsultation = 0;
         if ($(this).hasClass('but-back-to-item') === false) {
@@ -2449,14 +2441,14 @@ require __DIR__ . '/icon.picker.js.php';
     // Manage if change is performed by user
     $('#form-item .form-item-control')
         .on('change', function() {
-            if (requestRunning === false) {
+            if (!itemDetailsState?.loading) {
                 userDidAChange = true;
                 if (debugJavascript === true) console.log('User did a change on #form-item > ' + userDidAChange + " - Element " + $(this).attr('id'));
                 //$(this).attr('data-change-ongoing', true);
             }
         })
         .on('ifToggled', function() {
-            if (requestRunning === false) {
+            if (!itemDetailsState?.loading) {
                 userDidAChange = true;
                 if (debugJavascript === true) console.log('User did a change on ifToggled > ' + userDidAChange);
                 //$(this).attr('data-change-ongoing', true);
@@ -3131,14 +3123,6 @@ require __DIR__ . '/icon.picker.js.php';
     // normal state back and the deletion context is dropped, so a future opener that
     // would forget showItemDeleteModal() cannot delete a previously targeted item.
     $('#modal-item-delete').on('hidden.bs.modal', function() {
-        const deleteContext = $('#form-item-delete-perform').data('deleteContext');
-
-        // Only a dismissal without confirmation releases the guard. Once a deletion is
-        // launched, goDeleteItem() owns the flag and clears it on every outcome.
-        if (deleteContext === undefined || deleteContext.launched !== true) {
-            requestRunning = false;
-        }
-
         $('#form-item-delete-perform')
             .prop('disabled', false)
             .html('<?php echo $lang->get('perform'); ?>')
@@ -3153,8 +3137,6 @@ require __DIR__ . '/icon.picker.js.php';
         if (deleteContext === undefined || !(parseInt(deleteContext.itemId, 10) > 0)) {
             return false;
         }
-        deleteContext.launched = true;
-
         $(this).prop('disabled', true).html('<i class="fa-solid fa-circle-notch fa-spin mr-1"></i>');
         goDeleteItem(
             deleteContext.itemId,
@@ -3196,7 +3178,6 @@ require __DIR__ . '/icon.picker.js.php';
                 }
             );
             $('#form-item-delete-perform').prop('disabled', false).html('<?php echo $lang->get('perform'); ?>');
-            requestRunning = false;
             return false;
         }
 
@@ -3228,7 +3209,6 @@ require __DIR__ . '/icon.picker.js.php';
                     if (closeItemCard === true) {
                         closeItemDetailsCard();
                     }
-                    requestRunning = false;
                 } else {
                     // ERROR
                     $('#form-item-delete-perform').prop('disabled', false).html('<?php echo $lang->get('perform'); ?>');
@@ -3236,7 +3216,6 @@ require __DIR__ . '/icon.picker.js.php';
                         (data && data.message) || <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                         { timeOut: 5000 }
                     );
-                    requestRunning = false;
                 }
             }
         ).fail(function() {
@@ -3245,7 +3224,6 @@ require __DIR__ . '/icon.picker.js.php';
                 <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                 { timeOut: 5000 }
             );
-            requestRunning = false;
         });
     }
 
@@ -3876,6 +3854,8 @@ require __DIR__ . '/icon.picker.js.php';
                 closeItemDetailsCard();
             });
         } else {
+            itemDetailsState = null;
+            clearPendingItemDetailsFallback();
             stopConsultationPresence(store.get('teampassItem').id);
             if (store.get('teampassUser').previousView === '.item-details-card' &&
                 $('.item-details-card').hasClass('hidden') === false
@@ -4128,6 +4108,32 @@ require __DIR__ . '/icon.picker.js.php';
     /**
      * Click on item
      */
+    $('#teampass_items_list').on('pointerdown', '.list-item-clicktoshow', function(event) {
+        const pointer = event.originalEvent;
+        if (!pointer?.isPrimary || pointer.button !== 0) return;
+        itemListPress?.release();
+        const press = {id: pointer.pointerId};
+        press.finished = new Promise(resolve => { press.release = resolve; });
+        itemListPress = press;
+    });
+
+    $(window).on('pointerup pointercancel blur', function(event) {
+        const press = itemListPress;
+        if (!press || (event.type !== 'blur' && press.id !== event.originalEvent?.pointerId)) return;
+        // Let the browser dispatch the click before inserting rows above its target.
+        setTimeout(() => {
+            if (itemListPress === press) itemListPress = null;
+            press.release();
+        }, 0);
+    });
+
+    /** Wait for the pointer gesture before changing the current item list. */
+    async function waitForItemListClick(listRequest) {
+        while (itemListPress && listRequest === itemListRequest) {
+            await itemListPress.finished;
+        }
+    }
+
     $(document)
         .on('click', '.list-item-clicktoshow', function() {
             toastr.remove();
@@ -4216,20 +4222,7 @@ require __DIR__ . '/icon.picker.js.php';
             $.when(
                 checkAccess(itemIdToDelete, $(this).data('item-tree-id'), <?php echo $session->get('user-id'); ?>, 'delete')
             ).then(function(retData) {
-                // Is the user allowed?
-                if (retData.access === false || retData.delete === false) {
-                    toastr.remove();
-                    toastr.error(
-                        '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                        '', {
-                            timeOut: 5000,
-                            progressBar: true
-                        }
-                    );
-
-                    requestRunning = false;
-
-                    // Finished
+                if (!canOpenItemDeleteConfirmation(retData)) {
                     return false;
                 }
 
@@ -5029,7 +5022,7 @@ require __DIR__ . '/icon.picker.js.php';
         // The token of the running batch only covers its own files.
         const editingExistingItem = $('#form-item-button-save').data('action') !== 'new_item';
         const itemId = Number(store.get('teampassItem').id);
-        const formIsLoading = editingExistingItem && (requestRunning
+        const formIsLoading = editingExistingItem && (itemDetailsState?.loading
             || itemId <= 0 || itemId !== Number($('#items-details-container').data('id')));
         if (attachmentUploadBatch || pendingAttachmentRemoval || itemFormSaving || formIsLoading) {
             $.each(files, function(i, file) {
@@ -5109,7 +5102,7 @@ require __DIR__ . '/icon.picker.js.php';
      * Save item changes
      */
     $('#form-item-button-save').click(function() {
-        if (itemAttachmentOperationInProgress()) {
+        if (itemAttachmentOperationInProgress() || itemDetailsState?.loading) {
             return false;
         }
         // A tag still being typed (Ctrl+S keeps the focus in the entry) belongs to the save
@@ -5413,7 +5406,6 @@ require __DIR__ . '/icon.picker.js.php';
                         } catch (e) {
                             // error
                             $("#div_loading").addClass("hidden");
-                            //requestRunning = false;
                             $("#div_dialog_message_text").html("<?php echo addslashes($lang->get('server_answer_error')); ?><br />Returned data:<br />" + data);
                             $("#div_dialog_message").dialog("open");
 
@@ -5597,7 +5589,6 @@ require __DIR__ . '/icon.picker.js.php';
                         <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
                         { timeOut: 5000 }
                     );
-                    requestRunning = false;
                 }).always(function() {
                     itemFormSaving = false;
                 });
@@ -5778,6 +5769,7 @@ require __DIR__ . '/icon.picker.js.php';
      * @param {number}       itemId                     The item whose password to load.
      */
     function loadPasswordIntoEditForm(prefetchedPasswordPromise, itemId) {
+        const itemRequest = itemDetailsState;
         // Clear the field and show the spinner (between input and buttons)
         $('#form-item-password')
             .val('')
@@ -5796,12 +5788,15 @@ require __DIR__ . '/icon.picker.js.php';
         // strength bar is updated (microtasks from Promise.resolve run before repaint).
         _pwdPromise.then(item_pwd => {
             setTimeout(() => {
+                if (itemRequest !== itemDetailsState || $('.form-item').hasClass('hidden')) return;
                 $('#form-item-password-loader').addClass('hidden');
                 $('#form-item-password').attr('placeholder', '<?php echo $lang->get('password'); ?>');
                 if (item_pwd || item_pwd === '') {
                     syncItemPasswordComplexity(item_pwd).then(function () {
                         // Surface the existing password's quality without regenerating one.
-                        showFieldPasswordCoaching(item_pwd);
+                        if (itemRequest === itemDetailsState && !$('.form-item').hasClass('hidden')) {
+                            showFieldPasswordCoaching(item_pwd);
+                        }
                     });
                 }
             }, 0);
@@ -5901,14 +5896,10 @@ require __DIR__ . '/icon.picker.js.php';
      */
     function searchItems(criteria) {
         if (criteria !== '') {
+            const listRequest = beginItemListRequest();
+            startedItemsListQuery = false;
             tpRenewal.clear('#folder-renewal-notice');
-            // stop items loading (if on-going)
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 1;
-                }
-            );
+            tpFolderProgress.done();
 
             // wait
             toastr.remove();
@@ -5940,6 +5931,7 @@ require __DIR__ . '/icon.picker.js.php';
                 if (currentFolder !== undefined && currentFolder !== '') {
                     ListerItems(currentFolder, '', 0);
                 } else {
+                    beginItemListRequest().finish();
                     $('#table_teampass_items_list thead th').html(
                         '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
                         + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
@@ -5955,7 +5947,8 @@ require __DIR__ . '/icon.picker.js.php';
                 $('#limited-search').is(":checked") === true ? store.get('teampassApplication').selectedFolder : false,
                 criteria,
                 0,
-                0
+                0,
+                listRequest
             );
         }
     }
@@ -5963,9 +5956,9 @@ require __DIR__ . '/icon.picker.js.php';
     /**
      * 
      */
-    function finishingItemsFind(type, limited, criteria, start, totalItems) {
+    function finishingItemsFind(type, limited, criteria, start, totalItems, listRequest) {
         // send query
-        $.get(
+        listRequest.xhr = $.get(
             'sources/find.queries.php', {
                 type: type,
                 limited: limited,
@@ -5975,15 +5968,14 @@ require __DIR__ . '/icon.picker.js.php';
                 totalItems: totalItems,
                 key: '<?php echo $session->get('key'); ?>'
             },
-            function(data) {
-                var pwd_error = '',
-                    icon_login,
-                    incon_link,
-                    icon_pwd,
-                    icon_favorite,
-                    total_items = 0;
-
-                data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>', 'find.queries.php', type);
+            async function(data) {
+                if (itemListPress) await waitForItemListClick(listRequest);
+                if (listRequest !== itemListRequest) return;
+                data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'find.queries.php', type);
+                if (!data || !data.html_json) {
+                    failItemListRequest(listRequest, data?.message);
+                    return;
+                }
                 if (debugJavascript === true) {
                     console.log('CE que nous avons trouvé');
                     console.log(data);
@@ -5995,22 +5987,15 @@ require __DIR__ . '/icon.picker.js.php';
 
                 // Show Items list
                 sList(data.html_json);
-                total_items = parseInt(data.totalItems);
+                const totalItemsFound = parseInt(data.totalItems);
 
                 if (data.start !== -1 && (data.start <= data.total)) {
                     // Continu the list of results
-                    finishingItemsFind(
-                        'search_for_items',
-                        $('#limited-search').is(":checked") === true ?
-                        store.get('teampassApplication').selectedFolder : false,
-                        criteria,
-                        data.start,
-                        total_items
-                    )
+                    finishingItemsFind(type, limited, criteria, data.start, totalItemsFound, listRequest);
                 } else {
                     toastr.remove();
                     toastr.info(
-                        total_items + htmlEncode(data.message),
+                        totalItemsFound + htmlEncode(data.message),
                         '', {
                             timeOut: 5000,
                             progressBar: true
@@ -6026,9 +6011,12 @@ require __DIR__ . '/icon.picker.js.php';
 
                     // Prepare copy to clipboard
                     PrepareCopyToClipboard();
+                    listRequest.finish();
                 }
             }
-        );
+        ).fail(function() {
+            failItemListRequest(listRequest);
+        });
     }
 
 
@@ -6221,6 +6209,7 @@ require __DIR__ . '/icon.picker.js.php';
      * @return void
      */
     function refreshFoldersInfo(folders, action) {
+        const listRequest = itemListRequest;
         var action = action || '',
             sending = '';
 
@@ -6244,6 +6233,7 @@ require __DIR__ . '/icon.picker.js.php';
                 key: '<?php echo $session->get('key'); ?>'
             },
             function(data) {
+                if (action === 'update' && listRequest !== itemListRequest) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'refresh_folders_other_info');
                 if (debugJavascript === true) {
@@ -6434,35 +6424,63 @@ require __DIR__ . '/icon.picker.js.php';
         }
     }
 
+    /** Give each folder selection or search ownership of its results. */
+    function beginItemListRequest(folderId = null) {
+        const previous = itemListRequest;
+        const request = {folderId, refreshQueued: false};
+        request.finished = new Promise(resolve => { request.finish = resolve; });
+        itemListRequest = request;
+        previous?.finish();
+        previous?.xhr?.abort();
+        store.update('teampassApplication', function(application) {
+            application.itemsList = '{}';
+        });
+        return request;
+    }
+
+    /** Report a failed list load and unblock a refresh queued for that list. */
+    function failItemListRequest(listRequest, message) {
+        if (listRequest !== itemListRequest) return;
+        startedItemsListQuery = false;
+        $('#teampass_items_list .tp-skeleton-row').remove();
+        tpFolderProgress.done();
+        toastr.remove();
+        toastr.error(message || itemDetailsServerError, '', {
+            timeOut: 5000,
+            progressBar: true,
+            preventDuplicates: false,
+        });
+        listRequest.finish();
+    }
+
+    /** Coalesce real-time notifications into one refresh of the current folder. */
+    async function refreshVisibleItems() {
+        const folderId = Number(store.get('teampassApplication')?.selectedFolder);
+        if (!Number.isInteger(folderId) || folderId <= 0) return;
+
+        const listRequest = itemListRequest;
+        if (listRequest) {
+            if (listRequest.folderId !== folderId || listRequest.refreshQueued) return;
+            listRequest.refreshQueued = true;
+            await listRequest.finished;
+        }
+
+        if (itemListPress) await waitForItemListClick(listRequest);
+
+        if (listRequest) listRequest.refreshQueued = false;
+        if (listRequest === itemListRequest && folderId === Number(store.get('teampassApplication')?.selectedFolder)) {
+            ListerItems(folderId, '', 0);
+        }
+    }
+
     /** List the items accessible in the selected folder. */
-    function ListerItems(groupe_id, restricted, start, stop_listing_current_folder = 0, showToastr = false) {
-        var me = $(this);
-        stop_listing_current_folder = stop_listing_current_folder || '0';
-        if (debugJavascript === true) console.log('LIST OF ITEMS FOR FOLDER ' + groupe_id);
-        // Exit if no folder is selected
-        if (groupe_id === undefined) return false;
-
-        // prevent launch of similar query in case of doubleclick
-        if (requestRunning === true) {
-            if (debugJavascript === true) console.log('Request ABORTED as already running!');
-            return false;
-        }
-        requestRunning = true;
-        // Inform user
-        if (start === 0) {
-            tpFolderProgress.start();
-        }
-
-        // case where we should stop listing the items
-        if (store.get('teampassApplication') !== undefined && store.get('teampassApplication').itemsListStop === 1) {
-            //requestRunning = false;
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 0;
-                }
-            );
-        }
+    function ListerItems(groupe_id, restricted, start = 0) {
+        const folderId = Number(groupe_id);
+        if (!Number.isInteger(folderId) || folderId <= 0) return false;
+        const firstBatch = Number(start) === 0;
+        const listRequest = firstBatch ? beginItemListRequest(folderId) : itemListRequest;
+        if (!listRequest) return false;
+        if (firstBatch) tpFolderProgress.start();
 
         // Evaluate number of items to display
         let nb_items_by_query = '<?php echo !empty($SETTINGS['nb_items_by_query']) ? htmlspecialchars($SETTINGS['nb_items_by_query']) : 'auto'; ?>';
@@ -6482,33 +6500,18 @@ require __DIR__ . '/icon.picker.js.php';
             }
         );
 
-        if (stop_listing_current_folder === 1) {
-            me.data('requestRunning', false);
-            // Store listing criteria
+        if (firstBatch) {
             store.update(
                 'teampassApplication',
                 function(teampassApplication) {
-                    teampassApplication.itemsListFolderId = parseInt(groupe_id),
-                        teampassApplication.itemsListRestricted = restricted,
-                        teampassApplication.itemsListStart = start,
-                        teampassApplication.itemsListStop = 0
-                }
-            );
-        } else {
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 0
+                    teampassApplication.selectedFolder = folderId;
+                    teampassApplication.itemsListFolderId = folderId;
                 }
             );
         }
         
         // Show list of sub directories - Load only once
-        if (store.get('teampassUser').show_subfolders === 1 && start === 0) {
-            // Normalize to integer: groupe_id may be a string (from .val()) or integer (from jstree).
-            // folder.parent_id in the store is encoded as integer by PHP JSON, so strict === would
-            // fail on a string, causing an empty subfolder list after item save.
-            const groupeIdInt = parseInt(groupe_id);
+        if (store.get('teampassUser').show_subfolders === 1 && firstBatch) {
             // foldersList is seeded as an empty array by load.js.php, so an empty list
             // means "not loaded yet", not "this folder has no subfolder".
             const cachedFoldersList = store.get('teampassApplication').foldersList;
@@ -6518,299 +6521,201 @@ require __DIR__ . '/icon.picker.js.php';
                 // This timeout is a last-resort fallback only (e.g. very slow network).
                 setTimeout(() => {
                     const fl = store.get('teampassApplication').foldersList
-                    if (fl !== undefined && fl.length > 0) {
-                        displaySubfolders(fl, groupeIdInt)
+                    if (listRequest === itemListRequest && fl !== undefined && fl.length > 0) {
+                        displaySubfolders(fl, folderId)
                     }
                 }, 3000);
             } else {
-                displaySubfolders(cachedFoldersList, groupeIdInt);
+                displaySubfolders(cachedFoldersList, folderId);
             }
         }
 
-        const showFolderRenewal = Number(start) === 0 ? tpRenewal.beginFolder('#folder-renewal-notice') : null;
+        const showFolderRenewal = firstBatch ? tpRenewal.beginFolder('#folder-renewal-notice') : null;
 
         // Hide any info
         $('#info_teampass_items_list').addClass('hidden');
 
-        if (groupe_id !== undefined || groupe_id !== '') {
-            //refreshTree(groupe_id);
-            if (query_in_progress != 0 && query_in_progress != groupe_id && request !== undefined) {
-                request.abort(); //kill previous query if needed
-            }
-            query_in_progress = groupe_id;
-            if (start == 0) {
-                //clean form
-                $('#items_folder_path').html('');
-                // Restore normal items header when entering folder view
-                $('#table_teampass_items_list thead th').html(
-                    '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
-                    + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
-                );
-                $('#count-items-badge').text('');
-                // Show skeleton rows while items load so the list is never blank
-                let skeletonRows = ''
-                for (let i = 0; i < 8; i++) {
-                    skeletonRows +=
-                        '<tr class="tp-skeleton-row"><td class="list-item-description px-3 py-2">' +
-                        '<span class="skeleton-line skeleton-sm mr-2"></span>' +
-                        '<span class="skeleton-line skeleton-lg"></span>' +
-                        '<span class="d-block mt-1"><span class="skeleton-line skeleton-md"></span></span>' +
-                        '</td></tr>'
-                }
-                $('#teampass_items_list').html(skeletonRows)
-            }
-
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.selectedFolder = parseInt(groupe_id),
-                    teampassApplication.itemsList = ''
-                }
+        if (firstBatch) {
+            //clean form
+            $('#items_folder_path').html('');
+            // Restore normal items header when entering folder view
+            $('#table_teampass_items_list thead th').html(
+                '<i class="fa-solid fa-key mr-1"></i><?php echo $lang->get('items'); ?>'
+                + '<span class="badge badge-secondary ml-2" id="count-items-badge"></span>'
             );
-
-            if ($('.tr_fields') !== undefined) {
-                $('.tr_fields, .newItemCat, .editItemCat').addClass('hidden');
+            $('#count-items-badge').text('');
+            // Show skeleton rows while items load so the list is never blank
+            let skeletonRows = ''
+            for (let i = 0; i < 8; i++) {
+                skeletonRows +=
+                    '<tr class="tp-skeleton-row"><td class="list-item-description px-3 py-2">' +
+                    '<span class="skeleton-line skeleton-sm mr-2"></span>' +
+                    '<span class="skeleton-line skeleton-lg"></span>' +
+                    '<span class="d-block mt-1"><span class="skeleton-line skeleton-md"></span></span>' +
+                    '</td></tr>'
             }
-
-            // clear storage 
-            store.update(
-                'teampassUser',
-                function(teampassUser) {
-                    teampassUser.itemsList = '';
-                }
-            );
-
-            // Prepare data to be sent
-            var dataArray = {
-                id: store.get('teampassApplication').selectedFolder,
-                restricted: restricted === "" ? "" : restricted,
-                start: start !== undefined ? start : 0,
-                uniqueLoadData: store.get('teampassApplication').queryUniqueLoad !== undefined ? store.get('teampassApplication').queryUniqueLoad : "",
-                nb_items_to_display_once: store.get('teampassApplication').itemsShownByQuery,
-            };
-
-            if (debugJavascript === true) {
-                console.log('Do list of items in folder with next parameters:');
-                console.log(JSON.stringify(dataArray));
-            }
-
-            // Hide/show list of subfolders
-            $('#table_teampass_subfolders_list').toggleClass('hidden', store.get('teampassUser').show_subfolders !== 1);
-            
-            //ajax query
-            var request = $.post('sources/items.queries.php', {
-                    type: 'do_items_list_in_folder',
-                    data: prepareExchangedData(JSON.stringify(dataArray), 'encode', '<?php echo $session->get('key'); ?>'),
-                    key: '<?php echo $session->get('key'); ?>',
-                },
-                function(retData) {
-                    //get data
-                    data = decodeQueryReturn(retData, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'do_items_list_in_folder');
-
-                    if (debugJavascript === true) {
-                        console.log('LIST ITEMS');
-                        console.log(data);
-                    }
-
-                    // reset doubleclick prevention
-                    requestRunning = false;
-                    startedItemsListQuery = false;
-
-                    // Remove skeleton placeholder rows — the real content (or error) is now available
-                    $('#teampass_items_list .tp-skeleton-row').remove()
-
-                    // manage not allowed
-                    if (data.error === true) {
-                        toastr.remove();
-                        toastr.error(
-                            data.message,
-                            '', {
-                                timeOut: 5000,
-                                progressBar: true
-                            }
-                        );
-                        return false;
-                    }
-
-                    // Check if more items to be loaded
-                    const call_to_be_continued = !!data.list_to_be_continued;
-                    const isNotAuthorized = data.error === 'not_authorized';
-                    const hasUniqueLoadData = typeof data.uniqueLoadData === 'string' && data.uniqueLoadData !== '';
-                    if (Number(start) === 0 && !isNotAuthorized && hasUniqueLoadData) {
-                        showFolderRenewal($.parseJSON(data.uniqueLoadData).folder_renewal_days);
-                    }
-
-                    // Hide New button if restricted folder or folder is not accessible
-                    $('#btn-new-item').toggleClass('hidden', data.access_level === 10 || isNotAuthorized === true);
-                    
-                    // to be done only in 1st list load
-                    if (isNotAuthorized === true) {
-                        $('#items_folder_path').html('<i class="fa-solid fa-folder-open-o"></i>&nbsp;' + rebuildPath(data.arborescence));
-                    } else if (call_to_be_continued === false) {
-                        var initialQueryData = hasUniqueLoadData === true ? $.parseJSON(data.uniqueLoadData) : { path: [] };
-
-                        // Update hidden variables
-                        store.update(
-                            'teampassItem',
-                            function(teampassItem) {
-                                teampassItem.IsPersonalFolder = parseInt(data.IsPersonalFolder),
-                                    teampassItem.hasAccessLevel = parseInt(data.access_level),
-                                    teampassItem.folderComplexity = parseInt(data.folder_complexity),
-                                    teampassItem.hasCustomCategories = data.categoriesStructure
-                            }
-                        );
-
-                        // Keep both generators' options aligned with the
-                        // selected folder's complexity rules.
-                        syncPassphraseOptionsWithComplexity();
-                        syncRandomOptionsWithComplexity();
-
-
-                        // display path of folders
-                        $('#form-folder-path').html(
-                            initialQueryData.path.length > 0 ? rebuildPath(initialQueryData.path) : ''
-                        );
-
-                    } else {
-                        // Store query results
-                        store.update(
-                            'teampassApplication',
-                            function(teampassApplication) {
-                                teampassApplication.queryUniqueLoad = data.uniqueLoadData;
-                            }
-                        );
-                        if (data.counter_full > 0) {
-                            tpFolderProgress.update(
-                                Math.round(data.next_start * 100 / data.counter_full)
-                            );
-                        }
-                    }
-                    //-----
-                    if (data.array_items !== undefined &&
-                        data.array_items.length === 0 &&
-                        $('#teampass_items_list').html() === ''
-                    ) {
-                        // Show warning to user
-                        $('#info_teampass_items_list')
-                            .html('<div class="alert alert-info text-center col col-10" role="alert">' +
-                                '<i class="fa-solid fa-info-circle mr-2"></i><?php echo $lang->get('no_item_to_display'); ?></b>' +
-                                '</div>')
-                            .removeClass('hidden');
-                    }
-
-                    if (data.error === 'is_pf_but_no_saltkey') {
-                        //warn user about his saltkey
-                        toastr.remove();
-                        toastr.warning(
-                            '<?php echo $lang->get('home_personal_saltkey_label'); ?>',
-                            '', {
-                                timeOut: 10000
-                            }
-                        );
-                        return false;
-                    } else if (data.error === 'not_authorized' || data.access_level === '') {
-                        // Show warning to user
-                        $('#info_teampass_items_list')
-                            .html('<div class="alert alert-info text-center col col-lg-10" role="alert">' +
-                                '<i class="fa-solid fa-warning mr-2"></i><?php echo $lang->get('not_allowed_to_see_pw'); ?></b>' +
-                                '</div>')
-                            .removeClass('hidden');
-                            
-                    } else if ((store.get('teampassApplication').userIsReadOnly === 1) //&& data.folder_requests_psk == 0
-                        ||
-                        data.access_level === 10
-                    ) {
-                        //readonly user
-                        $('#item_details_no_personal_saltkey, #item_details_nok').addClass('hidden');
-                        $('#item_details_ok, #items_list').removeClass('hidden');
-                        //$('#more_items').remove();
-
-                        store.update(
-                            'teampassApplication',
-                            function(teampassApplication) {
-                                teampassApplication.bypassComplexityOnCreation = parseInt(data.bloquer_creation_complexite);
-                                teampassApplication.bypassComplexityOnEdition = parseInt(data.bloquer_modification_complexite);
-                                //teampassApplication.personalSaltkeyRequired = parseInt(data.saltkey_is_required);
-                            }
-                        );
-
-                        // show items
-                        sList(data.html_json);
-
-                        if (data.counter_full !== undefined) {
-                            $('#count-items-badge').text(data.counter_full);
-                            updateFolderTreeCounter(groupe_id, data.counter_full, data.tree_counters);
-                        }
-
-                        if (call_to_be_continued === true) {
-                            //set next start for query
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = parseInt(data.next_start);
-                                }
-                            );
-                        } else {
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = false;
-                                }
-                            );
-                            $('.card-item-category').addClass('hidden');
-                        }
-
-                        proceed_list_update(call_to_be_continued);
-                    } else {
-                        //Display items
-                        $('#item_details_no_personal_saltkey, #item_details_nok').addClass('hidden');
-                        $('#item_details_ok, #items_list').removeClass('hidden');
-
-                        store.update(
-                            'teampassApplication',
-                            function(teampassApplication) {
-                                teampassApplication.bypassComplexityOnCreation = parseInt(data.bloquer_creation_complexite);
-                                teampassApplication.bypassComplexityOnEdition = parseInt(data.bloquer_modification_complexite);
-                                //teampassApplication.personalSaltkeyRequired = parseInt(data.saltkey_is_required);
-                            }
-                        );
-
-                        // show items
-                        sList(data.html_json);
-                        if (data.counter_full !== undefined) {
-                            $('#count-items-badge').text(data.counter_full);
-                            updateFolderTreeCounter(groupe_id, data.counter_full, data.tree_counters);
-                        }
-
-                        // Prepare next iteration if needed
-                        if (call_to_be_continued === true) {
-                            //set next start for query
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = parseInt(data.next_start);
-                                }
-                            );
-                        } else {
-                            store.update(
-                                'teampassApplication',
-                                function(teampassApplication) {
-                                    teampassApplication.itemsListStart = false;
-                                }
-                            );
-                            $('.card-item-category').addClass('hidden');
-
-                            if (debugJavascript === true) {
-                                console.log('Liste complete des items')
-                                console.log(JSON.parse(store.get('teampassApplication').itemsList));
-                            }
-                        }
-
-                        proceed_list_update(call_to_be_continued);
-                    }
-                }
-            );
+            $('#teampass_items_list').html(skeletonRows)
         }
+
+        if ($('.tr_fields') !== undefined) {
+            $('.tr_fields, .newItemCat, .editItemCat').addClass('hidden');
+        }
+
+        // Clear storage.
+        store.update(
+            'teampassUser',
+            function(teampassUser) {
+                teampassUser.itemsList = '';
+            }
+        );
+
+        // Prepare data to be sent
+        const dataArray = {
+            id: folderId,
+            restricted,
+            start,
+            nb_items_to_display_once: store.get('teampassApplication').itemsShownByQuery,
+        };
+
+        if (debugJavascript === true) {
+            console.log('Do list of items in folder with next parameters:');
+            console.log(JSON.stringify(dataArray));
+        }
+
+        // Hide/show list of subfolders
+        $('#table_teampass_subfolders_list').toggleClass('hidden', store.get('teampassUser').show_subfolders !== 1);
+
+        //ajax query
+        listRequest.xhr = $.post('sources/items.queries.php', {
+                type: 'do_items_list_in_folder',
+                data: prepareExchangedData(JSON.stringify(dataArray), 'encode', '<?php echo $session->get('key'); ?>'),
+                key: '<?php echo $session->get('key'); ?>',
+            },
+            async function(retData) {
+                if (itemListPress) await waitForItemListClick(listRequest);
+                if (listRequest !== itemListRequest) return;
+                //get data
+                const data = decodeQueryReturn(retData, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'do_items_list_in_folder');
+
+                if (debugJavascript === true) {
+                    console.log('LIST ITEMS');
+                    console.log(data);
+                }
+
+                // reset doubleclick prevention
+                startedItemsListQuery = false;
+
+                // Remove skeleton placeholder rows — the real content (or error) is now available
+                $('#teampass_items_list .tp-skeleton-row').remove()
+
+                // manage not allowed
+                if (!data || data.error === true) {
+                    failItemListRequest(listRequest, data?.message);
+                    return false;
+                }
+
+                // Check if more items to be loaded
+                const call_to_be_continued = !!data.list_to_be_continued;
+                const isNotAuthorized = data.error === 'not_authorized';
+                const hasUniqueLoadData = typeof data.uniqueLoadData === 'string' && data.uniqueLoadData !== '';
+                if (firstBatch && !isNotAuthorized && hasUniqueLoadData) {
+                    showFolderRenewal($.parseJSON(data.uniqueLoadData).folder_renewal_days);
+                }
+
+                // Hide New button if restricted folder or folder is not accessible
+                $('#btn-new-item').toggleClass('hidden', data.access_level === 10 || isNotAuthorized === true);
+
+                // to be done only in 1st list load
+                if (isNotAuthorized === true) {
+                    $('#items_folder_path').html('<i class="fa-solid fa-folder-open-o"></i>&nbsp;' + rebuildPath(data.arborescence));
+                } else if (call_to_be_continued === false) {
+                    var initialQueryData = hasUniqueLoadData === true ? $.parseJSON(data.uniqueLoadData) : { path: [] };
+
+                    // Update hidden variables
+                    store.update(
+                        'teampassItem',
+                        function(teampassItem) {
+                            teampassItem.IsPersonalFolder = parseInt(data.IsPersonalFolder),
+                                teampassItem.hasAccessLevel = parseInt(data.access_level),
+                                teampassItem.folderComplexity = parseInt(data.folder_complexity),
+                                teampassItem.hasCustomCategories = data.categoriesStructure
+                        }
+                    );
+
+                    // Keep both generators' options aligned with the
+                    // selected folder's complexity rules.
+                    syncPassphraseOptionsWithComplexity();
+                    syncRandomOptionsWithComplexity();
+
+
+                    // display path of folders
+                    $('#form-folder-path').html(
+                        initialQueryData.path.length > 0 ? rebuildPath(initialQueryData.path) : ''
+                    );
+
+                } else {
+                    if (data.counter_full > 0) {
+                        tpFolderProgress.update(
+                            Math.round(data.next_start * 100 / data.counter_full)
+                        );
+                    }
+                }
+                //-----
+                if (data.array_items !== undefined &&
+                    data.array_items.length === 0 &&
+                    $('#teampass_items_list').html() === ''
+                ) {
+                    // Show warning to user
+                    $('#info_teampass_items_list')
+                        .html('<div class="alert alert-info text-center col col-10" role="alert">' +
+                            '<i class="fa-solid fa-info-circle mr-2"></i><?php echo $lang->get('no_item_to_display'); ?></b>' +
+                            '</div>')
+                        .removeClass('hidden');
+                }
+
+                if (data.error === 'is_pf_but_no_saltkey') {
+                    tpFolderProgress.done();
+                    //warn user about his saltkey
+                    toastr.remove();
+                    toastr.warning(
+                        '<?php echo $lang->get('home_personal_saltkey_label'); ?>',
+                        '', {
+                            timeOut: 10000
+                        }
+                    );
+                    listRequest.finish();
+                    return false;
+                } else if (data.error === 'not_authorized' || data.access_level === '') {
+                    tpFolderProgress.done();
+                    // Show warning to user
+                    $('#info_teampass_items_list')
+                        .html('<div class="alert alert-info text-center col col-lg-10" role="alert">' +
+                            '<i class="fa-solid fa-warning mr-2"></i><?php echo $lang->get('not_allowed_to_see_pw'); ?></b>' +
+                            '</div>')
+                        .removeClass('hidden');
+
+                    listRequest.finish();
+                    return;
+                }
+
+                $('#item_details_no_personal_saltkey, #item_details_nok').addClass('hidden');
+                $('#item_details_ok, #items_list').removeClass('hidden');
+                store.update('teampassApplication', function(application) {
+                    application.bypassComplexityOnCreation = parseInt(data.bloquer_creation_complexite);
+                    application.bypassComplexityOnEdition = parseInt(data.bloquer_modification_complexite);
+                });
+
+                sList(data.html_json);
+                if (data.counter_full !== undefined) {
+                    $('#count-items-badge').text(data.counter_full);
+                    updateFolderTreeCounter(folderId, data.counter_full, data.tree_counters);
+                }
+
+                proceed_list_update(listRequest, folderId, restricted, call_to_be_continued ? Number(data.next_start) : null, Number(start));
+            }
+        ).fail(function() {
+            failItemListRequest(listRequest);
+        });
     }
 
     function sList(listOfItems) {
@@ -6818,19 +6723,13 @@ require __DIR__ . '/icon.picker.js.php';
             console.log('DEBUG: sList start')
             console.log(listOfItems);
         }
-        var counter = 0,
-            prevIdForNextItem = -1;
+        const $newRows = $('<tbody>');
 
-        // Manage store
-        if (store.get('teampassApplication').itemsList === '' || store.get('teampassApplication').itemsList === undefined) {
-            var stored_datas = listOfItems;
-        } else {
-            var stored_datas = String(JSON.parse(store.get('teampassApplication').itemsList)).concat(listOfItems);
-        }
         store.update(
             'teampassApplication',
             function(teampassApplication) {
-                teampassApplication.itemsList = JSON.stringify(stored_datas);
+                const itemsById = JSON.parse(teampassApplication.itemsList || '{}');
+                teampassApplication.itemsList = JSON.stringify({...itemsById, ...listOfItems});
             }
         );
         
@@ -6850,8 +6749,6 @@ require __DIR__ . '/icon.picker.js.php';
                 corruption_row_class = '',
                 visible_by_user = '';
 
-            counter += 1;
-
             // ENsure numbers are ints
             value.anyone_can_modify = parseInt(value.anyone_can_modify);
             value.canMove = parseInt(value.canMove);
@@ -6870,20 +6767,6 @@ require __DIR__ . '/icon.picker.js.php';
 
             // Check access restriction
             if (value.rights > 0 && value.user_restriction_allowed_for_user === true) {
-                // Should I populate previous item with this new id
-                if (debugJavascript === true) {
-                    console.log('current id: '+value.item_id);
-                    console.log(prevIdForNextItem);
-                }
-                if (prevIdForNextItem !== -1) {
-                    //$('#list-item-row_' + value.item_id).attr('data-next-item-id', prevIdForNextItem.item_id);
-                    //$('#list-item-row_' + value.item_id).attr('data-next-item-label', value.label);
-                    $('[data-item-key="'+value.item_key+'"]')
-                        //.attr('data-next-item-id', prevIdForNextItem.item_id)
-                        .attr('data-next-item-key', prevIdForNextItem.item_key)
-                        .attr('data-next-item-label', value.label);
-                }
-                
                 // Prepare anyone can modify icon
                 if (value.open_edit === 1) {
                     icon_all_can_modify = '<span class="fa-stack fa-clickable pointer infotip list-item-clicktoedit mr-2" title="<?php echo $lang->get('edit'); ?>"><i class="fa-solid fa-circle fa-stack-2x"></i><i class="fa-solid fa-pen fa-stack-1x fa-inverse"></i></span>';
@@ -6967,7 +6850,7 @@ require __DIR__ . '/icon.picker.js.php';
                     corruption_marker = '<i class="fa-solid fa-triangle-exclamation mr-1 infotip tp-item-corrupted-marker text-' + corruptionSeverity + '" title="' + htmlEncode(corruptionLabel) + '"></i>';
                 }
 
-                $('#teampass_items_list').append(
+                $newRows.append(
                     '<tr class="list-item-row' + corruption_row_class + (value.canMove === 1 ? ' is-draggable' : '') + ((store.get('teampassApplication').highlightFavorites === 1 && value.is_favourited === 1) ? ' bg-yellow' : '') + '" id="list-item-row_' + value.item_id + '" data-item-key="' + value.item_key + '" data-item-edition="' + value.open_edit + '" data-item-id="' + value.item_id + '" data-item-sk="' + value.sk + '" data-item-expired="' + value.expired + '" data-item-rights="' + value.rights + '" data-item-display="' + value.display + '" data-item-open-edit="' + value.open_edit + '" data-item-tree-id="' + value.tree_id + '" data-is-search-result="' + value.is_result_of_search + '" data-label="' + escape(value.label) + '" data-item-folder="' + escape(value.folder !== undefined ? value.folder : '') + '">' +
                     '<td class="list-item-description px-3 py-0 align-middle d-flex">' +
                     '<span class="icon-container">' +
@@ -7006,29 +6889,10 @@ require __DIR__ . '/icon.picker.js.php';
                     '</tr>'
                 );
 
-                // Save id for usage
-                prevIdForNextItem = {
-                    //'item_id' : value.item_id,
-                    'item_key' : value.item_key,
-                    'label': value.label,
-                };
-
-                //---------------------
             }
         });
 
-        
-
-        // Sort entries
-        var $tbody = $('#teampass_items_list');
-        $tbody.find('tr').sort(function(a, b) {
-            var tda = $(a).find('.list-item-row-description').text().toLowerCase();
-            var tdb = $(b).find('.list-item-row-description').text().toLowerCase();
-            // if a < b return 1
-            return tda > tdb ? 1 :
-                tda < tdb ? -1 :
-                0;
-        }).appendTo($tbody);
+        insertItemListRows(document.getElementById('teampass_items_list'), $newRows[0].rows);
 
         // Show tooltips
         $('.infotip').tooltip();
@@ -7051,6 +6915,29 @@ require __DIR__ . '/icon.picker.js.php';
         // F8: mark at-risk rows in the list (complements the item-card HIBP badge).
         applyHealthBadges();
 <?php } ?>
+    }
+
+    /**
+     * Merge each batch by displayed label without detaching rows already available to click.
+     */
+    function insertItemListRows(tbody, newRows) {
+        const byLabel = row => ({
+            row,
+            label: row.querySelector('.list-item-row-description').textContent.toLowerCase(),
+        });
+        const existing = Array.from(tbody.rows, byLabel);
+        const incoming = Array.from(newRows, byLabel).sort((a, b) => {
+            if (a.label < b.label) return -1;
+            if (a.label > b.label) return 1;
+            return 0;
+        });
+        let next = 0;
+        for (const {row, label} of incoming) {
+            while (next < existing.length && existing[next].label <= label) {
+                next++;
+            }
+            tbody.insertBefore(row, existing[next]?.row ?? null);
+        }
     }
 
     let healthBadgeRequestGeneration = 0
@@ -7162,13 +7049,6 @@ require __DIR__ . '/icon.picker.js.php';
                     teampassApplication.selectedFolder = parseInt($(this).data('tree-id'));
                 }
             );
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStart = 0;
-                }
-            );
-
             // Prevent duplicate ListerItems via the select_node.jstree event handler
             startedItemsListQuery = true;
             
@@ -7205,65 +7085,24 @@ require __DIR__ . '/icon.picker.js.php';
         return new_path
     }
 
-    /**
-
-     */
-    function proceed_list_update(stop_proceeding) {
-        stop_proceeding = stop_proceeding || '';
-
-        if (stop_proceeding === '1' ||
-            (store.get('teampassApplication').itemsListFolderId !== '' &&
-                Number.isFinite(store.get('teampassApplication').itemsListStart))
-        ) {
-            // Clear storage
-            store.update(
-                'teampassApplication',
-                function(teampassApplication) {
-                    teampassApplication.itemsListStop = 0;
-                }
-            );
-            
-            // Perform listing
-            ListerItems(
-                store.get('teampassApplication').itemsListFolderId,
-                store.get('teampassApplication').itemsListRestricted,
-                store.get('teampassApplication').itemsListStart,
-                store.get('teampassApplication').itemsListStop
-            );
-            return false;
-        }
-
-        if (Number.isFinite(store.get('teampassApplication').itemsListStart)) {
-            //Check if nb of items do display > to 0
-            if (store.get('teampassApplication').itemsShownByQuery > 0) {
-                ListerItems(
-                    store.get('teampassApplication').selectedFolder,
-                    '',
-                    store.get('teampassApplication').itemsListStart
-                );
+    /** Fetch the next batch or finalize the current folder list. */
+    function proceed_list_update(listRequest, folderId, restricted, nextStart, start) {
+        if (nextStart !== null) {
+            if (Number.isInteger(nextStart) && nextStart > start) {
+                ListerItems(folderId, restricted, nextStart);
+            } else {
+                failItemListRequest(listRequest);
             }
-        } else {
-            // Show tooltips
-            $('.infotip').tooltip();
-
-            // Update silently the info about the folder
-            // Success toastr is shown inside the refreshFoldersInfo callback
-            // so the loading toastr stays visible until the full operation completes
-            refreshFoldersInfo(
-                store.get('teampassApplication').selectedFolder,
-                'update'
-            );
-
-            // Do drag'n'drop for the folders
-            prepareFolderDragNDrop();
-
-            // Prepare copy to clipboard
-            PrepareCopyToClipboard();
-
-            // WebSocket: list fully rendered — let the realtime layer re-apply
-            // its presence badges (edition locks, viewers) on the fresh rows.
-            $(document).trigger('teampass:items:rendered');
+            return;
         }
+
+        $('.infotip').tooltip();
+        refreshFoldersInfo(folderId, 'update');
+        prepareFolderDragNDrop();
+        PrepareCopyToClipboard();
+        // Let the realtime layer reapply edition locks and viewer badges.
+        $(document).trigger('teampass:items:rendered');
+        listRequest.finish();
     }
 
     function PrepareCopyToClipboard() {
@@ -7365,6 +7204,8 @@ require __DIR__ . '/icon.picker.js.php';
         });
     }
 
+    const itemDetailsServerError = <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+
     function checkAccess(itemId, treeId, userId, actionType) {
         var data = {
             'itemId': parseInt(itemId),
@@ -7376,8 +7217,8 @@ require __DIR__ . '/icon.picker.js.php';
             console.log(data);
         }
 
-        // Create a new Promise
-        return new Promise(function(resolve, reject) {
+        const failure = {error: true, message: itemDetailsServerError};
+        return new Promise(function(resolve) {
             $.post(
                 'sources/items.queries.php', {
                     type: 'check_current_access_rights',
@@ -7385,24 +7226,39 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'show_details_item');
-                    if (debugJavascript === true) {
-                        console.log("DEBUG: checkAccess");
-                        console.log(data);
+                    try {
+                        const result = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
+                        resolve(result?.error === true || typeof result?.access === 'boolean' ? result : failure);
+                    } catch (_) {
+                        resolve(failure);
                     }
-
-                    resolve(data);
                 }
-            );
+            ).fail(function() {
+                resolve(failure);
+            });
         });
     }
 
+    /** Open the confirmation only after the access check explicitly grants deletion. */
+    function canOpenItemDeleteConfirmation(result) {
+        if (result?.error !== true && result?.access === true && result?.delete === true) {
+            return true;
+        }
+
+        const message = result?.error === true
+            ? result.message || itemDetailsServerError
+            : <?php echo json_encode($lang->get('error_not_allowed_to'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
+        toastr.remove();
+        toastr.error(message, '', {timeOut: 5000, progressBar: true, preventDuplicates: false});
+        return false;
+    }
 
     /**
      *
      */
     function Details(itemDefinition, actionType, hotlink = false)
     {
+        clearPendingItemDetailsFallback();
         if (debugJavascript === true) {
             console.info('EXPECTED ACTION on ' + itemDefinition + ' is ' + actionType + ' -- ');
             console.log(itemDefinition);
@@ -7415,6 +7271,7 @@ require __DIR__ . '/icon.picker.js.php';
         // Reset badge and action buttons immediately so state from the previous item
         // doesn't bleed through while the new item's data is loading.
         if (actionType === 'show') {
+            $('.but-navigate-item').addClass('hidden');
             $('#card-item-readonly-badge').addClass('hidden');
             $('[data-item-action="edit"]').removeClass('hidden');
             $('[data-item-action="delete"], .tp-item-view-delete-divider').removeClass('hidden');
@@ -7448,78 +7305,50 @@ require __DIR__ . '/icon.picker.js.php';
             var itemFolder = '';
         }
 
-        const otpRequest = resetItemOtpForm(itemId);
+        const otpRequest = resetItemOtpForm(itemId, true);
+
+        function failItemDetailsLoad(message) {
+            if (otpRequest !== itemDetailsState) return;
+            closeItemDetailsCard();
+            toastr.remove();
+            toastr.error(message || itemDetailsServerError, '', {
+                timeOut: 5000,
+                progressBar: true,
+                preventDuplicates: false,
+            });
+        }
 
         // check if user still has access
         $.when(
             checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType)
         ).then(function(retData) {
+            if (otpRequest !== itemDetailsState) return;
             // is there an error?
             if (retData.error === true) {
-                toastr.remove();
-                toastr.error(
-                    retData.message,
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-                // Finished
-                requestRunning = false;
+                failItemDetailsLoad(retData.message);
                 return false;
             }
 
             // if edition and retData.edition_locked === true then show message
             if (actionType === 'edit' && retData.edition_locked === true) {
-                toastr.remove();
-                toastr.error(
+                failItemDetailsLoad(
                     '<?php echo $lang->get('error_item_currently_being_updated').'<br/>'.
                         $lang->get('remaining_lock_time'); ?>' +
                         (retData.edition_locked_delay === null ?
                         ''
                         :
-                        ' : ' + retData.edition_locked_delay + ' <?php echo $lang->get('seconds');?>'),
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
+                        ' : ' + retData.edition_locked_delay + ' <?php echo $lang->get('seconds');?>')
                 );
                 // Track this item so WebSocket can notify when it becomes available
                 window.tpBlockedEditItemId = parseInt(itemId);
-                // Finished
-                requestRunning = false;
                 return false;
             }
-            
-            // Start edition lock heartbeat when editing is allowed
-            if (actionType === 'edit' && retData.edition_locked !== true) {
-                stopConsultationPresence(itemId)
-                startEditionLockHeartbeat(itemId)
-            }
-
             // Is the user allowed?
             if (retData.access === false
                 || (actionType === 'edit' && retData.edit === false)
                 || (actionType === 'delete' && retData.delete === false)
             ) {
-                toastr.remove();
-                toastr.error(
-                    '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-                // Restore previous view if skeleton was shown prematurely for an edit
-                if (actionType === 'edit') {
-                    $('.form-item, #form-item-attachments-zone').addClass('hidden');
-                    const prevView = store.get('teampassUser').previousView;
-                    if (prevView) {
-                        $(prevView).removeClass('hidden');
-                    }
-                }
-                // Finished
-                requestRunning = false;
+                failItemDetailsLoad('<?php echo $lang->get('error_not_allowed_to'); ?>');
                 return false;
             }
 
@@ -7556,10 +7385,6 @@ require __DIR__ . '/icon.picker.js.php';
                 savePreviousView();
             }
 
-            if (debugJavascript === true) console.log("Request is running: " + requestRunning)
-
-            // Store status query running
-            requestRunning = true;
             userDidAChange = false;
             refreshItemFormUnsavedBadge();
 
@@ -7576,7 +7401,7 @@ require __DIR__ . '/icon.picker.js.php';
                 );
 
                 // Clear ongoing request status
-                requestRunning = false;
+                otpRequest.loading = false;
 
                 // Finished
                 return false;
@@ -7605,7 +7430,7 @@ require __DIR__ . '/icon.picker.js.php';
                 });
             }
             const _editPrivilegesPromise = (actionType === 'edit')
-                ? getPrivilegesOnItem(itemTreeId, 1, 'item_edit_current_folder')
+                ? getPrivilegesOnItem(itemTreeId, 1, 'item_edit_current_folder', otpRequest)
                 : null;
             // OPT-C: prefetch password in parallel with show_details_item (no dependency)
             const _editPasswordPromise = (actionType === 'edit')
@@ -7637,9 +7462,18 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
+                    if (otpRequest !== itemDetailsState) return;
                     //decrypt data
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'show_details_item');
-                    requestRunning = true;
+                    try {
+                        data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
+                    } catch (_) {
+                        failItemDetailsLoad();
+                        return;
+                    }
+                    if (!data || typeof data !== 'object') {
+                        failItemDetailsLoad();
+                        return;
+                    }
                     if (debugJavascript === true) {
                         console.log("RECEIVED object details");
                         console.log(data);
@@ -7659,8 +7493,8 @@ require __DIR__ . '/icon.picker.js.php';
                     //$('.form-item-control').removeClass('track-change');
 
                     if (data.error === true) {
+                        closeItemDetailsCard();
                         toastr.remove();
-                        requestRunning = false;
 
                         // Manage personal items key error
                         if (data.error_type !== 'undefined' && data.error_type === 'private_items_to_encrypt') {
@@ -7726,18 +7560,14 @@ require __DIR__ . '/icon.picker.js.php';
                     } else if ((data.user_can_modify === 0 && actionType === 'edit') ||
                         parseInt(data.show_details) === 0
                     ) {
-                        toastr.remove();
-                        toastr.error(
-                            '<?php echo $lang->get('error_not_allowed_to'); ?>',
-                            '', {
-                                timeOut: 5000,
-                                progressBar: true
-                            }
-                        );
-                        requestRunning = false;
+                        failItemDetailsLoad('<?php echo $lang->get('error_not_allowed_to'); ?>');
                         return false;
                     }
 
+                    if (actionType === 'edit') {
+                        stopConsultationPresence(itemId);
+                        startEditionLockHeartbeat(itemId);
+                    }
 
                     // Store scroll position
                     userScrollPosition = $(window).scrollTop();
@@ -8037,8 +7867,8 @@ require __DIR__ . '/icon.picker.js.php';
                             codeviewIframeFilter: true,
                             callbacks: {
                                 onChange: function(contents, $editable) {
-                                    if (debugJavascript === true) console.log('Editor onChange:' + userDidAChange + " - " + requestRunning);
-                                    if (userDidAChange === false && requestRunning === false) {
+                                    if (debugJavascript === true) console.log('Editor onChange:' + userDidAChange);
+                                    if (userDidAChange === false && !itemDetailsState?.loading) {
                                         if (debugJavascript === true) console.log('onChange:', contents, $editable);
                                         userDidAChange = true;
                                         if (debugJavascript === true) console.log('User did a change on #form-item-description > ' + userDidAChange);
@@ -8066,7 +7896,7 @@ require __DIR__ . '/icon.picker.js.php';
                             codeviewIframeFilter: true,
                             callbacks: {
                                 onChange: function(contents, $editable) {
-                                    if (userDidAChange === false && requestRunning === false) {
+                                    if (userDidAChange === false && !itemDetailsState?.loading) {
                                         if (debugJavascript === true) console.log('onChange:', contents, $editable);
                                         userDidAChange = true;
                                         if (debugJavascript === true) console.log('User did a change on #form-item-suggestion-description > ' + userDidAChange);
@@ -8410,9 +8240,10 @@ require __DIR__ . '/icon.picker.js.php';
                         showDetailsStep2(itemId, actionType, otpRequest, _editPrivilegesPromise, _editPasswordPromise);
                         // OPT-A: load history in parallel with showDetailsStep2 (only needs itemId)
                         if (actionType === 'show') {
-                            loadItemHistory(store.get('teampassItem').id);
+                            loadItemHistory(itemId);
                         }
                     } else {
+                        otpRequest.loading = false;
                         //Dont show details
                         $('#item_details_nok').removeClass('hidden');
                         $('#item_details_nok_restriction_list').html('<div style="margin:10px 0 0 20px;"><b><?php echo $lang->get('author'); ?>: </b>' + data.author + '<br /><b><?php echo $lang->get('restricted_to'); ?>: </b>' + data.restricted_to + '<br /><br /><u><a href="#" onclick="openReasonToAccess()"><?php echo $lang->get('request_access_ot_item'); ?></a></u></div>');
@@ -8456,16 +8287,7 @@ require __DIR__ . '/icon.picker.js.php';
                     return true;
                 }
             ).fail(function() {
-                // HTTP-level failure (500, network...): close the spinner and unblock navigation
-                toastr.remove();
-                toastr.error(
-                    <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
-                    '', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-                requestRunning = false;
+                failItemDetailsLoad();
             });
         });
     }
@@ -8499,8 +8321,7 @@ require __DIR__ . '/icon.picker.js.php';
      * Loading Item details step 2
      */
     function showDetailsStep2(id, actionType, otpRequest, editPrivilegesPromise = null, editPasswordPromise = null) {
-        if (otpRequest !== itemOtpFormState) return;
-        requestRunning = true;
+        if (otpRequest !== itemDetailsState) return;
         $.post(
             'sources/items.queries.php', {
                 type: 'showDetailsStep2',
@@ -8508,12 +8329,11 @@ require __DIR__ . '/icon.picker.js.php';
                 key: '<?php echo $session->get('key'); ?>'
             },
             function(data) {
-                if (otpRequest !== itemOtpFormState || Number(store.get('teampassItem')?.id) !== Number(id)) return;
+                if (otpRequest !== itemDetailsState || Number(store.get('teampassItem')?.id) !== Number(id)) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep2');
                 renderItemAttachmentCards(id, Array.isArray(data?.attachments) ? data.attachments : []);
                 if (!Array.isArray(data?.attachments) || data.error === true) {
-                    requestRunning = false;
                     return;
                 }
 
@@ -8561,6 +8381,7 @@ require __DIR__ . '/icon.picker.js.php';
                 // show_details_item has now hydrated the store, so restriction selection is correct.
                 if (actionType === 'edit') {
                     $.when(editPrivilegesPromise).then(function(retData) {
+                        if (otpRequest !== itemDetailsState) return;
                         if (debugJavascript === true) {
                             console.log('getPrivilegesOnItem 3');
                             console.log(retData);
@@ -8574,8 +8395,6 @@ require __DIR__ . '/icon.picker.js.php';
                                     progressBar: true
                                 }
                             );
-
-                            requestRunning = false;
 
                             // Finished
                             return false;
@@ -8604,10 +8423,11 @@ require __DIR__ . '/icon.picker.js.php';
                             // Re-sync complexity meter after privileges are confirmed;
                             // reuse the pre-fetched promise — no second network request.
                             $.when(editPasswordPromise).then(function(item_pwd) {
+                                if (otpRequest !== itemDetailsState) return;
                                 if (item_pwd || item_pwd === '') {
                                     syncItemPasswordComplexity(item_pwd).then(function () {
                                         // Keep the existing password's quality line after the re-sync.
-                                        showFieldPasswordCoaching(item_pwd);
+                                        if (otpRequest === itemDetailsState) showFieldPasswordCoaching(item_pwd);
                                     });
                                 }
                             });
@@ -8658,23 +8478,19 @@ require __DIR__ . '/icon.picker.js.php';
                 );
 
                 // Display OTP Code
-                showOTPCode(id);
+                showOTPCode(id, otpRequest);
             }
         ).fail(function() {
-            if (otpRequest === itemOtpFormState) {
+            if (otpRequest === itemDetailsState) {
                 renderItemAttachmentCards(id, []);
             }
         }).always(function() {
-            // A stale answer must not release the request that replaced it
-            if (otpRequest === itemOtpFormState) {
-                requestRunning = false;
-            }
+            otpRequest.loading = false;
         });
     };
 
-    function showOTPCode(id) {
-        if (store.get('teampassItem').otp_code_generate === false) {
-            clearInterval(intervalId);
+    function showOTPCode(id, otpRequest) {
+        if (otpRequest !== itemDetailsState || store.get('teampassItem').otp_code_generate === false) {
             return false;
         }
         return new Promise((resolve, reject) => {
@@ -8685,6 +8501,10 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
+                    if (otpRequest !== itemDetailsState) {
+                        resolve(false);
+                        return;
+                    }
                     //decrypt data
                     data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'showDetailsStep3');
 
@@ -8747,7 +8567,7 @@ require __DIR__ . '/icon.picker.js.php';
                         // Prepare recursive call to get new OTP code
                         var replayDelayInMilliseconds = data.otp_expires_in*1000;
                         intervalId = setTimeout(function() {
-                            showOTPCode(id);
+                            showOTPCode(id, otpRequest);
                         }, replayDelayInMilliseconds);
 
                         resolve(replayDelayInMilliseconds);
@@ -8827,7 +8647,7 @@ require __DIR__ . '/icon.picker.js.php';
     $('#form-item-attachments').on('click', '.delete-file', function() {
         const button = $(this);
         const fileId = Number(button.data('file-id'));
-        if (itemFormSaving || requestRunning || !Number.isSafeInteger(fileId) || fileId <= 0) {
+        if (itemFormSaving || itemDetailsState?.loading || !Number.isSafeInteger(fileId) || fileId <= 0) {
             return;
         }
 
@@ -9084,6 +8904,7 @@ require __DIR__ . '/icon.picker.js.php';
 
     function loadItemHistory(item_id, collapsed = true)
     {
+        const itemRequest = itemDetailsState;
         $.post(
             "sources/items.queries.php", {
                 type: "load_item_history",
@@ -9091,6 +8912,7 @@ require __DIR__ . '/icon.picker.js.php';
                 key: "<?php echo $session->get('key'); ?>"
             },
             function(data) {
+                if (itemRequest !== itemDetailsState || Number(store.get('teampassItem').id) !== Number(item_id)) return;
                 //decrypt data
                 data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'load_item_history');
                 if (debugJavascript === true) {
@@ -9746,7 +9568,7 @@ require __DIR__ . '/icon.picker.js.php';
 
     /**
      */
-    function getPrivilegesOnItem(val, edit, context) {
+    function getPrivilegesOnItem(val, edit, context, itemRequest = itemDetailsState) {
         context = context || ""; // make context optional
         tpRenewal.clear('#form-item-renewal-notice');
 
@@ -9769,6 +9591,10 @@ require __DIR__ . '/icon.picker.js.php';
             $.when(
                 checkAccess(store.get('teampassItem').id, val, <?php echo $session->get('user-id'); ?>, 'edit')
             ).then(function(retData) {
+                if (itemRequest !== itemDetailsState) {
+                    resolve({error: true});
+                    return;
+                }
                 // is there an error?
                 if (retData.error === true) {
                     toastr.remove();
@@ -9780,7 +9606,6 @@ require __DIR__ . '/icon.picker.js.php';
                         }
                     );
                     // Finished — resolve with error so callers' .then() always fires
-                    requestRunning = false;
                     resolve({ error: true, message: retData.message });
                     return;
                 }
@@ -9798,7 +9623,6 @@ require __DIR__ . '/icon.picker.js.php';
                     // Track this item so WebSocket can notify when it becomes available
                     window.tpBlockedEditItemId = parseInt(store.get('teampassItem').id);
                     // Finished — resolve with error so callers' .then() always fires
-                    requestRunning = false;
                     resolve({ error: true, message: '<?php echo $lang->get('error_item_currently_being_updated'); ?>' });
                     return;
                 }
@@ -9819,7 +9643,6 @@ require __DIR__ . '/icon.picker.js.php';
                         }
                     );
                     // Finished — resolve with error so callers' .then() always fires
-                    requestRunning = false;
                     resolve({ error: true, message: '<?php echo $lang->get('error_not_allowed_to'); ?>' });
                     return;
                 }
@@ -9832,6 +9655,10 @@ require __DIR__ . '/icon.picker.js.php';
                         key: '<?php echo $session->get('key'); ?>'
                     },
                     function(data) {
+                        if (itemRequest !== itemDetailsState) {
+                            resolve({error: true});
+                            return;
+                        }
                         //decrypt data
                         data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'get_complixity_level');
 
@@ -10558,6 +10385,7 @@ require __DIR__ . '/icon.picker.js.php';
     function prepareFolderDragNDrop()
     {
         $('.is-draggable').draggable({
+            handle: '.dragndrop',
             cursor: 'move',
             cursorAt: {
                 top: -5,
@@ -10852,12 +10680,7 @@ require __DIR__ . '/icon.picker.js.php';
         };
 
         // WebSocket: Expose refresh function for real-time updates
-        window.refreshVisibleItems = function() {
-            var currentFolder = store.get('teampassApplication') ? store.get('teampassApplication').selectedFolder : null;
-            if (currentFolder) {
-                ListerItems(currentFolder, '', 0);
-            }
-        };
+        window.refreshVisibleItems = refreshVisibleItems;
 
         // WebSocket: Listen for refresh events
         $(document).on('teampass:items:refresh', function() {
@@ -10989,5 +10812,21 @@ require __DIR__ . '/icon.picker.js.php';
                 }
             }
         )
+    }
+
+    // Open deep links after the item page state has been initialized.
+    if (showItemOnPageLoad === true) {
+        // Display item details (or jump straight to edit for an F8 "Fix it now" deep-link)
+        $.when(
+            Details(itemIdToShow, itemActionOnLoad, true)
+        ).then(function() {
+            // Force previous view to Tree folders
+            store.update(
+                'teampassUser',
+                function(teampassUser) {
+                    teampassUser.previousView = '#folders-tree-card';
+                }
+            );
+        });
     }
 </script>

@@ -115,6 +115,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         'autoWidth': true,
         'ajax': {
             url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=tasks_in_progress',
+            type: 'POST',
         },
         /*function (data, callback, settings) {
             data.search.column = $("select", "#table-items_filter").val();
@@ -200,6 +201,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'autoWidth': true,
             'ajax': {
                 url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=tasks_finished',
+                type: 'POST',
             },
             'language': {
                 'url': '<?php echo $SETTINGS['cpassman_url']; ?>/includes/language/datatables.<?php echo $session->get('user-language'); ?>.txt'

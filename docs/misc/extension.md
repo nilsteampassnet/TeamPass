@@ -62,7 +62,7 @@ Everything happens in **Settings → API**.
 
 1. **Enable the API** — on the main tab, turn **API access enabled** on. Keep **Require HTTPS for API requests** on, and leave **Allowed CORS origins** empty (see [CORS origins](#cors-origins)).
 2. **Give users access to the API** — on the **Users** tab, turn API access on for each user of the extension and choose what it may do on their behalf (create, read, update, delete). These rights never go beyond the user's TeamPass rights. **Build missing API keys for users** creates the keys that are missing.
-   > ⚠️ New accounts, LDAP and OAuth2 ones included, have **no API access by default**: it is the most common reason for a refused sign-in.
+   > ⚠️ New accounts, LDAP and OAuth2 ones included, have **no API access by default**: it is the most common reason for a refused sign-in. To change that, turn **Enable API access for new users** on; **Apply to all users** handles the existing accounts.
 3. **Identify the instance** — on the **Browser Extension** tab, enter the **FQDN** of the server (for example `teampass.example.com`) and generate the **Browser Extension Key** with the 🔄 button.
    > ⚠️ **Never regenerate the key once a licence exists**: the licence server cannot update it, and every extension would lose its licence. The button disappears once the key exists. If the key has leaked, write to `contact@teampass.net`.
 4. **Turn on the one-click setup** — on the same tab, turn **Allow extension auto-configuration for all users** on. Users then configure the extension in one click, whatever their sign-in method, and their password is never sent. When it is off, only SSO users allowed by **Settings → OAuth2 → Allow OAuth2 users to access the API** get the one-click setup; the others use [manual setup](#if-the-one-click-setup-is-not-offered). SSO users need one of the two switches to use the extension at all.
@@ -76,13 +76,29 @@ Optional: **Allow the browser extension to save passkeys** on the **Browser Exte
 
 ### Deploying to a fleet
 
-Managed browsers install the extension through their usual policies; each user then [configures it](#_2-configure-it-in-one-click).
+Managed browsers install the extension through their usual policies.
 
 | Browser | Policy |
 |---|---|
 | Chrome | `ExtensionInstallForcelist`: `cnlomomlocpdfojipnpkhhndpdbcolfn;https://clients2.google.com/service/update2/crx` |
 | Edge | `ExtensionInstallForcelist`: `adgkighfbpgjgoldhcdjjjhceicdemem;https://edge.microsoft.com/extensionwebstorebase/v1/crx` |
 | Firefox | `ExtensionSettings` in `policies.json` for `contact@teampass.net`: `installation_mode` `force_installed`, `install_url` `https://addons.mozilla.org/firefox/downloads/latest/teampass-password-manager/latest.xpi` |
+
+**Pre-configure it** (extension 1.10 or later). **Settings → API → Browser Extension → Deploy to managed computers** generates the files for this server, and shows what is still missing:
+
+| File | Purpose |
+|---|---|
+| `teampass-extension-policy.reg` | Gives Chrome and Edge the server address (`serverUrl`, `silentAutoConfig`, `defaultLanguage`) |
+| `teampass-extension-install.reg` | Optional forced installation, for fleets that do not have an installation policy yet |
+| `policies.json` | Installation and settings for Firefox |
+
+The files also carry the extension's default language (`defaultLanguage`), taken from the default language of TeamPass when the extension is translated into it (English, French, German or Spanish); otherwise the line is left out and the extension starts in English. It is a default: users can still pick another language in the extension. Extension versions released before this setting ignore it.
+
+Deploy the registry values by GPO (*Preferences → Windows Settings → Registry*, or import the file), then check them in `chrome://policy` or `edge://policy`. The policy holds no secret.
+
+Each user still signs in to TeamPass once in the browser: the extension's access token can only be created from their own session. With **Set up without confirmation** the extension configures itself at that moment (HTTPS only, and never over an existing configuration); without it, the user clicks the TeamPass prompt and confirms.
+
+Give API access to the users first: **Settings → API → Users** has an **Apply to all users** menu, and **Enable API access for new users** covers the accounts created later.
 
 ---
 

@@ -57,7 +57,7 @@ class CopyFolderAuthorizationTest extends TestCase
             'copy_folder must not let the generic folder gate create root folders (GHSA-c2rh-qwj7-9m7j).'
         );
         $rootCheck = strpos($block, 'folderListUserCanUseRoot(');
-        $creationGate = strpos($block, "isset(\$SETTINGS['enable_user_can_create_folders'])");
+        $creationGate = strpos($block, 'folderListUserCanManageSharedFolders(');
         self::assertNotFalse($rootCheck);
         self::assertNotFalse($creationGate);
         self::assertLessThan($creationGate, $rootCheck, 'The root check must run before the generic gate.');

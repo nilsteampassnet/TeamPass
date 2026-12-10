@@ -111,3 +111,23 @@ function folderListUserCanUseRoot(int $isAdmin, int $isManager, int $canCreateRo
 {
     return $isAdmin === 1 || $isManager === 1 || $canCreateRootFolder === 1;
 }
+
+/**
+ * Tell whether the caller may rename, move or delete a shared folder it can access.
+ * Single source for the update_folder and delete_folders gates and for the Items page
+ * edit form, which locked the fields on the root privilege alone (issue #5512).
+ * Personal folders are always manageable by their owner and are checked by the callers.
+ */
+function folderListUserCanManageSharedFolders(
+    int $isAdmin,
+    int $isManager,
+    int $canManageAllUsers,
+    int $canCreateRootFolder,
+    int $enableUserCanCreateFolders
+): bool {
+    return $isAdmin === 1
+        || $isManager === 1
+        || $canManageAllUsers === 1
+        || $enableUserCanCreateFolders === 1
+        || $canCreateRootFolder === 1;
+}

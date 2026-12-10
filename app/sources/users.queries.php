@@ -45,6 +45,7 @@ use TeampassClasses\LdapExtra\ActiveDirectoryExtra;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/api_device_credentials.php';
 
 // init
@@ -678,6 +679,24 @@ if (null !== $post_type) {
 
             $userId = (int) $session->get('user-id');
 
+            // authorizeToken rejects an account without API access: say so instead of
+            // minting a token that can never be used.
+            $apiAccess = DB::queryFirstRow(
+                'SELECT enabled FROM ' . prefixTable('api') . ' WHERE user_id = %i AND type = %s',
+                $userId,
+                'user'
+            );
+            if ((int) ($apiAccess['enabled'] ?? 0) !== 1) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('extension_autoconfig_api_disabled'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             // Mint a short-lived, single-use PAT wrapping the cleartext private key.
             $tokenPlain = bin2hex(random_bytes(32));
             $salt       = bin2hex(random_bytes(16));
@@ -1069,9 +1088,8 @@ if (null !== $post_type) {
                         'user_id' => $new_user_id,
                         'value' => encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']),
                         'timestamp' => time(),
-                        // API access is never granted implicitly: an administrator enables it per user
-                        'enabled' => 0,
-                    )
+                    // Closed unless the administrator opted in for new accounts
+                    ) + apiNewUserAccess($SETTINGS)
                 );
 
                 // get links url
@@ -3703,9 +3721,8 @@ if (null !== $post_type) {
                         'timestamp' => time(),
                         'user_id' => $newUserId,
                         'allowed_folders' => '',
-                        // The administrator enables API access per user.
-                        'enabled' => 0,
-                    ]
+                    // Closed unless the administrator opted in for new accounts.
+                    ] + apiNewUserAccess($SETTINGS)
                 );
 
                 if ($personalFolderEnabled) {

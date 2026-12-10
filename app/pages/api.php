@@ -94,6 +94,7 @@ $browserExtensionKey = (string) ($SETTINGS['browser_extension_key'] ?? '');
 // Licence identity, shown read-only in the Licence tab. A trial is granted once per FQDN and
 // per product, forever, so an unusable FQDN is reported before anything can be requested.
 require_once __DIR__ . '/../sources/licence_trial_logic.php';
+require_once __DIR__ . '/../sources/extension_deployment_logic.php';
 $browserExtensionFqdn = licenceTrialNormalizeFqdn((string) ($SETTINGS['browser_extension_fqdn'] ?? ''));
 $browserExtensionFqdnIsValid = licenceTrialIsValidFqdn($browserExtensionFqdn);
 
@@ -278,9 +279,56 @@ function getDomainFromSettingsUrl(string $url): string
                                         <?php echo $lang->get('users_api_access_info'); ?>
                                     </div>
                                     <div class="col-12 col-lg-4 text-lg-right">
+                                        <div class="btn-group<?php echo $apiKeysCount > 0 ? '' : ' hidden'; ?>">
+                                            <button type="button" class="btn btn-default dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                                                <i class="fas fa-users-cog mr-1"></i><?php echo htmlspecialchars($lang->get('api_bulk_actions'), ENT_QUOTES, 'UTF-8'); ?>
+                                            </button>
+                                            <div class="dropdown-menu dropdown-menu-right">
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="enabled" data-value="1"><?php echo htmlspecialchars($lang->get('api_bulk_enable'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="enabled" data-value="0"><?php echo htmlspecialchars($lang->get('api_bulk_disable'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_create" data-value="1"><?php echo htmlspecialchars($lang->get('api_bulk_allow_create'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_create" data-value="0"><?php echo htmlspecialchars($lang->get('api_bulk_deny_create'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_update" data-value="1"><?php echo htmlspecialchars($lang->get('api_bulk_allow_update'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_update" data-value="0"><?php echo htmlspecialchars($lang->get('api_bulk_deny_update'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                            </div>
+                                        </div>
                                         <button type="button" class="btn btn-default pointer infotip" title="<?php echo $lang->get('build_missing_api_keys'); ?>" id="button-refresh-users-api">
                                             <i class="fas fa-sync-alt"></i>
                                         </button>
+                                    </div>
+                                </div>
+
+                                <div class='row mb-2'>
+                                    <div class='col-10'>
+                                        <?php echo htmlspecialchars($lang->get('api_enabled_for_new_users'), ENT_QUOTES, 'UTF-8'); ?>
+                                        <small class='form-text text-muted'>
+                                            <?php echo htmlspecialchars($lang->get('api_enabled_for_new_users_tip'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </small>
+                                    </div>
+                                    <div class='col-2'>
+                                        <div class='toggle toggle-modern' id='api_enabled_for_new_users' data-toggle-on='<?php echo (int) ($SETTINGS['api_enabled_for_new_users'] ?? 0) === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='api_enabled_for_new_users_input' value='<?php echo (int) ($SETTINGS['api_enabled_for_new_users'] ?? 0) === 1 ? '1' : '0'; ?>' />
+                                    </div>
+                                </div>
+                                <div class='row mb-2'>
+                                    <div class='col-10'>
+                                        <?php echo htmlspecialchars($lang->get('api_new_users_can_create'), ENT_QUOTES, 'UTF-8'); ?>
+                                        <small class='form-text text-muted'>
+                                            <?php echo htmlspecialchars($lang->get('api_new_users_can_create_tip'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </small>
+                                    </div>
+                                    <div class='col-2'>
+                                        <div class='toggle toggle-modern' id='api_new_users_can_create' data-toggle-on='<?php echo (int) ($SETTINGS['api_new_users_can_create'] ?? 0) === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='api_new_users_can_create_input' value='<?php echo (int) ($SETTINGS['api_new_users_can_create'] ?? 0) === 1 ? '1' : '0'; ?>' />
+                                    </div>
+                                </div>
+                                <div class='row mb-2'>
+                                    <div class='col-10'>
+                                        <?php echo htmlspecialchars($lang->get('api_new_users_can_update'), ENT_QUOTES, 'UTF-8'); ?>
+                                        <small class='form-text text-muted'>
+                                            <?php echo htmlspecialchars($lang->get('api_new_users_can_update_tip'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </small>
+                                    </div>
+                                    <div class='col-2'>
+                                        <div class='toggle toggle-modern' id='api_new_users_can_update' data-toggle-on='<?php echo (int) ($SETTINGS['api_new_users_can_update'] ?? 0) === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='api_new_users_can_update_input' value='<?php echo (int) ($SETTINGS['api_new_users_can_update'] ?? 0) === 1 ? '1' : '0'; ?>' />
                                     </div>
                                 </div>
 
@@ -498,6 +546,74 @@ $offlineVaultRoles = offlineVaultAllowedRoles($SETTINGS['offline_vault_roles'] ?
                                     </div>
                                     <div class='col-5'>
                                         <div class='toggle toggle-modern' id='offline_vault_totp_allowed' data-toggle-on='<?php echo $offlineVaultTotp === true ? 'true' : 'false'; ?>'></div><input type='hidden' id='offline_vault_totp_allowed_input' value='<?php echo $offlineVaultTotp === true ? '1' : '0'; ?>' />
+                                    </div>
+                                </div>
+
+<?php
+$deploymentUrl = extensionDeploymentUrl((string) ($SETTINGS['cpassman_url'] ?? ''));
+$deploymentIsHttps = str_starts_with($deploymentUrl, 'https://');
+$usersWithoutApi = count(array_filter($rowsKeys, static function (array $row): bool {
+    return (int) $row['enabled'] !== 1;
+}));
+$deploymentChecks = [
+    'extension_deployment_check_api' => (int) ($SETTINGS['api'] ?? 0) === 1,
+    'extension_deployment_check_token' => (int) ($SETTINGS['extension_token_all_auth_types'] ?? 0) === 1,
+    'extension_deployment_check_https' => $deploymentIsHttps,
+    'extension_deployment_check_licence' => $browserExtensionFqdnIsValid && $browserExtensionKey !== '',
+    'extension_deployment_check_users' => $usersWithoutApi === 0,
+];
+?>
+                                <div class="card card-outline card-primary mt-4 mb-2">
+                                    <div class="card-header">
+                                        <h6 class="mb-0"><i class="fas fa-desktop mr-2"></i><?php echo htmlspecialchars($lang->get('extension_deployment_title'), ENT_QUOTES, 'UTF-8'); ?></h6>
+                                        <small class="form-text text-muted"><?php echo htmlspecialchars($lang->get('extension_deployment_tip'), ENT_QUOTES, 'UTF-8'); ?></small>
+                                    </div>
+                                    <div class="card-body">
+                                        <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_prerequisites'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="row">
+<?php foreach ($deploymentChecks as $deploymentCheck => $deploymentCheckOk) { ?>
+                                            <div class="col-md-6 mb-1" data-deployment-check="<?php echo $deploymentCheck; ?>"><i class="fas <?php echo $deploymentCheckOk === true ? 'fa-check text-success' : 'fa-exclamation-triangle text-warning'; ?> fa-fw mr-2"></i><?php echo htmlspecialchars($lang->get($deploymentCheck), ENT_QUOTES, 'UTF-8'); ?><?php if ($deploymentCheck === 'extension_deployment_check_users') { ?><span id="extension-deployment-users-missing"><?php echo $usersWithoutApi > 0 ? ' (' . $usersWithoutApi . ')' : ''; ?></span><?php } ?></div>
+<?php } ?>
+                                        </div>
+<?php if ($deploymentUrl !== '') { ?>
+                                        <hr>
+                                        <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_option'), ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="custom-control custom-switch">
+                                            <input type="checkbox" class="custom-control-input" id="extension-deployment-silent"<?php echo $deploymentIsHttps === true ? '' : ' disabled'; ?>>
+                                            <label class="custom-control-label" for="extension-deployment-silent"><?php echo htmlspecialchars($lang->get('extension_deployment_silent'), ENT_QUOTES, 'UTF-8'); ?></label>
+                                            <small class="form-text text-muted"><?php echo htmlspecialchars($lang->get('extension_deployment_silent_tip'), ENT_QUOTES, 'UTF-8'); ?></small>
+                                        </div>
+                                        <hr>
+                                        <div class="text-uppercase text-muted small font-weight-bold mb-2"><?php echo htmlspecialchars($lang->get('extension_deployment_files'), ENT_QUOTES, 'UTF-8'); ?></div>
+<?php
+    $deploymentFileGroups = [
+        ['fa-chrome', $lang->get('extension_deployment_browser_chromium'), [
+            'teampass-extension-policy.reg' => 'extension_deployment_file_policy',
+            'teampass-extension-install.reg' => 'extension_deployment_file_install',
+        ]],
+        ['fa-firefox-browser', 'Firefox', [
+            'policies.json' => 'extension_deployment_file_firefox',
+        ]],
+    ];
+    foreach ($deploymentFileGroups as [$deploymentIcon, $deploymentBrowser, $deploymentFiles]) { ?>
+                                        <div class="row align-items-center">
+                                            <div class="col-md-3 mb-1"><i class="fab <?php echo $deploymentIcon; ?> fa-fw mr-2"></i><?php echo htmlspecialchars($deploymentBrowser, ENT_QUOTES, 'UTF-8'); ?></div>
+                                            <div class="col-md-9">
+<?php foreach ($deploymentFiles as $deploymentFile => $deploymentLabel) { ?>
+                                                <button type="button" class="btn btn-sm btn-default mr-1 mb-1 extension-deployment-download" data-file="<?php echo $deploymentFile; ?>">
+                                                    <i class="fas fa-download mr-1"></i><?php echo htmlspecialchars($lang->get($deploymentLabel), ENT_QUOTES, 'UTF-8'); ?>
+                                                </button>
+<?php } ?>
+                                            </div>
+                                        </div>
+<?php } ?>
+<?php $deploymentLanguage = extensionDeploymentLanguage((string) ($SETTINGS['default_language'] ?? 'english')); ?>
+                                        <small class="form-text text-muted">
+                                            <i class="fas fa-language fa-fw mr-1"></i><?php echo $deploymentLanguage !== null
+                                                ? htmlspecialchars(str_replace('#language#', $deploymentLanguage[1], $lang->get('extension_deployment_language')), ENT_QUOTES, 'UTF-8')
+                                                : htmlspecialchars($lang->get('extension_deployment_language_missing'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </small>
+<?php } ?>
                                     </div>
                                 </div>
 

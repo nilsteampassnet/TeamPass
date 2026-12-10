@@ -120,6 +120,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         'autoWidth': false,
         'ajax': {
             url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=items_in_edition',
+            type: 'POST',
             /*data: function(d) {
                 d.letter = _alphabetSearch
             }*/
@@ -187,6 +188,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'autoWidth': false,
             'ajax': {
                 url: '<?php echo $SETTINGS['cpassman_url']; ?>/sources/logs.datatables.php?action=users_logged_in',
+                type: 'POST',
                 /*data: function(d) {
                     d.letter = _alphabetSearch
                 }*/

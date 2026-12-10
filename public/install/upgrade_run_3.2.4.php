@@ -257,6 +257,17 @@ foreach ([
     }
 }
 
+// API access of new accounts stays closed until an administrator opts in; a missing row
+// reads as off too.
+foreach (['api_enabled_for_new_users', 'api_new_users_can_create', 'api_new_users_can_update'] as $apiDefaultSetting) {
+    if (mysqli_query($db_link,
+        "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+         VALUES ('admin', '" . $apiDefaultSetting . "', '0')"
+    ) === false) {
+        $emailUpgradeFailure('Unable to initialize the API default access settings.');
+    }
+}
+
 require_once TEAMPASS_ROOT . '/app/sources/secure_send_attachments.php';
 require_once TEAMPASS_ROOT . '/app/sources/secure_send_audit.php';
 if (mysqli_query($db_link, secureSendAttachmentSchemaSql($pre . 'secure_send_attachments')) === false

@@ -37,6 +37,7 @@ use TeampassClasses\Language\Language;
 
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
+require_once __DIR__ . '/../sources/extension_deployment_logic.php';
 
 // init
 loadClasses();
@@ -51,6 +52,8 @@ if ($session->get('key') === null) {
 // Load config
 $configManager = new ConfigManager();
 $SETTINGS = $configManager->getAllSettings();
+$deploymentScriptUrl = extensionDeploymentUrl((string) ($SETTINGS['cpassman_url'] ?? ''));
+$deploymentScriptLanguage = extensionDeploymentLanguage((string) ($SETTINGS['default_language'] ?? 'english'))[0] ?? '';
 
 // Do checks
 $checkUserAccess = new PerformChecks(
@@ -122,6 +125,28 @@ if (window.tpDevicePairing) window.tpDevicePairing.mountAdmin({
     $(document).on('input keyup search', '#api-users-search', filterApiUsersTable);
 
     /**
+     * Keep the fleet deployment prerequisites in line with what is changed on this page
+     */
+    function setDeploymentCheck(name, ok) {
+        $('[data-deployment-check="' + name + '"] i')
+            .toggleClass('fa-check text-success', ok)
+            .toggleClass('fa-exclamation-triangle text-warning', ok === false);
+    }
+
+    function refreshDeploymentUsersCheck() {
+        const missing = $('#table-api-keys tbody .api-clickme-action[data-field="enabled"].fa-toggle-off').length;
+        setDeploymentCheck('extension_deployment_check_users', missing === 0);
+        $('#extension-deployment-users-missing').text(missing > 0 ? ' (' + missing + ')' : '');
+    }
+
+    $(document).on('toggle', '#api, #extension_token_all_auth_types', function(event, active) {
+        setDeploymentCheck(
+            this.id === 'api' ? 'extension_deployment_check_api' : 'extension_deployment_check_token',
+            active === true
+        );
+    });
+
+    /**
      * TOGGLE API STATUS (ENABLED/DISABLED)
      */
     $(document).on('click', '.api-clickme-action', function() {
@@ -169,6 +194,7 @@ if (window.tpDevicePairing) window.tpDevicePairing.mountAdmin({
                             .addClass('fa-toggle-off')
                             .prop('data-user-auth-type', 'local');
                     }
+                    refreshDeploymentUsersCheck();
 
                     $('.infotip').tooltip();
 
@@ -181,6 +207,70 @@ if (window.tpDevicePairing) window.tpDevicePairing.mountAdmin({
                         }
                     );
                 }
+            }
+        );
+    });
+
+    /**
+     * Fleet deployment files, built server-side for both confirmation modes
+     */
+    const extensionDeploymentFiles = <?php echo json_encode(
+        [
+            'confirm' => extensionDeploymentFiles($deploymentScriptUrl, false, $deploymentScriptLanguage),
+            'silent' => extensionDeploymentFiles($deploymentScriptUrl, true, $deploymentScriptLanguage),
+        ],
+        JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
+    ); ?>;
+
+    $(document).on('click', '.extension-deployment-download', function() {
+        const name = String($(this).data('file'));
+        const mode = $('#extension-deployment-silent').is(':checked') ? 'silent' : 'confirm';
+        const url = URL.createObjectURL(new Blob([extensionDeploymentFiles[mode][name]], { type: 'text/plain' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    });
+
+    /**
+     * Apply one API right to every listed user
+     */
+    $(document).on('click', '.api-bulk-action', function(event) {
+        event.preventDefault();
+        const change = {
+            'field': $(this).data('field'),
+            'value': $(this).data('value'),
+        };
+
+        launchConfirmDialog(
+            <?php echo json_encode($lang->get('api_bulk_actions'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
+            $('<div>').text($(this).text() + ' — ' + <?php echo json_encode($lang->get('api_bulk_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>).html(),
+            function() {
+                toastr.remove();
+                toastr.info('<?php echo $lang->get('in_progress'); ?> ... <i class="fas fa-circle-notch fa-spin fa-2x"></i>');
+                $.post(
+                    'sources/admin.queries.php', {
+                        type: 'save_users_api_access_bulk',
+                        data: prepareExchangedData(JSON.stringify(change), 'encode', '<?php echo $session->get('key'); ?>'),
+                        key: '<?php echo $session->get('key'); ?>'
+                    },
+                    function(data) {
+                        data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
+                        toastr.remove();
+                        if (data.error !== false) {
+                            toastr.error(data.message, '<?php echo $lang->get('caution'); ?>', { timeOut: 5000 });
+                            return;
+                        }
+                        $('#table-api-keys tbody .api-clickme-action[data-field="' + change.field + '"]')
+                            .toggleClass('fa-toggle-on text-info', Number(change.value) === 1)
+                            .toggleClass('fa-toggle-off', Number(change.value) !== 1);
+                        refreshDeploymentUsersCheck();
+                        toastr.success('<?php echo $lang->get('done'); ?>', '', { timeOut: 1000 });
+                    }
+                );
             }
         );
     });
