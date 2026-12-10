@@ -37,6 +37,7 @@ use TeampassClasses\Language\Language;
 
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
+require_once __DIR__ . '/../sources/folder_list_logic.php';
 require_once __DIR__ . '/../sources/secure_send_url.php';
 require_once __DIR__ . '/../sources/secure_send_email.php';
 
@@ -352,6 +353,15 @@ require __DIR__ . '/icon.picker.js.php';
         pendingItemDetailsFallback = null,
         loadingToast = '',
         showCorruptedItemsInList = <?php echo ((int) ($session->get('user-admin') ?? 0) !== 1 && isset($SETTINGS['show_corrupted_items_in_list']) === true && (int) $SETTINGS['show_corrupted_items_in_list'] === 1) ? 'true' : 'false'; ?>;
+
+    // Same gate as update_folder; read from the session, not from the cached tree (issue #5512)
+    const userCanManageSharedFolders = <?php echo folderListUserCanManageSharedFolders(
+        (int) $session->get('user-admin'),
+        (int) $session->get('user-manager'),
+        (int) $session->get('user-can_manage_all_users'),
+        (int) $session->get('user-can_create_root_folder'),
+        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+    ) ? 'true' : 'false'; ?>;
 
     let itemListRequest = null;
     let itemListPress = null;
@@ -1629,7 +1639,7 @@ require __DIR__ . '/icon.picker.js.php';
             // is PF 1st level
             if (store.get('teampassApplication').selectedFolderIsPF === 1 && store.get('teampassApplication').selectedFolderParentId !== 0) {
                 $('#form-folder-add-label, #form-folder-add-parent').prop('disabled', false);
-            } else if (store.get('teampassApplication').userCanEdit === 0) {
+            } else if (userCanManageSharedFolders === false) {
                 $('#form-folder-add-label, #form-folder-add-parent').prop('disabled', true);
             } else {
                 $('#form-folder-add-label, #form-folder-add-parent').prop('disabled', false);

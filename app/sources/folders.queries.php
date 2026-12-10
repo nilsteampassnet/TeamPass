@@ -714,12 +714,13 @@ if (null !== $post_type) {
             if (
                 !(
                     (int) $isPersonal === 1
-                    || (int) $session->get('user-admin') === 1
-                    || (int) $session->get('user-manager') === 1
-                    || (int) $session->get('user-can_manage_all_users') === 1
-                    || (isset($SETTINGS['enable_user_can_create_folders']) === true
-                        && (int) $SETTINGS['enable_user_can_create_folders'] == 1)
-                    || (int) $session->get('user-can_create_root_folder') === 1
+                    || folderListUserCanManageSharedFolders(
+                        (int) $session->get('user-admin'),
+                        (int) $session->get('user-manager'),
+                        (int) $session->get('user-can_manage_all_users'),
+                        (int) $session->get('user-can_create_root_folder'),
+                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                    )
                 )
             ) {
                 echo prepareExchangedData(
@@ -1199,11 +1200,13 @@ if (null !== $post_type) {
             // Global folder-management gate (mirrors FolderModel::deleteFolder and update_folder).
             // A user may always manage an eligible folder in their own personal tree,
             // but deleting a shared folder requires one of the global management grants.
-            $userCanManageFolders = (int) $session->get('user-admin') === 1
-                || (int) $session->get('user-manager') === 1
-                || (int) $session->get('user-can_manage_all_users') === 1
-                || (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0) === 1
-                || (int) $session->get('user-can_create_root_folder') === 1;
+            $userCanManageFolders = folderListUserCanManageSharedFolders(
+                (int) $session->get('user-admin'),
+                (int) $session->get('user-manager'),
+                (int) $session->get('user-can_manage_all_users'),
+                (int) $session->get('user-can_create_root_folder'),
+                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+            );
             if ($userCanManageFolders === false) {
                 $sharedFolders = DB::queryFirstColumn(
                     'SELECT id FROM ' . prefixTable('nested_tree') . ' WHERE id IN %li AND personal_folder = 0',
@@ -1391,12 +1394,13 @@ if (null !== $post_type) {
             if (
                 !(
                     (int) $isPersonal === 1
-                    || (int) $session->get('user-admin') === 1
-                    || (int) $session->get('user-manager') === 1
-                    || (int) $session->get('user-can_manage_all_users') === 1
-                    || (isset($SETTINGS['enable_user_can_create_folders']) === true
-                        && (int) $SETTINGS['enable_user_can_create_folders'] == 1)
-                    || (int) $session->get('user-can_create_root_folder') === 1
+                    || folderListUserCanManageSharedFolders(
+                        (int) $session->get('user-admin'),
+                        (int) $session->get('user-manager'),
+                        (int) $session->get('user-can_manage_all_users'),
+                        (int) $session->get('user-can_create_root_folder'),
+                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                    )
                 )
             ) {
                 echo prepareExchangedData(

@@ -29,6 +29,7 @@ use TeampassClasses\NestedTree\NestedTree;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/folder_list_logic.php';
 
 // init
 loadClasses('DB');
@@ -589,7 +590,14 @@ function prepareNodeJson(
                     'data-title' => htmlspecialchars($currentNode->title),
                 ),
                 'is_pf' => in_array($nodeId, $inputData['personalFolders']) === true ? 1 : 0,
-                'can_edit' => (int) $inputData['userCanCreateRootFolder'],
+                // Same gate as update_folder (issue #5512); the root privilege alone is not it.
+                'can_edit' => folderListUserCanManageSharedFolders(
+                    (int) $session->get('user-admin'),
+                    (int) $session->get('user-manager'),
+                    (int) $session->get('user-can_manage_all_users'),
+                    (int) $inputData['userCanCreateRootFolder'],
+                    (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                ) ? 1 : 0,
             )
         );
         

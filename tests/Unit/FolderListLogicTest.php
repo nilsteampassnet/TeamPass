@@ -70,4 +70,22 @@ class FolderListLogicTest extends TestCase
         self::assertTrue(folderListUserCanUseRoot(0, 0, 1));
         self::assertFalse(folderListUserCanUseRoot(0, 0, 0));
     }
+
+    /** Any single grant lets a user manage shared folders, the root privilege is not required (issue #5512). */
+    public function testSharedFolderManagementAcceptsEachGrantOnItsOwn(): void
+    {
+        self::assertTrue(folderListUserCanManageSharedFolders(1, 0, 0, 0, 0));
+        self::assertTrue(folderListUserCanManageSharedFolders(0, 1, 0, 0, 0));
+        self::assertTrue(folderListUserCanManageSharedFolders(0, 0, 1, 0, 0));
+        self::assertTrue(folderListUserCanManageSharedFolders(0, 0, 0, 1, 0));
+        self::assertTrue(folderListUserCanManageSharedFolders(0, 0, 0, 0, 1));
+        self::assertFalse(folderListUserCanManageSharedFolders(0, 0, 0, 0, 0));
+    }
+
+    /** The setting that lets users manage subfolders never opens the root by itself. */
+    public function testSubfolderSettingDoesNotGrantTheRoot(): void
+    {
+        self::assertTrue(folderListUserCanManageSharedFolders(0, 0, 0, 0, 1));
+        self::assertFalse(folderListUserCanUseRoot(0, 0, 0));
+    }
 }
