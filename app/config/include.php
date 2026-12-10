@@ -116,6 +116,10 @@ define('TP_PW_STRENGTH_5', 60);
 define('TP_PW_COMPLEXITY_UNASSESSABLE', -2);
 define('TP_SECURITY_PASSWORD_MIN_LENGTH', 12);
 define('MIN_PHP_VERSION', '8.2');
+// Announced next minimum PHP version and the month (MM/YYYY) from which releases require it.
+// Shown in the administration, the installer and the upgrade while PHP is older.
+define('NEXT_MIN_PHP_VERSION', '8.3');
+define('NEXT_MIN_PHP_VERSION_FROM', '02/2027');
 define('MIN_MYSQL_VERSION', '8.0.13');
 define('MIN_MARIADB_VERSION', '10.2.1');
 

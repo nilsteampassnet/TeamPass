@@ -258,6 +258,23 @@ function adminNoticesCollectMaintenance(array $SETTINGS, Language $lang): array
         }
     }
 
+    // Announced PHP minimum version: give administrators time to upgrade PHP.
+    if (defined('NEXT_MIN_PHP_VERSION') === true
+        && adminNoticesPhpUpgradeAnnounced(PHP_VERSION, (string) NEXT_MIN_PHP_VERSION) === true
+    ) {
+        $notices[] = adminNoticeBuild([
+            'id' => 'php_upcoming_minimum',
+            'severity' => 'warning',
+            'icon' => 'fa-brands fa-php',
+            'title' => htmlspecialchars(sprintf($lang->get('admin_notice_php_upcoming_minimum'), NEXT_MIN_PHP_VERSION), ENT_QUOTES, 'UTF-8'),
+            'description' => htmlspecialchars(
+                sprintf($lang->get('admin_notice_php_upcoming_minimum_desc'), PHP_VERSION, NEXT_MIN_PHP_VERSION, NEXT_MIN_PHP_VERSION_FROM),
+                ENT_QUOTES,
+                'UTF-8'
+            ),
+        ]);
+    }
+
     // Check if tp.config.php file is still present.
     if (file_exists(__DIR__ . '/../config/tp.config.php') === true) {
         $notices[] = adminNoticeBuild([

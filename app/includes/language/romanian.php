@@ -4469,5 +4469,7 @@ return array(
     'extension_deployment_browser_chromium' => 'Chrome and Edge',
     'extension_deployment_language' => 'Default language of the extension: #language#, from the default language of TeamPass. Users can still choose another one in the extension.',
     'extension_deployment_language_missing' => 'The extension is not translated into the default language of TeamPass: users get English until they choose another language in the extension.',
+    'admin_notice_php_upcoming_minimum' => 'PHP %s will soon be required',
+    'admin_notice_php_upcoming_minimum_desc' => 'This server runs PHP %1$s. TeamPass releases published from %3$s will require PHP %2$s or later: plan the PHP upgrade of this server now.',
 
 );
