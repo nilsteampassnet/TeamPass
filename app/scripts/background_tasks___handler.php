@@ -1309,6 +1309,13 @@ class BackgroundTasksHandler {
             );
         }
 
+        // Hosts that disable process functions (disable_functions) cannot spawn a worker:
+        // run the task in this process instead (blocking).
+        if (!self::canSpawnProcesses()) {
+            $this->runTaskInProcess($task);
+            return null;
+        }
+
         // Build command
         // Prefer the resolved CLI binary (handles FPM/override); fall back to PHP_BINARY.
         $phpBinary = function_exists('getPHPBinary') ? getPHPBinary() : PHP_BINARY;
@@ -1335,6 +1342,11 @@ class BackgroundTasksHandler {
                 'WARNING'
             );
 
+            if (!function_exists('exec')) {
+                $this->runTaskInProcess($task);
+                return null;
+            }
+
             $out = [];
             $rc = 0;
             exec($cmd . ' 2>&1', $out, $rc);
@@ -1354,6 +1366,44 @@ class BackgroundTasksHandler {
 
             $this->markTaskFailed((int) $task['increment_id'], $msg);
             return null;
+        }
+    }
+
+    /**
+     * Whether worker subprocesses can be spawned (false when process functions are disabled).
+     */
+    private static function canSpawnProcesses(): bool {
+        foreach (['proc_open', 'proc_get_status', 'proc_close', 'escapeshellarg'] as $function) {
+            if (!function_exists($function)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Run a task inside the handler process, for hosts that cannot spawn subprocesses.
+     *
+     * @param array $task Task row from the database.
+     */
+    private function runTaskInProcess(array $task): void {
+        $taskId = (int) $task['increment_id'];
+        if (!defined('TP_BACKGROUND_WORKER_IN_PROCESS')) {
+            define('TP_BACKGROUND_WORKER_IN_PROCESS', true);
+        }
+        require_once __DIR__ . '/background_tasks___worker.php';
+
+        try {
+            $taskData = backgroundTaskWorkerLoadArguments($taskId);
+            if ($taskData === null) {
+                $this->markTaskFailed($taskId, 'Unable to decode task arguments');
+                return;
+            }
+            (new TaskWorker($taskId, (string) $task['process_type'], $taskData))->execute();
+        } catch (Throwable $e) {
+            // Class and throw site only: the message may carry task data.
+            $this->markTaskFailed($taskId, 'In-process task failed: ' . get_class($e)
+                . ' at ' . basename($e->getFile()) . ':' . $e->getLine());
         }
     }
 
