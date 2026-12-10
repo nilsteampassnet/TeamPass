@@ -30,9 +30,17 @@ final class RecoveryUpgradeTest extends TestCase
         self::assertSame(['3.2.3', '3.2.4'], array_keys(tpRecoveryUpgradeScripts($plan, __DIR__ . '/../../public/install')));
     }
 
+    public function testCrossesFromThePreviousLineIntoTheCurrentOne(): void
+    {
+        // 3.2.5.0 replays the 3.2.4 script, which carries the role root folder column (#5513).
+        $plan = tpRecoveryPlanUpgrade(['teampass' => ['files_version' => '3.2.4.8', 'schema_level' => '1796629400']], '3.2.5.0', '1796911233');
+        self::assertTrue($plan['upgrade_required']);
+        self::assertSame(['3.2.4', '3.2.5'], array_keys(tpRecoveryUpgradeScripts($plan, __DIR__ . '/../../public/install')));
+    }
+
     public function testRejectsMissingFutureUpgradePath(): void
     {
-        $plan = tpRecoveryPlanUpgrade(['teampass' => ['files_version' => '3.2.3.2', 'schema_level' => '1']], '3.2.5.0', '2');
+        $plan = tpRecoveryPlanUpgrade(['teampass' => ['files_version' => '3.2.3.2', 'schema_level' => '1']], '3.2.6.0', '2');
         $this->expectExceptionMessage('UPGRADE_PATH_UNSUPPORTED');
         tpRecoveryUpgradeScripts($plan, __DIR__ . '/../../public/install');
     }
