@@ -30,6 +30,17 @@ class AdminNoticesLogicTest extends TestCase
     }
 
     /**
+     * The PHP upgrade notice shows only while the running PHP is older than announced.
+     */
+    public function testPhpUpgradeAnnounced(): void
+    {
+        self::assertTrue(adminNoticesPhpUpgradeAnnounced('8.2.29', '8.3'));
+        self::assertFalse(adminNoticesPhpUpgradeAnnounced('8.3.0', '8.3'));
+        self::assertFalse(adminNoticesPhpUpgradeAnnounced('8.4.12', '8.3'));
+        self::assertFalse(adminNoticesPhpUpgradeAnnounced('8.2.29', ''));
+    }
+
+    /**
      * Severities rank from the most to the least urgent.
      */
     public function testSeverityRanking(): void

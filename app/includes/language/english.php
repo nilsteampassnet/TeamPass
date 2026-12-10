@@ -4488,4 +4488,6 @@ return array(
     'secure_send_email_not_allowed' => 'Email invitations are disabled by your administrator.',
     'secure_send_email_not_sent' => 'Not sent: the link was no longer usable or email invitations were disabled',
     'secure_send_email_cancel_running' => 'This Secure Send invitation is already being processed and cannot be cancelled.',
+    'admin_notice_php_upcoming_minimum' => 'PHP %s will soon be required',
+    'admin_notice_php_upcoming_minimum_desc' => 'This server runs PHP %1$s. TeamPass releases published from %3$s will require PHP %2$s or later: plan the PHP upgrade of this server now.',
 );

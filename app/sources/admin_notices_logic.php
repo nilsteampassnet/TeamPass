@@ -225,6 +225,19 @@ function adminNoticesSmtpCertificateUnverified(array $SETTINGS): bool
     return (string) ($SETTINGS['email_smtp_verify_certificate'] ?? '0') !== '1';
 }
 
+/**
+ * Tells whether the running PHP is older than the announced next minimum version.
+ *
+ * @param string $phpVersion     Running PHP version.
+ * @param string $nextMinVersion Announced next minimum version.
+ *
+ * @return bool True when the administrator must plan a PHP upgrade.
+ */
+function adminNoticesPhpUpgradeAnnounced(string $phpVersion, string $nextMinVersion): bool
+{
+    return $nextMinVersion !== '' && version_compare($phpVersion, $nextMinVersion, '<');
+}
+
 /** Return the recovery notice message keys, or no notice for a current kit. */
 function adminNoticesRecoveryPackageMessages(string $state): array
 {
