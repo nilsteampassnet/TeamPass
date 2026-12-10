@@ -503,9 +503,9 @@
             'dev_requirement' => false,
         ),
         'phpmailer/phpmailer' => array(
-            'pretty_version' => 'v6.12.0',
-            'version' => '6.12.0.0',
-            'reference' => 'd1ac35d784bf9f5e61b424901d5a014967f15b12',
+            'pretty_version' => 'v7.5.0',
+            'version' => '7.5.0.0',
+            'reference' => '1e4667f4341d9c084a5ab1f1cb8399f99f5a6741',
             'type' => 'library',
             'install_path' => __DIR__ . '/../phpmailer/phpmailer',
             'aliases' => array(),
