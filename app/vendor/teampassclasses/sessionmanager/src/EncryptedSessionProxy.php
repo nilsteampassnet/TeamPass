@@ -34,7 +34,6 @@ use Symfony\Component\HttpFoundation\Session\Storage\Proxy\SessionHandlerProxy;
 
 class EncryptedSessionProxy extends SessionHandlerProxy
 {
-    protected $handler;
     private $key;
 
     /**

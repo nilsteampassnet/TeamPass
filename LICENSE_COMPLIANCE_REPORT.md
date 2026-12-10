@@ -1,6 +1,6 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-10 10:52:35
+**Generated:** 2026-12-10 12:30:48
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
@@ -8,7 +8,7 @@
 | Package | Version | License | Status |
 |---------|---------|---------|--------|
 | bjeavons/zxcvbn-php | 1.4.2 | MIT | ✅ Compatible |
-| brick/math | 0.12.3 | MIT | ✅ Compatible |
+| brick/math | 0.14.8 | MIT | ✅ Compatible |
 | carbonphp/carbon-doctrine-types | 3.2.1 | MIT | ✅ Compatible |
 | composer/ca-bundle | 1.6.2 | MIT | ✅ Compatible |
 | composer/class-map-generator | 1.9.0 | MIT | ✅ Compatible |
@@ -37,21 +37,22 @@
 | guzzlehttp/promises | 2.6.2 | MIT | ✅ Compatible |
 | guzzlehttp/psr7 | 2.13.7 | MIT | ✅ Compatible |
 | hackzilla/password-generator | 1.7.2 | MIT | ✅ Compatible |
-| illuminate/collections | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/conditionable | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/container | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/contracts | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/filesystem | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/macroable | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/support | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/translation | v10.49.0 | MIT | ✅ Compatible |
-| illuminate/validation | v10.49.0 | MIT | ✅ Compatible |
+| illuminate/collections | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/conditionable | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/container | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/contracts | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/filesystem | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/macroable | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/reflection | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/support | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/translation | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/validation | v12.76.0 | MIT | ✅ Compatible |
 | justinrainbow/json-schema | 6.16.0 | MIT | ✅ Compatible |
 | league/oauth2-client | 2.9.1 | MIT | ✅ Compatible |
 | marc-mabe/php-enum | v4.7.2 | BSD-3-Clause | ✅ Compatible |
 | moxiecode/plupload | v3.1.5 | (GPL-2.0 or OEM) | ✅ Compatible |
 | neitanod/forceutf8 | v2.0.4 | BSD-3-Clause | ✅ Compatible |
-| nesbot/carbon | 2.73.0 | MIT | ✅ Compatible |
+| nesbot/carbon | 3.15.2 | MIT | ✅ Compatible |
 | owasp/csrf-protector-php | v1.0.2 | Apache-2.0 | ✅ Compatible |
 | paragonie/constant_time_encoding | v3.1.5 | MIT | ✅ Compatible |
 | paragonie/random_compat | v9.99.100 | MIT | ✅ Compatible |
@@ -89,13 +90,13 @@
 | spomky-labs/otphp | 11.6.0 | MIT | ✅ Compatible |
 | spomky-labs/pki-framework | 1.6.4 | MIT | ✅ Compatible |
 | symfony/clock | v7.4.21 | MIT | ✅ Compatible |
-| symfony/console | v6.4.51 | MIT | ✅ Compatible |
+| symfony/console | v7.4.26 | MIT | ✅ Compatible |
 | symfony/contracts | v3.8.1 | MIT | ✅ Compatible |
-| symfony/filesystem | v7.4.25 | MIT | ✅ Compatible |
-| symfony/finder | v6.4.51 | MIT | ✅ Compatible |
-| symfony/http-foundation | v6.4.51 | MIT | ✅ Compatible |
-| symfony/mime | v6.4.51 | MIT | ✅ Compatible |
-| symfony/password-hasher | v6.4.32 | MIT | ✅ Compatible |
+| symfony/filesystem | v7.4.26 | MIT | ✅ Compatible |
+| symfony/finder | v7.4.26 | MIT | ✅ Compatible |
+| symfony/http-foundation | v7.4.26 | MIT | ✅ Compatible |
+| symfony/mime | v7.4.26 | MIT | ✅ Compatible |
+| symfony/password-hasher | v7.4.25 | MIT | ✅ Compatible |
 | symfony/polyfill-ctype | v1.37.0 | MIT | ✅ Compatible |
 | symfony/polyfill-iconv | v1.43.0 | MIT | ✅ Compatible |
 | symfony/polyfill-intl-grapheme | v1.44.1 | MIT | ✅ Compatible |
@@ -108,15 +109,17 @@
 | symfony/polyfill-php81 | v1.38.1 | MIT | ✅ Compatible |
 | symfony/polyfill-php83 | v1.44.1 | MIT | ✅ Compatible |
 | symfony/polyfill-php84 | v1.43.0 | MIT | ✅ Compatible |
+| symfony/polyfill-php85 | v1.44.0 | MIT | ✅ Compatible |
+| symfony/polyfill-time | v1.42.0 | MIT | ✅ Compatible |
 | symfony/polyfill-uuid | v1.43.0 | MIT | ✅ Compatible |
-| symfony/process | v6.4.49 | MIT | ✅ Compatible |
-| symfony/property-access | v7.4.25 | MIT | ✅ Compatible |
-| symfony/property-info | v7.4.24 | MIT | ✅ Compatible |
-| symfony/serializer | v7.4.25 | MIT | ✅ Compatible |
-| symfony/string | v7.4.25 | MIT | ✅ Compatible |
-| symfony/translation | v6.4.51 | MIT | ✅ Compatible |
-| symfony/type-info | v7.4.24 | MIT | ✅ Compatible |
-| symfony/uid | v7.4.21 | MIT | ✅ Compatible |
+| symfony/process | v7.4.26 | MIT | ✅ Compatible |
+| symfony/property-access | v7.4.26 | MIT | ✅ Compatible |
+| symfony/property-info | v7.4.26 | MIT | ✅ Compatible |
+| symfony/serializer | v7.4.26 | MIT | ✅ Compatible |
+| symfony/string | v7.4.26 | MIT | ✅ Compatible |
+| symfony/translation | v7.4.26 | MIT | ✅ Compatible |
+| symfony/type-info | v7.4.26 | MIT | ✅ Compatible |
+| symfony/uid | v7.4.26 | MIT | ✅ Compatible |
 | teampassclasses/configmanager | dev-composer-update | GPL-3.0-only | ✅ Compatible |
 | teampassclasses/cryptomanager | dev-composer-update | GPL-3.0-only | ✅ Compatible |
 | teampassclasses/emailservice | dev-composer-update | GPL-3.0-only | ✅ Compatible |
@@ -154,8 +157,8 @@
 
 ## Summary
 
-- **Total Dependencies:** 139
-- **PHP Dependencies:** 134
+- **Total Dependencies:** 142
+- **PHP Dependencies:** 137
 - **JavaScript Dependencies:** 5
 - **Errors:** 0
 - **Warnings:** 1
@@ -188,4 +191,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-10 10:52:35*
+*Auto-generated report - Last updated: 2026-12-10 12:30:48*
