@@ -96,7 +96,6 @@ class MessageHandler
             'renew_kb_lock' => $this->handleRenewKbLock($conn, $message, $requestId),
             'start_kb_view' => $this->handleStartKbView($conn, $message, $requestId),
             'stop_kb_view' => $this->handleStopKbView($conn, $message, $requestId),
-            default => null,
         };
     }
 
@@ -343,7 +342,7 @@ class MessageHandler
     /**
      * Handle pong response from client (to server ping)
      */
-    private function handlePong(ConnectionInterface $conn, ?string $requestId): ?array
+    private function handlePong(ConnectionInterface $conn, ?string $requestId): null
     {
         $conn->lastPong = time();
 
