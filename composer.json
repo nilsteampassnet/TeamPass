@@ -218,7 +218,9 @@
         "symfony/console": "^6.4",
         "composer/composer": "^2.7",
         "phpseclib/phpseclib": "^3.0",
-        "cboden/ratchet": "^0.4.4",
+        "ratchet/rfc6455": "^0.4.1",
+        "react/socket": "^1.17",
+        "guzzlehttp/psr7": "^2.7",
         "react/event-loop": "^1.6",
         "ezyang/htmlpurifier": "^4.17",
         "web-auth/webauthn-lib": "^5.3"

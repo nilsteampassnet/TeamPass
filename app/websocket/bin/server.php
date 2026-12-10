@@ -50,14 +50,12 @@ if (!file_exists($configFile)) {
 $config = require $configFile;
 
 // Import classes
-use Ratchet\Http\HttpServer;
-use Ratchet\Server\IoServer;
-use Ratchet\WebSocket\WsServer;
 use React\EventLoop\Loop;
 use React\Socket\SocketServer;
 use TeampassWebSocket\AuthValidator;
 use TeampassWebSocket\ConnectionManager;
 use TeampassWebSocket\EventBroadcaster;
+use TeampassWebSocket\HandshakeServer;
 use TeampassWebSocket\Logger;
 use TeampassWebSocket\MessageHandler;
 use TeampassWebSocket\RateLimiter;
@@ -76,6 +74,10 @@ $logger->info('Configuration loaded', [
     'port' => $config['port'],
     'log_level' => $config['log_level'] ?? 'info',
 ]);
+
+// Long-running daemon
+set_time_limit(0);
+gc_enable();
 
 // Create event loop
 $loop = Loop::get();
@@ -168,14 +170,11 @@ try {
     die("Error: Failed to bind to {$bindAddress}: {$e->getMessage()}\n");
 }
 
-// Create HTTP/WebSocket server stack
-$server = new IoServer(
-    new HttpServer(
-        new WsServer($wsServer)
-    ),
-    $socket,
-    $loop
-);
+// HTTP upgrade + WebSocket framing (ratchet/rfc6455 over react/socket).
+// The protocol cap sits well above max_message_size so that WebSocketServer
+// can still answer oversized messages with a JSON error instead of a close.
+$maxMessageBytes = max(4 * (int) ($config['max_message_size'] ?? 65536), 1048576);
+new HandshakeServer($socket, $wsServer, $maxMessageBytes, $loop);
 
 $logger->info('WebSocket server started', [
     'bind_address' => $bindAddress,

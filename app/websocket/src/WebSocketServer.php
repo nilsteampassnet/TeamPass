@@ -3,9 +3,7 @@ declare(strict_types=1);
 
 namespace TeampassWebSocket;
 
-use Ratchet\MessageComponentInterface;
-use Ratchet\ConnectionInterface;
-use Exception;
+use Throwable;
 
 /**
  * Main WebSocket server implementation
@@ -14,7 +12,7 @@ use Exception;
  * and coordinates between authentication, connection management,
  * and message handling components.
  */
-class WebSocketServer implements MessageComponentInterface
+class WebSocketServer
 {
     private ConnectionManager $connections;
     private AuthValidator $authValidator;
@@ -199,7 +197,7 @@ class WebSocketServer implements MessageComponentInterface
      * @param ConnectionInterface $conn The connection that sent the message
      * @param string $msg The message content
      */
-    public function onMessage(ConnectionInterface $conn, $msg): void
+    public function onMessage(ConnectionInterface $conn, string $msg): void
     {
         // Check message size
         $maxSize = $this->config['max_message_size'] ?? 65536;
@@ -461,9 +459,9 @@ class WebSocketServer implements MessageComponentInterface
      * Called when an error occurs on a connection
      *
      * @param ConnectionInterface $conn The connection with the error
-     * @param Exception $e The exception that occurred
+     * @param Throwable $e The exception or error that occurred
      */
-    public function onError(ConnectionInterface $conn, Exception $e): void
+    public function onError(ConnectionInterface $conn, Throwable $e): void
     {
         $this->logger->error('Connection error', [
             'resourceId' => $conn->resourceId,

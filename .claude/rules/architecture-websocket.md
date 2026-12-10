@@ -7,18 +7,23 @@ paths:
 
 # WebSocket Architecture (feature/websockets)
 
-Real-time synchronization layer built on **Ratchet 0.4.4** (PHP) + **ReactPHP** event loop. The WebSocket server runs as a **separate daemon** alongside the web app.
+Real-time synchronization layer built on **`ratchet/rfc6455`** (protocol only: handshake + framing) over **`react/socket`** + the ReactPHP event loop. The WebSocket server runs as a **separate daemon** alongside the web app.
+
+**Rule: no Ratchet framework.** `cboden/ratchet` was removed in 3.2.5.0 (it pinned Symfony ^6 and pulled `symfony/routing`). `HandshakeServer` + `Connection` replace its `IoServer → HttpServer → WsServer` stack; only `Ratchet\RFC6455\*` classes may be used. Type hints use `TeampassWebSocket\ConnectionInterface` (tests: `tests/Stubs/MockWsConnection.php`, `FakeSocketConnection.php`).
 
 ## Server Structure
 
 ```
 /websocket/
   bin/server.php              — CLI entry point (daemon, handles SIGTERM/SIGINT)
-  src/WebSocketServer.php     — Ratchet MessageComponent (onOpen/onMessage/onClose/onError)
+  src/HandshakeServer.php     — Accepts sockets, HTTP upgrade (head ≤ 8 KiB, 10 s timeout), routes exceptions to onError
+  src/Connection.php          — One upgraded connection: MessageBuffer framing, ping→pong, close echo
+  src/ConnectionInterface.php — send()/close() contract + documented public properties
+  src/WebSocketServer.php     — Application callbacks (onOpen/onMessage/onClose/onError)
   src/ConnectionManager.php   — Tracks connections + folder subscriptions (SplObjectStorage)
   src/MessageHandler.php      — Routes client actions to handlers
   src/AuthValidator.php       — Validates tokens/sessions on handshake
-  src/EventBroadcaster.php    — Polls websocket_events table every 200ms, dispatches
+  src/EventBroadcaster.php    — Polls websocket_events table every 500ms, dispatches
   src/RateLimiter.php         — Sliding window: max 10 msgs/sec per connection
   src/Logger.php              — File-based logger (debug/info/warning/error)
   config/websocket.php        — Server settings
@@ -27,8 +32,9 @@ Real-time synchronization layer built on **Ratchet 0.4.4** (PHP) + **ReactPHP** 
 
 **Default config** (`/websocket/config/websocket.php`):
 - Host: `127.0.0.1` (behind reverse proxy) — Port: `8080`
-- Poll interval: 200ms — Batch: 100 events/poll
-- Ping: 30s — Pong timeout: 60s — Max connections/user: 5 — Max message: 64KB
+- Poll interval: 500ms — Batch: 100 events/poll
+- Ping: 30s — Pong timeout: 60s — Max connections/user: 5 — Max message: 64KB (JSON `message_too_large`, connection kept; the protocol cap that closes with 1009 is `max(4 × max_message_size, 1 MiB)`, set in `bin/server.php`)
+- Liveness is the application-level JSON `ping`/`pong` only; protocol ping frames are answered but never sent by the server
 
 **teampass_misc settings:**
 

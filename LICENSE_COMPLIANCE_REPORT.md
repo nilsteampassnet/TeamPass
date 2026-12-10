@@ -1,6 +1,6 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-10 09:30:39
+**Generated:** 2026-12-10 10:52:35
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
@@ -10,7 +10,6 @@
 | bjeavons/zxcvbn-php | 1.4.2 | MIT | ✅ Compatible |
 | brick/math | 0.12.3 | MIT | ✅ Compatible |
 | carbonphp/carbon-doctrine-types | 3.2.1 | MIT | ✅ Compatible |
-| cboden/ratchet | v0.4.4 | MIT | ✅ Compatible |
 | composer/ca-bundle | 1.6.2 | MIT | ✅ Compatible |
 | composer/class-map-generator | 1.9.0 | MIT | ✅ Compatible |
 | composer/composer | 2.11.4 | MIT | ✅ Compatible |
@@ -73,7 +72,7 @@
 | psr/log | 3.0.2 | MIT | ✅ Compatible |
 | psr/simple-cache | 3.0.0 | MIT | ✅ Compatible |
 | ralouphie/getallheaders | 3.0.3 | MIT | ✅ Compatible |
-| ratchet/rfc6455 | v0.3.1 | MIT | ✅ Compatible |
+| ratchet/rfc6455 | v0.4.1 | MIT | ✅ Compatible |
 | react/cache | v1.2.0 | MIT | ✅ Compatible |
 | react/dns | v1.14.0 | MIT | ✅ Compatible |
 | react/event-loop | v1.6.0 | MIT | ✅ Compatible |
@@ -113,7 +112,6 @@
 | symfony/process | v6.4.49 | MIT | ✅ Compatible |
 | symfony/property-access | v7.4.25 | MIT | ✅ Compatible |
 | symfony/property-info | v7.4.24 | MIT | ✅ Compatible |
-| symfony/routing | v6.4.51 | MIT | ✅ Compatible |
 | symfony/serializer | v7.4.25 | MIT | ✅ Compatible |
 | symfony/string | v7.4.25 | MIT | ✅ Compatible |
 | symfony/translation | v6.4.51 | MIT | ✅ Compatible |
@@ -156,8 +154,8 @@
 
 ## Summary
 
-- **Total Dependencies:** 141
-- **PHP Dependencies:** 136
+- **Total Dependencies:** 139
+- **PHP Dependencies:** 134
 - **JavaScript Dependencies:** 5
 - **Errors:** 0
 - **Warnings:** 1
@@ -190,4 +188,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-10 09:30:39*
+*Auto-generated report - Last updated: 2026-12-10 10:52:35*

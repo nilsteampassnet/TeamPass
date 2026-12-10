@@ -3,8 +3,6 @@ declare(strict_types=1);
 
 namespace TeampassWebSocket;
 
-use Ratchet\ConnectionInterface;
-
 /**
  * Handles incoming WebSocket messages from clients
  *
