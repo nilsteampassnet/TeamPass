@@ -49,7 +49,7 @@ When this option is checked, users of this role can modify any item they can ope
 
 A user has this right when their own account **or any of their roles** grants it. Roles mapped from LDAP or Active Directory groups count as well, so the right can follow a directory group without editing each account.
 
-The right is recomputed from the user's current roles whenever the folder tree is loaded, and at each sign-in. When a user loses the role, the right goes with it, unless another role or the per-user option still grants it. The per-user option stays available for individual exceptions. An API token keeps the value it was issued with until it expires.
+The right is recomputed from the user's current roles whenever the folder tree is loaded, and at each sign-in. When a user loses the role, the right goes with it, unless another role or the per-user option still grants it. The per-user option stays available for individual exceptions. Only an administrator can assign a role holding this option to a user: managers do not see it in the role lists of the user form, and a role a user already holds is kept when a manager saves the form. An API token keeps the value it was issued with until it expires.
 
 ---
 

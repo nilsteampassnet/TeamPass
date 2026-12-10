@@ -874,7 +874,7 @@ if (null !== $post_type) {
 
             // The role ids are client-supplied: keep only the ones the caller is entitled to
             // grant. A new account has no prior role, so nothing can be preserved here.
-            $groups = mergeGrantableRoleSets([], (array) $groups, callerGrantableRoleIds());
+            $groups = mergeGrantableRoleSets([], (array) $groups, callerAssignableRoleIds());
             $post_root_level = filter_var($dataReceived['form-create-root-folder'], FILTER_SANITIZE_NUMBER_INT);
             $mfa_enabled = filter_var($dataReceived['mfa_enabled'], FILTER_SANITIZE_NUMBER_INT);
 
@@ -1497,12 +1497,15 @@ if (null !== $post_type) {
                 // returned, flagged as locked, so the form neither hides it nor lets the
                 // caller drop it. Roles outside the scope and not held are not returned.
                 $grantableRoleIds = callerGrantableRoleIds();
+                // Roles to assign exclude, for a non-administrator, those granting root-level
+                // folder creation (#5513); the administrating role keeps the grant scope.
+                $assignableRoleIds = callerAssignableRoleIds();
                 $rows = DB::query(
                     'SELECT id,title,creator_id FROM ' . prefixTable('roles_title') . ' ORDER BY title ASC'
                 );
                 foreach ($rows as $record) {
                     $roleIsHeld = in_array($record['id'], $users_functions);
-                    $roleIsGrantable = in_array((int) $record['id'], $grantableRoleIds, true);
+                    $roleIsGrantable = in_array((int) $record['id'], $assignableRoleIds, true);
 
                     if ($roleIsGrantable === false && $roleIsHeld === false) {
                         continue;
@@ -2992,7 +2995,7 @@ if (null !== $post_type) {
                 // Only an administrator or an in-scope manager may assign a role to this user,
                 // and only a role that is within their own grant scope.
                 if ($callerMayManageTargetUser((int) $post_user_id) === false
-                    || in_array((int) $post_new_value, callerGrantableRoleIds(), true) === false
+                    || in_array((int) $post_new_value, callerAssignableRoleIds(), true) === false
                 ) {
                     echo prepareExchangedData(
                         array(
@@ -3585,7 +3588,7 @@ if (null !== $post_type) {
             );
             // Same grant scope as the other creation paths: a caller can only attach the roles
             // they are entitled to grant to the account they import from the directory.
-            $post_roles = mergeGrantableRoleSets([], (array) $post_roles, callerGrantableRoleIds());
+            $post_roles = mergeGrantableRoleSets([], (array) $post_roles, callerAssignableRoleIds());
             $post_authType = filter_var($dataReceived['authType'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $oauth2Import = $post_authType === 'oauth2';
             if ($oauth2Import && (int) ($SETTINGS['oauth2_enabled'] ?? 0) !== 1) {

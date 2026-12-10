@@ -26,6 +26,37 @@ class DB
         self::$calls[] = [$sql, $roleIds];
         return count(array_intersect($roleIds, self::$grantingRoles));
     }
+
+    /** Ids of the requested roles that hold the flag. */
+    public static function queryFirstColumn(string $sql, array $roleIds): array
+    {
+        self::$calls[] = [$sql, $roleIds];
+        return array_map('strval', array_values(array_intersect($roleIds, self::$grantingRoles)));
+    }
+}
+
+/** Session of the caller, set by each test. */
+class SessionManager
+{
+    public static array $values = [];
+
+    /** Return the fixture session. */
+    public static function getSession(): self
+    {
+        return new self();
+    }
+
+    /** Read one session value. */
+    public function get(string $key)
+    {
+        return self::$values[$key] ?? null;
+    }
+}
+
+/** The caller may grant roles 3, 4 and 5. */
+function callerGrantableRoleIds(): array
+{
+    return [3, 4, 5];
 }
 
 /** Use the default table prefix. */
@@ -55,9 +86,12 @@ class RoleRootFolderRightTest extends TestCase
     /** Load the production helper into this namespace, against the stub DB. */
     public static function setUpBeforeClass(): void
     {
-        if (!function_exists(__NAMESPACE__ . '\\getEffectiveRootFolderRight')) {
-            eval('namespace ' . __NAMESPACE__ . '; '
-                . self::body(self::source('app/sources/main.functions.php'), 'getEffectiveRootFolderRight'));
+        // Test-only: loads TeamPass's own helpers into this namespace, against the stubs above.
+        $main = self::source('app/sources/main.functions.php');
+        foreach (['getEffectiveRootFolderRight', 'callerAssignableRoleIds'] as $function) {
+            if (!function_exists(__NAMESPACE__ . '\\' . $function)) {
+                eval('namespace ' . __NAMESPACE__ . '; ' . self::body($main, $function));
+            }
         }
     }
 
@@ -65,6 +99,7 @@ class RoleRootFolderRightTest extends TestCase
     {
         DB::$calls = [];
         DB::$grantingRoles = [];
+        SessionManager::$values = [];
     }
 
     /** The per-user flag still grants on its own, without a role lookup. */
@@ -128,6 +163,31 @@ class RoleRootFolderRightTest extends TestCase
         $adminBlock = substr($page, (int) strpos($page, "<?php if ((int) \$session->get('user-admin') === 1) : ?>"));
         self::assertStringContainsString('id="form-role-root-folder"', substr($adminBlock, 0, (int) strpos($adminBlock, '<?php endif; ?>')));
         self::assertStringContainsString("\$('#form-role-root-folder').length === 0 ? -1 :", self::source('app/pages/roles.js.php'));
+    }
+
+    /** A manager cannot assign a role granting the right; an administrator can. */
+    public function testOnlyAnAdministratorAssignsAGrantingRole(): void
+    {
+        DB::$grantingRoles = [4];
+        SessionManager::$values = ['user-admin' => 0];
+        self::assertSame([3, 5], callerAssignableRoleIds());
+        SessionManager::$values = ['user-admin' => 1];
+        DB::$calls = [];
+        self::assertSame([3, 4, 5], callerAssignableRoleIds());
+        self::assertSame([], DB::$calls);
+    }
+
+    /** Every path assigning roles to a user uses the assignable scope. */
+    public function testRoleAssignmentPathsUseTheAssignableScope(): void
+    {
+        $reconcile = self::body(self::source('app/sources/main.functions.php'), 'reconcileManualUserRoles');
+        self::assertStringContainsString('callerAssignableRoleIds()', $reconcile);
+        $users = self::source('app/sources/users.queries.php');
+        self::assertStringContainsString('mergeGrantableRoleSets([], (array) $groups, callerAssignableRoleIds())', $users);
+        self::assertStringContainsString('mergeGrantableRoleSets([], (array) $post_roles, callerAssignableRoleIds())', $users);
+        self::assertStringContainsString('in_array((int) $post_new_value, callerAssignableRoleIds(), true) === false', $users);
+        self::assertStringContainsString("in_array((int) \$record['id'], \$assignableRoleIds, true)", $users);
+        self::assertStringContainsString('$grantableRoleIds = callerAssignableRoleIds();', self::source('app/pages/users.php'));
     }
 
     /** Fresh installs and upgrades get the column, off by default. */
