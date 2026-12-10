@@ -17,11 +17,6 @@ use Exception;
 class AuthValidator
 {
     /**
-     * Path to TeamPass root directory
-     */
-    private string $rootPath;
-
-    /**
      * JWT secret key (loaded from TeamPass config)
      */
     private ?string $jwtKey = null;
@@ -31,12 +26,8 @@ class AuthValidator
      */
     private string $tablePrefix;
 
-    /**
-     * @param string $rootPath Path to TeamPass installation root
-     */
-    public function __construct(string $rootPath)
+    public function __construct()
     {
-        $this->rootPath = $rootPath;
         $this->tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
         $this->loadJwtKey();
     }

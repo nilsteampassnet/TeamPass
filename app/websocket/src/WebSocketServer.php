@@ -486,7 +486,7 @@ class WebSocketServer
 
         $cookieHeader = $conn->httpRequest->getHeader('Cookie');
         if (!empty($cookieHeader)) {
-            $cookieString = is_array($cookieHeader) ? $cookieHeader[0] : $cookieHeader;
+            $cookieString = $cookieHeader[0];
 
             foreach (explode(';', $cookieString) as $cookie) {
                 $parts = explode('=', trim($cookie), 2);

@@ -88,7 +88,7 @@ $rateLimiter = new RateLimiter(
     $config['rate_limit_messages'] ?? 10,
     $config['rate_limit_window_ms'] ?? 1000
 );
-$authValidator = new AuthValidator($rootPath);
+$authValidator = new AuthValidator();
 $messageHandler = new MessageHandler(
     $connectionManager,
     $rateLimiter,
