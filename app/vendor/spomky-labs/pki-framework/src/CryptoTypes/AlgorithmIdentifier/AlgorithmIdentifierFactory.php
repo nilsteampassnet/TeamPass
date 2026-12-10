@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier;
 
 use function array_key_exists;
+use function count;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\ECPublicKeyAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\Ed25519AlgorithmIdentifier;
@@ -42,6 +43,8 @@ use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA224WithRSAEncryp
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA256WithRSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA384WithRSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA512WithRSAEncryptionAlgorithmIdentifier;
+use function sprintf;
+use UnexpectedValueException;
 
 /**
  * Factory class to parse AlgorithmIdentifier ASN.1 types to specific algorithm identifier objects.
@@ -144,6 +147,14 @@ final class AlgorithmIdentifierFactory
      */
     public function parse(Sequence $seq): AlgorithmIdentifier
     {
+        // AlgorithmIdentifier is an OID and at most one parameter element. Anything after them was never read, and
+        // gave the identifier, and every signed structure that repeats it outside the signed part, another encoding.
+        $count = count($seq);
+        if ($count > 2) {
+            throw new UnexpectedValueException(
+                sprintf('AlgorithmIdentifier must have at most 2 elements, got %d.', $count)
+            );
+        }
         $oid = $seq->at(0)
             ->asObjectIdentifier()
             ->oid();

@@ -30,6 +30,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testLength($length): void
     {
         $this->_object->setLength($length);
@@ -41,6 +42,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePassword($length): void
     {
         $this->_object
@@ -57,7 +59,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function lengthProvider()
+    public static function lengthProvider()
     {
         return array(
             array(1),
@@ -73,6 +75,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGenerateMultiBytePassword($length): void
     {
         $this->_object
@@ -115,6 +118,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $method
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('getterSetterProvider')]
     public function testGetterSetters($method): void
     {
         $this->_object->{'set'.$method}(true);
@@ -130,13 +134,14 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $param
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthExceptionProvider')]
     public function testLengthException($param): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->setLength($param);
     }
 
-    public function lengthExceptionProvider()
+    public static function lengthExceptionProvider()
     {
         return array(
             array('a'),
@@ -151,13 +156,14 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $method
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('getterSetterProvider')]
     public function testGetterSettersException($method): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->{'set'.$method}(1);
     }
 
-    public function getterSetterProvider()
+    public static function getterSetterProvider()
     {
         return array(
             array('Uppercase'),
@@ -175,6 +181,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $exists
      * @param $dontExist
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('optionProvider')]
     public function testSetOption($option, $exists, $dontExist): void
     {
         $this->_object->setOptionValue($option, true);
@@ -191,7 +198,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function optionProvider()
+    public static function optionProvider()
     {
         return array(
             array(RequirementPasswordGenerator::OPTION_UPPER_CASE, array('A', 'B', 'C'), array('a', 'b', 'c')),
@@ -227,6 +234,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $option
      * @param $parameter
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('optionsProvider')]
     public function testSetGet($option, $parameter): void
     {
         $this->_object
@@ -240,7 +248,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function optionsProvider()
+    public static function optionsProvider()
     {
         return array(
             array(RequirementPasswordGenerator::OPTION_UPPER_CASE, RequirementPasswordGenerator::PARAMETER_UPPER_CASE),
@@ -278,12 +286,13 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @dataProvider validOptionProvider
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('validOptionProvider')]
     public function testValidOption($option, $valid): void
     {
         $this->assertSame($valid, $this->_object->validOption($option));
     }
 
-    public function validOptionProvider()
+    public static function validOptionProvider()
     {
         return array(
             array(RequirementPasswordGenerator::OPTION_UPPER_CASE, true),
@@ -303,6 +312,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $option
      * @param $count
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('minMaxProvider')]
     public function testMinMax($option, $count): void
     {
         $this->_object->setMinimumCount($option, $count);
@@ -312,7 +322,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($count, $this->_object->getMaximumCount($option));
     }
 
-    public function minMaxProvider()
+    public static function minMaxProvider()
     {
         return array(
             array(RequirementPasswordGenerator::OPTION_UPPER_CASE, null),
@@ -450,6 +460,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $max
      * @param $valid
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('validatePasswordProvider')]
     public function testValidatePassword($password, $option, $min, $max, $valid): void
     {
         $this->_object->setMinimumCount($option, $min);
@@ -458,7 +469,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($valid, $this->_object->validatePassword($password));
     }
 
-    public function validatePasswordProvider()
+    public static function validatePasswordProvider()
     {
         return array(
             array('ABCDef', RequirementPasswordGenerator::OPTION_UPPER_CASE, 2, 3, false),
@@ -476,6 +487,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('minLengthProvider')]
     public function testMinGeneratePassword($length): void
     {
         $this->_object
@@ -505,7 +517,7 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function minLengthProvider()
+    public static function minLengthProvider()
     {
         return array(
             array(8),
@@ -520,13 +532,14 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $method
      * @param $option
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('countOptionExceptionProvider')]
     public function testCountOptionException($method, $option): void
     {
         $this->expectException(InvalidOptionException::class);
         $this->_object->{$method}($option, 1);
     }
 
-    public function countOptionExceptionProvider()
+    public static function countOptionExceptionProvider()
     {
         return array(
             array('setMinimumCount', 'INVALID_OPTION'),
@@ -540,13 +553,14 @@ class RequirementPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $method
      * @param $option
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('countValueExceptionProvider')]
     public function testCountValueException($method, $option): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->{$method}($option, 0);
     }
 
-    public function countValueExceptionProvider()
+    public static function countValueExceptionProvider()
     {
         return array(
             array('setMinimumCount', 'INVALID_OPTION'),

@@ -33,11 +33,16 @@ final class MapStep implements PrepareStep
      * Left in place they let a name that renders identically to another compare as a different name, which is how
      * an excluded name constraint was evaded.
      *
+     * RFC 4518 also maps the object replacement character to nothing. The list it gives predates the variation
+     * selectors of the supplementary plane (U+E0100 to U+E01EF) and the fourth Mongolian free variation selector
+     * (U+180F); they are mapped like their siblings, along with the other assigned code points Unicode declares
+     * default ignorable: the Hangul fillers and the Khmer inherent vowels.
+     *
      * @var string
      */
-    private const TO_NOTHING = '/[\x{00AD}\x{034F}\x{1806}\x{180B}-\x{180D}\x{200B}-\x{200F}'
-        . '\x{202A}-\x{202E}\x{2060}-\x{2064}\x{206A}-\x{206F}\x{FE00}-\x{FE0F}\x{FEFF}'
-        . '\x{FFF9}-\x{FFFB}\p{Cc}\p{Cf}]/u';
+    private const TO_NOTHING = '/[\x{00AD}\x{034F}\x{115F}\x{1160}\x{17B4}\x{17B5}\x{1806}\x{180B}-\x{180F}'
+        . '\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{206A}-\x{206F}\x{3164}\x{FE00}-\x{FE0F}'
+        . '\x{FEFF}\x{FFA0}\x{FFF9}-\x{FFFC}\x{E0100}-\x{E01EF}\p{Cc}\p{Cf}]/u';
 
     /**
      * @param bool $fold Whether to apply case folding
@@ -63,7 +68,9 @@ final class MapStep implements PrepareStep
         $string = self::replace(self::TO_NOTHING, '', $string);
         if ($this->fold) {
             // RFC 4518 asks for the case folding of RFC 3454 appendix B.2, which is Unicode case folding rather
-            // than lower casing: it maps the sharp s onto "ss" and the final sigma onto a plain sigma
+            // than lower casing: it maps the sharp s onto "ss" and the final sigma onto a plain sigma. B.2 also
+            // folds the compatibility characters whose normalised form is a capital letter; the normalize step
+            // completes that part, since it can only be done once the string is normalised.
             $string = mb_convert_case($string, MB_CASE_FOLD, 'UTF-8');
         }
 

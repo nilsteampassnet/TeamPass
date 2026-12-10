@@ -11,6 +11,7 @@ use JsonSchema\Constraints\ConstraintInterface;
 use JsonSchema\Constraints\Factory;
 use JsonSchema\Entity\ErrorBagProxy;
 use JsonSchema\Entity\JsonPointer;
+use JsonSchema\Exception\RuntimeException;
 use JsonSchema\Rfc3339;
 use JsonSchema\Tool\Validator\RelativeReferenceValidator;
 use JsonSchema\Tool\Validator\UriValidator;
@@ -155,6 +156,11 @@ class FormatConstraint implements ConstraintInterface
             case 'json-pointer':
                 if (!$this->validateJsonPointer($value)) {
                     $this->addError(ConstraintError::FORMAT_JSON_POINTER(), $path, ['format' => $schema->format]);
+                }
+                break;
+            case 'relative-json-pointer':
+                if (!$this->validateRelativeJsonPointer($value)) {
+                    $this->addError(ConstraintError::FORMAT_RELATIVE_JSON_POINTER(), $path, ['format' => $schema->format]);
                 }
                 break;
             default:
@@ -352,6 +358,10 @@ class FormatConstraint implements ConstraintInterface
                 return false;
             }
 
+            if (!function_exists('idn_to_ascii')) {
+                throw new RuntimeException('Validating the "idn-hostname" format requires the intl extension (ext-intl)');
+            }
+
             $ascii = idn_to_ascii($label, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
             if ($ascii === false) {
                 return false;
@@ -392,6 +402,16 @@ class FormatConstraint implements ConstraintInterface
         }
 
         return true;
+    }
+
+    private function validateRelativeJsonPointer(string $value): bool
+    {
+        // A non-negative integer without leading zeros, followed by "#" or a JSON pointer
+        if (!preg_match('/^(?:0|[1-9][0-9]*)(.*)$/sD', $value, $matches)) {
+            return false;
+        }
+
+        return $matches[1] === '#' || $this->validateJsonPointer($matches[1]);
     }
 
     private function validateRfc3339DateTime(string $value): bool

@@ -159,6 +159,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePasswords($length): void
     {
         $filename = $this->getSimpleWordList();
@@ -179,6 +180,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePassword($length): void
     {
         $filename = $this->getSimpleWordList();
@@ -252,6 +254,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePasswordWithSeparator($length): void
     {
         $filename = $this->getSimpleWordList();
@@ -287,7 +290,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function lengthProvider()
+    public static function lengthProvider()
     {
         return array(
             array(1),
@@ -300,6 +303,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @dataProvider lengthExceptionProvider
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthExceptionProvider')]
     public function testLengthException($length): void
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -309,7 +313,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function lengthExceptionProvider()
+    public static function lengthExceptionProvider()
     {
         return array(
             array(null),
@@ -321,6 +325,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @dataProvider fixedPasswordsProvider
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('fixedPasswordsProvider')]
     public function testGeneratePasswordFixedLength($length): void
     {
         $this->_object->setMinWordLength(1);
@@ -352,7 +357,7 @@ class HumanPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
         $this->assertEquals($length, \mb_strlen($this->_object->generatePassword()));
     }
 
-    public function fixedPasswordsProvider()
+    public static function fixedPasswordsProvider()
     {
         return array(
             array(5),

@@ -7,7 +7,6 @@ use Hackzilla\PasswordGenerator\RandomGenerator\Php7RandomGenerator;
 /**
  * Class Php7RandomGeneratorTest.
  *
- * @requires PHP 7
  */
 class Php7RandomGeneratorTest extends \PHPUnit\Framework\TestCase
 {
@@ -18,7 +17,7 @@ class Php7RandomGeneratorTest extends \PHPUnit\Framework\TestCase
         $this->_object = new Php7RandomGenerator();
     }
 
-    public function rangeProvider()
+    public static function rangeProvider()
     {
         return array(
             array(1, 100),
@@ -34,6 +33,7 @@ class Php7RandomGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param int $min
      * @param int $max
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('rangeProvider')]
     public function testRandomGenerator($min, $max): void
     {
         $randomInteger = $this->_object->randomInteger($min, $max);

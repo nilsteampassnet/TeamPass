@@ -39,6 +39,7 @@ class PerforceDownloader extends VcsDownloader
     public function doInstall(PackageInterface $package, string $path, string $url): PromiseInterface
     {
         $ref = $package->getSourceReference();
+        $this->assertValidReference($ref);
         $label = $this->getLabelFromSourceReference((string) $ref);
 
         $this->io->writeError('Cloning ' . $ref);
@@ -47,8 +48,11 @@ class PerforceDownloader extends VcsDownloader
         $this->perforce->p4Login();
         $this->perforce->writeP4ClientSpec();
         $this->perforce->connectClient();
-        $this->perforce->syncCodeBase($label);
-        $this->perforce->cleanupClientSpec();
+        try {
+            $this->perforce->syncCodeBase($label);
+        } finally {
+            $this->perforce->cleanupClientSpec();
+        }
 
         return \React\Promise\resolve(null);
     }
@@ -110,6 +114,9 @@ class PerforceDownloader extends VcsDownloader
      */
     protected function getCommitLogs(string $fromReference, string $toReference, string $path): string
     {
+        $this->assertValidReference($fromReference);
+        $this->assertValidReference($toReference);
+
         return $this->perforce->getCommitLogs($fromReference, $toReference);
     }
 

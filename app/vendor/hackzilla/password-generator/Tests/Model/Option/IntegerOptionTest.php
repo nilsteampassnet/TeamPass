@@ -26,6 +26,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
      *
      * @param mixed $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('validValueProvider')]
     public function testValidValue($value)
     {
         $option = new IntegerOption();
@@ -34,7 +35,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($option->getValue(), $value);
     }
 
-    public function validValueProvider()
+    public static function validValueProvider()
     {
         return array(
             array(1),
@@ -46,6 +47,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
      *
      * @param mixed $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidValueProvider')]
     public function testInvalidValue($value)
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -54,7 +56,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
         $option->setValue($value);
     }
 
-    public function invalidValueProvider()
+    public static function invalidValueProvider()
     {
         return array(
             array(true),
@@ -72,6 +74,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
      * @param $max
      * @param $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('minMaxProvider')]
     public function testMinMax($min, $max, $value)
     {
         $option = new IntegerOption(array('min' => $min, 'max' => $max));
@@ -80,7 +83,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($option->getValue(), $value);
     }
 
-    public function minMaxProvider()
+    public static function minMaxProvider()
     {
         return array(
             array(0, 255, 10),
@@ -98,6 +101,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
      * @param $max
      * @param $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('minMaxExceptionProvider')]
     public function testMinMaxException($min, $max, $value)
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -106,7 +110,7 @@ class IntegerOptionTest extends \PHPUnit\Framework\TestCase
         $option->setValue($value);
     }
 
-    public function minMaxExceptionProvider()
+    public static function minMaxExceptionProvider()
     {
         return array(
             array(0, 255, 256),

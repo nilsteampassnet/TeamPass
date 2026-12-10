@@ -78,11 +78,13 @@ class UriResolver implements UriResolverInterface
      */
     public function resolve($uri, $baseUri = null)
     {
-        // treat non-uri base as local file path
+        // treat non-uri base as local file path. A scheme without an authority (urn:) is still a uri,
+        // a single letter before the colon is not, as that is a windows drive.
         if (
             !is_null($baseUri) &&
             !filter_var($baseUri, \FILTER_VALIDATE_URL) &&
-            !preg_match('|^[^/]+://|u', $baseUri)
+            !preg_match('|^[^/]+://|u', $baseUri) &&
+            !preg_match('|^[a-z][a-z0-9+.\-]+:|i', $baseUri)
         ) {
             if (is_file($baseUri)) {
                 $baseUri = 'file://' . realpath($baseUri);
@@ -93,8 +95,17 @@ class UriResolver implements UriResolverInterface
             }
         }
 
-        if ($uri == '') {
+        // a null reference used to pass as an empty one, keep accepting it
+        $uri = (string) $uri;
+
+        if ($uri === '' && (null === $baseUri || '' === $baseUri)) {
             return $baseUri;
+        }
+
+        // RFC 3986 section 5.2.2: a fragment-only reference keeps everything of the base but its
+        // fragment. Handled up front as generate() cannot rebuild a base without an authority (urn:).
+        if (strpos($uri, '#') === 0 && !is_null($baseUri)) {
+            return explode('#', $baseUri, 2)[0] . $uri;
         }
 
         $components = $this->parse($uri);
@@ -112,6 +123,22 @@ class UriResolver implements UriResolverInterface
         }
 
         $baseComponents['path'] = self::combineRelativePathWithBasePath($path, $basePath);
+
+        // RFC 3986 section 5.2.2: the query of the base survives only for a reference that
+        // carries neither a path nor a query of its own, such as a bare fragment. parse()
+        // cannot tell an empty query from an absent one, both being '', so the delimiter is
+        // looked for in the reference itself.
+        $hasQuery = false !== strpos(explode('#', $uri, 2)[0], '?');
+
+        if ('' !== $path || $hasQuery) {
+            unset($baseComponents['query']);
+        }
+        if ($hasQuery && '' !== $components['query']) {
+            $baseComponents['query'] = $components['query'];
+        }
+
+        // the fragment always comes from the reference and is never inherited
+        unset($baseComponents['fragment']);
         if (isset($components['fragment'])) {
             $baseComponents['fragment'] = $components['fragment'];
         }
@@ -149,14 +176,12 @@ class UriResolver implements UriResolverInterface
         while ($combinedSegments) {
             $segment = array_shift($combinedSegments);
             if ($segment === '..') {
-                if (count($collapsedSegments) <= 1) {
-                    // Do not remove the top level (domain)
-                    // This is not ideal - the domain should not be part of the path here. parse() and generate()
-                    // should handle the "domain" separately, like the schema.
-                    // Then the if-condition here would be `if (!$collapsedSegments) {`.
-                    throw new UriResolverException(sprintf("Unable to resolve URI '%s' from base '%s'", $relativePath, $basePath));
+                // RFC 3986 section 5.2.4: a parent segment climbing past the root is
+                // discarded rather than being an error. The leading empty segment of an
+                // absolute path is the root itself, so it is never popped.
+                if ([] !== $collapsedSegments && [''] !== $collapsedSegments) {
+                    array_pop($collapsedSegments);
                 }
-                array_pop($collapsedSegments);
             } else {
                 $collapsedSegments[] = $segment;
             }

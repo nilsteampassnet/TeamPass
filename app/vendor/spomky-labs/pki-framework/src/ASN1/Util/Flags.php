@@ -7,7 +7,9 @@ namespace SpomkyLabs\Pki\ASN1\Util;
 use function assert;
 use Brick\Math\BigInteger;
 use function count;
+use function intdiv;
 use function is_array;
+use function mb_strlen;
 use function ord;
 use OutOfBoundsException;
 use RuntimeException;
@@ -25,7 +27,6 @@ final class Flags
     private string $_flags;
 
     /**
-     * @param BigInteger|int|string $flags Flags
      * @param int $_width The number of flags. If width is larger than
      * number of bits in $flags, zeroes are prepended
      * to flag field.
@@ -81,8 +82,17 @@ final class Flags
     {
         $num_bits = $bs->numBits();
         $data = $bs->string();
+        $unused_bits = $bs->unusedBits();
+        // only the leading octets that hold the field are converted: the rest would be dropped below anyway, and
+        // converting a whole string of attacker-chosen length to a number costs more than linear time
+        $octets = intdiv($width + 7, 8);
+        if (mb_strlen($data, '8bit') > $octets) {
+            $data = mb_substr($data, 0, $octets, '8bit');
+            $num_bits = $octets * 8;
+            $unused_bits = 0;
+        }
         $num = $data === '' ? BigInteger::of(0) : BigInteger::fromBytes($data, false);
-        $num = $num->shiftedRight($bs->unusedBits());
+        $num = $num->shiftedRight($unused_bits);
         if ($num_bits < $width) {
             $num = $num->shiftedLeft($width - $num_bits);
         } elseif ($num_bits > $width) {

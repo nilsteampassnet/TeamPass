@@ -16,13 +16,14 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $passwordCount
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('generatePasswordsProvider')]
     public function testGeneratePasswordsException($passwordCount): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->generatePasswords($passwordCount);
     }
 
-    public function generatePasswordsProvider()
+    public static function generatePasswordsProvider()
     {
         return array(
             array(''),
@@ -38,6 +39,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $count
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePasswords($count): void
     {
         $passwords = $this->_object->generatePasswords($count);
@@ -48,7 +50,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function lengthProvider()
+    public static function lengthProvider()
     {
         return array(
             array(1),
@@ -63,12 +65,13 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param string $option
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('optionProvider')]
     public function testGetOption($option): void
     {
         $this->assertInstanceOf('Hackzilla\PasswordGenerator\Model\Option\OptionInterface', $this->_object->getOption($option));
     }
 
-    public function optionProvider()
+    public static function optionProvider()
     {
         return array(
             array(AbstractPasswordGeneratorClass::OPTION_TEST_BOOLEAN),
@@ -97,6 +100,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $option
      * @param $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('setOptionValueProvider')]
     public function testSetOptionValue($option, $value): void
     {
         $this->_object->setOptionValue($option, $value);
@@ -106,7 +110,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function setOptionValueProvider()
+    public static function setOptionValueProvider()
     {
         return array(
             array(AbstractPasswordGeneratorClass::OPTION_TEST_BOOLEAN, true),
@@ -120,6 +124,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $option
      * @param $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('setOptionExceptionProvider')]
     public function testSetExceptionOption($option, $value): void
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -129,7 +134,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function setOptionExceptionProvider()
+    public static function setOptionExceptionProvider()
     {
         return array(
             array(AbstractPasswordGeneratorClass::OPTION_TEST_BOOLEAN, 99),
@@ -178,6 +183,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $parameter
      * @param $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('parameterProvider')]
     public function testParameter($parameter, $value): void
     {
         $this->_object->setParameter($parameter, $value);
@@ -185,7 +191,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($value, $this->_object->getParameter($parameter));
     }
 
-    public function parameterProvider()
+    public static function parameterProvider()
     {
         return array(
             array('a', 1),
@@ -202,6 +208,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $value
      * @param $return
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('validateValueProvider')]
     public function testValidateValue($option, $value, $return): void
     {
         if (!$return) {
@@ -218,7 +225,7 @@ class AbstractPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function validateValueProvider()
+    public static function validateValueProvider()
     {
         return array(
             array(AbstractPasswordGeneratorClass::OPTION_TEST_BOOLEAN, true, true),

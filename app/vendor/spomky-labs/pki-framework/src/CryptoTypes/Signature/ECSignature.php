@@ -21,6 +21,14 @@ use SpomkyLabs\Pki\ASN1\Type\Primitive\Integer;
  */
 final class ECSignature extends Signature
 {
+    /**
+     * Length of the longest DER encoded ECDSA-Sig-Value.
+     *
+     * r and s are below the order of the group, and OpenSSL refuses a curve over a field of more than 661 bits, so
+     * each takes at most 83 content octets: 3 + 2 * (2 + 83) octets in all.
+     */
+    private const MAX_DER_LENGTH = 173;
+
     private function __construct(
         private readonly string $r,
         private readonly string $s
@@ -62,6 +70,10 @@ final class ECSignature extends Signature
      */
     public static function fromDER(string $data): self
     {
+        // r and s are converted to base 10 strings below, at a cost that grows faster than their length
+        if (mb_strlen($data, '8bit') > self::MAX_DER_LENGTH) {
+            throw new DecodeException('ECDSA-Sig-Value is too long.');
+        }
         $offset = 0;
         $seq = Element::fromDER($data, $offset)->asUnspecified()
             ->asSequence();

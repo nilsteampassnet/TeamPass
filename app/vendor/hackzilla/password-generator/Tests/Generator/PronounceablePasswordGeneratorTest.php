@@ -27,6 +27,7 @@ class PronounceablePasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param bool   $symbols
      * @param bool   $numbers
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('passwordsProvider')]
     public function testGeneratePassword($vowels, $upperCase, $symbols, $numbers): void
     {
         $this->_object->setParameter(PronounceablePasswordGenerator::PARAMETER_VOWELS, $vowels);
@@ -52,7 +53,7 @@ class PronounceablePasswordGeneratorTest extends \PHPUnit\Framework\TestCase
         }
     }
 
-    public function passwordsProvider()
+    public static function passwordsProvider()
     {
         return array(
             array('aeiou', true, true, true),

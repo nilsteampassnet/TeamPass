@@ -38,10 +38,12 @@ class Lexer
      * @const
      */
     private $rules = array(
-        0 => '/\G\s*\n\r?/',
+        // (?:x|(?!)) == x, but hides x from PCRE's required-char optimization which would otherwise
+        // scan the rest of the input for it on every token, making lexing quadratic
+        0 => '/\G\s*(?:\n|(?!))\r?/',
         1 => '/\G\s+/',
         2 => '/\G-?([0-9]|[1-9][0-9]+)(\.[0-9]+)?([eE][+-]?[0-9]+)?\b/',
-        3 => '{\G"(?>\\\\["bfnrt/\\\\]|\\\\u[a-fA-F0-9]{4}|[^\0-\x1f\\\\"]++)*+"}',
+        3 => '{\G"(?>\\\\["bfnrt/\\\\]|\\\\u[a-fA-F0-9]{4}|[^\0-\x1f\\\\"]++)*+(?:"|(?!))}',
         4 => '/\G\{/',
         5 => '/\G\}/',
         6 => '/\G\[/',

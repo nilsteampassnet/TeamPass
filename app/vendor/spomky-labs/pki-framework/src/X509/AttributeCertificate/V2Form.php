@@ -42,9 +42,11 @@ final class V2Form extends AttCertIssuer
         $issuer = null;
         $cert_id = null;
         $digest_info = null;
+        $offset = 0;
         if ($seq->has(0, Element::TYPE_SEQUENCE)) {
-            $issuer = GeneralNames::fromASN1($seq->at(0)->asSequence());
+            $issuer = GeneralNames::fromASN1($seq->at($offset++)->asSequence());
         }
+        $seq->assertTaggedFields('V2Form', $offset, 0, 1);
         if ($seq->hasTagged(0)) {
             $cert_id = IssuerSerial::fromASN1(
                 $seq->getTagged(0)

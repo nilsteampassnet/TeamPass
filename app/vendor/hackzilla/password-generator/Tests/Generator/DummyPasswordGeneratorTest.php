@@ -22,6 +22,7 @@ class DummyPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $length
      * @param $comparePassword
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePasswords($length, $comparePassword): void
     {
         $this->_object->setOptionValue(DummyPasswordGenerator::OPTION_LENGTH, $length);
@@ -40,6 +41,7 @@ class DummyPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $length
      * @param $password
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePassword($length, $password)
     {
         $this->_object->setOptionValue(DummyPasswordGenerator::OPTION_LENGTH, $length);
@@ -51,7 +53,8 @@ class DummyPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
-    public function testLength($length): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
+    public function testLength($length, $password): void
     {
         $this->_object->setLength($length);
         $this->assertSame($this->_object->getLength(), $length);
@@ -60,7 +63,7 @@ class DummyPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function lengthProvider()
+    public static function lengthProvider()
     {
         return array(
             array(1, 'p'),
@@ -75,13 +78,14 @@ class DummyPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $param
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthExceptionProvider')]
     public function testLengthException($param): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->setLength($param);
     }
 
-    public function lengthExceptionProvider()
+    public static function lengthExceptionProvider()
     {
         return array(
             array('a'),

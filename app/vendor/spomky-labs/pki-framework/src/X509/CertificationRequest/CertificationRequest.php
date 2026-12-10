@@ -26,16 +26,17 @@ final class CertificationRequest implements Stringable
 
     /**
      * @param CertificationRequestInfo $certificationRequestInfo Certification request information.
-     * @param SignatureAlgorithmIdentifier $signatureAlgorithm Signature algorithm.
      * @param Signature $signature Signature value.
      * @param null|string $certificationRequestInfoDER Encoding of the certificationRequestInfo as it was received,
-     * when decoded from DER.
+     * when decoded.
+     * @param null|string $der Encoding of the certification request as it was received, when decoded.
      */
     private function __construct(
         private readonly CertificationRequestInfo $certificationRequestInfo,
         private readonly SignatureAlgorithmIdentifier $signatureAlgorithm,
         private readonly Signature $signature,
-        private readonly ?string $certificationRequestInfoDER = null
+        private readonly ?string $certificationRequestInfoDER = null,
+        private readonly ?string $der = null
     ) {
     }
 
@@ -61,13 +62,11 @@ final class CertificationRequest implements Stringable
      */
     public static function fromASN1(Sequence $seq): self
     {
-        $info = CertificationRequestInfo::fromASN1($seq->at(0)->asSequence());
-        $algo = AlgorithmIdentifier::fromASN1($seq->at(1)->asSequence());
-        if (! $algo instanceof SignatureAlgorithmIdentifier) {
-            throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
-        }
-        $signature = Signature::fromSignatureData($seq->at(2)->asBitString()->string(), $algo);
-        return self::create($info, $algo, $signature);
+        self::assertSignedFields($seq, 'CertificationRequest');
+        // The elements given are the request: verify() checks the signature over their encoding rather than over a
+        // re-encoding of what the parser made of them, which would also accept a certificationRequestInfo the
+        // requester never signed as long as it parses to the same values.
+        return self::decode($seq, $seq->toDER(), $seq->at(0)->asElement()->toDER());
     }
 
     /**
@@ -76,10 +75,9 @@ final class CertificationRequest implements Stringable
     public static function fromDER(string $data): self
     {
         [$seq, $infoDER] = self::decodeSignedDER($data, 'CertificationRequest');
-        $csr = self::fromASN1($seq);
-        // Keep the certificationRequestInfo exactly as it arrived, so that verify() checks the signature over the
-        // bytes the requester signed rather than over what the parser produced.
-        return new self($csr->certificationRequestInfo, $csr->signatureAlgorithm, $csr->signature, $infoDER);
+        // Keep the request exactly as it arrived, so that verify() checks the signature over the bytes the
+        // requester signed rather than over what the parser produced, and toDER() returns those bytes.
+        return self::decode($seq, $data, $infoDER);
     }
 
     /**
@@ -119,6 +117,9 @@ final class CertificationRequest implements Stringable
      */
     public function toASN1(): Sequence
     {
+        if ($this->der !== null) {
+            return Sequence::fromDER($this->der);
+        }
         return Sequence::create(
             $this->certificationRequestInfo->toASN1(),
             $this->signatureAlgorithm->toASN1(),
@@ -128,10 +129,12 @@ final class CertificationRequest implements Stringable
 
     /**
      * Get certification request as a DER.
+     *
+     * A decoded request is returned exactly as it was received.
      */
     public function toDER(): string
     {
-        return $this->toASN1()
+        return $this->der ?? $this->toASN1()
             ->toDER();
     }
 
@@ -167,5 +170,18 @@ final class CertificationRequest implements Stringable
         } catch (RuntimeException|UnexpectedValueException) {
             return false;
         }
+    }
+
+    private static function decode(Sequence $seq, string $der, string $infoDER): self
+    {
+        $info = CertificationRequestInfo::fromASN1($seq->at(0)->asSequence());
+        // a request names its algorithm only here, outside the signed part, so only the algorithm identifier itself
+        // can refuse an element or a parameter the algorithm does not define
+        $algo = AlgorithmIdentifier::fromASN1($seq->at(1)->asSequence());
+        if (! $algo instanceof SignatureAlgorithmIdentifier) {
+            throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
+        }
+        $signature = Signature::fromSignatureData($seq->at(2)->asBitString()->string(), $algo);
+        return new self($info, $algo, $signature, $infoDER, $der);
     }
 }
