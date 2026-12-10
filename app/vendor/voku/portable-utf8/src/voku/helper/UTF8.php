@@ -528,7 +528,8 @@ final class UTF8
             }
 
             self::$SUPPORT['mbstring_func_overload'] = self::mbstring_overloaded();
-            self::$SUPPORT['mbstring_regex'] = \function_exists('mb_ereg_match');
+            self::$SUPPORT['mbstring_regex'] = !Bootup::is_php('8.6')
+                && \function_exists('mb_ereg_match');
             if (
                 self::$SUPPORT['mbstring'] === true
                 &&
@@ -780,7 +781,7 @@ final class UTF8
      *
      * @see UTF8::decimal_to_chr() Opposite operation
      *
-     * EXAMPLE: <code>UTF8::chr_to_decimal('§'); // 0xa7</code>
+     * EXAMPLE: <code>UTF8::chr_to_decimal('§'); // 167</code>
      *
      * @param string $char <p>The input character.</p>
      *
@@ -958,7 +959,7 @@ final class UTF8
     /**
      * Clean-up a string and show only printable UTF-8 chars at the end  + fix UTF-8 encoding.
      *
-     * EXAMPLE: <code>UTF8::cleanup("\xEF\xBB\xBF„Abcdef\xc2\xa0\x20…” — 😃 - DÃ¼sseldorf", true, true); // '„Abcdef  …” — 😃 - Düsseldorf'</code>
+     * EXAMPLE: <code>UTF8::cleanup("\xEF\xBB\xBF„Abcdef\xc2\xa0\x20…” — 😃 - DÃ¼sseldorf"); // '„Abcdef  …” — 😃 - Düsseldorf'</code>
      *
      * @param string $str <p>The input string.</p>
      *
@@ -1239,7 +1240,7 @@ final class UTF8
     {
         // We cannot use html_entity_decode() here, as it will not return
         // characters for many values < 160.
-        return \mb_convert_encoding('&#' . $int . ';', 'UTF-8', 'HTML-ENTITIES');
+        return (string) \mb_convert_encoding('&#' . $int . ';', 'UTF-8', 'HTML-ENTITIES');
     }
 
     /**
@@ -1343,9 +1344,9 @@ final class UTF8
      * @see UTF8::emoji_decode() Opposite operation
      *
      * EXAMPLE: <code>
-     * UTF8::emoji_encode('foo 👹', false)); // 'foo CHARACTER_OGRE'
+     * UTF8::emoji_encode('foo 👹', false); // 'foo CHARACTER_OGRE'
      * //
-     * UTF8::emoji_encode('foo 👹', true)); // 'foo _-_PORTABLE_UTF8_-_308095726_-_627590803_-_8FTU_ELBATROP_-_'
+     * UTF8::emoji_encode('foo 👹', true); // 'foo _-_PORTABLE_UTF8_-_308095726_-_627590803_-_8FTU_ELBATROP_-_'
      * </code>
      *
      * @param string $str                            <p>The input string</p>
@@ -1801,7 +1802,7 @@ final class UTF8
     /**
      * Reads entire file into a string.
      *
-     * EXAMPLE: <code>UTF8::file_get_contents('utf16le.txt'); // ...</code>
+     * EXAMPLE: <code>UTF8::file_get_contents('utf-16-le.txt'); // ...</code>
      *
      * WARNING: Do not use UTF-8 Option ($convert_to_utf8) for binary files (e.g.: images) !!!
      *
@@ -1931,7 +1932,7 @@ final class UTF8
     /**
      * Normalizes to UTF-8 NFC, converting from WINDOWS-1252 when needed.
      *
-     * EXAMPLE: <code>UTF8::filter(array("\xE9", 'à', 'a')); // array('é', 'à', 'a')</code>
+     * EXAMPLE: <code>UTF8::filter(array("\xE9", 'à', 'a')); // array('é', 'à', 'a')</code>
      *
      * @param array|object|string $var
      * @param int                 $normalization_form
@@ -2013,7 +2014,7 @@ final class UTF8
      *
      * EXAMPLE: <code>
      * // _GET['foo'] = 'bar';
-     * UTF8::filter_input(INPUT_GET, 'foo', FILTER_UNSAFE_RAW)); // 'bar'
+     * UTF8::filter_input(INPUT_GET, 'foo', FILTER_UNSAFE_RAW); // 'bar'
      * </code>
      *
      * @see http://php.net/manual/en/function.filter-input.php
@@ -2070,7 +2071,7 @@ final class UTF8
      *
      * EXAMPLE: <code>
      * // _GET['foo'] = 'bar';
-     * UTF8::filter_input_array(INPUT_GET, array('foo' => 'FILTER_UNSAFE_RAW')); // array('bar')
+     * UTF8::filter_input_array(INPUT_GET, array('foo' => FILTER_UNSAFE_RAW)); // array('bar')
      * </code>
      *
      * @see http://php.net/manual/en/function.filter-input-array.php
@@ -3046,7 +3047,6 @@ final class UTF8
             \trigger_error('UTF8::html_entity_decode() without mbstring cannot handle "' . $encoding . '" encoding', \E_USER_WARNING);
         }
 
-        $isPHP8 = \PHP_VERSION_ID >= 80000;
         do {
             $str_compare = $str;
 
@@ -3060,23 +3060,11 @@ final class UTF8
                     );
                 }
 
-                if ($isPHP8) {
-                    try {
-                        $str = \html_entity_decode(
-                            $str,
-                            $flags,
-                            $encoding
-                        );
-                    } /** @noinspection PhpElementIsNotAvailableInCurrentPhpVersionInspection */ catch (\ValueError $e) {
-                        break;
-                    }
-                } else {
-                    $str = \html_entity_decode(
-                        $str,
-                        $flags,
-                        $encoding
-                    );
-                }
+                $str = \html_entity_decode(
+                    $str,
+                    $flags,
+                    $encoding
+                );
             }
         } while ($str_compare !== $str);
 
@@ -3627,7 +3615,7 @@ final class UTF8
     /**
      * Check if the file is binary.
      *
-     * EXAMPLE: <code>UTF8::is_binary('./utf32.txt'); // true</code>
+     * EXAMPLE: <code>UTF8::is_binary_file('./utf-16-le.txt'); // true</code>
      *
      * @param string $file
      *
@@ -3956,7 +3944,7 @@ final class UTF8
         $test = \mb_convert_encoding($str, 'UTF-8', 'UTF-16LE');
         if ($test) {
             $test2 = \mb_convert_encoding($test, 'UTF-16LE', 'UTF-8');
-            $test3 = \mb_convert_encoding($test2, 'UTF-8', 'UTF-16LE');
+            $test3 = \mb_convert_encoding((string) $test2, 'UTF-8', 'UTF-16LE');
             if ($test3 === $test) {
                 $str_chars = self::count_chars($str, true, false);
                 foreach (self::count_chars($test3) as $test3char => &$test3charEmpty) {
@@ -3972,7 +3960,7 @@ final class UTF8
         $test = \mb_convert_encoding($str, 'UTF-8', 'UTF-16BE');
         if ($test) {
             $test2 = \mb_convert_encoding($test, 'UTF-16BE', 'UTF-8');
-            $test3 = \mb_convert_encoding($test2, 'UTF-8', 'UTF-16BE');
+            $test3 = \mb_convert_encoding((string) $test2, 'UTF-8', 'UTF-16BE');
             if ($test3 === $test) {
                 if ($str_chars === []) {
                     $str_chars = self::count_chars($str, true, false);
@@ -4001,9 +3989,9 @@ final class UTF8
      * Check if the string is UTF-32.
      *
      * EXAMPLE: <code>
-     * UTF8::is_utf32(file_get_contents('utf-32-le.txt')); // 1
+     * UTF8::is_utf32(file_get_contents('sample-utf-32-le-bom.txt')); // 1
      * //
-     * UTF8::is_utf32(file_get_contents('utf-32-be.txt')); // 2
+     * UTF8::is_utf32(file_get_contents('sample-utf-32-be-bom.txt')); // 2
      * //
      * UTF8::is_utf32(file_get_contents('utf-8.txt')); // false
      * </code>
@@ -4049,7 +4037,7 @@ final class UTF8
         $test = \mb_convert_encoding($str, 'UTF-8', 'UTF-32LE');
         if ($test) {
             $test2 = \mb_convert_encoding($test, 'UTF-32LE', 'UTF-8');
-            $test3 = \mb_convert_encoding($test2, 'UTF-8', 'UTF-32LE');
+            $test3 = \mb_convert_encoding((string) $test2, 'UTF-8', 'UTF-32LE');
             if ($test3 === $test) {
                 $str_chars = self::count_chars($str, true, false);
                 foreach (self::count_chars($test3) as $test3char => &$test3charEmpty) {
@@ -4065,7 +4053,7 @@ final class UTF8
         $test = \mb_convert_encoding($str, 'UTF-8', 'UTF-32BE');
         if ($test) {
             $test2 = \mb_convert_encoding($test, 'UTF-32BE', 'UTF-8');
-            $test3 = \mb_convert_encoding($test2, 'UTF-8', 'UTF-32BE');
+            $test3 = \mb_convert_encoding((string) $test2, 'UTF-8', 'UTF-32BE');
             if ($test3 === $test) {
                 if ($str_chars === []) {
                     $str_chars = self::count_chars($str, true, false);
@@ -8150,7 +8138,7 @@ final class UTF8
             return [$str];
         }
 
-        if (self::$SUPPORT['mbstring'] === true) {
+        if (self::$SUPPORT['mbstring_regex'] === true) {
             if ($limit >= 0) {
                 $result_tmp = \mb_split($pattern, $str);
                 if ($result_tmp === false) {
@@ -8184,7 +8172,7 @@ final class UTF8
             $limit = -1;
         }
 
-        $array = \preg_split('/' . \preg_quote($pattern, '/') . '/u', $str, $limit);
+        $array = \preg_split('/' . \str_replace('/', '\/', $pattern) . '/u', $str, $limit);
         if ($array === false) {
             return [];
         }
@@ -8928,7 +8916,7 @@ final class UTF8
             return $remove_empty_values ? [] : [''];
         }
 
-        if (self::$SUPPORT['mbstring'] === true) {
+        if (self::$SUPPORT['mbstring_regex'] === true) {
             $return = \mb_split("[\r\n]{1,2}", $str);
         } else {
             $return = \preg_split("/[\r\n]{1,2}/u", $str);
@@ -9454,7 +9442,7 @@ final class UTF8
 
         // We cannot use html_entity_decode() here, as it will not return
         // characters for many values < 160.
-        return mb_convert_encoding($str, 'UTF-8', 'HTML-ENTITIES');
+        return (string) \mb_convert_encoding($str, 'UTF-8', 'HTML-ENTITIES');
     }
 
     /**
@@ -9645,8 +9633,8 @@ final class UTF8
      * $str = 'iñtërnâtiônàlizætiøn';
      * $search = 'NÂT';
      *
-     * UTF8::stristr($str, $search)); // 'nâtiônàlizætiøn'
-     * UTF8::stristr($str, $search, true)); // 'iñtër'
+     * UTF8::stristr($str, $search); // 'nâtiônàlizætiøn'
+     * UTF8::stristr($str, $search, true); // 'iñtër'
      * </code>
      *
      * @param string $haystack      <p>The input string. Must be valid UTF-8.</p>
@@ -9746,9 +9734,9 @@ final class UTF8
     /**
      * Get the string length, not the byte-length!
      *
-     * INFO: use UTF8::strwidth() for the char-length
+     * INFO: use UTF8::strlen_in_byte() for the byte-length
      *
-     * EXAMPLE: <code>UTF8::strlen("Iñtërnâtiôn\xE9àlizætiøn")); // 20</code>
+     * EXAMPLE: <code>UTF8::strlen('Iñtërnâtiônàlizætiøn'); // 20</code>
      *
      * @see http://php.net/manual/en/function.mb-strlen.php
      *
@@ -10113,7 +10101,7 @@ final class UTF8
         $needle = (string) $needle;
 
         if ($haystack === '') {
-            if (\PHP_VERSION_ID >= 80000 && $needle === '') {
+            if ($needle === '') {
                 return 0;
             }
 
@@ -10617,7 +10605,7 @@ final class UTF8
         $needle = (string) $needle;
 
         if ($haystack === '') {
-            if (\PHP_VERSION_ID >= 80000 && $needle === '') {
+            if ($needle === '') {
                 return 0;
             }
 
@@ -10787,7 +10775,7 @@ final class UTF8
         $needle = (string) $needle;
 
         if ($haystack === '') {
-            if (\PHP_VERSION_ID >= 80000 && $needle === '') {
+            if ($needle === '') {
                 return 0;
             }
 
@@ -10989,8 +10977,8 @@ final class UTF8
      * $str = 'iñtërnâtiônàlizætiøn';
      * $search = 'nât';
      *
-     * UTF8::strstr($str, $search)); // 'nâtiônàlizætiøn'
-     * UTF8::strstr($str, $search, true)); // 'iñtër'
+     * UTF8::strstr($str, $search); // 'nâtiônàlizætiøn'
+     * UTF8::strstr($str, $search, true); // 'iñtër'
      * </code>
      *
      * @param string $haystack      <p>The input string. Must be valid UTF-8.</p>
@@ -11444,9 +11432,9 @@ final class UTF8
     /**
      * Return the width of a string.
      *
-     * INFO: use UTF8::strlen() for the byte-length
+     * INFO: use UTF8::strlen_in_byte() for the byte-length
      *
-     * EXAMPLE: <code>UTF8::strwidth("Iñtërnâtiôn\xE9àlizætiøn")); // 21</code>
+     * EXAMPLE: <code>UTF8::strwidth('Iñtërnâtiônàlizætiøn'); // 20</code>
      *
      * @param string $str        <p>The input string.</p>
      * @param string $encoding   [optional] <p>Set the charset for e.g. "mb_" function</p>
@@ -11499,7 +11487,7 @@ final class UTF8
         $wide = 0;
         $str = (string) \preg_replace('/[\x{1100}-\x{115F}\x{2329}\x{232A}\x{2E80}-\x{303E}\x{3040}-\x{A4CF}\x{AC00}-\x{D7A3}\x{F900}-\x{FAFF}\x{FE10}-\x{FE19}\x{FE30}-\x{FE6F}\x{FF00}-\x{FF60}\x{FFE0}-\x{FFE6}\x{20000}-\x{2FFFD}\x{30000}-\x{3FFFD}]/u', '', $str, -1, $wide);
 
-        return ($wide << 1) + (int) self::strlen($str);
+        return ($wide * 2) + (int) self::strlen($str);
     }
 
     /**
@@ -13201,7 +13189,7 @@ final class UTF8
     /**
      * Wraps a string to a given number of characters
      *
-     * EXAMPLE: <code>UTF8::wordwrap('Iñtërnâtiônàlizætiøn', 2, '<br>', true)); // 'Iñ<br>të<br>rn<br>ât<br>iô<br>nà<br>li<br>zæ<br>ti<br>øn'</code>
+     * EXAMPLE: <code>UTF8::wordwrap('Iñtërnâtiônàlizætiøn', 2, '<br>', true); // 'Iñ<br>të<br>rn<br>ât<br>iô<br>nà<br>li<br>zæ<br>ti<br>øn'</code>
      *
      * @see http://php.net/manual/en/function.wordwrap.php
      *
@@ -13255,7 +13243,7 @@ final class UTF8
         $i = -1;
         $word_split = \wordwrap($word_split, $width, '#', $cut);
 
-        $max = \mb_strlen($word_split);
+        $max = \mb_strlen($word_split) - 1;
         /** @noinspection PhpAssignmentInConditionInspection - is ok here */
         while (($b = \mb_strpos($word_split, '#', $b + 1)) !== false) {
             for (++$i; $i < $b; ++$i) {

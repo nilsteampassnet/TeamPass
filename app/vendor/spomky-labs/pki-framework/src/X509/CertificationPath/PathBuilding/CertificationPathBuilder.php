@@ -244,9 +244,7 @@ final class CertificationPathBuilder
         // every certificate the resolution sees comes from the target or from a bundle the caller holds, so none
         // of them is collected while the resolution runs and an object id cannot be reused underneath the cache
         $id = spl_object_id($certificate);
-        if (! isset($this->identities[$id])) {
-            $this->identities[$id] = hash('sha256', $certificate->toDER(), true);
-        }
+        $this->identities[$id] ??= hash('sha256', $certificate->toDER(), true);
 
         return $this->identities[$id];
     }

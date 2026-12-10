@@ -29,6 +29,8 @@ final class MD4WithRSAEncryptionAlgorithmIdentifier extends RFC3279RSASignatureA
         if (! isset($params)) {
             throw new UnexpectedValueException('No parameters.');
         }
+        // RFC 3279 section 2.2.1: the parameters are NULL; anything else would be re-encoded as NULL all the same
+        $params->asNull();
         return self::create();
     }
 

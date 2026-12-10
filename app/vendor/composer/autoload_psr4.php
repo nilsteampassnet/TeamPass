@@ -124,4 +124,5 @@ return array(
     'Carbon\\' => array($vendorDir . '/nesbot/carbon/src/Carbon'),
     'CBOR\\' => array($vendorDir . '/spomky-labs/cbor-php/src'),
     'Brick\\Math\\' => array($vendorDir . '/brick/math/src'),
+    'AESKW\\' => array($vendorDir . '/spomky-labs/aes-key-wrap/src'),
 );

@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X509\Certificate\Extension;
 
+use function count;
 use LogicException;
 use SpomkyLabs\Pki\ASN1\Element;
+use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\Boolean;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\Integer;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
+use function sprintf;
+use UnexpectedValueException;
 
 /**
  * Implements 'Basic Constraints' certificate extension.
@@ -74,9 +78,17 @@ final class BasicConstraintsExtension extends Extension
                 ->value();
         }
         if ($seq->has($idx, Element::TYPE_INTEGER)) {
-            $path_len = $seq->at($idx)
+            $path_len = $seq->at($idx++)
                 ->asInteger()
                 ->intNumber();
+            if ($path_len < 0) {
+                throw new UnexpectedValueException('pathLenConstraint must not be negative.');
+            }
+        }
+        // The fields are read by position: an element in front of pathLenConstraint would hide it, and with it the
+        // depth the issuer allowed below this CA.
+        if ($idx !== count($seq)) {
+            throw new DecodeException(sprintf('BasicConstraints has an unexpected element at index %d.', $idx));
         }
         return self::create($critical, $ca, $path_len);
     }

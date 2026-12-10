@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X509\Certificate;
 
+use function count;
+use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
+use function sprintf;
 
 /**
  * Implements *Validity* ASN.1 type.
@@ -29,6 +32,9 @@ final class Validity
      */
     public static function fromASN1(Sequence $seq): self
     {
+        if (count($seq) !== 2) {
+            throw new DecodeException(sprintf('Validity must have 2 elements, got %d.', count($seq)));
+        }
         $nb = Time::fromASN1($seq->at(0)->asTime());
         $na = Time::fromASN1($seq->at(1)->asTime());
         return self::create($nb, $na);

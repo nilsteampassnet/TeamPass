@@ -32,8 +32,8 @@ final class PathValidationConfig
      *
      * RSASSA-PSS is left out because it is not implemented: a PSS signed certificate is refused when it is
      * parsed, so allowing the OID here advertised a capability that does not exist. When PSS is implemented the
-     * parameters have to be bound as well as the OID, since Certificate::fromASN1() only compares the OID of the
-     * outer and the signed algorithm identifiers, which would leave a hash, MGF and salt length downgrade open.
+     * hash, MGF and salt length have to be taken from the signed algorithm identifier, which
+     * Certificate::fromASN1() requires the outer one to repeat byte for byte.
      *
      * Whether Ed25519 and Ed448 can actually be checked depends on the runtime: the OpenSSL extension only grew
      * EdDSA recently, and ext-sodium covers Ed25519 alone. Validation fails closed where it cannot, and
@@ -96,6 +96,25 @@ final class PathValidationConfig
     public const HARDENED_MINIMUM_RSA_KEY_SIZE = 2048;
 
     /**
+     * Minimum size, in bits, of the group order of an EC key's curve accepted by default.
+     *
+     * The strength of an EC key is fixed by its curve, and OpenSSL verifies signatures on curves such as secp112r1,
+     * on which a discrete logarithm was computed in 2009. A 160 bit order gives about 80 bits of security, as much as
+     * the 1024 bit RSA floor: the default refuses the curves below it, which no certificate authority in service
+     * uses, and keeps the 160 to 223 bit curves for the same reason it keeps RSA-1024.
+     */
+    public const DEFAULT_MINIMUM_EC_KEY_SIZE = 160;
+
+    /**
+     * Minimum size, in bits, of the group order of an EC key's curve for deployments that can require 112 bits of
+     * security.
+     *
+     * Pass it to withMinimumECKeySize(). A 224 bit order matches the strength of a 2048 bit RSA modulus, so it goes
+     * with HARDENED_MINIMUM_RSA_KEY_SIZE. This is the floor the default will rise to in a future major release.
+     */
+    public const HARDENED_MINIMUM_EC_KEY_SIZE = 224;
+
+    /**
      * List of acceptable policy identifiers.
      *
      * @var string[]
@@ -120,6 +139,11 @@ final class PathValidationConfig
      * Minimum RSA modulus size, in bits, accepted when verifying certificate signatures.
      */
     private int $minimumRSAKeySize;
+
+    /**
+     * Minimum size, in bits, of the group order of an EC key's curve accepted when verifying certificate signatures.
+     */
+    private int $minimumECKeySize;
 
     /**
      * Whether policy mapping in inhibited.
@@ -168,6 +192,7 @@ final class PathValidationConfig
         $this->policySet = [PolicyInformation::OID_ANY_POLICY];
         $this->allowedSignatureAlgorithms = self::DEFAULT_ALLOWED_SIGNATURE_ALGORITHMS;
         $this->minimumRSAKeySize = self::DEFAULT_MINIMUM_RSA_KEY_SIZE;
+        $this->minimumECKeySize = self::DEFAULT_MINIMUM_EC_KEY_SIZE;
         $this->policyMappingInhibit = false;
         $this->explicitPolicy = false;
         $this->anyPolicyInhibit = false;
@@ -321,6 +346,9 @@ final class PathValidationConfig
      *
      * Pass HARDENED_MINIMUM_RSA_KEY_SIZE to require 2048 bits. A size of zero disables the check.
      *
+     * Whatever the size, a key whose public exponent is even or below 3 is refused: with an exponent of 1 anyone can
+     * produce a signature that verifies, and RFC 8017 allows neither.
+     *
      * @param int $bits Minimum modulus size in bits
      */
     public function withMinimumRSAKeySize(int $bits): self
@@ -339,6 +367,34 @@ final class PathValidationConfig
     public function minimumRSAKeySize(): int
     {
         return $this->minimumRSAKeySize;
+    }
+
+    /**
+     * Get self with the minimum size, in bits, of the group order of an EC key's curve accepted when verifying
+     * certificate signatures.
+     *
+     * Pass HARDENED_MINIMUM_EC_KEY_SIZE to require 224 bits. While a minimum is set, a key on a curve whose size is
+     * not known is refused. A size of zero disables the check.
+     *
+     * @param int $bits Minimum group order size in bits
+     */
+    public function withMinimumECKeySize(int $bits): self
+    {
+        if ($bits < 0) {
+            throw new InvalidArgumentException('Minimum EC key size must not be negative.');
+        }
+        $obj = clone $this;
+        $obj->minimumECKeySize = $bits;
+        return $obj;
+    }
+
+    /**
+     * Get the minimum size, in bits, of the group order of an EC key's curve accepted when verifying certificate
+     * signatures.
+     */
+    public function minimumECKeySize(): int
+    {
+        return $this->minimumECKeySize;
     }
 
     /**

@@ -28,15 +28,15 @@ final class AttributeCertificate implements Stringable
 
     /**
      * @param AttributeCertificateInfo $acInfo Attribute certificate information.
-     * @param SignatureAlgorithmIdentifier $signatureAlgorithm Signature algorithm.
-     * @param Signature $signatureValue Signature value.
-     * @param null|string $acInfoDER Encoding of the acinfo as it was received, when decoded from DER.
+     * @param null|string $acInfoDER Encoding of the acinfo as it was received, when decoded.
+     * @param null|string $der Encoding of the attribute certificate as it was received, when decoded.
      */
     private function __construct(
         private readonly AttributeCertificateInfo $acInfo,
         private readonly SignatureAlgorithmIdentifier $signatureAlgorithm,
         private readonly Signature $signatureValue,
-        private readonly ?string $acInfoDER = null
+        private readonly ?string $acInfoDER = null,
+        private readonly ?string $der = null
     ) {
     }
 
@@ -62,22 +62,11 @@ final class AttributeCertificate implements Stringable
      */
     public static function fromASN1(Sequence $seq): self
     {
-        $acinfo = AttributeCertificateInfo::fromASN1($seq->at(0)->asSequence());
-        $algo = AlgorithmIdentifier::fromASN1($seq->at(1)->asSequence());
-        if (! $algo instanceof SignatureAlgorithmIdentifier) {
-            throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
-        }
-        // RFC 5755 section 4.1: signatureAlgorithm sits outside the signed part, so anyone can change it. It must
-        // repeat the algorithm of the acinfo, which is signed.
-        if ($algo->oid() !== $acinfo->signature()->oid()) {
-            throw new UnexpectedValueException(
-                'Signature algorithm ' . $algo->oid() . ' does not match the algorithm ' .
-                $acinfo->signature()
-                    ->oid() . ' of the acinfo.'
-            );
-        }
-        $signature = Signature::fromSignatureData($seq->at(2)->asBitString()->string(), $algo);
-        return self::create($acinfo, $algo, $signature);
+        self::assertSignedFields($seq, 'AttributeCertificate');
+        // The elements given are the attribute certificate: verify() checks the signature over their encoding
+        // rather than over a re-encoding of what the parser made of them, which would also accept an acinfo the
+        // issuer never signed as long as it parses to the same values.
+        return self::decode($seq, $seq->toDER(), $seq->at(0)->asElement()->toDER());
     }
 
     /**
@@ -86,10 +75,9 @@ final class AttributeCertificate implements Stringable
     public static function fromDER(string $data): self
     {
         [$seq, $acInfoDER] = self::decodeSignedDER($data, 'AttributeCertificate');
-        $ac = self::fromASN1($seq);
-        // Keep the acinfo exactly as it arrived, so that verify() checks the signature over the bytes the issuer
-        // signed rather than over what the parser produced.
-        return new self($ac->acInfo, $ac->signatureAlgorithm, $ac->signatureValue, $acInfoDER);
+        // Keep the attribute certificate exactly as it arrived, so that verify() checks the signature over the
+        // bytes the issuer signed rather than over what the parser produced, and toDER() returns those bytes.
+        return self::decode($seq, $data, $acInfoDER);
     }
 
     /**
@@ -132,6 +120,9 @@ final class AttributeCertificate implements Stringable
      */
     public function toASN1(): Sequence
     {
+        if ($this->der !== null) {
+            return Sequence::fromDER($this->der);
+        }
         return Sequence::create(
             $this->acInfo->toASN1(),
             $this->signatureAlgorithm->toASN1(),
@@ -141,10 +132,12 @@ final class AttributeCertificate implements Stringable
 
     /**
      * Get attribute certificate as a DER.
+     *
+     * A decoded attribute certificate is returned exactly as it was received.
      */
     public function toDER(): string
     {
-        return $this->toASN1()
+        return $this->der ?? $this->toASN1()
             ->toDER();
     }
 
@@ -204,5 +197,37 @@ final class AttributeCertificate implements Stringable
         } catch (RuntimeException|UnexpectedValueException) {
             return false;
         }
+    }
+
+    private static function decode(Sequence $seq, string $der, string $acInfoDER): self
+    {
+        $infoSeq = $seq->at(0)
+            ->asSequence();
+        $acinfo = AttributeCertificateInfo::fromASN1($infoSeq);
+        $algoSeq = $seq->at(1)
+            ->asSequence();
+        $algo = AlgorithmIdentifier::fromASN1($algoSeq);
+        if (! $algo instanceof SignatureAlgorithmIdentifier) {
+            throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
+        }
+        // RFC 5755 section 4.1: signatureAlgorithm sits outside the signed part, so anyone can change it. It must
+        // repeat the algorithm of the acinfo, which is signed.
+        if ($algo->oid() !== $acinfo->signature()->oid()) {
+            throw new UnexpectedValueException(
+                'Signature algorithm ' . $algo->oid() . ' does not match the algorithm ' .
+                $acinfo->signature()
+                    ->oid() . ' of the acinfo.'
+            );
+        }
+        // The parameters are outside the signed part too: comparing the OID alone let them take any form the
+        // algorithm accepts, each one another encoding of the same attribute certificate. The signature field is
+        // the fourth of the acinfo.
+        if ($algoSeq->toDER() !== $infoSeq->at(3)->asElement()->toDER()) {
+            throw new UnexpectedValueException(
+                'Signature algorithm ' . $algo->oid() . ' is not encoded as in the acinfo.'
+            );
+        }
+        $signature = Signature::fromSignatureData($seq->at(2)->asBitString()->string(), $algo);
+        return new self($acinfo, $algo, $signature, $acInfoDER, $der);
     }
 }

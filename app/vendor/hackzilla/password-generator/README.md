@@ -167,6 +167,12 @@ If the method returns true, then you can proceed. If false, then generatePasswor
 
 Since version 1.5.0, the library depends on the presence of [random_int](http://www.php.net/random_int) which is found in PHP 7.0+
 
+## Testing
+
+Run `composer update`, then `make test` and `make analyse` for the active PHP version.
+
+With Docker running, `make test-matrix` checks PHP 8.0 through 8.6, including the lowest supported dependencies on PHP 8.0. To check one version, run `sh scripts/test-php-matrix.sh 8.6` (replace `8.6` as needed).
+
 ## Contributions and Issues
 See all contributors on [GitHub](https://github.com/hackzilla/password-generator/graphs/contributors).
 

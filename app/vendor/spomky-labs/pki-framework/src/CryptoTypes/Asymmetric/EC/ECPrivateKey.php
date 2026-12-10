@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\CryptoTypes\Asymmetric\EC;
 
+use InvalidArgumentException;
 use LogicException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\BitString;
@@ -27,7 +28,6 @@ use UnexpectedValueException;
 final class ECPrivateKey extends PrivateKey
 {
     /**
-     * @param string $privateKey Private key
      * @param null|string $namedCurve OID of the named curve
      * @param null|string $publicKey ECPoint value
      */
@@ -159,7 +159,13 @@ final class ECPrivateKey extends PrivateKey
         if (! $this->hasPublicKey()) {
             throw new LogicException('publicKey not set.');
         }
-        return ECPublicKey::create($this->publicKey, $this->namedCurve());
+        // The point comes from the optional publicKey field of the encoding: one the constructor refuses is
+        // malformed key data rather than a bad argument.
+        try {
+            return ECPublicKey::create($this->publicKey, $this->namedCurve());
+        } catch (InvalidArgumentException $e) {
+            throw new UnexpectedValueException($e->getMessage(), 0, $e);
+        }
     }
 
     /**

@@ -29,6 +29,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testLength($length): void
     {
         $this->_object->setLength($length);
@@ -40,6 +41,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGeneratePassword($length): void
     {
         $this->_object
@@ -58,6 +60,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testGenerateMultiBytePassword($length): void
     {
         $this->_object
@@ -84,7 +87,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function lengthProvider()
+    public static function lengthProvider()
     {
         return array(
             array(1),
@@ -99,6 +102,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $method
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('getterSetterProvider')]
     public function testGetterSetters($method): void
     {
         $this->_object->{'set'.$method}(true);
@@ -113,13 +117,14 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $param
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthExceptionProvider')]
     public function testLengthException($param): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->setLength($param);
     }
 
-    public function lengthExceptionProvider()
+    public static function lengthExceptionProvider()
     {
         return array(
             array('a'),
@@ -134,13 +139,14 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $method
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('getterSetterProvider')]
     public function testGetterSettersException($method): void
     {
         $this->expectException(\InvalidArgumentException::class);
         $this->_object->{'set'.$method}(1);
     }
 
-    public function getterSetterProvider()
+    public static function getterSetterProvider()
     {
         return array(
             array('Uppercase'),
@@ -158,6 +164,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $exists
      * @param $dontExist
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('optionProvider')]
     public function testSetOption($option, $exists, $dontExist): void
     {
         $this->_object->setOptionValue($option, true);
@@ -174,7 +181,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function optionProvider()
+    public static function optionProvider()
     {
         return array(
             array(ComputerPasswordGenerator::OPTION_UPPER_CASE, array('A', 'B', 'C'), array('a', 'b', 'c')),
@@ -210,6 +217,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $option
      * @param $parameter
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('optionsProvider')]
     public function testSetGet($option, $parameter): void
     {
         $this->_object
@@ -223,7 +231,7 @@ class ComputerPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function optionsProvider()
+    public static function optionsProvider()
     {
         return array(
             array(ComputerPasswordGenerator::OPTION_UPPER_CASE, ComputerPasswordGenerator::PARAMETER_UPPER_CASE),

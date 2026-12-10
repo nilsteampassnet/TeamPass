@@ -11,6 +11,7 @@ use SpomkyLabs\Pki\ASN1\Type\Primitive\Integer;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\OctetString;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\SpecificAlgorithmIdentifier;
+use function sprintf;
 use UnexpectedValueException;
 
 /*
@@ -182,16 +183,21 @@ final class RC2CBCAlgorithmIdentifier extends BlockCipherAlgorithmIdentifier
 
     /**
      * Translate version number to number of effective key bits.
+     *
+     * RFC 2268 maps the versions 0 to 255 through its table and takes a larger version as the number of effective
+     * key bits. A negative version is neither, and comes from the encoding: it is refused as the other malformed
+     * parameters are, rather than looked up in a table that has no entry for it.
      */
     private static function _versionToEKB(int $version): int
     {
         static $lut;
+        if ($version < 0) {
+            throw new UnexpectedValueException(sprintf('RC2 parameter version %d is negative.', $version));
+        }
         if ($version > 255) {
             return $version;
         }
-        if (! isset($lut)) {
-            $lut = array_flip(self::EKB_TABLE);
-        }
+        $lut ??= array_flip(self::EKB_TABLE);
         return $lut[$version];
     }
 }

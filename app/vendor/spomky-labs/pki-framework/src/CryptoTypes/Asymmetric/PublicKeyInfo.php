@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\CryptoTypes\Asymmetric;
 
 use function chr;
+use InvalidArgumentException;
 use function ord;
 use RuntimeException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
@@ -114,8 +115,14 @@ final class PublicKeyInfo
                 if (! $algo instanceof ECPublicKeyAlgorithmIdentifier) {
                     throw new UnexpectedValueException('Not an EC algorithm.');
                 }
-                // ECPoint is directly mapped into public key data
-                return ECPublicKey::create($this->publicKey->string(), $algo->namedCurve());
+                // ECPoint is directly mapped into public key data. The constructor refuses a malformed point as it
+                // refuses a bad argument; read from an encoding, it is malformed key data, reported as the other key
+                // types report theirs.
+                try {
+                    return ECPublicKey::create($this->publicKey->string(), $algo->namedCurve());
+                } catch (InvalidArgumentException $e) {
+                    throw new UnexpectedValueException($e->getMessage(), 0, $e);
+                }
                 // Ed25519
             case AlgorithmIdentifier::OID_ED25519:
                 return Ed25519PublicKey::create($this->publicKey->string());

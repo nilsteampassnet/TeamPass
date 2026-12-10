@@ -1,6 +1,6 @@
 # Public Key Infrastructure
 
-[![CI](https://github.com/Spomky-Labs/pki-framework/actions/workflows/integrate.yml/badge.svg)](https://github.com/Spomky-Labs/pki-framework/actions/workflows/integrate.yml)
+[![CI](https://github.com/Spomky-Labs/pki-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/Spomky-Labs/pki-framework/actions/workflows/ci.yml)
 
 [![Latest Stable Version](https://poser.pugx.org/spomky-labs/pki-framework/v/stable.png)](https://packagist.org/packages/spomky-labs/pki-framework)
 [![Total Downloads](https://poser.pugx.org/spomky-labs/pki-framework/downloads.png)](https://packagist.org/packages/spomky-labs/pki-framework)

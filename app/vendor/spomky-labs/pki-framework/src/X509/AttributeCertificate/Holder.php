@@ -49,6 +49,7 @@ final class Holder
      */
     public static function fromASN1(Sequence $seq): self
     {
+        $seq->assertTaggedFields('Holder', 0, 0, 1, 2);
         $cert_id = null;
         $entity_name = null;
         $digest_info = null;

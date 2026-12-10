@@ -129,6 +129,12 @@ abstract class DirectoryString extends AttributeValue
 
     protected function _transcodedString(): string
     {
+        // the character set of a TeletexString is not settled, so its string form stays the hexadecimal form of its
+        // encoding (RFC 2253 section 2.4). Only the comparison reads it as text.
+        if ($this->_stringTag === self::TELETEX) {
+            return '#' . bin2hex(T61String::create($this->_string)->toDER());
+        }
+
         return TranscodeStep::create($this->_stringTag)
             ->apply($this->_string)
         ;

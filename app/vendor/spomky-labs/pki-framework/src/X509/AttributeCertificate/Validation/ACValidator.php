@@ -6,6 +6,7 @@ namespace SpomkyLabs\Pki\X509\AttributeCertificate\Validation;
 
 use function count;
 use function in_array;
+use RuntimeException;
 use SpomkyLabs\Pki\CryptoBridge\Crypto;
 use SpomkyLabs\Pki\X509\AttributeCertificate\AttributeCertificate;
 use SpomkyLabs\Pki\X509\AttributeCertificate\Validation\Exception\ACValidationException;
@@ -154,21 +155,30 @@ final class ACValidator
         $pubkey_info = $issuer->tbsCertificate()
             ->subjectPublicKeyInfo();
         // The certification paths above are validated under a policy that names the acceptable signature algorithms
-        // and the smallest acceptable RSA modulus. The attribute certificate's own signature is the one that
-        // carries the authorisation, so the same policy has to reach it: the crypto engine will otherwise verify an
-        // MD5 signature, and the attribute authority's own key is never a working key of either path, so its size
+        // and the keys strong enough to sign. The attribute certificate's own signature is the one that carries the
+        // authorisation, so the same policy has to reach it: the crypto engine will otherwise verify an MD5
+        // signature, and the attribute authority's own key is never a working key of either path, so its strength
         // was never measured.
         $config = $this->config->pathValidationConfig();
         $algo = $this->ac->signatureAlgorithm();
         if (! SignaturePolicy::isAlgorithmAllowed($algo, $config->allowedSignatureAlgorithms())) {
             throw new ACValidationException(sprintf('Signature algorithm %s is not allowed.', $algo->name()));
         }
-        $minimum = $config->minimumRSAKeySize();
-        $bits = SignaturePolicy::rsaKeySizeBelowMinimum($pubkey_info, $minimum);
-        if ($bits !== null) {
-            throw new ACValidationException(
-                sprintf('RSA key size %d is below the minimum of %d bits.', $bits, $minimum)
+        try {
+            $refusal = SignaturePolicy::keyRefusal(
+                $pubkey_info,
+                $config->minimumRSAKeySize(),
+                $config->minimumECKeySize()
             );
+        } catch (RuntimeException $e) {
+            throw new ACValidationException(
+                'Failed to read the attribute authority public key: ' . $e->getMessage(),
+                0,
+                $e
+            );
+        }
+        if ($refusal !== null) {
+            throw new ACValidationException($refusal);
         }
         if (! $this->ac->verify($pubkey_info, $this->crypto)) {
             throw new ACValidationException('Failed to verify signature.');

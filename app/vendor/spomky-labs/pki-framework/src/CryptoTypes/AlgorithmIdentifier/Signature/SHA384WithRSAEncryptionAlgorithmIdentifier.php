@@ -26,8 +26,8 @@ final class SHA384WithRSAEncryptionAlgorithmIdentifier extends RFC4055RSASignatu
 
     public static function fromASN1Params(?UnspecifiedType $params = null): self
     {
-        // store parameters so re-encoding doesn't change
-        return self::create($params?->asElement());
+        // RFC 4055 section 5: the parameters are NULL or absent, and kept as they came so re-encoding doesn't change
+        return self::create($params?->asNull());
     }
 
     public function name(): string

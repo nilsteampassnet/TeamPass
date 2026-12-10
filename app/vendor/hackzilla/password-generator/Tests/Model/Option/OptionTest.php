@@ -12,6 +12,7 @@ class OptionTest extends \PHPUnit\Framework\TestCase
      * @param string $type
      * @param string $namespace
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('typeProvider')]
     public function testCreateFromType($type, $namespace)
     {
         $option = Option::createFromType($type);
@@ -26,7 +27,7 @@ class OptionTest extends \PHPUnit\Framework\TestCase
         $this->assertNull(Option::createFromType('fail'));
     }
 
-    public function typeProvider()
+    public static function typeProvider()
     {
         return array(
             array(Option::TYPE_BOOLEAN, 'Hackzilla\PasswordGenerator\Model\Option\BooleanOption'),
@@ -52,6 +53,7 @@ class OptionTest extends \PHPUnit\Framework\TestCase
      *
      * @param mixed $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('valueProvider')]
     public function testValue($value)
     {
         $option = new OptionClass();
@@ -60,7 +62,7 @@ class OptionTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($option->getValue(), $value);
     }
 
-    public function valueProvider()
+    public static function valueProvider()
     {
         return array(
             array(true),

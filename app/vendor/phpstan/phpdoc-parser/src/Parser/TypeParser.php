@@ -8,7 +8,6 @@ use PHPStan\PhpDocParser\Ast\PhpDoc\TemplateTagValueNode;
 use PHPStan\PhpDocParser\Lexer\Lexer;
 use PHPStan\PhpDocParser\ParserConfig;
 use function in_array;
-use function str_replace;
 use function strlen;
 use function strpos;
 use function substr_compare;
@@ -508,10 +507,55 @@ class TypeParser
 			$variance = Ast\Type\GenericTypeNode::VARIANCE_COVARIANT;
 		} else {
 			$variance = Ast\Type\GenericTypeNode::VARIANCE_INVARIANT;
+
+			$templateDeclaration = $this->tryParseTemplateDeclaration($tokens);
+			if ($templateDeclaration !== null) {
+				return [$templateDeclaration, $variance];
+			}
 		}
 
 		$type = $this->parse($tokens);
 		return [$type, $variance];
+	}
+
+	/**
+	 * Reads a template declared in a generic type argument, like "T of Foo".
+	 * Returns null when the argument is not one, leaving the tokens untouched.
+	 *
+	 * @phpstan-impure
+	 */
+	private function tryParseTemplateDeclaration(TokenIterator $tokens): ?Ast\Type\TemplateDeclarationTypeNode
+	{
+		if (!$tokens->isCurrentTokenType(Lexer::TOKEN_IDENTIFIER)) {
+			return null;
+		}
+
+		$startLine = $tokens->currentTokenLine();
+		$startIndex = $tokens->currentTokenIndex();
+		$name = $tokens->currentTokenValue();
+
+		$tokens->pushSavePoint();
+		$tokens->next();
+		if (!$tokens->tryConsumeTokenValue('of') && !$tokens->tryConsumeTokenValue('as')) {
+			$tokens->rollback();
+			return null;
+		}
+		$tokens->dropSavePoint();
+
+		// The comments written before the template belong to it, not to its bound
+		$comments = $tokens->flushComments();
+		$bound = $this->parse($tokens);
+		$template = $this->enrichWithAttributes(
+			$tokens,
+			new Ast\Type\TemplateDeclarationTypeNode($name, $bound),
+			$startLine,
+			$startIndex,
+		);
+		if ($this->config->useCommentsAttributes) {
+			$template->setAttribute(Ast\Attribute::COMMENTS, $comments);
+		}
+
+		return $template;
 	}
 
 	/**
@@ -559,7 +603,7 @@ class TypeParser
 	private function parseCallable(TokenIterator $tokens, Ast\Type\IdentifierTypeNode $identifier, bool $hasTemplate): Ast\Type\TypeNode
 	{
 		$templates = $hasTemplate
-			? $this->parseCallableTemplates($tokens)
+			? $this->parseTemplateTypes($tokens)
 			: [];
 
 		$tokens->consumeTokenType(Lexer::TOKEN_OPEN_PARENTHESES);
@@ -590,11 +634,14 @@ class TypeParser
 	}
 
 	/**
+	 * Parses a list of templates in angle brackets, like the "<T, U of Foo>"
+	 * of a callable type or of a type alias.
+	 *
 	 * @return Ast\PhpDoc\TemplateTagValueNode[]
 	 *
 	 * @phpstan-impure
 	 */
-	private function parseCallableTemplates(TokenIterator $tokens): array
+	public function parseTemplateTypes(TokenIterator $tokens): array
 	{
 		$tokens->consumeTokenType(Lexer::TOKEN_OPEN_ANGLE_BRACKET);
 
@@ -971,7 +1018,7 @@ class TypeParser
 		$startLine = $tokens->currentTokenLine();
 
 		if ($tokens->isCurrentTokenType(Lexer::TOKEN_INTEGER)) {
-			$key = new Ast\ConstExpr\ConstExprIntegerNode(str_replace('_', '', $tokens->currentTokenValue()));
+			$key = new Ast\ConstExpr\ConstExprIntegerNode(IntegerLiteralNormalizer::normalizeToDecimal($tokens->currentTokenValue()));
 			$tokens->next();
 
 		} elseif ($tokens->isCurrentTokenType(Lexer::TOKEN_SINGLE_QUOTED_STRING)) {
@@ -1016,11 +1063,21 @@ class TypeParser
 		$tokens->consumeTokenType(Lexer::TOKEN_OPEN_ANGLE_BRACKET);
 		$tokens->skipNewLineTokensAndConsumeComments();
 
-		$valueType = $this->parse($tokens);
+		// a template may be declared by the key, as in ...<K of key-of<Config>, Config[K]>,
+		// so a declaration has to be followed by the value type
+		$templateDeclaration = $this->tryParseTemplateDeclaration($tokens);
+		$valueType = $templateDeclaration ?? $this->parse($tokens);
 		$tokens->skipNewLineTokensAndConsumeComments();
 
 		$keyType = null;
-		if ($tokens->tryConsumeTokenType(Lexer::TOKEN_COMMA)) {
+		if ($templateDeclaration !== null) {
+			$tokens->consumeTokenType(Lexer::TOKEN_COMMA);
+			$tokens->skipNewLineTokensAndConsumeComments();
+
+			$keyType = $valueType;
+			$valueType = $this->parse($tokens);
+			$tokens->skipNewLineTokensAndConsumeComments();
+		} elseif ($tokens->tryConsumeTokenType(Lexer::TOKEN_COMMA)) {
 			$tokens->skipNewLineTokensAndConsumeComments();
 
 			$keyType = $valueType;
