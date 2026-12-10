@@ -633,7 +633,8 @@ function refreshUserFolderPermissionScope(array $SETTINGS): bool
     // `=== 1` checks of the item/folder handlers and lock read-only accounts
     // out of their own personal folder.
     $session->set('user-read_only', $userData['read_only']);
-    $session->set('user-can_create_root_folder', (int) $userData['can_create_root_folder']);
+    // Recomputed from the current roles, so losing a role also withdraws the right (#5513).
+    $session->set('user-can_create_root_folder', getEffectiveRootFolderRight($userData['can_create_root_folder'], $roles));
     $session->set('user-allowed_folders_by_definition', []);
     identifyUserRights(
         $userData['groupes_interdits'] ?? [],
@@ -645,6 +646,34 @@ function refreshUserFolderPermissionScope(array $SETTINGS): bool
         SessionManager::addRemoveFromSessionArray('user-accessible_folders', [0], 'add');
     }
     return $refreshed = true;
+}
+
+/**
+ * Effective "create a folder at root level" right: the user's own flag, or the flag of any
+ * role the user holds, set manually or mapped from an LDAP/AD group (#5513).
+ *
+ * @param mixed $userFlag users.can_create_root_folder
+ * @param array $roleIds  Role ids held by the user
+ *
+ * @return int 1 when granted, 0 otherwise
+ */
+function getEffectiveRootFolderRight($userFlag, array $roleIds): int
+{
+    if ((int) $userFlag === 1) {
+        return 1;
+    }
+    $roleIds = array_values(array_unique(array_filter(
+        array_map('intval', $roleIds),
+        static fn (int $roleId): bool => $roleId > 0
+    )));
+    if ($roleIds === []) {
+        return 0;
+    }
+
+    return (int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM ' . prefixTable('roles_title') . ' WHERE id IN %li AND can_create_root_folder = 1',
+        $roleIds
+    ) > 0 ? 1 : 0;
 }
 
 /**
@@ -14147,6 +14176,31 @@ function callerGrantableRoleIds(): array
 }
 
 /**
+ * Returns the ids of the roles the caller may assign to a user.
+ *
+ * Same scope as callerGrantableRoleIds(), except that a non-administrator cannot assign a
+ * role granting root-level folder creation: like the per-user flag, only an administrator
+ * may hand out that right (#5513). Such a role already held by a user is preserved.
+ *
+ * @return array<int> Role ids the caller may assign, empty when none.
+ */
+function callerAssignableRoleIds(): array
+{
+    $session = SessionManager::getSession();
+    $grantableRoleIds = callerGrantableRoleIds();
+    if ((int) $session->get('user-admin') === 1 || $grantableRoleIds === []) {
+        return $grantableRoleIds;
+    }
+
+    $rootFolderRoleIds = array_map('intval', DB::queryFirstColumn(
+        'SELECT id FROM ' . prefixTable('roles_title') . ' WHERE id IN %li AND can_create_root_folder = 1',
+        $grantableRoleIds
+    ));
+
+    return array_values(array_diff($grantableRoleIds, $rootFolderRoleIds));
+}
+
+/**
  * Merges a submitted role set with the roles the caller is not entitled to touch.
  *
  * The user edit form replaces the whole manual role set while a manager only ever sees a
@@ -14165,7 +14219,7 @@ function reconcileManualUserRoles(int $targetUserId, array $submittedRoleIds): a
     return mergeGrantableRoleSets(
         getUserRoles($targetUserId, 'manual'),
         $submittedRoleIds,
-        callerGrantableRoleIds()
+        callerAssignableRoleIds()
     );
 }
 

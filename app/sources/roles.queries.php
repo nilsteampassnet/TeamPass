@@ -359,10 +359,15 @@ if (null !== $post_type) {
             // Security posture "Fix" shortcuts: only an administrator may change them, so a manager
             // cannot switch them back on for their own team. -1 = not submitted (value preserved).
             $post_allowSecurityPostureFix = (int) filter_var($dataReceived['allowSecurityPostureFix'] ?? -1, FILTER_SANITIZE_NUMBER_INT);
-            $securityPostureFixColumn = (int) $session->get('user-admin') === 1
+            $adminOnlyRoleColumns = (int) $session->get('user-admin') === 1
                 && in_array($post_allowSecurityPostureFix, [0, 1], true) === true
                 ? ['allow_security_posture_fix' => $post_allowSecurityPostureFix]
                 : [];
+            // Root-level folder creation: administrators only, as on the user edit form (#5513).
+            $post_canCreateRootFolder = (int) filter_var($dataReceived['canCreateRootFolder'] ?? -1, FILTER_SANITIZE_NUMBER_INT);
+            if ((int) $session->get('user-admin') === 1 && in_array($post_canCreateRootFolder, [0, 1], true) === true) {
+                $adminOnlyRoleColumns['can_create_root_folder'] = $post_canCreateRootFolder;
+            }
 
             // Editing a role is limited to the roles the caller may grant; creating one is not.
             if (in_array($post_action, ['edit_role', 'edit_folder'], true) === true
@@ -403,7 +408,7 @@ if (null !== $post_type) {
                                 'complexity' => $post_complexity,
                                 'allow_pw_change' => $post_allowEdit,
                             ),
-                            $securityPostureFixColumn
+                            $adminOnlyRoleColumns
                         ),
                         'id = %i',
                         $post_folderId
@@ -434,7 +439,7 @@ if (null !== $post_type) {
                                 'allow_pw_change' => $post_allowEdit,
                                 'creator_id' => $session->get('user-id'),
                             ),
-                            $securityPostureFixColumn
+                            $adminOnlyRoleColumns
                         )
                     );
                     $return['new_role_id'] = DB::insertId();
@@ -464,7 +469,7 @@ if (null !== $post_type) {
                                 'complexity' => $post_complexity,
                                 'allow_pw_change' => $post_allowEdit,
                             ),
-                            $securityPostureFixColumn
+                            $adminOnlyRoleColumns
                         ),
                         'id = %i',
                         $post_folderId
@@ -495,7 +500,7 @@ if (null !== $post_type) {
                                 'allow_pw_change' => $post_allowEdit,
                                 'creator_id' => $session->get('user-id'),
                             ),
-                            $securityPostureFixColumn
+                            $adminOnlyRoleColumns
                         )
                     );
                     $role_id = DB::insertId();
@@ -544,10 +549,11 @@ if (null !== $post_type) {
 
             // Stored value, not the submitted one: a manager's save leaves it untouched.
             $savedRoleId = (int) ($return['new_role_id'] ?? $post_folderId);
-            $storedSecurityPostureFix = DB::queryFirstField(
-                'SELECT allow_security_posture_fix FROM ' . prefixTable('roles_title') . ' WHERE id = %i',
+            $storedRoleFlags = DB::queryFirstRow(
+                'SELECT allow_security_posture_fix, can_create_root_folder FROM ' . prefixTable('roles_title') . ' WHERE id = %i',
                 $savedRoleId
             );
+            $storedSecurityPostureFix = $storedRoleFlags['allow_security_posture_fix'] ?? null;
 
             $return = array_merge(
                 $return,
@@ -557,6 +563,7 @@ if (null !== $post_type) {
                     'value' => TP_PW_COMPLEXITY[$post_complexity][0],
                     'allow_pw_change' => $post_allowEdit,
                     'allow_security_posture_fix' => $storedSecurityPostureFix === null ? 1 : (int) $storedSecurityPostureFix,
+                    'can_create_root_folder' => (int) ($storedRoleFlags['can_create_root_folder'] ?? 0),
                 ]
             );
             
