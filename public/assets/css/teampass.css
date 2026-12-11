@@ -1075,6 +1075,9 @@ body.dark-mode .form-control:focus-visible {
     border-radius: 5px;
     line-height: 1;
     opacity: .8;
+    /* Drop Bootstrap's dark kbd pill so the inherited text colour stays readable */
+    background: transparent;
+    box-shadow: none;
 }
 .navbar-light .tp-topbar-kbd {
     border: 1px solid rgba(0, 0, 0, .18);
