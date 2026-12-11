@@ -211,8 +211,9 @@ $lang = new Language($session->get('user-language') ?? 'english');
                     '<i class="fa-solid fa-arrow-right mr-2 text-info"></i>' + escapeText(page.label) + '</a>'
             })
 
-            if (entries.length === 0) {
-                html = '<div class="p-3 text-muted">' + escapeText(term.length < 2 ? L.hint : L.noResult) + '</div>'
+            // Below 2 characters nothing was searched, and the footer already shows the hint
+            if (entries.length === 0 && term.length >= 2) {
+                html = '<div class="p-3 text-muted">' + escapeText(L.noResult) + '</div>'
             }
 
             state.entries = entries
