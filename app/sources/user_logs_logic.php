@@ -91,7 +91,7 @@ function userLogsAdminTargetId(array $row): ?int
     $target = match (userLogsUserManagementAction((string) $row['label'])) {
         'at_user_added', 'at_user_deleted', 'at_user_email_changed', 'at_user_locked', 'at_user_unlocked',
         'at_user_pwd_changed', 'at_user_forgot_local_password_requested', 'at_user_new_keys', 'at_restored',
-        'at_user_oauth2_identity_bound', 'at_user_oauth2_identity_reset', 'at_leaver_items_flagged',
+        'at_user_oauth2_identity_bound', 'at_user_oauth2_identity_reset', 'at_user_oauth2_roles_synced', 'at_leaver_items_flagged',
         'at_user_webauthn_added', 'at_user_webauthn_deleted', 'at_user_webauthn_passwordless_enabled',
         'at_user_webauthn_passwordless_disabled' => $detail,
         'at_device_credential_revoked' => is_string($detail) ? (json_decode($detail, true)['user_id'] ?? null) : null,

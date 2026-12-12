@@ -83,11 +83,11 @@ class ItemModel
         // Roles (field visibility) live in the dedicated users_roles table; the
         // ';'-separated 'fonction_id' exposed elsewhere (api/index.php, core.php) is a
         // derived GROUP_CONCAT alias, not a physical column on the users table.
+        // Every source counts, as in the web interface: manual, LDAP and OAuth2 groups.
         $userRolesRow = DB::queryFirstRow(
             'SELECT GROUP_CONCAT(DISTINCT role_id ORDER BY role_id SEPARATOR ";") AS fonction_id
-             FROM ' . prefixTable('users_roles') . ' WHERE user_id = %i AND source = %s',
-            $userId,
-            'manual'
+             FROM ' . prefixTable('users_roles') . ' WHERE user_id = %i',
+            $userId
         );
         $userRoles = $userRolesRow !== null ? (string) ($userRolesRow['fonction_id'] ?? '') : '';
 

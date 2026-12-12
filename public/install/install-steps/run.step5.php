@@ -765,6 +765,7 @@ class DatabaseInstaller
             array('admin', 'oauth2_client_appname', 'Login with Azure'),
             array('admin', 'oauth2_api_enabled', '0'),
             array('admin', 'oauth2_link_existing_accounts', '0'),
+            array('admin', 'oauth2_sync_roles', '0'),
             array('admin', 'extension_token_all_auth_types', '0'),
             array('admin', 'api_enabled_for_new_users', '0'),
             array('admin', 'api_new_users_can_create', '0'),

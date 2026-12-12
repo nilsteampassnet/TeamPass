@@ -4476,5 +4476,7 @@ return array(
     'roles_access_resolution_tip' => 'S’applique lorsque des rôles d’un même utilisateur définissent des droits différents sur un même dossier. Le plus restrictif : le droit le plus strict s’applique, un rôle en Lecture limite donc tous les autres rôles. Le plus permissif : le droit le plus large s’applique, un rôle en Ecriture l’emporte donc sur un rôle en Lecture. Dans les deux modes, « Ne peut pas effacer des éléments » et « Ne peut pas éditer des éléments » venant de deux rôles s’additionnent, sauf si le mode le plus permissif trouve un rôle en Ecriture, et les dossiers interdits le restent toujours. Les utilisateurs n’ont pas besoin de se reconnecter.',
     'roles_access_resolution_restrictive' => 'Droit le plus restrictif (par défaut)',
     'roles_access_resolution_permissive' => 'Droit le plus permissif',
-
+    'oauth2_sync_roles' => 'Synchroniser les rôles avec les groupes à chaque connexion SSO',
+    'oauth2_sync_roles_tip' => 'À chaque connexion OAuth2, l’utilisateur reçoit les rôles portant le nom de ses groupes chez le fournisseur d’identité et perd les rôles synchronisés dont il a quitté le groupe. Les rôles attribués manuellement ne sont jamais modifiés, y compris ceux attribués à la création du compte avant l’activation de cette option : vérifiez-les sur la page Utilisateurs. Le fournisseur doit transmettre les groupes : s’il n’en transmet aucun, tous les rôles synchronisés sont retirés. N’activez cette option que si les utilisateurs ne peuvent pas créer ou renommer eux-mêmes des groupes chez le fournisseur.',
+    'log_user_oauth2_roles_synced' => 'Rôles synchronisés avec les groupes OAuth2',
 );

@@ -112,7 +112,7 @@ Saving the user form never turns a role inherited from an AD group into a manual
 
 ### OAuth2 / Azure Entra accounts
 
-Users authenticated through Azure Entra are created automatically on first login. Their AD group memberships (if mapped) are applied the same way as LDAP users. See [Authentication](authentication.md) for the full OAuth2 setup.
+Users authenticated through Azure Entra are created automatically on first login. They receive the roles named after their groups at that time. Later group changes are only applied when [the role synchronization](authentication.md#synchronize-the-roles-at-each-sign-in) is enabled; those roles then follow the groups, and the user form never turns them into manual ones. See [Authentication](authentication.md) for the full OAuth2 setup.
 
 ---
 

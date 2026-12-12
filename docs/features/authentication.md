@@ -229,6 +229,43 @@ Users can authenticate through Microsoft Entra ID or through any OpenID Connect 
 
 👉 Notice that if the user belongs to groups in the identity provider and that roles with the same names exist in TeamPass, then the account is automatically associated to the matching roles when it is created (based upon their names). With Entra, nested groups count; directory roles (*Global Administrator*…) do not. The groups listed in `Allowed groups for self-registration` are left out of this matching.
 
+### Synchronize the roles at each sign-in
+
+By default, the groups are only read when the account is created: a user who later joins or leaves
+a group keeps the same roles. Enable **`Synchronize the roles with the groups at each SSO
+sign-in`** on the `OAuth` page to apply the group changes at every OAuth2 sign-in, with Entra and
+with any OpenID Connect provider:
+
+* a role named after one of the user's groups is added;
+* a synchronized role whose group the user left is removed;
+* roles assigned manually, and roles coming from LDAP groups, are never changed.
+
+Changes are written to the `Logs` page. They apply at the **next sign-in**: a session already open,
+and an API or browser extension token, keep working until the user signs in through the provider
+again. To cut an access at once, disable the account in TeamPass.
+
+> ⚠️ **Before enabling it:**
+>
+> * **Review the existing accounts.** The roles given when an account was created before this option
+>   was enabled are stored as manual roles, so they are never removed. In the list of the `Users`
+>   page, a synchronized role is in italics with a directory icon; a role without it is manual.
+>   Remove the manual roles that must follow the groups. The roles selected when importing a user
+>   from *OAuth2 synchronization* are manual too.
+> * **Check that the provider sends the groups.** Keycloak leaves the `groups` claim out when the
+>   user has no group, so TeamPass reads a missing claim as *no group*. If the mapper is removed or
+>   misconfigured, users lose all their synchronized roles at their next sign-in. With Entra, when
+>   the group names cannot be read (`Group.Read.All` missing), no role is removed.
+> * **Make sure users cannot create or rename groups at the provider.** Roles are matched by name:
+>   whoever can create a group named after a TeamPass role obtains that role. Entra lets users
+>   create Microsoft 365 groups by default.
+
+`Self-registered user belongs to role` only applies when the account is created. The groups listed
+in `Allowed groups for self-registration` never grant a role, and leaving one of them does not
+block an existing account: restrict the application at the provider for that.
+
+Disabling the option removes the synchronized roles at each user's next OAuth2 sign-in. Changing the
+authentication type of an account to local or LDAP removes them at once.
+
 ### Accounts are bound to their identity at the provider
 
 TeamPass finds the account of an SSO user through its login (the part before `@` of the Entra
@@ -407,7 +444,7 @@ returned by the provider's UserInfo endpoint (`URL to get user details`):
 | `preferred_username` | `profile` | **Required.** TeamPass login: the part before `@` when the value holds one, the whole value otherwise. |
 | `given_name` (or `name`), `family_name` | `profile` | First and last name of an account created at its first sign-in. |
 | `email` | `email` | E-mail address of an account created at its first sign-in. |
-| `groups`, `realm_access.roles` | provider-specific | Group names, matched against the TeamPass role titles when the account is created. |
+| `groups`, `realm_access.roles` | provider-specific | Group names, matched against the TeamPass role titles when the account is created, and at each sign-in when [the synchronization](#synchronize-the-roles-at-each-sign-in) is enabled. |
 
 A provider that returns no `sub` or no `preferred_username` is refused with an explicit message
 naming the missing claim.

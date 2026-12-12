@@ -1798,13 +1798,13 @@ if (null !== $post_type) {
             $post_action_to_perform = filter_var(htmlspecialchars_decode($dataReceived['action_on_user']), FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $action_to_perform_after = '';
             
-            // Exclude roles from AD - PR #3635
+            // Exclude roles from AD - PR #3635 - and from the OAuth2 groups (#5518)
             $adRolesResult = DB::query(
                 'SELECT role_id
                 FROM ' . prefixTable('users_roles') . '
-                WHERE user_id = %i AND source = %s',
+                WHERE user_id = %i AND source IN %ls',
                 $post_id,
-                'ad'
+                ['ad', 'oauth2']
             );
             // Applied even when every submitted role comes from AD: falling back to the
             // submission then turned the AD roles into permanent manual roles.
@@ -2187,7 +2187,9 @@ if (null !== $post_type) {
             $foldersData = [];
             $html = '';
 
-            if (isset($SETTINGS['ldap_mode']) === true && (int) $SETTINGS['ldap_mode'] === 1 && isset($SETTINGS['enable_ad_users_with_ad_groups']) === true && (int) $SETTINGS['enable_ad_users_with_ad_groups'] === 1) {
+            if (((int) ($SETTINGS['ldap_mode'] ?? 0) === 1 && (int) ($SETTINGS['enable_ad_users_with_ad_groups'] ?? 0) === 1)
+                || (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1
+            ) {
                 $rowUser['fonction_id'] = empty($rowUser['fonction_id'])  === true ? $rowUser['roles_from_ad_groups'] : $rowUser['fonction_id']. ';' . $rowUser['roles_from_ad_groups'];
             }
             $arrData['functions'] = array_filter(explode(';', $rowUser['fonction_id']));
@@ -3134,6 +3136,7 @@ if (null !== $post_type) {
             // the next OAuth2 sign-in binds it again
             if ($post_field === 'auth_type') {
                 usersResetOauth2Identity((int) $post_user_id, $SETTINGS);
+                usersDropOauth2Roles((int) $post_user_id, (string) $post_new_value);
             }
 
             // special case
@@ -3844,6 +3847,7 @@ if (null !== $post_type) {
                 );
                 // ... and release the account from its OAuth2 identity (see save_user_change)
                 usersResetOauth2Identity((int) $post_id, $SETTINGS);
+                usersDropOauth2Roles((int) $post_id, (string) $post_auth);
             } else {
                 echo prepareExchangedData(
                     array(
@@ -5267,6 +5271,27 @@ function usersResetOauth2Identity(int $userId, array $SETTINGS): void
             (string) $userId
         );
     }
+}
+
+/**
+ * Remove the roles synchronized from the OAuth2 groups when an account leaves OAuth2.
+ *
+ * No later sign-in would synchronize them, and the user form never edits them: they would stay
+ * granted for good (#5518). Roles assigned manually are kept.
+ *
+ * @param int    $userId      Account whose authentication type an administrator changed
+ * @param string $newAuthType New authentication type
+ *
+ * @return void
+ */
+function usersDropOauth2Roles(int $userId, string $newAuthType): void
+{
+    if ($newAuthType === 'oauth2' || getUserRoles($userId, 'oauth2') === []) {
+        return;
+    }
+
+    removeUserRolesBySource($userId, 'oauth2');
+    invalidateUserFolderCache([$userId]);
 }
 
 function canAccessInactiveAndDeletedUsersPanels(): bool

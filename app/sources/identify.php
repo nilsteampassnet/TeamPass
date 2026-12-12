@@ -297,7 +297,7 @@ function userNeedsMfa(array $SETTINGS, array $userInfo, bool $hasPasskey = false
  * Determine if the "MFA is requested for users in Roles" setting applies to a user.
  *
  * Both role sources count: the roles assigned manually (fonction_id) and the roles
- * inherited from the AD/LDAP group mapping (roles_from_ad_groups). Reading the manual
+ * inherited from the AD/LDAP or OAuth2 groups (roles_from_ad_groups). Reading the manual
  * roles alone let a user holding the MFA role only through AD skip MFA.
  *
  * @param array<string, mixed> $SETTINGS
@@ -342,7 +342,7 @@ function getMfaMethodsForLogin(array $SETTINGS, string $login): array
     $userInfo = DB::queryFirstRow(
         'SELECT u.id, u.admin, u.mfa_enabled,
             GROUP_CONCAT(DISTINCT CASE WHEN ur.source = "manual" THEN ur.role_id END SEPARATOR ";") AS fonction_id,
-            GROUP_CONCAT(DISTINCT CASE WHEN ur.source = "ad" THEN ur.role_id END SEPARATOR ";") AS roles_from_ad_groups
+            GROUP_CONCAT(DISTINCT CASE WHEN ur.source IN ("ad", "oauth2") THEN ur.role_id END SEPARATOR ";") AS roles_from_ad_groups
         FROM ' . prefixTable('users') . ' AS u
         LEFT JOIN ' . prefixTable('users_roles') . ' AS ur ON (u.id = ur.user_id)
         WHERE u.login=%s AND u.disabled=0 AND u.deleted_at IS NULL
@@ -696,6 +696,13 @@ function identifyUser(string $sentData, array $SETTINGS): bool
             'encode'
         );
         return false;
+    }
+
+    // Roles follow the groups of the provider at every OAuth2 sign-in, before MFA is evaluated:
+    // mfa_for_roles must see the current roles
+    if (($userOauth2['oauth2Connection'] ?? false) === true && $userOauth2['userPasswordVerified'] === true) {
+        $userInfo = oauth2SyncUserRoles($userInfo, (string) $username, $SETTINGS);
+        $userInfo['mfa_auth_requested_roles'] = userMfaRequestedByRoles($SETTINGS, $userInfo);
     }
 
     // Check user and password
@@ -2458,29 +2465,12 @@ function externalAdCreateUser(
     $hashedPassword = $passwordManager->hashPassword($passwordClear);
     
     // If any groups provided, add user to them
-    $groupIds = [];
-    if (count($userGroups) > 0) {
-        foreach ($userGroups as $group) {
-            // Role titles are stored entity-encoded: look up the encoded name as well
-            $titles = oauth2RoleTitleCandidates(is_array($group) === true ? ($group['displayName'] ?? null) : null);
-            if ($titles === []) {
-                continue;
-            }
+    $groupIds = oauth2MatchRoleIds($userGroups);
+    // Synchronized roles are kept apart from the manual ones, so that a later sign-in can revoke them
+    $rolesSource = $authType === 'oauth2' && $groupIds !== [] && (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1
+        ? 'oauth2'
+        : 'manual';
 
-            // Check if exists in DB
-            $groupData = DB::queryFirstRow(
-                'SELECT id
-                FROM ' . prefixTable('roles_title') . '
-                WHERE title IN %ls',
-                $titles
-            );
-
-            if (DB::count() > 0) {
-                array_push($groupIds, $groupData['id']);
-            }
-        }
-    }
-    
     // No directory group matched an existing Teampass role: fall back to the role the
     // administrator configured for self-registered OAuth2 users.
     //
@@ -2567,7 +2557,7 @@ function externalAdCreateUser(
     insertPrivateKeyWithCurrentFlag($newUserId, $userKeys['private_key']);
 
     // Add Groups and Roles
-    setUserRoles($newUserId, $groupIds, 'manual');
+    setUserRoles($newUserId, $groupIds, $rolesSource);
 
     // Create the API key
     DB::insert(
@@ -3691,6 +3681,90 @@ function oauth2SessionGroups(): array
     }
 
     return array_values($oauth2Info['groups']);
+}
+
+/**
+ * Roles named after the groups of a provider answer.
+ *
+ * @param array<int, mixed> $groups {id, displayName} entries
+ *
+ * @return array<int, int> Role ids, without duplicates
+ */
+function oauth2MatchRoleIds(array $groups): array
+{
+    $roleIds = [];
+    foreach ($groups as $group) {
+        // Role titles are stored entity-encoded: look up the encoded name as well
+        $titles = oauth2RoleTitleCandidates(is_array($group) === true ? ($group['displayName'] ?? null) : null);
+        if ($titles === []) {
+            continue;
+        }
+
+        $roleId = DB::queryFirstField(
+            'SELECT id
+            FROM ' . prefixTable('roles_title') . '
+            WHERE title IN %ls',
+            $titles
+        );
+        if ($roleId !== null) {
+            $roleIds[] = (int) $roleId;
+        }
+    }
+
+    return array_values(array_unique($roleIds));
+}
+
+/**
+ * Align the roles of source 'oauth2' with the groups the provider just returned (#5518).
+ *
+ * Called only once the provider authenticated the user and the account is known to be theirs.
+ * Manual and LDAP roles are never touched. See oauth2SyncedRoleIds() for the rule.
+ *
+ * @param array  $userInfo Account signing in
+ * @param string $username Submitted login
+ * @param array  $SETTINGS Teampass settings
+ *
+ * @return array $userInfo with its current roles_from_ad_groups
+ */
+function oauth2SyncUserRoles(array $userInfo, string $username, array $SETTINGS): array
+{
+    $userId = (int) ($userInfo['id'] ?? 0);
+    if ($userId === 0 || isOauth2LoginBoundToUser($username) === false) {
+        return $userInfo;
+    }
+
+    $groups = oauth2SessionGroups();
+    $syncEnabled = (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1;
+    $groupsReadable = oauth2GroupNamesAreReadable($groups);
+    if ($syncEnabled === true && $groupsReadable === false) {
+        error_log('TEAMPASS OAuth2 - some groups of user ' . $userId . ' have no readable name (Group.Read.All permission?): no role revoked');
+    }
+
+    $currentRoleIds = getUserRoles($userId, 'oauth2');
+    $roleIds = oauth2SyncedRoleIds(
+        $syncEnabled,
+        $currentRoleIds,
+        $syncEnabled === true
+            ? oauth2MatchRoleIds(oauth2GroupsForRoleMatching(
+                oauth2ParseAllowedGroups((string) ($SETTINGS['oauth_self_register_groups'] ?? '')),
+                $groups
+            ))
+            : [],
+        $groupsReadable
+    );
+
+    // This runs at every sign-in: nothing is written when nothing changed
+    if (folderCacheSameIds($currentRoleIds, $roleIds) === true) {
+        return $userInfo;
+    }
+
+    setUserRoles($userId, $roleIds, 'oauth2');
+    invalidateUserFolderCache([$userId]);
+    logEvents($SETTINGS, 'user_mngt', 'at_user_oauth2_roles_synced', (string) $userId, stripslashes($username), (string) $userId);
+
+    $userInfo['roles_from_ad_groups'] = implode(';', array_unique(array_merge(getUserRoles($userId, 'ad'), $roleIds)));
+
+    return $userInfo;
 }
 
 /**
