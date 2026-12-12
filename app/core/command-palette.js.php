@@ -117,7 +117,7 @@ $lang = new Language($session->get('user-language') ?? 'english');
             state.open = true
             $('#tp-palette-overlay').show()
             $('#tp-palette-input').val('')
-            renderResults({ items: [], folders: [], kb: [] }, '')
+            runSearch('')
             setTimeout(function () { $('#tp-palette-input').trigger('focus') }, 50)
         }
 
@@ -137,11 +137,12 @@ $lang = new Language($session->get('user-language') ?? 'english');
 
         function runSearch(term) {
             term = term.trim()
+            // Bumped before the length check, so clearing the field also discards an in-flight response.
+            var seq = ++state.requestSeq
             if (term.length < 2) {
                 renderResults({ items: [], folders: [], kb: [] }, term)
                 return
             }
-            var seq = ++state.requestSeq
             $.post('sources/palette.queries.php', {
                 type: 'palette_search',
                 term: term,
@@ -212,7 +213,8 @@ $lang = new Language($session->get('user-language') ?? 'english');
             })
 
             if (entries.length === 0) {
-                html = '<div class="p-3 text-muted">' + escapeText(term.length < 2 ? L.hint : L.noResult) + '</div>'
+                // Below 2 characters the footer hint is enough.
+                html = term.length < 2 ? '' : '<div class="p-3 text-muted">' + escapeText(L.noResult) + '</div>'
             }
 
             state.entries = entries
