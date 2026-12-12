@@ -81,12 +81,12 @@ $logger->info('Configuration loaded', [
 $loop = Loop::get();
 
 // Initialize components
-$connectionManager = new ConnectionManager();
+$authValidator = new AuthValidator($rootPath);
+$connectionManager = new ConnectionManager($authValidator);
 $rateLimiter = new RateLimiter(
     $config['rate_limit_messages'] ?? 10,
     $config['rate_limit_window_ms'] ?? 1000
 );
-$authValidator = new AuthValidator($rootPath);
 $messageHandler = new MessageHandler(
     $connectionManager,
     $rateLimiter,

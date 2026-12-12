@@ -7,10 +7,18 @@ declare(strict_types=1);
  */
 
 use Firebase\JWT\JWT;
+use Ratchet\ConnectionInterface;
 use TeampassWebSocket\AuthValidator;
+use TeampassWebSocket\ConnectionManager;
+use TeampassWebSocket\Logger;
+use TeampassWebSocket\MessageHandler;
+use TeampassWebSocket\RateLimiter;
 
 require_once __DIR__ . '/../../app/vendor/autoload.php';
 require_once __DIR__ . '/../../app/sources/websocket_auth.functions.php';
+require_once __DIR__ . '/../../app/sources/item_access_logic.php';
+require_once __DIR__ . '/../../app/sources/item_restriction_logic.php';
+require_once __DIR__ . '/../../app/sources/security_posture_logic.php';
 
 $database = (string) getenv('TEAMPASS_TEST_DB');
 if (!preg_match('/\Ateampass_test_[a-z0-9_]+\z/', $database)) {
@@ -35,13 +43,51 @@ function check(bool $condition, string $failure): void
     if (!$condition) throw new RuntimeException($failure);
 }
 
+/** The fixture already owns a configured throwaway database connection. */
+function loadClasses(string $className): void {}
+
+/** Load the real shared folder queries without booting an HTTP installation. */
+function loadFolderScopeQueries(): void
+{
+    $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/main.functions.php'));
+    foreach (['securityPostureUserRoleIds', 'securityPostureAuthorizedFolderIds',
+        'getOwnPersonalFolderIds', 'getPersonalFolderIdsWithDescendants'] as $name) {
+        $start = strpos($source, 'function ' . $name . '(');
+        check($start !== false, 'A shared folder scope query is missing.');
+        $end = strpos($source, "\n}", $start);
+        check($end !== false, 'Could not load a shared folder scope query.');
+        eval(substr($source, $start, $end + 2 - $start));
+    }
+}
+
+final class AuthorizationTestSocket implements ConnectionInterface
+{
+    public int $resourceId = 1;
+    public array $messages = [];
+
+    /** Keep only the test's authenticated identity in memory. */
+    public function __construct(public array $userData) {}
+
+    /** Capture dispatched metadata for assertions. */
+    public function send($data) { $this->messages[] = json_decode($data, true, flags: JSON_THROW_ON_ERROR); }
+
+    /** No transport cleanup is needed for the fixture. */
+    public function close() {}
+}
+
 $schema = [
     'users' => 'id INT PRIMARY KEY, login VARCHAR(100), name VARCHAR(100), lastname VARCHAR(100), admin TINYINT,
-        read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, deleted_at INT NULL, key_tempo VARCHAR(100), session_end INT',
+        read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, personal_folder TINYINT DEFAULT 0,
+        deleted_at INT NULL, key_tempo VARCHAR(100), session_end INT',
     'websocket_tokens' => 'id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, token VARCHAR(64) UNIQUE, expires_at DATETIME, used TINYINT',
     'users_groups' => 'user_id INT, group_id INT',
     'users_roles' => 'user_id INT, role_id INT',
-    'roles_values' => 'role_id INT, folder_id INT',
+    'users_groups_forbidden' => 'user_id INT, group_id INT',
+    'roles_values' => 'role_id INT, folder_id INT, type VARCHAR(10)',
+    'nested_tree' => 'id INT PRIMARY KEY, title VARCHAR(100), parent_id INT, personal_folder TINYINT, nleft INT, nright INT',
+    'items' => 'id INT PRIMARY KEY, id_tree INT, restricted_to VARCHAR(100)',
+    'restriction_to_roles' => 'item_id INT, role_id INT',
+    'items_edition' => 'item_id INT, user_id INT, timestamp INT',
     'misc' => 'type VARCHAR(100), intitule VARCHAR(100), valeur VARCHAR(100)',
     'api' => 'user_id INT, session_key VARCHAR(100), enabled TINYINT, allowed_to_read TINYINT,
         allowed_to_create TINYINT, allowed_to_update TINYINT, allowed_to_delete TINYINT',
@@ -52,13 +98,36 @@ try {
     foreach ($schema as $table => $columns) {
         DB::query('CREATE TABLE %l (' . $columns . ')', prefixTable($table));
     }
+    loadFolderScopeQueries();
     $signingKey = bin2hex(random_bytes(32));
     $shortLogin = 'fixture-web-login';
     $apiLogin = 'fixture-api-login';
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'api_jwt_secret', 'valeur' => $signingKey]);
     DB::insert(prefixTable('users'), [
-        'id' => 6, 'login' => 'fixture', 'name' => 'Test', 'lastname' => 'Editor', 'admin' => 0,
+        'id' => 6, 'login' => 'fixture', 'name' => 'Test', 'lastname' => 'Editor', 'admin' => 0, 'personal_folder' => 1,
         'key_tempo' => $shortLogin, 'session_end' => time() + 180,
+    ]);
+    DB::insert(prefixTable('users'), ['id' => 7, 'login' => 'other', 'name' => 'Other', 'lastname' => 'Editor', 'admin' => 0]);
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_pf_feature', 'valeur' => '1']);
+    DB::insert(prefixTable('users_groups'), [['user_id' => 6, 'group_id' => 21], ['user_id' => 6, 'group_id' => 22]]);
+    DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 6, 'group_id' => 22]);
+    DB::insert(prefixTable('users_roles'), ['user_id' => 6, 'role_id' => 8]);
+    DB::insert(prefixTable('roles_values'), [
+        ['role_id' => 8, 'folder_id' => 23, 'type' => 'R'],
+        ['role_id' => 8, 'folder_id' => 26, 'type' => 'W'],
+    ]);
+    DB::insert(prefixTable('nested_tree'), [
+        ['id' => 24, 'title' => '7', 'parent_id' => 0, 'personal_folder' => 1, 'nleft' => 10, 'nright' => 13],
+        ['id' => 26, 'title' => 'Nested', 'parent_id' => 24, 'personal_folder' => 0, 'nleft' => 11, 'nright' => 12],
+        ['id' => 25, 'title' => '6', 'parent_id' => 0, 'personal_folder' => 1, 'nleft' => 14, 'nright' => 15],
+    ]);
+    DB::insert(prefixTable('items'), [
+        ['id' => 11, 'id_tree' => 21, 'restricted_to' => ''],
+        ['id' => 12, 'id_tree' => 21, 'restricted_to' => '7'],
+    ]);
+    DB::insert(prefixTable('items_edition'), [
+        ['item_id' => 11, 'user_id' => 7, 'timestamp' => time()],
+        ['item_id' => 12, 'user_id' => 7, 'timestamp' => time()],
     ]);
     DB::insert(prefixTable('api'), ['user_id' => 6, 'enabled' => 1, 'allowed_to_read' => 1]);
     DB::insert(prefixTable('api_sessions'), ['jti' => 'fixture', 'user_id' => 6, 'key_tempo' => $apiLogin, 'expires_at' => time() + 180]);
@@ -75,9 +144,37 @@ try {
     $reconnectToken = $webSocketUser['reconnect_token'];
     check(is_string($reconnectToken) && resolveWebSocketSessionToken($reconnectToken) !== null, 'The current web session cannot reconnect.');
 
+    $folders = $auth->accessibleFolderIds($webSocketUser);
+    sort($folders);
+    check($folders === [21, 23, 25], 'Direct grants, role reads, personal containment or denials differ from HTTP.');
+    $connections = new ConnectionManager($auth);
+    $handler = new MessageHandler($connections, new RateLimiter(), new Logger('/dev/null'), $auth);
+    $socket = new AuthorizationTestSocket($webSocketUser);
+    $connections->addConnection(6, $socket);
+    $snapshot = $handler->handle($socket, ['action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => 21]]);
+    check(array_column($snapshot['locked_items'], 'item_id') === [11], 'The lock snapshot exposed a restricted item.');
+    $restrictedView = $handler->handle($socket, ['action' => 'start_item_view', 'data' => ['item_id' => 12]]);
+    check($restrictedView['error_code'] === 'forbidden', 'A restricted item allowed consultation presence.');
+    check($connections->broadcastToFolder(21, ['event' => 'item_updated', 'data' => ['item_id' => 11]]) === 1, 'A permitted item event was missed.');
+    check($connections->broadcastToFolder(21, ['event' => 'item_updated', 'data' => ['item_id' => 12]]) === 0, 'A restricted item event was delivered.');
+    $connections->startItemView($socket, 21, 11);
+    DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 6, 'group_id' => 21]);
+    $connections->refreshUserFolderAccess(6);
+    check($connections->getFolderSubscribers(21) === [], 'Revoked folder access retained an active subscription.');
+    check($connections->getItemViewers(21, 11) === [], 'Revoked folder access retained consultation presence.');
+    DB::update(prefixTable('users'), ['read_only' => 1], 'id = %i', 6);
+    check($auth->canAccessFolder($webSocketUser, 23), 'A read-only account lost its collaboration read scope.');
+    check(!$auth->canRenewItemLock($webSocketUser, 11), 'A read-only account could renew an editing lease.');
+    DB::update(prefixTable('users'), ['admin' => 1], 'id = %i', 6);
+    check($auth->accessibleFolderIds($webSocketUser) === [], 'An administrator was assigned vault folder access.');
+    check($handler->handle($socket, ['action' => 'get_stats'])['type'] === 'stats', 'An active administrator could not read daemon statistics.');
+    DB::update(prefixTable('users'), ['admin' => 0], 'id = %i', 6);
+    check($handler->handle($socket, ['action' => 'get_stats'])['error_code'] === 'forbidden', 'A demoted account retained daemon statistics access.');
+
     DB::update(prefixTable('users'), ['key_tempo' => '', 'session_end' => 0], 'id = %i', 6);
     check(!$auth->isConnectionAuthorized($webSocketUser), 'Logout did not invalidate the registered web principal.');
     check(resolveWebSocketSessionToken($reconnectToken) === null, 'Logout did not invalidate the reconnect credential.');
+    check($connections->broadcastToUser(6, ['event' => 'task_completed']) === 0, 'A logged-out socket received a targeted event.');
     DB::update(prefixTable('users'), ['key_tempo' => 'fixture-next-login', 'session_end' => time() + 180], 'id = %i', 6);
     check(resolveWebSocketSessionToken($token) === null, 'A later web login revived an earlier credential.');
 
@@ -88,7 +185,7 @@ try {
     check(!$auth->isConnectionAuthorized($apiSocketUser), 'A revoked JWT remained valid for a registered socket.');
     check($auth->validateFromJwt($jwt) === null, 'A revoked JWT could establish a new socket.');
 
-    echo "HTTP and API WebSocket session issuance, logout, rotation and revocation checks passed.\n";
+    echo "WebSocket session revocation, folder access, restricted item delivery and presence checks passed.\n";
 } finally {
     foreach (array_keys($schema) as $table) {
         DB::query('DROP TABLE IF EXISTS %l', prefixTable($table));

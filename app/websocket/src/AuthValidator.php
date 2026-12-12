@@ -21,17 +21,11 @@ class AuthValidator
     private string $rootPath;
 
     /**
-     * Database table prefix
-     */
-    private string $tablePrefix;
-
-    /**
      * @param string $rootPath Path to TeamPass installation root
      */
     public function __construct(string $rootPath)
     {
         $this->rootPath = $rootPath;
-        $this->tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
     }
 
     /**
@@ -189,31 +183,6 @@ class AuthValidator
             }
             $userId = (int) $tokenData['id'];
 
-            // Get user's accessible folders from users_groups table
-            $userGroups = \DB::queryFirstColumn(
-                'SELECT group_id FROM %l WHERE user_id = %i',
-                $this->tablePrefix . 'users_groups',
-                $userId
-            );
-            $accessibleFolders = array_map('intval', $userGroups ?: []);
-
-            // Get user's roles from users_roles table
-            $userRoles = \DB::queryFirstColumn(
-                'SELECT role_id FROM %l WHERE user_id = %i',
-                $this->tablePrefix . 'users_roles',
-                $userId
-            );
-
-            // Get folders accessible via roles
-            if (!empty($userRoles)) {
-                $roleFolders = \DB::queryFirstColumn(
-                    'SELECT DISTINCT folder_id FROM %l WHERE role_id IN %ls',
-                    $this->tablePrefix . 'roles_values',
-                    $userRoles
-                );
-                $accessibleFolders = array_unique(array_merge($accessibleFolders, array_map('intval', $roleFolders ?: [])));
-            }
-
             // The reconnect credential never outlives the HTTP login that issued it.
             $reconnectToken = \issueWebSocketSessionToken($tokenData, (int) $tokenData['session_end'] - time());
 
@@ -227,7 +196,6 @@ class AuthValidator
                     (string) ($tokenData['lastname'] ?? ''),
                     $userLogin
                 ),
-                'accessible_folders' => $accessibleFolders,
                 'is_admin' => (int) $tokenData['admin'] === 1,
                 'auth_method' => 'ws_token',
                 'session_fingerprint' => hash('sha256', (string) $tokenData['key_tempo']),
@@ -279,7 +247,7 @@ class AuthValidator
                 'user_id' => $userId,
                 'user_login' => $userLogin,
                 'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
-                'accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
+                'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
                 'is_admin' => (int) $user['admin'] === 1,
                 'auth_method' => 'jwt',
                 'session_fingerprint' => hash('sha256', $sessionKey),
@@ -330,7 +298,7 @@ class AuthValidator
     private function loadApiUser(int $userId): ?array
     {
         return \DB::queryFirstRow(
-            'SELECT u.login, u.name, u.lastname, u.admin, a.session_key,
+            'SELECT u.login, u.name, u.lastname, u.admin, u.read_only, a.session_key,
                 a.allowed_to_create, a.allowed_to_read, a.allowed_to_update, a.allowed_to_delete
              FROM %l AS u JOIN %l AS a ON a.user_id = u.id
              WHERE u.id = %i AND u.disabled = 0 AND u.deleted_at IS NULL AND a.enabled = 1',
@@ -390,16 +358,6 @@ class AuthValidator
             return null;
         }
 
-        $accessibleFolders = [];
-        if (isset($sessionData['user-accessible_folders'])) {
-            $folders = $sessionData['user-accessible_folders'];
-            if (is_string($folders)) {
-                $accessibleFolders = array_map('intval', explode(';', $folders));
-            } elseif (is_array($folders)) {
-                $accessibleFolders = array_map('intval', $folders);
-            }
-        }
-
         $userLogin = (string) ($sessionData['user-login'] ?? 'unknown');
 
         return [
@@ -410,7 +368,6 @@ class AuthValidator
                 (string) ($sessionData['user-lastname'] ?? ''),
                 $userLogin
             ),
-            'accessible_folders' => $accessibleFolders,
             'is_admin' => ($sessionData['user-admin'] ?? '0') === '1',
             'auth_method' => 'session',
             'permissions' => [
@@ -442,13 +399,110 @@ class AuthValidator
      */
     public function canAccessFolder(array $userData, int $folderId): bool
     {
-        // Admins have access to all folders
-        if ($userData['is_admin'] ?? false) {
-            return true;
-        }
+        return in_array($folderId, $this->accessibleFolderIds($userData), true);
+    }
 
-        $accessibleFolders = $userData['accessible_folders'] ?? [];
-        return in_array($folderId, $accessibleFolders, true);
+    /** Resolve live folder grants and denials using the existing HTTP item scope. */
+    public function accessibleFolderIds(array $userData): array
+    {
+        try {
+            if (!$this->canReadCollaboration($userData)) return [];
+            $userId = (int) $userData['user_id'];
+            $personalFoldersEnabled = \DB::queryFirstField(
+                'SELECT valeur FROM %l WHERE intitule = %s',
+                \prefixTable('misc'),
+                'enable_pf_feature'
+            );
+            $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
+            if (($userData['auth_method'] ?? null) === 'jwt') {
+                return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
+            }
+            return $folders;
+        } catch (Exception $exception) {
+            return [];
+        }
+    }
+
+    /** Filter item IDs against the same user and role restrictions used by the item APIs. */
+    public function accessibleItemIds(array $userData, array $itemIds): array
+    {
+        if ($itemIds === []) return [];
+        try {
+            $userId = (int) ($userData['user_id'] ?? 0);
+            if ($userId <= 0) return [];
+            $predicate = \itemRestrictionSqlPredicate(
+                $userId,
+                \securityPostureUserRoleIds($userId, true),
+                'i',
+                \prefixTable('restriction_to_roles')
+            );
+            return array_map('intval', \DB::queryFirstColumn(
+                'SELECT i.id FROM %l AS i WHERE i.id IN %li AND ' . $predicate,
+                \prefixTable('items'),
+                $itemIds
+            ));
+        } catch (Exception $exception) {
+            return [];
+        }
+    }
+
+    /** Apply live item, folder and account edit rules to the legacy lock action. */
+    public function canRenewItemLock(array $userData, int $itemId): bool
+    {
+        if ($itemId <= 0 || !$this->canWriteCollaboration($userData)) return false;
+        $folder = \DB::queryFirstField('SELECT id_tree FROM %l WHERE id = %i', \prefixTable('items'), $itemId);
+        if ($folder === null || !$this->canAccessFolder($userData, (int) $folder)) return false;
+        $settings = (new ConfigManager())->getAllSettings();
+        return in_array((int) $folder, \securityPostureEditableFolderIds((int) $userData['user_id'], $settings), true)
+            && $this->accessibleItemIds($userData, [$itemId]) !== [];
+    }
+
+    /** Apply the article editor's owner and shared-edit rules to the legacy lock action. */
+    public function canRenewKbLock(array $userData, int $kbId): bool
+    {
+        if ($kbId <= 0 || !$this->canAccessKnowledgeBase($userData) || !$this->canWriteCollaboration($userData)) return false;
+        $row = \DB::queryFirstRow(
+            'SELECT author_id, anyone_can_modify FROM %l WHERE id = %i AND deleted_at IS NULL',
+            \prefixTable('kb'),
+            $kbId
+        );
+        return $row !== null && ((int) $row['author_id'] === (int) $userData['user_id'] || (int) $row['anyone_can_modify'] === 1);
+    }
+
+    private function canWriteCollaboration(array $userData): bool
+    {
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if (($userData['auth_method'] ?? null) === 'jwt') {
+            $user = $this->loadApiUser($userId);
+            if ($user === null || (int) $user['allowed_to_update'] !== 1) return false;
+        } else {
+            $user = \webSocketActiveHttpUser($userId);
+        }
+        return $user !== null && (int) $user['admin'] === 0 && (int) $user['read_only'] === 0;
+    }
+
+    /** Restrict daemon statistics to a currently active administrator. */
+    public function canAccessStatistics(array $userData): bool
+    {
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if ($userId <= 0) return false;
+        $user = ($userData['auth_method'] ?? null) === 'jwt'
+            ? $this->loadApiUser($userId)
+            : \webSocketActiveHttpUser($userId);
+        return $user !== null && (int) $user['admin'] === 1;
+    }
+
+    /** Consult the current account and API read status before exposing collaboration data. */
+    private function canReadCollaboration(array $userData): bool
+    {
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if ($userId <= 0) return false;
+        if (($userData['auth_method'] ?? null) === 'jwt') {
+            $user = $this->loadApiUser($userId);
+            return $user !== null && (int) $user['admin'] === 0 && (int) $user['allowed_to_read'] === 1;
+        }
+        $user = \webSocketActiveHttpUser($userId);
+        return $user !== null && (int) $user['admin'] === 0;
     }
 
     /**
@@ -456,14 +510,11 @@ class AuthValidator
      */
     public function canAccessKnowledgeBase(array $userData): bool
     {
-        if ($userData['is_admin'] ?? false) {
-            return false;
-        }
-
         try {
+            if (!$this->canReadCollaboration($userData)) return false;
             $enabled = \DB::queryFirstField(
                 'SELECT valeur FROM %l WHERE intitule = %s',
-                $this->tablePrefix . 'misc',
+                \prefixTable('misc'),
                 'enable_kb'
             );
         } catch (Exception $e) {

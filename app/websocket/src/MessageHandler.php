@@ -96,6 +96,15 @@ class MessageHandler
                 $requestId
             );
         }
+        $userData = $conn->userData ?? [];
+        if ($action === 'renew_item_lock' &&
+            !$this->authValidator->canRenewItemLock($userData, (int) ($message['data']['item_id'] ?? 0))) {
+            return $this->error('forbidden', 'Item editing access is required', $requestId);
+        }
+        if ($action === 'renew_kb_lock' &&
+            !$this->authValidator->canRenewKbLock($userData, (int) ($message['data']['kb_id'] ?? 0))) {
+            return $this->error('forbidden', 'Knowledge base editing access is required', $requestId);
+        }
 
         // Route to appropriate handler
         return match ($action) {
@@ -194,18 +203,23 @@ class MessageHandler
             } catch (\Exception $e) {
                 $this->logger->warning('Failed to fetch locked items for folder', [
                     'folder_id' => $folderId,
-                    'error'     => $e->getMessage(),
                 ]);
             }
 
+            $viewingItems = $this->connections->getItemViewersForFolder($folderId);
+            $allowedIds = $this->authValidator->accessibleItemIds($userData, array_values(array_unique(array_merge(
+                array_column($lockedItems, 'item_id'),
+                array_column($viewingItems, 'item_id')
+            ))));
+            $canRead = static fn (array $item): bool => in_array((int) $item['item_id'], $allowedIds, true);
             return [
                 'type'         => 'response',
                 'status'       => 'success',
                 'action'       => 'subscribed',
                 'channel'      => 'folder',
                 'folder_id'    => $folderId,
-                'locked_items' => $lockedItems,
-                'viewing_items' => $this->connections->getItemViewersForFolder($folderId),
+                'locked_items' => array_values(array_filter($lockedItems, $canRead)),
+                'viewing_items' => array_values(array_filter($viewingItems, $canRead)),
                 'request_id'   => $requestId,
             ];
         }
@@ -395,7 +409,7 @@ class MessageHandler
         $userData = $conn->userData ?? [];
 
         // Check admin permission
-        if (!($userData['is_admin'] ?? false)) {
+        if (!$this->authValidator->canAccessStatistics($userData)) {
             return $this->error('forbidden', 'Admin access required', $requestId);
         }
 
@@ -499,7 +513,8 @@ class MessageHandler
             return $this->error('not_found', 'Item not found', $requestId);
         }
 
-        if (!$this->authValidator->canAccessFolder($userData, $folderId)) {
+        if (!$this->authValidator->canAccessFolder($userData, $folderId) ||
+            $this->authValidator->accessibleItemIds($userData, [$itemId]) === []) {
             return $this->error('forbidden', 'Access denied to this item folder', $requestId);
         }
 

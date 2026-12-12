@@ -1755,13 +1755,14 @@ function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = 
  * Memoized per user.
  *
  * @param int $userId User whose edit scope is resolved.
+ * @param array|null $liveSettings Settings for an uncached authorization check.
  *
  * @return int[] Editable folder ids, unique and sorted ascending.
  */
-function securityPostureEditableFolderIds(int $userId): array
+function securityPostureEditableFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
@@ -1771,10 +1772,10 @@ function securityPostureEditableFolderIds(int $userId): array
         'SELECT admin, read_only FROM ' . prefixTable('users') . ' WHERE id = %i',
         $userId
     );
-    $authorizedFolders = securityPostureAuthorizedFolderIds($userId);
+    $authorizedFolders = securityPostureAuthorizedFolderIds($userId, $liveSettings);
     if (is_array($account) === false || count($authorizedFolders) === 0) {
-        $cache[$userId] = [];
-        return $cache[$userId];
+        if ($liveSettings === null) $cache[$userId] = [];
+        return [];
     }
 
     $directGrantFolders = array_map(
@@ -1787,7 +1788,7 @@ function securityPostureEditableFolderIds(int $userId): array
 
     // Access type per folder, least permissive wins across roles — as getRoleBasedAccess().
     $roleAccessByFolder = [];
-    $userRoleIds = securityPostureUserRoleIds($userId);
+    $userRoleIds = securityPostureUserRoleIds($userId, $liveSettings !== null);
     if (count($userRoleIds) > 0) {
         $rows = DB::query(
             'SELECT folder_id, type FROM ' . prefixTable('roles_values') . '
@@ -1810,7 +1811,7 @@ function securityPostureEditableFolderIds(int $userId): array
         getPersonalFolderIdsWithDescendants()
     ));
 
-    $cache[$userId] = securityPostureResolveEditableFolders(
+    $editableFolders = securityPostureResolveEditableFolders(
         $authorizedFolders,
         $directGrantFolders,
         $roleAccessByFolder,
@@ -1819,7 +1820,8 @@ function securityPostureEditableFolderIds(int $userId): array
         (int) $account['read_only'] === 1
     );
 
-    return $cache[$userId];
+    if ($liveSettings === null) $cache[$userId] = $editableFolders;
+    return $editableFolders;
 }
 
 /**
