@@ -1239,8 +1239,8 @@ if (
     }
 
     function kbFillEditor(entry) {
-        kbEditionVersion = entry.edition_version || null;
         kbResetForm();
+        kbEditionVersion = entry.edition_version || null;
         $('#kb-id').val(String(entry.id || 0));
         $('#kb-label').val(kbDecodeHtmlEntities(entry.label));
         $('#kb-category').val(kbDecodeHtmlEntities(entry.category));

@@ -1343,7 +1343,7 @@ switch ($type) {
         }
 
         if ($action === 'release_lock') {
-            $releaseGuard = EditionLockGuard::acquire('kb_edition', $kbId);
+            $releaseGuard = EditionLockGuard::acquire('kb_edition', $kbId, 2);
             if ($releaseGuard === null) {
                 echo (string) prepareExchangedData(['error' => true], 'encode');
                 break;
@@ -1509,7 +1509,7 @@ switch ($type) {
         $oldKb = null;
         $oldAssociatedItems = [];
         if ($kbId > 0) {
-            $saveEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId);
+            $saveEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId, 2);
             if ($saveEditionGuard === null) {
                 echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
                 break;
@@ -1670,7 +1670,7 @@ switch ($type) {
         }
 
         $kbId = (int) ($payload['id'] ?? 0);
-        $deleteEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId);
+        $deleteEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId, 2);
         if ($deleteEditionGuard === null) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
             break;

@@ -1967,7 +1967,7 @@ class ItemModel
             $SETTINGS = $configManager->getAllSettings();
 
             // Load current item data
-            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId);
+            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId, 2);
             if ($editionGuard === null) {
                 return [
                     'error' => true,
@@ -2686,7 +2686,7 @@ class ItemModel
             $configManager = new ConfigManager();
             $SETTINGS = $configManager->getAllSettings();
 
-            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId);
+            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId, 2);
             if ($editionGuard === null) {
                 return [
                     'error' => true,

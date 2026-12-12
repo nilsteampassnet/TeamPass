@@ -12,10 +12,10 @@ final class EditionLockGuard
     private function __construct(private string $name) {}
 
     /** Acquire the object lock on the request's database connection. */
-    public static function acquire(string $table, int $objectId): ?self
+    public static function acquire(string $table, int $objectId, int $waitSeconds = 0): ?self
     {
         $name = 'tp-edition-' . substr(hash('sha256', DB::getMDB()->dbName . ':' . prefixTable($table) . ':' . $objectId), 0, 48);
-        return (int) DB::queryFirstField('SELECT GET_LOCK(%s, 0)', $name) === 1 ? new self($name) : null;
+        return (int) DB::queryFirstField('SELECT GET_LOCK(%s, %i)', $name, $waitSeconds) === 1 ? new self($name) : null;
     }
 
     /** Release the connection-scoped mutex when its owning operation ends. */
@@ -27,6 +27,17 @@ final class EditionLockGuard
             error_log('TeamPass could not release an editing mutex.');
         }
     }
+}
+
+/** Read the item revision while holding the parent row for a related write. */
+function lockItemEditionRevision(int $itemId): ?string
+{
+    $revision = DB::queryFirstField(
+        'SELECT revision FROM %l WHERE id = %i AND deleted_at IS NULL FOR UPDATE',
+        prefixTable('items'),
+        $itemId
+    );
+    return $revision === null ? null : (string) $revision;
 }
 
 /** Renew an existing, unexpired lease. Null denotes a concurrent operation, not a lost lease. */

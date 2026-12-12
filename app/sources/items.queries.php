@@ -1199,7 +1199,7 @@ switch ($inputData['type']) {
         $encrypted_password_key = '';
         $encrypted_password_iv = '';
 
-        $saveEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['itemId']);
+        $saveEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['itemId'], 2);
         if ($saveEditionGuard === null) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
             break;
@@ -4494,10 +4494,12 @@ switch ($inputData['type']) {
         }
 
         // Reject deletion if item is currently being edited by another user
-        $deleteEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['itemId']);
-        $lockCheck = $deleteEditionGuard === null
-            ? ['status' => true]
-            : isItemLocked(intval($inputData['itemId']), $session, intval($session->get('user-id')));
+        $deleteEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['itemId'], 2);
+        if ($deleteEditionGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
+        $lockCheck = isItemLocked(intval($inputData['itemId']), $session, intval($session->get('user-id')));
         if ($lockCheck['status'] === true) {
             echo (string) prepareExchangedData(
                 array(
@@ -6110,9 +6112,9 @@ switch ($inputData['type']) {
         $action = filter_var($dataReceived['action'], FILTER_SANITIZE_SPECIAL_CHARS);
 
         if ($action === 'release_lock') {
-            $releaseGuard = EditionLockGuard::acquire('items_edition', (int) $itemId);
+            $releaseGuard = EditionLockGuard::acquire('items_edition', (int) $itemId, 2);
             if ($releaseGuard === null) {
-                echo (string) prepareExchangedData(['error' => true], 'encode');
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
                 break;
             }
             DB::delete(
@@ -6214,20 +6216,42 @@ switch ($inputData['type']) {
             break;
         }
 
-        DB::startTransaction();
-        DB::delete(prefixTable('sharekeys_webauthn'), 'object_id = %i', $credentialId);
-        DB::delete(prefixTable('webauthn_credentials'), 'id = %i', $credentialId);
-        DB::commit();
+        $credentialItemId = (int) $credential['item_id'];
+        $passkeyGuard = EditionLockGuard::acquire('items_edition', $credentialItemId, 2);
+        if ($passkeyGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
 
-        logItems(
-            $SETTINGS,
-            (int) $credential['item_id'],
-            (string) $credential['label'],
-            (int) $session->get('user-id'),
-            'at_modification',
-            (string) $session->get('user-login'),
-            'at_webauthn_credential_deleted : ' . $credential['rp_id']
-        );
+        DB::startTransaction();
+        try {
+            $previousRevision = lockItemEditionRevision($credentialItemId);
+            if ($previousRevision === null) {
+                throw new RuntimeException('Item removed during passkey deletion.');
+            }
+            DB::delete(prefixTable('sharekeys_webauthn'), 'object_id = %i', $credentialId);
+            DB::delete(prefixTable('webauthn_credentials'), 'id = %i', $credentialId);
+            if (DB::affectedRows() !== 1) {
+                throw new RuntimeException('Passkey removed by another operation.');
+            }
+
+            logItems(
+                $SETTINGS,
+                $credentialItemId,
+                (string) $credential['label'],
+                (int) $session->get('user-id'),
+                'at_modification',
+                (string) $session->get('user-login'),
+                'at_webauthn_credential_deleted : ' . $credential['rp_id'],
+                failOnDatabaseError: true
+            );
+            $newRevision = lockItemEditionRevision($credentialItemId);
+            DB::commit();
+        } catch (Throwable $exception) {
+            DB::rollback();
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
+        }
 
         emitItemEvent(
             'updated',
@@ -6242,6 +6266,9 @@ switch ($inputData['type']) {
             array(
                 'error' => false,
                 'message' => '',
+                'item_id' => $credentialItemId,
+                'previous_edition_revision' => $previousRevision,
+                'edition_revision' => $newRevision,
             ),
             'encode'
         );

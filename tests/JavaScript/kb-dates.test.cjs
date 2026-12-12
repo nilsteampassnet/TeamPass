@@ -60,14 +60,14 @@ function harness() {
     kbTranslations: { kb_created_on: 'Created on %s', kb_modified_on: 'Modified on %s',
       kb_created_by: 'Created by', kb_empty_description: 'Empty', kb_comments: 'Comments' },
     kbRenderAssociatedItems() {}, kbRenderViewerAttachments() {}, kbRenderComments() {}, kbStopConsultationPresence() {},
-    kbResetForm() { $('#kb-associated-items').val([]) },
+    kbSetEditorContent(html) { editorContent = html }, kbRefreshAttachmentsHelp() {},
     kbInitDescriptionEditor(html) { editorContent = html }, kbGetEditorContent() { return editorContent },
     kbRenderEditorAttachments() {}, kbFormatPlainText(text) { return text },
     kbByteLength(text) { return Buffer.byteLength(text) }, kbHasPendingAttachments() { return false },
     kbEditorOptions: { maxDescriptionBytes: 4194304 }, kbSessionKey: 'test-session', kbEncodePayload: value => value,
     kbEditionLockLostId: 0, kbEditionLockInterval: null, kbEditionVersion: null
   })
-  vm.runInContext(['kbEscapeHtml', 'kbDecodeHtmlEntities', 'kbArticleDateHtml', 'kbBuildListEntry', 'kbBuildListCategory', 'kbRenderViewer', 'kbHideViewer', 'kbFillEditor', 'kbSaveEntry'].map(section).join('\n'), context)
+  vm.runInContext(['kbEscapeHtml', 'kbDecodeHtmlEntities', 'kbArticleDateHtml', 'kbBuildListEntry', 'kbBuildListCategory', 'kbRenderViewer', 'kbHideViewer', 'kbResetForm', 'kbFillEditor', 'kbSaveEntry'].map(section).join('\n'), context)
   return { context, requests, node: selector => nodes.get(selector).state,
     list: entry => context.kbBuildListEntry(entry), view: entry => context.kbRenderViewer(entry) }
 }

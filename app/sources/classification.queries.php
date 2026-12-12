@@ -43,6 +43,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once 'main.functions.php';
 require_once __DIR__ . '/classification.functions.php';
+require_once __DIR__ . '/edition_lock.functions.php';
 
 // init
 loadClasses('DB');
@@ -222,44 +223,65 @@ switch ($post_type) {
             break;
         }
 
-        // Previous level (no row = unclassified) so the history shows the transition
-        $previousClassification = DB::queryFirstRow(
-            'SELECT level
-            FROM ' . prefixTable('data_classification') . '
-            WHERE item_id = %i',
-            $post_item_id
-        );
-        $previousLevel = $previousClassification === null ? 0 : (int) $previousClassification['level'];
-
-        if ($post_level === 0) {
-            DB::delete(prefixTable('data_classification'), 'item_id = %i', $post_item_id);
-        } else {
-            DB::insertUpdate(
-                prefixTable('data_classification'),
-                [
-                    'item_id' => $post_item_id,
-                    'level' => $post_level,
-                    // MVP ownership model: the last classifier is the recorded owner
-                    'owner_id' => $userId,
-                    'updated_by' => $userId,
-                    'updated_at' => time(),
-                ]
-            );
+        $classificationGuard = EditionLockGuard::acquire('items_edition', $post_item_id, 2);
+        if ($classificationGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
         }
 
-        // Item history = audit evidence of the classification change
-        logItems(
-            $SETTINGS,
-            (int) $item['id'],
-            (string) $item['label'],
-            $userId,
-            'at_modification',
-            (string) $session->get('user-login'),
-            'at_classification_changed : ' . $previousLevel . ' => ' . $post_level
-        );
+        DB::startTransaction();
+        try {
+            $previousRevision = lockItemEditionRevision($post_item_id);
+            if ($previousRevision === null) {
+                throw new RuntimeException('Item removed during classification.');
+            }
+            // No row means the item was unclassified.
+            $previousLevel = (int) DB::queryFirstField(
+                'SELECT level FROM %l WHERE item_id = %i',
+                prefixTable('data_classification'),
+                $post_item_id
+            );
+            if ($post_level === 0) {
+                DB::delete(prefixTable('data_classification'), 'item_id = %i', $post_item_id);
+            } else {
+                DB::insertUpdate(
+                    prefixTable('data_classification'),
+                    [
+                        'item_id' => $post_item_id,
+                        'level' => $post_level,
+                        // The last classifier is the recorded owner.
+                        'owner_id' => $userId,
+                        'updated_by' => $userId,
+                        'updated_at' => time(),
+                    ]
+                );
+            }
+
+            logItems(
+                $SETTINGS,
+                $post_item_id,
+                (string) $item['label'],
+                $userId,
+                'at_modification',
+                (string) $session->get('user-login'),
+                'at_classification_changed : ' . $previousLevel . ' => ' . $post_level,
+                failOnDatabaseError: true
+            );
+            $newRevision = lockItemEditionRevision($post_item_id);
+            DB::commit();
+        } catch (Throwable $exception) {
+            DB::rollback();
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
+        }
 
         echo (string) prepareExchangedData(
-            ['error' => false, 'level' => $post_level],
+            [
+                'error' => false,
+                'level' => $post_level,
+                'previous_edition_revision' => $previousRevision,
+                'edition_revision' => $newRevision,
+            ],
             'encode'
         );
         break;
