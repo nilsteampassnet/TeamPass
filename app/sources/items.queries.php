@@ -7662,13 +7662,21 @@ switch ($inputData['type']) {
 
         $ret = [];
         $subfolders = [];
-        $foldersArray = json_decode($inputData['data'], true);
-        if (is_array($foldersArray) === true && $inputData['data'] !== '[null]') {
+        // The ids come from the client: integers only, and only folders in the user's
+        // scope (GHSA-6cjc-vq4r-59x9).
+        $scopeFolderIds = itemAccessScopeFolderIds(
+            (array) $session->get('user-accessible_folders'),
+            (array) $session->get('user-personal_folders'),
+            (array) $session->get('user-no_access_folders'),
+            (array) $session->get('user-forbiden_personal_folders')
+        );
+        $foldersArray = itemAccessFilterFolderIds(json_decode($inputData['data'], true), $scopeFolderIds);
+        if (count($foldersArray) > 0) {
             $rows = DB::query(
                 'SELECT id, categories
                 FROM ' . prefixTable('nested_tree') . '
-                WHERE id IN (%l)',
-                implode(',', $foldersArray)
+                WHERE id IN %li',
+                $foldersArray
             );
             foreach ($rows as $record) {
                 if (empty($record['categories']) === false) {
@@ -7680,7 +7688,10 @@ switch ($inputData['type']) {
             }
 
             // Get subfolders title of parent folder
-            $ids = $tree->getDescendants($foldersArray[0], false, true, true);
+            $ids = itemAccessFilterFolderIds(
+                $tree->getDescendants($foldersArray[0], false, true, true),
+                $scopeFolderIds
+            );
             if (count($ids) > 0) {
                 $subfolders = DB::queryFirstColumn(
                     'SELECT title
