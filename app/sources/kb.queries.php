@@ -1262,16 +1262,19 @@ function kbLoadDeletedEntries(): array
     }
 
     $entries = [];
+    $asDisplayText = static fn (string $value): string => html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     foreach ($rows as $row) {
         $payload = kbMiscDecode((string) ($row['valeur'] ?? ''));
         $deletedBy = $usersById[(int) ($payload['deleted_by'] ?? 0)] ?? null;
         $entries[] = [
             'trash_id' => (int) $row['increment_id'],
             'id' => (int) ($payload['original_id'] ?? 0),
-            'label' => (string) ($payload['label'] ?? ''),
-            'category' => (string) ($payload['category'] ?? ''),
+            'label' => $asDisplayText((string) ($payload['label'] ?? '')),
+            'category' => $asDisplayText((string) ($payload['category'] ?? '')),
             'date' => !empty($payload['deleted_at']) ? date('Y-m-d H:i:s', (int) $payload['deleted_at']) : '',
-            'deleted_by' => $deletedBy === null ? '' : trim((string) ($deletedBy['name'] ?? '') . ' [' . (string) ($deletedBy['login'] ?? '') . ']'),
+            'deleted_by' => $deletedBy === null ? '' : $asDisplayText(trim(
+                (string) ($deletedBy['name'] ?? '') . ' [' . (string) ($deletedBy['login'] ?? '') . ']'
+            )),
         ];
     }
 

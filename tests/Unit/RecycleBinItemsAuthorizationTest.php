@@ -101,9 +101,23 @@ final class DB
         ));
     }
 
-    /** Return the soft-deleted items of a folder, or the items of restored folders. */
+    /** Return rows for the list, the soft-deleted items of a folder, or the items of restored folders. */
     public static function query(string $sql, mixed ...$args): array
     {
+        if ($args[0] === 'at_delete') {
+            return [[
+                'id' => 10,
+                'id_tree' => 5,
+                'label' => 'D&eacute;p&ocirc;t l&#039;&eacute;t&eacute; &amp;eacute; &lt;QA&gt;',
+                'folder_title' => 'R&notions &notebook; R&amp;D',
+                'name' => 'Ren&eacute;',
+                'login' => 'test',
+                'date' => 1700000000,
+                'del_enabled' => false,
+                'del_type' => 0,
+                'del_value' => null,
+            ]];
+        }
         $folderIds = is_array($args[0]) ? $args[0] : [(int) $args[0]];
         $rows = [];
         foreach (Fixture::$items as $id => $item) {
@@ -193,6 +207,18 @@ function tpGetDeletedFoldersFromMisc(): array
     }
 
     return $folders;
+}
+
+/** Use the row's folder title in the list fixture. */
+function tpGetNestedTreeFolderPaths(array $ids): array
+{
+    return [];
+}
+
+/** The list fixture has no deleted folders. */
+function tpGetDirectDeletionInfoForDeletedFoldersFromItemsLogs(array $ids): array
+{
+    return [];
 }
 
 /** The caller holds one role; no fixture item carries a restriction. */
@@ -332,11 +358,13 @@ final class RecycleBinItemsAuthorizationTest extends TestCase
      * @param list<mixed> $items
      * @return array<string, mixed>
      */
-    private function request(string $type, array $folders, array $items): array
+    private function request(string $type, array $folders = [], array $items = []): array
     {
-        $next = $type === 'restore_selected_objects'
-            ? "case 'delete_selected_objects':"
-            : "case 'purge_logs':";
+        $next = match ($type) {
+            'recycled_bin_elements' => "case 'restore_selected_objects':",
+            'restore_selected_objects' => "case 'delete_selected_objects':",
+            default => "case 'purge_logs':",
+        };
         $start = strpos(self::$source, "case '" . $type . "':");
         self::assertNotFalse($start);
         $end = strpos(self::$source, $next, $start);
@@ -358,7 +386,7 @@ final class RecycleBinItemsAuthorizationTest extends TestCase
         };
         $post_key = 'fixture-key';
         $post_data = ['folders' => $folders, 'items' => $items];
-        $SETTINGS = [];
+        $SETTINGS = ['date_format' => 'Y-m-d'];
 
         ob_start();
         eval('namespace ' . __NAMESPACE__ . '; switch ($type) {' . substr(self::$source, $start, $end - $start) . '}');
@@ -518,6 +546,20 @@ final class RecycleBinItemsAuthorizationTest extends TestCase
         self::assertFalse($response['error']);
         self::assertSame([], Trace::$lookups);
         self::assertSame([], Trace::$purged);
+    }
+
+    /** The listing decodes complete stored references once and keeps literal ampersands. */
+    public function testListingReturnsPlainText(): void
+    {
+        Fixture::$deletedFolders = [];
+        $response = $this->request('recycled_bin_elements');
+
+        self::assertFalse($response['error']);
+        self::assertCount(1, $response['items']);
+        [$item] = $response['items'];
+        self::assertSame("Dépôt l'été &eacute; <QA>", $item['label']);
+        self::assertSame('R&notions &notebook; R&D', $item['folder_path']);
+        self::assertSame('René', $item['name']);
     }
 
     /** The listing applies the same scope to the folders and to the items it shows. */

@@ -170,11 +170,6 @@ $(function () {
         status.textContent = message;
     }
 
-    function decodeDisplayText(value) {
-        // Keep literal markup as text and decode stored entities only once.
-        return htmlDecode('<span>' + String(value ?? '').replaceAll('<', '&lt;') + '</span>');
-    }
-
     function renderSection(name, records) {
         const section = sections[name];
         const rows = section.querySelector('tbody');
@@ -184,8 +179,7 @@ $(function () {
                 continue;
             }
 
-            const labelSource = name === 'folders' ? record.path || record.label : record.label || record.path;
-            const label = decodeDisplayText(labelSource);
+            const label = (name === 'folders' ? record.path || record.label : record.label || record.path) || '';
             const {name: fullName, login} = record;
             const author = name === 'kbs'
                 ? record.deleted_by
@@ -225,16 +219,16 @@ $(function () {
             if (name !== 'folders') {
                 const context = row.insertCell();
                 context.className = 'text-break';
-                context.textContent = decodeDisplayText(name === 'items'
-                    ? record.folder_path || record.folder_label
-                    : record.category);
+                context.textContent = name === 'items'
+                    ? record.folder_path || record.folder_label || ''
+                    : record.category || '';
             }
             const date = row.insertCell();
             date.className = 'text-break text-right pr-2';
             date.textContent = record.date || '';
             const authorCell = row.insertCell();
             authorCell.className = 'text-break';
-            authorCell.textContent = decodeDisplayText(author);
+            authorCell.textContent = author || '';
         }
 
         const count = section.querySelector('[data-bin-count]');

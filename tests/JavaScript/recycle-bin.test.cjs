@@ -11,26 +11,11 @@ const { test } = require('node:test')
 const { runInNewContext } = require('node:vm')
 
 const source = readFileSync(join(__dirname, '../../app/pages/utilities.deletion.js.php'), 'utf8').replace(/\r\n/g, '\n')
-const shared = readFileSync(join(__dirname, '../../public/assets/js/functions.js'), 'utf8').replace(/\r\n/g, '\n')
-const htmlDecoder = shared.match(/^function htmlDecode\(input\) \{[\s\S]*?^\}/m)[0]
 const labels = Object.fromEntries([...source.matchAll(/^    '([a-z_]+)',?$/gm)].map(([, key]) => [key, key]))
 const script = source.split('<script>')[1].split('</script>')[0]
     .replace(/<\?php echo json_encode\(\$clientMessages, \$jsonFlags\); \?>/, JSON.stringify(labels))
     .replace(/<\?php echo json_encode\(\$session->get\('key'\), \$jsonFlags\); \?>/, '"test-key"')
 const tick = () => new Promise(resolve => setImmediate(resolve))
-
-// Model the HTML parser for the entities used by the fixtures.
-class TextDOMParser {
-    parseFromString(input, type) {
-        assert.equal(type, 'text/html')
-        const [, text] = input.match(/^<span>([^<]*)<\/span>$/s)
-        const entities = {
-            amp: '&', lt: '<', gt: '>', quot: '"', '#039': "'",
-            eacute: 'é', ocirc: 'ô', '#233': 'é',
-        }
-        return { documentElement: { textContent: text.replace(/&([^&;]+);/g, (entity, name) => entities[name] ?? entity) } }
-    }
-}
 
 class Element {
     constructor(tag, id = '') {
@@ -105,9 +90,8 @@ function fixture(withKb = true) {
     const $ = callback => callback()
     $.ajax = options => new Promise((resolve, reject) => requests.push({...options, resolve, reject}))
     const recordNotice = type => (message, title, options) => notices.push([type, message, title, {...options}])
-    runInNewContext(htmlDecoder + '\n' + script, {
+    runInNewContext(script, {
         $,
-        DOMParser: TextDOMParser,
         document: { getElementById: () => root, createElement: tag => new Element(tag) },
         prepareExchangedData: data => data,
         htmlEncode: value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
@@ -129,11 +113,11 @@ function fixture(withKb = true) {
     }
 }
 
-test('a mixed bin loads independently and preserves stored labels as text', async () => {
+test('a mixed bin loads independently and preserves labels as text', async () => {
     const bin = fixture()
     assert.ok(bin.requests.every(request => !Object.hasOwn(request, 'timeout')))
     bin.requests[0].resolve({error: false, folders: [], items: [
-        {id: 20, label: 'R&amp;D O&#039;Brien &quot;draft&quot; &lt;QA&gt;', path: 'Root / label', folder_path: 'Root &amp; tests'},
+        {id: 20, label: 'R&D O\'Brien "draft" <QA>', path: 'Root / label', folder_path: 'Root & tests'},
     ]})
     bin.requests[1].resolve({error: true, message: 'KB unavailable'})
     await tick()
@@ -153,12 +137,12 @@ test('a mixed bin loads independently and preserves stored labels as text', asyn
 test('all recycle bin row types render labels and metadata as literal text', async () => {
     const bin = fixture()
     bin.requests[0].resolve({error: false, folders: [
-        {id: 10, path: 'Root / &lt;Folder&gt;', date: '<date>', name: '<Name>', login: '&quot;login&quot;'},
+        {id: 10, path: 'Root / <Folder>', date: '<date>', name: '<Name>', login: '"login"'},
     ], items: [
-        {id: 20, label: '<Item>', folder_path: 'Root / &lt;Parent&gt;', date: '<date>', name: '<Name>', login: '&quot;login&quot;'},
+        {id: 20, label: '<Item>', folder_path: 'Root / <Parent>', date: '<date>', name: '<Name>', login: '"login"'},
     ]})
     bin.requests[1].resolve({error: false, entries: [
-        {trash_id: 21, label: '<Article>', category: 'R&amp;D &lt;Category&gt;', date: '<date>', deleted_by: '<Author>'},
+        {trash_id: 21, label: '<Article>', category: 'R&D <Category>', date: '<date>', deleted_by: '<Author>'},
     ]})
     await tick()
 
@@ -175,22 +159,22 @@ test('all recycle bin row types render labels and metadata as literal text', asy
     }
 })
 
-test('stored accents decode once in labels, paths, categories and authors', async () => {
+test('decoded labels and metadata preserve literal entity references', async () => {
     const bin = fixture()
     bin.requests[0].resolve({error: false, folders: [
-        {id: 10, path: 'R&#233;seau / D&eacute;p&ocirc;t'},
+        {id: 10, path: 'Réseau / Dépôt'},
     ], items: [
-        {id: 20, label: 'D&eacute;p&ocirc;t l&#039;&eacute;t&eacute; &amp;eacute; <QA>', folder_path: 'R&#233;seau'},
+        {id: 20, label: "Dépôt l'été &eacute; <QA>", folder_path: 'Réseau'},
     ]})
     bin.requests[1].resolve({error: false, entries: [
-        {trash_id: 21, label: 'D&eacute;p&ocirc;t', category: 'S&eacute;curit&eacute;', deleted_by: 'Ren&eacute;'},
+        {trash_id: 21, label: 'Dépôt', category: 'Sécurité "R&notions" &notebook;', deleted_by: 'René'},
     ]})
     await tick()
 
     const expected = {
         folders: ['Réseau / Dépôt', '', ''],
         items: ["Dépôt l'été &eacute; <QA>", 'Réseau', '', ''],
-        kbs: ['Dépôt', 'Sécurité', '', 'René'],
+        kbs: ['Dépôt', 'Sécurité "R&notions" &notebook;', '', 'René'],
     }
     for (const [section, cells] of Object.entries(expected)) {
         const [input] = bin.entries(section)
