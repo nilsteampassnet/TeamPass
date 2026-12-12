@@ -12,12 +12,25 @@ const { runInNewContext } = require('node:vm')
 
 const source = readFileSync(join(__dirname, '../../app/pages/utilities.deletion.js.php'), 'utf8').replace(/\r\n/g, '\n')
 const shared = readFileSync(join(__dirname, '../../public/assets/js/functions.js'), 'utf8').replace(/\r\n/g, '\n')
-const storageDecoder = shared.slice(shared.indexOf('const storageEntities ='), shared.indexOf('/**\n * Run DOMPurify'))
+const htmlDecoder = shared.match(/^function htmlDecode\(input\) \{[\s\S]*?^\}/m)[0]
 const labels = Object.fromEntries([...source.matchAll(/^    '([a-z_]+)',?$/gm)].map(([, key]) => [key, key]))
 const script = source.split('<script>')[1].split('</script>')[0]
     .replace(/<\?php echo json_encode\(\$clientMessages, \$jsonFlags\); \?>/, JSON.stringify(labels))
     .replace(/<\?php echo json_encode\(\$session->get\('key'\), \$jsonFlags\); \?>/, '"test-key"')
 const tick = () => new Promise(resolve => setImmediate(resolve))
+
+// Model the HTML parser for the entities used by the fixtures.
+class TextDOMParser {
+    parseFromString(input, type) {
+        assert.equal(type, 'text/html')
+        const [, text] = input.match(/^<span>([^<]*)<\/span>$/s)
+        const entities = {
+            amp: '&', lt: '<', gt: '>', quot: '"', '#039': "'",
+            eacute: 'é', ocirc: 'ô', '#233': 'é',
+        }
+        return { documentElement: { textContent: text.replace(/&([^&;]+);/g, (entity, name) => entities[name] ?? entity) } }
+    }
+}
 
 class Element {
     constructor(tag, id = '') {
@@ -91,8 +104,9 @@ function fixture(withKb = true) {
     const notices = []
     const $ = callback => callback()
     $.ajax = ({url, data}) => new Promise((resolve, reject) => requests.push({url, data, resolve, reject}))
-    runInNewContext(storageDecoder + '\n' + script, {
+    runInNewContext(htmlDecoder + '\n' + script, {
         $,
+        DOMParser: TextDOMParser,
         document: { getElementById: () => root, createElement: tag => new Element(tag) },
         prepareExchangedData: data => data,
         htmlEncode: value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
@@ -155,6 +169,30 @@ test('all recycle bin row types render labels and metadata as literal text', asy
         assert.equal(input.attributes['aria-label'], label)
         assert.deepEqual(cells.map(cell => cell.textContent), expected)
         assert.ok(cells.every(cell => cell.children.length === 0))
+    }
+})
+
+test('stored accents decode once in labels, paths, categories and authors', async () => {
+    const bin = fixture()
+    bin.requests[0].resolve({error: false, folders: [
+        {id: 10, path: 'R&#233;seau / D&eacute;p&ocirc;t'},
+    ], items: [
+        {id: 20, label: 'D&eacute;p&ocirc;t l&#039;&eacute;t&eacute; &amp;eacute; <QA>', folder_path: 'R&#233;seau'},
+    ]})
+    bin.requests[1].resolve({error: false, entries: [
+        {trash_id: 21, label: 'D&eacute;p&ocirc;t', category: 'S&eacute;curit&eacute;', deleted_by: 'Ren&eacute;'},
+    ]})
+    await tick()
+
+    const expected = {
+        folders: ['Réseau / Dépôt', '', ''],
+        items: ["Dépôt l'été &eacute; <QA>", 'Réseau', '', ''],
+        kbs: ['Dépôt', 'Sécurité', '', 'René'],
+    }
+    for (const [section, cells] of Object.entries(expected)) {
+        const [input] = bin.entries(section)
+        assert.equal(input.attributes['aria-label'], cells[0])
+        assert.deepEqual(input.closest('tr').children.slice(1).map(cell => cell.textContent), cells)
     }
 })
 
