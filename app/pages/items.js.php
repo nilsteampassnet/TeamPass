@@ -7569,6 +7569,8 @@ require __DIR__ . '/icon.picker.js.php';
                         startEditionLockHeartbeat(itemId);
                     }
 
+                    otpRequest.revision = data.item_revision;
+
                     // Store scroll position
                     userScrollPosition = $(window).scrollTop();
 
@@ -10663,17 +10665,31 @@ require __DIR__ . '/icon.picker.js.php';
             Details(itemId, 'show', true);
         };
 
-        window.refreshViewedItemAttachments = function(itemId, viewIsCurrent) {
+        window.refreshViewedItemAttachments = function(itemId, viewIsCurrent, refreshChangedDetails = false) {
+            const details = itemDetailsState;
             $.post('sources/items.queries.php', {
                 type: 'refreshItemAttachments',
                 id: itemId,
                 key: '<?php echo $session->get('key'); ?>'
             }, function(response) {
-                if (!viewIsCurrent()) {
+                if (!viewIsCurrent() || details !== itemDetailsState) {
                     return;
                 }
                 const data = decodeQueryReturn(response, '<?php echo $session->get('key'); ?>',
                     'items.queries.php', 'refreshItemAttachments');
+                if (refreshChangedDetails && data?.view_unavailable === true) {
+                    closeItemDetailsCard();
+                    return;
+                }
+                if (!data || data.error) {
+                    return;
+                }
+                if (refreshChangedDetails && details?.itemId === Number(itemId) &&
+                    typeof details.revision === 'string' && typeof data.item_revision === 'string' &&
+                    details.revision !== data.item_revision) {
+                    window.refreshItemDetails(itemId);
+                    return;
+                }
                 renderItemAttachmentCards(itemId, Array.isArray(data?.attachments) ? data.attachments : []);
                 refreshItemViewJumps();
             });

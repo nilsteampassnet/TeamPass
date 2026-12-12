@@ -347,12 +347,51 @@ test('credential refresh does not fire a second connection lifecycle', async () 
   client.disconnect()
 })
 
+test('a temporary authorization failure retries only the current folder and KB on the same socket', async () => {
+  const { initializePage, sockets, timeouts, window, indicator } = fixture()
+  const client = initializePage()
+  const socket = sockets[0]
+  socket.open()
+  socket.receive({ type: 'connected' })
+  window.tpWsSubscribeToFolder(7)
+  window.tpWsSubscribeToKb()
+  const [oldFolder, kb] = socket.sent.slice()
+  for (const request of [oldFolder, kb]) {
+    socket.receive({ type: 'error', error_code: 'auth_unavailable', request_id: request.request_id })
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  window.tpWsSubscribeToFolder(8)
+  const [unsubscribe, currentFolder] = socket.sent.slice(2)
+  socket.receive({ type: 'response', request_id: unsubscribe.request_id })
+  socket.receive({ type: 'error', error_code: 'auth_unavailable', request_id: currentFolder.request_id })
+  await new Promise(resolve => setImmediate(resolve))
+  const retryTimers = [...timeouts.entries()].filter(([, timer]) => timer.delay === 1000)
+  assert.equal(retryTimers.length, 3)
+  for (const [id, timer] of retryTimers) {
+    timeouts.delete(id)
+    timer.callback()
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  const replays = socket.sent.slice(4)
+  assert.deepEqual(replays.map(message => [message.channel, message.data.folder_id]), [
+    ['kb', undefined], ['folder', 8]
+  ])
+  for (const request of replays) socket.receive({ type: 'response', request_id: request.request_id })
+  assert.equal(indicator.title, 'connected')
+  assert.equal(sockets.length, 1)
+  client.disconnect()
+})
+
 test('recovery subscribes once to the folder selected offline and the KB', async () => {
   const { initializePage, sockets, window, pageEvents } = fixture()
   const client = initializePage()
   let listRefreshes = 0
   window.refreshVisibleItems = () => listRefreshes++
   window.refreshItemDetails = () => assert.fail('Recovery must not record a new item view')
+  let verifyCard
+  window.refreshViewedItemAttachments = (id, current, checkRevision) => {
+    verifyCard = { id, current, checkRevision }
+  }
   sockets[0].open()
   sockets[0].receive({ type: 'connected' })
   window.tpWsSubscribeToFolder(7)
@@ -379,11 +418,15 @@ test('recovery subscribes once to the folder selected offline and the KB', async
   assert.deepEqual(socket.sent.slice(2).map(message => message.action), ['start_item_view', 'start_kb_view'])
   assert.ok(pageEvents.includes('teampass:kb:refresh'))
   assert.equal(listRefreshes, 1)
+  assert.equal(verifyCard.id, 55)
+  assert.equal(verifyCard.checkRevision, true)
+  assert.equal(verifyCard.current(), true)
   window.tpWsStartKbView(9)
   window.tpWsSubscribeToFolder('8')
   window.tpWsSubscribeToFolder('8')
   assert.equal(socket.sent.length, 5)
   assert.equal(socket.sent[4].action, 'subscribe')
+  assert.equal(verifyCard.current(), false)
   client.disconnect()
 })
 

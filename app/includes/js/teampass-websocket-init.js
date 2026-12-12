@@ -116,6 +116,7 @@
   var folderSubscription = null
   var kbSubscription = null
   var hasConnected = false
+  var connectionGeneration = 0
   var pageSuspended = false
   var waitingForNetwork = false
   var connectionFailure = null
@@ -154,6 +155,7 @@
       })
       .onClose(function(event) {
         tpWsDebug('[TeamPass WS] Disconnected - ' + event.code, 'log')
+        connectionGeneration++
         updateConnectionStatus(false)
         folderSubscription = null
         kbSubscription = null
@@ -568,6 +570,29 @@
     }
   }
 
+  // Retry only idempotent requests refused because the server could not check authorization.
+  function retryAuthorization(send, isCurrent) {
+    var generation = connectionGeneration
+    var attempts = 0
+    function current() {
+      return generation === connectionGeneration && tpWs.isConnectedNow() && isCurrent()
+    }
+    function attempt() {
+      return send().catch(function(error) {
+        if (!error || error.error_code !== 'auth_unavailable' || !current() || attempts >= 10) {
+          throw error
+        }
+        var delay = Math.min(30000, 1000 * Math.pow(2, attempts++))
+        return new Promise(function(resolve) { setTimeout(resolve, delay) })
+          .then(function() {
+            if (!current()) throw error
+            return attempt()
+          })
+      })
+    }
+    return attempt()
+  }
+
   /**
    * Subscribe to a folder for real-time updates
    */
@@ -582,7 +607,12 @@
     // Unsubscribe from previous folder and clear its lock indicators
     if (currentFolderId && currentFolderId !== folderId) {
       folderSubscription = null
-      tpWs.unsubscribeFromFolder(currentFolderId).catch(function() {})
+      var previousFolderId = currentFolderId
+      retryAuthorization(function() {
+        return tpWs.unsubscribeFromFolder(previousFolderId)
+      }, function() {
+        return currentFolderId !== previousFolderId
+      }).catch(function() {})
       if (window.tpLockedItems) {
         Object.keys(window.tpLockedItems).forEach(function(itemId) {
           removeEditionLockIndicator(itemId)
@@ -604,7 +634,11 @@
     var subscription = { pending: true }
     folderSubscription = subscription
 
-    tpWs.subscribeToFolder(folderId)
+    retryAuthorization(function() {
+      return tpWs.subscribeToFolder(folderId)
+    }, function() {
+      return folderSubscription === subscription
+    })
       .then(function(response) {
         if (folderSubscription !== subscription) return
         subscription.pending = false
@@ -637,9 +671,15 @@
         }
         var viewedItem = activeItemView && activeItemView.folderId === folderId ? activeItemView : null
         if (viewedItem) sendStartItemView(viewedItem)
-        // Refresh the list without recording another item detail view in the audit log.
+        // Check the open card before recording another item detail view.
         if (restoring && (!$ || !$('.form-item:not(.hidden)').length)) {
           refreshItemsList()
+          if (viewedItem && typeof window.refreshViewedItemAttachments === 'function') {
+            window.refreshViewedItemAttachments(viewedItem.itemId, function() {
+              return activeItemView === viewedItem && currentFolderId === folderId &&
+                folderSubscription === subscription && (!$ || !$('.form-item:not(.hidden)').length)
+            }, true)
+          }
         }
       })
       .catch(function() {
@@ -658,7 +698,11 @@
     var subscription = {}
     kbSubscription = subscription
 
-    tpWs.subscribeToKb()
+    retryAuthorization(function() {
+      return tpWs.subscribeToKb()
+    }, function() {
+      return kbSubscription === subscription
+    })
       .then(function(response) {
         if (kbSubscription !== subscription) return
         tpWsDebug('[TeamPass WS] Subscribed to knowledge base channel', 'log')
@@ -992,12 +1036,13 @@
     if (!tpWs.isConnectedNow() || activeItemView !== view || view.registration) return
     var registration = {}
     view.registration = registration
-    tpWs.send({
-      action: 'start_item_view',
-      data: {
-        item_id: view.itemId,
-        folder_id: view.folderId
-      }
+    retryAuthorization(function() {
+      return tpWs.send({
+        action: 'start_item_view',
+        data: { item_id: view.itemId, folder_id: view.folderId }
+      })
+    }, function() {
+      return activeItemView === view && view.registration === registration
     }).catch(function() {
       if (view.registration === registration) {
         view.registration = null
@@ -1281,11 +1326,10 @@
     if (!tpWs.isConnectedNow() || activeKbView !== view || view.registration) return
     var registration = {}
     view.registration = registration
-    tpWs.send({
-      action: 'start_kb_view',
-      data: {
-        kb_id: view.kbId
-      }
+    retryAuthorization(function() {
+      return tpWs.send({ action: 'start_kb_view', data: { kb_id: view.kbId } })
+    }, function() {
+      return activeKbView === view && view.registration === registration
     }).catch(function() {
       if (view.registration === registration) {
         view.registration = null
