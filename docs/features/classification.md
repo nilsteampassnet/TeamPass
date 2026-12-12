@@ -25,7 +25,7 @@ Classification is **metadata**: it is stored next to the item (never inside the 
 2. Click the badge and pick a level (or *Unclassified* to clear it).
 3. The change is saved immediately and recorded in the **item history** as audit evidence (`classification changed`), with the author and timestamp.
 
-Read-only users see the badge but cannot change it.
+Changing the label requires the right to edit the item: users with read-only or "no edit" access to its folder see the badge but cannot change it. An item restricted to specific users or roles shows its label only to them, and to managers when managers may edit all items; those managers cannot change it.
 
 ### Ownership
 
