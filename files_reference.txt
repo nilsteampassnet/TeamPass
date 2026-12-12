@@ -12,7 +12,7 @@ app/api/Controller/Api/WebauthnController.php 0e3937fa2127f75509c915b1b05b8600
 app/api/Controller/index.html 5f1f28d1adcb7eac03989f0ca3e7068e
 app/api/Model/ApiIdempotencyModel.php f4e3654420605597e74efb3db6b771f7
 app/api/Model/AuthModel.php 6cd54eac6d22df0430247c3688dfa042
-app/api/Model/FolderAccessModel.php d8fe250f3292b65c7924fd18273a45a7
+app/api/Model/FolderAccessModel.php 7dca21ac5f6a539b90e3b7704d52dda9
 app/api/Model/FolderModel.php de58c4048574e04117dae7d64d3fb845
 app/api/Model/ItemAttachmentModel.php 125fd61689ea126753718afd43d917e0
 app/api/Model/ItemModel.php ddf53a19ed2e7cd27f3fc96c8e2e8b71
@@ -26,7 +26,7 @@ app/api/inc/encryption_utils.php a4a3ad303c64d32d5be1942ed97eb33b
 app/api/inc/index.html 5f1f28d1adcb7eac03989f0ca3e7068e
 app/api/inc/jwt_utils.php c4fdb16d884ae2f661f1bf263bd095b2
 app/api/index.php 2a7723cb3839e695401fe3ae370cf966
-app/api/openapi.json 801750f0f7f51d3c524066d9ff59ad5f
+app/api/openapi.json 2757f6af7e92038cfbd186e42dfebdf9
 app/config/.htaccess 81594a7af3d0a392c24aada056204b79
 app/config/emails_templates.php d925efa30cebb52756627876288f3bf8
 app/config/include.php 91ae30fd7d6045b6750bbcab29028285
@@ -100,9 +100,9 @@ app/includes/language/datatables.turkish.txt 72029c69092185073e741d1b0cae543f
 app/includes/language/datatables.ukrainian.txt 8c9f26eee807a87411b5d7c5e8fdf149
 app/includes/language/datatables.vietnamese.txt f9b6e7a07d0f6533f186dac4b3499dd4
 app/includes/language/dutch.php 4861e1a1d37410ab55d98c1431c179aa
-app/includes/language/english.php a91fc993c9f5bfaa527ef617a4839b2f
+app/includes/language/english.php 19b367bc9178ed2a26675156ad001dd7
 app/includes/language/estonian.php 3d2b0f240774c539c68f66ba13293afe
-app/includes/language/french.php dc7d2c4bb98af0e41c10a169fe29f937
+app/includes/language/french.php 58e67e3661cffec986bf12c544bbce29
 app/includes/language/german.php 59603fa752e62156c231fae2bc513638
 app/includes/language/greek.php 759ff65d202ce5bd1d88feea31e94bcf
 app/includes/language/hungarian.php 701590fbadd7ead62004b6a4e0539992
@@ -361,7 +361,7 @@ app/pages/ldap.php 86606eb720bea0ca2dd9a0f628ba6a71
 app/pages/oauth.js.php ac03c52013d7cfac3af881d18451e4fa
 app/pages/oauth.php 408f6992a4e7baf54e3cc7ef2bf50998
 app/pages/options.js.php f52485d3cfdc73382cc5356b7c1a0fef
-app/pages/options.php fed15050e2fa08e835d2b1f462971621
+app/pages/options.php 34b68cdbb79aba5ccafbda177fb4f9d8
 app/pages/partials/device_pairing.php a75e26ee37f3325af747df2625cf2b20
 app/pages/profile.js.php 5110bd17b0f0fa370297744cf4429cc3
 app/pages/profile.php ef0c4466bda718a7b72ec55701800b5e
@@ -445,7 +445,7 @@ app/scripts/traits/UserHandlerTrait.php 50ca2fc6561f8e2b50327b7f5f260789
 app/scripts/upgrade-cli.php aea7ffd03a47946a2dbbd6263b0c278c
 app/scripts/write-db-version.php cd17f1f3def88dc871c48447f6d6114b
 app/sources/.rnd 6627d0aac5e5c898db3a5ec8dc7e97c2
-app/sources/admin.queries.php 30f5ab99fd817bf6391234fde07f1f17
+app/sources/admin.queries.php e431c0f6ac59ba1c1d58f76e0fbfb467
 app/sources/admin_activity_logic.php 61581f6945af75f4fae25f256ee88754
 app/sources/admin_notices.functions.php fe73e384bc073dcf2c76f2c513bf526a
 app/sources/admin_notices_logic.php 0c69d46cd66d30dc8eb0307c8667ec02
@@ -489,7 +489,7 @@ app/sources/file_integrity.functions.php 25fb9b8e350d1a36960a771e09efcee3
 app/sources/file_permissions.functions.php b2aa8d20e313181ee29154e56edd22fb
 app/sources/file_scope.functions.php 3aab936fd33b26b1421c15afb4ba490f
 app/sources/find.functions.php 34c8506e1ace2c210df7e28cba72d73f
-app/sources/find.queries.php b8abdd0f33afcf581e757101fdd045ed
+app/sources/find.queries.php b7e0c670affbd3296b3d259903e90065
 app/sources/folder_cache_logic.php 92a899a9c43c536f5f72261fefc4d94f
 app/sources/folder_list_logic.php 43a7da2ca4ab4b335d315569d1c9d77c
 app/sources/folders.class.php 60180378d12c8e310765469c2d37e2c2
@@ -507,7 +507,7 @@ app/sources/item_restriction_logic.php 03631ad66964e79f673edcfb00268123
 app/sources/item_revisions_logic.php fccb52144b217d13608b64e1e4f8a7d6
 app/sources/item_update_logic.php e283d1f1e5e0a0f8ce26f19d60345726
 app/sources/items.logs.php d6d8651775aea37bb0a5310c689871a6
-app/sources/items.queries.php 4617f97fabdc28243faf8fe6aee39823
+app/sources/items.queries.php 98d2308a29afa61933f6c8af954d69f8
 app/sources/kb.queries.php 29e057aa19216012172427f4aa56fa29
 app/sources/kb_dates.php c95cb4dcb3f2db6df0ec85628675c4e8
 app/sources/lapr.functions.php 373c519916b2de50184f7a94ee307f2f
@@ -525,7 +525,7 @@ app/sources/licence_trial_logic.php 43b4373fbea5506ff0f22f8c84690d0f
 app/sources/log_display_logic.php e51ac4b9ba0c65ed0baeb26a3da4c356
 app/sources/logs.datatables.php 971829f2ea47ab31a9d3c4e4519344a7
 app/sources/logs_filter_logic.php 31b7dce3da41c71da1072ee40cffd44c
-app/sources/main.functions.php d202501925d397d07326e155ca1a79cf
+app/sources/main.functions.php 44e7ccd4cc086fc3ee26eac75abd1f10
 app/sources/main.queries.php 0bb7ccb7f9cce695cc15125deca93fb3
 app/sources/main_queries_logic.php 3451ce5285deb9b777e05bd083f12b6c
 app/sources/network_acl_guard.php f5c99bc25a19671b8ec7be1fb3af3243
@@ -564,6 +564,7 @@ app/sources/reset-password.php 7532e0f174ee218b6400f4b760ed5ba2
 app/sources/restore_guard.php 3e198cd5f63e3932a6efba495915061c
 app/sources/reviews.functions.php 205971b00e74381c3405d8d39f48252b
 app/sources/reviews.queries.php 7f53b0a40010c9538819ed85f790a3f1
+app/sources/role_access_logic.php afdbe2e96de704b5b4fbc6db24737f0d
 app/sources/role_matrix_logic.php 2449f17814095c38bcac8568fbc476e9
 app/sources/roles.queries.php 5f34f27c2b53f207c7fb83b031d9f643
 app/sources/roles_scope.functions.php 4539b0c5008194adcae90370d7bf921e
@@ -571,7 +572,7 @@ app/sources/rotation.functions.php 2abdfb9c9e8e8fc5e67cb77ad131a16d
 app/sources/runtime_files.functions.php d426151098c6e13bf7b07592f12db4d0
 app/sources/scheduler.php 2b87113abd2712ca883f050cf45252cd
 app/sources/search.functions.php e7658106816bbae2bf7860562165669a
-app/sources/search.queries.php b724ad31fd8d0dadc4e62d9a750e9d56
+app/sources/search.queries.php b94cc7644c1bbe75fa688104570e471d
 app/sources/secret_settings_logic.php f10ca29374de7bddc714705db1a7cc2f
 app/sources/secure_send.functions.php ef926d929e0dcb9a2ba4634dbed019d4
 app/sources/secure_send_access.php 4bc204447e6257649738a9ebee504927
@@ -589,7 +590,7 @@ app/sources/secure_send_snapshot.php 297bba3d1ac23c2919edd965b511f08b
 app/sources/secure_send_statistics.php 2d62658c134a2342764461e25ce1d898
 app/sources/secure_send_storage.php 4b5debaa1c6ebcfa92170fa11655e08a
 app/sources/secure_send_url.php e3f5b804bc5d5875deaf04f9934d36af
-app/sources/security_posture_logic.php 88cfd81d1da8e36882a989c420438987
+app/sources/security_posture_logic.php a0884059357b8a67ba00aa182972237c
 app/sources/self-unlock.php a6efdb16c4db825bac7d67aa9f619960
 app/sources/setting_value_logic.php 6b6c4424aa863a31d4bd412ae900489a
 app/sources/setup_permissions.php 7d855e1b531be2d35818501f9a76ef31
@@ -609,7 +610,7 @@ app/sources/user_keys_task_logic.php ca9667bb5fd4ec35ec836cc3186c3ca9
 app/sources/user_logs_logic.php fe479bcea393583ecc87fda7aeff4b0e
 app/sources/users.datatable.php 632c40b62f575ab3f4310e6aec03409a
 app/sources/users.logs.datatable.php 6664a5e9c26a27bd1ff4b0071c761694
-app/sources/users.queries.php 9c5b5db8f126baf57dfc0af32c7fb00e
+app/sources/users.queries.php e1e5cd3eb8956cfff4d5c0520cbf4510
 app/sources/users_purge.functions.php bab85904f68fad7158b0ca367667d929
 app/sources/utilities.queries.php 23443fe1c04439fa31157b62690e5888
 app/sources/utils.queries.php 4a321fa2d2c610f828057ac447c40fb0
@@ -7555,7 +7556,7 @@ public/install/install-steps/run.step1.php 72a2c517a03260492ef57f82b883c80e
 public/install/install-steps/run.step2.php 531deb0fc77fe17fc5c8858188d4f980
 public/install/install-steps/run.step3.php 8c75cf9803f4a74a14414d59d4085308
 public/install/install-steps/run.step4.php 9a8887a32f283393a90801a70d7c093a
-public/install/install-steps/run.step5.php d009d21df9359f6662603694cbf9dfa2
+public/install/install-steps/run.step5.php 426d50a70ce5599241cdd63946743fcf
 public/install/install-steps/run.step6.php 15d79e3a9d362b922f4d624020d45af6
 public/install/install.php 3e592394dbf572d3c6b67cf2a74c6cca
 public/install/js/aes.min.js deaf035d40420d4ce6d4018e0bd63801
@@ -7599,7 +7600,7 @@ public/install/upgrade_run_3.2.1.php 87d7e1d82ade379a97a09bd8211f5b08
 public/install/upgrade_run_3.2.2.php 7095ae57e6ac6e37f76ea48f92ea1008
 public/install/upgrade_run_3.2.3.php 8d83260875701141449327c306244fee
 public/install/upgrade_run_3.2.4.php df6d99b40c6da338fe5e08ba93edaa43
-public/install/upgrade_run_3.2.5.php f9f40b8c917ce2c871106cc216ad7fb3
+public/install/upgrade_run_3.2.5.php 82a71a5bd9bfc4680ffaf72a1fcecdc9
 public/install/upgrade_scripts_manager.php 76dc18e1a1d1afc850b83c0071ea3896
 public/manifest.json d53e64312fe64e8ca08c453521efd84a
 public/plugins/.htaccess 6164dafe7d27d643270f6457bc01dbb4
