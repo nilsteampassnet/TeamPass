@@ -53,7 +53,7 @@ class ItemDeleteVisibilityTest extends TestCase
         self::assertStringContainsString('$folderRights = getCurrentFolderAccessRights(', $items);
         self::assertStringContainsString("['can_delete'] = \$canDeleteItemsInFolder ? 1 : 0", $items);
         self::assertStringContainsString(
-            '$searchAccessLevels[$folderId] = evaluateFolderAccesLevel(',
+            '$searchAccessLevels = resolveFolderAccessTypesByFolder(',
             $find
         );
         self::assertStringContainsString('itemAccessFolderAllowsDelete(', $find);

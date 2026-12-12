@@ -4999,53 +4999,24 @@ switch ($inputData['type']) {
             $uniqueLoadData['folder_is_in_personal'] = $folder_is_in_personal;
 
 
-            // check role access on this folder (get the most restrictive) (2.1.23)
+            // Role access on this folder, same multi-role rule as getRoleBasedAccess()
             if ((int) $folder_is_personal === 0) {
                 $accessLevel = 20;
-                $arrTmp = [];
-
-                // Single query to get all role access types for this folder
-                $isInAccessibleFolders = in_array($inputData['id'], $session->get('user-accessible_folders'));
-                $rolesWithAccess = [];
-                if (!empty($userRolesArray)) {
-                    $accessRows = DB::query(
-                        'SELECT role_id, type FROM ' . prefixTable('roles_values') . ' WHERE role_id IN %ls AND folder_id = %i',
+                // A direct grant gives full write access, whatever the roles say
+                if (in_array($inputData['id'], (array) $session->get('user-allowed_folders_by_definition'))) {
+                    $accessLevel = roleAccessListScore('W');
+                } elseif (!empty($userRolesArray)) {
+                    $accessTypes = DB::queryFirstColumn(
+                        'SELECT DISTINCT type FROM ' . prefixTable('roles_values') . ' WHERE role_id IN %ls AND folder_id = %i',
                         $userRolesArray,
                         $inputData['id']
                     );
-                    foreach ($accessRows as $access) {
-                        $rolesWithAccess[$access['role_id']] = $access['type'];
-                    }
+                    $resolvedType = resolveFolderAccessTypes($accessTypes);
+                    // Without any known type, the folder is still accessible (checked above)
+                    $accessLevel = $resolvedType !== ''
+                        ? roleAccessListScore($resolvedType, $forceItemEditPrivilege)
+                        : ($accessTypes !== [] ? 30 : 50);
                 }
-
-                // Evaluate access level per role (same logic as before)
-                foreach ($userRolesArray as $role) {
-                    if (isset($rolesWithAccess[$role])) {
-                        $type = $rolesWithAccess[$role];
-                        if ($type === 'R') {
-                            array_push($arrTmp, 10);
-                        } elseif ($type === 'W') {
-                            array_push($arrTmp, 30);
-                        } elseif (
-                            $type === 'ND'
-                            || ($forceItemEditPrivilege === true && $type === 'NDNE')
-                        ) {
-                            array_push($arrTmp, 20);
-                        } elseif ($type === 'NE') {
-                            array_push($arrTmp, 10);
-                        } elseif ($type === 'NDNE') {
-                            array_push($arrTmp, 15);
-                        } else {
-                            // Ensure to give access Right if allowed folder
-                            array_push($arrTmp, $isInAccessibleFolders ? 30 : 0);
-                        }
-                    } else {
-                        // No access entry for this role - check if folder is accessible
-                        array_push($arrTmp, $isInAccessibleFolders ? 50 : 0);
-                    }
-                }
-                // least permissive wins: use min() so the most restrictive role score applies
-                $accessLevel = count($arrTmp) > 0 ? min($arrTmp) : $accessLevel;
             } else {
                 $accessLevel = 30;
             }
@@ -5984,39 +5955,26 @@ switch ($inputData['type']) {
         // Get access level for this folder
         $accessLevel = 0;
         if ($folder_is_personal === 0) {
-            $arrTmp = [];
             $session->set('user-roles_array', explode(';', $session->get('user-roles')));
-            foreach ($session->get('user-roles_array') as $role) {
-                $access = DB::queryFirstRow(
-                    'SELECT type
+            $isAccessibleFolder = in_array($inputData['folderId'], (array) $session->get('user-accessible_folders'));
+            // Direct grant (full write access) or roles, same multi-role rule as getRoleBasedAccess()
+            $accessTypes = $isAccessibleFolder === true
+                && in_array($inputData['folderId'], (array) $session->get('user-allowed_folders_by_definition'))
+                ? ['W']
+                : DB::queryFirstColumn(
+                    'SELECT DISTINCT type
                     FROM ' . prefixTable('roles_values') . '
-                    WHERE role_id = %i AND folder_id = %i',
-                    $role,
+                    WHERE role_id IN %ls AND folder_id = %i',
+                    $session->get('user-roles_array'),
                     $inputData['folderId']
                 );
-                if (DB::count()>0) {
-                    if ($access['type'] === 'R') {
-                        array_push($arrTmp, 10);
-                    } elseif ($access['type'] === 'W') {
-                        array_push($arrTmp, 30);
-                    } elseif ($access['type'] === 'ND') {
-                        array_push($arrTmp, 20);
-                    } elseif ($access['type'] === 'NE') {
-                        array_push($arrTmp, 10);
-                    } elseif ($access['type'] === 'NDNE') {
-                        array_push($arrTmp, 15);
-                    } else {
-                        // Ensure to give access Right if allowed folder
-                        if (in_array($inputData['id'], $session->get('user-accessible_folders')) === true) {
-                            array_push($arrTmp, 30);
-                        } else {
-                            array_push($arrTmp, 0);
-                        }
-                    }
-                }
+            $resolvedType = resolveFolderAccessTypes($accessTypes);
+            if ($resolvedType !== '') {
+                $accessLevel = roleAccessListScore($resolvedType);
+            } elseif ($accessTypes !== [] && $isAccessibleFolder === true) {
+                // Unknown type: ensure to give access right if allowed folder
+                $accessLevel = 30;
             }
-            // 3.0.0.0 - changed  MIN to MAX
-            $accessLevel = count($arrTmp) > 0 ? max($arrTmp) : $accessLevel;
         } elseif ($folder_is_personal === 1) {
 
             // Check if personal folder is owned by user
@@ -9100,12 +9058,8 @@ function getRoleBasedAccess($session, int $treeId): array
         return [false, false, false];
     }
 
-    // Resolve multiple types using the shared priority function (least permissive wins):
-    // R > NDNE > {ND, NE} > W ; special case ND+NE → NDNE
-    $resolvedType = '';
-    foreach ($accessTypes as $type) {
-        $resolvedType = evaluateFolderAccesLevel($type, $resolvedType);
-    }
+    // Multi-role rule shared with the API and the search pages
+    $resolvedType = resolveFolderAccessTypes($accessTypes);
 
     switch ($resolvedType) {
         case 'W':    return [true,  true,  true];  // full write: edit + delete + create

@@ -345,10 +345,9 @@ class FolderAccessModel
      * Resolve the effective access level of a user on a folder.
      *
      * Mirrors the web resolution exactly (getRoleBasedAccess() in items.queries.php):
-     * every role type defined on the folder is folded through evaluateFolderAccesLevel(),
-     * so the LEAST permissive type wins (R > NDNE > {ND, NE} > W) as documented in
-     * docs/features/rights.md. Roles of both sources (manual and AD/LDAP) are taken into
-     * account, like the web session does.
+     * every role type defined on the folder goes through resolveFolderAccessTypes(),
+     * which applies the multi-role rule documented in docs/features/rights.md. Roles of both
+     * sources (manual and AD/LDAP) are taken into account, like the web session does.
      *
      * A direct per-user grant (users_groups) always yields full write access and overrides
      * a role-based restriction — same priority as identUser() in main.functions.php.
@@ -395,11 +394,8 @@ class FolderAccessModel
             return ['type' => 'W', 'create' => true, 'edit' => true, 'delete' => true];
         }
 
-        // Least permissive wins — shared implementation with the web
-        $resolvedType = '';
-        foreach ($accessRows as $row) {
-            $resolvedType = evaluateFolderAccesLevel((string) $row['type'], $resolvedType);
-        }
+        // Multi-role rule shared with the web
+        $resolvedType = resolveFolderAccessTypes(array_column($accessRows, 'type'));
 
         switch ($resolvedType) {
             case 'ND':   return ['type' => 'ND',   'create' => true,  'edit' => true,  'delete' => false];

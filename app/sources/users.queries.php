@@ -2211,10 +2211,10 @@ if (null !== $post_type) {
                     $x = 0;
                     foreach ($arrFolders as $fld) {
                         if ($fld['id'] === $record['folder_id']) {
-                            // Resolve effective permission (least permissive wins)
-                            $arrFolders[$x]['type'] = evaluateFolderAccesLevel($record['type'], $arrFolders[$x]['type']);
                             // Accumulate all roles contributing to this folder
                             $arrFolders[$x]['roles'][] = ['title' => $record['role_title'], 'type' => $record['type']];
+                            // Effective permission, same multi-role rule as getRoleBasedAccess()
+                            $arrFolders[$x]['type'] = resolveFolderAccessTypes(array_column($arrFolders[$x]['roles'], 'type'));
                             $bFound = true;
                             break;
                         }
@@ -6055,5 +6055,3 @@ function purgeOldDeletedUsers($daysRetention = 90): array
         'message' => $purgedCount . ' ' . $lang->get('users_purged_successfully')
     ];
 }*/
-
-// evaluateFolderAccesLevel() is defined in main.functions.php (loaded via core.php)
