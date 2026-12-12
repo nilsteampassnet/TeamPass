@@ -423,6 +423,24 @@ function kbReassignAttachmentsToKbId(int $oldKbId, int $newKbId): void
     }
 }
 
+/**
+ * SQL predicate for the items' own user and role restrictions, as in the item picker.
+ * Folder access alone must not disclose the label of a restricted item.
+ *
+ * @param SessionInterface $session Current session
+ *
+ * @return string Parenthesized predicate on the items alias "i"
+ */
+function kbItemRestrictionSql(SessionInterface $session): string
+{
+    return searchItemRestrictionSql(
+        (int) $session->get('user-id'),
+        (array) $session->get('user-roles_array'),
+        'i',
+        prefixTable('restriction_to_roles')
+    );
+}
+
 function kbFilterAllowedItemIds(array $itemIds, SessionInterface $session): array
 {
     $filteredIds = array_values(array_unique(array_filter(array_map('intval', $itemIds), static fn (int $id): bool => $id > 0)));
@@ -436,11 +454,12 @@ function kbFilterAllowedItemIds(array $itemIds, SessionInterface $session): arra
     }
 
     $rows = DB::query(
-        'SELECT id
-        FROM ' . prefixTable('items') . '
-        WHERE inactif = %i
-            AND id IN %li
-            AND id_tree IN %li',
+        'SELECT i.id
+        FROM ' . prefixTable('items') . ' AS i
+        WHERE i.inactif = %i
+            AND i.id IN %li
+            AND i.id_tree IN %li
+            AND ' . kbItemRestrictionSql($session),
         0,
         $filteredIds,
         $folders
@@ -956,6 +975,7 @@ function kbLoadAssociatedItems(int $kbId, SessionInterface $session, string $bas
         INNER JOIN ' . prefixTable('items') . ' AS i ON (i.id = ki.item_id)
         WHERE ki.kb_id = %i
             AND i.inactif = %i
+            AND ' . kbItemRestrictionSql($session) . '
         ORDER BY i.label ASC',
         $kbId,
         0
