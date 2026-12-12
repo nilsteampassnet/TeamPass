@@ -96,7 +96,7 @@ Real-time synchronization layer built on **Ratchet 0.4.4** (PHP) + **ReactPHP** 
 | `item_edition_started` | User opens item for edit | `item_id`, `folder_id`, `user_login`, `user_id` |
 | `item_edition_stopped` | Lock released or disconnects | `item_id`, `folder_id`, `user_login`, `reason` |
 
-Locks stored in `teampass_items_edition` (`user_id`, `item_id`, `timestamp`). Released automatically on WebSocket disconnect.
+Locks are stored in `teampass_items_edition` (`user_id`, `item_id`, `timestamp`) and expire when the editor stops renewing them. The WebSocket disconnect hook clears consultation presence for that connection.
 
 **Folder events** (target: `broadcast`): `folder_created`, `folder_updated`, `folder_deleted`, `folder_permission_changed`
 
