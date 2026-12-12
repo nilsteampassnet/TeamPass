@@ -127,7 +127,7 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
     ]);
 
     foreach (iterator_to_array($connectionManager->getAllConnections(), false) as $conn) {
-        if (!$wsServer->recheckConnection($conn)) {
+        if ($wsServer->recheckConnection($conn) === false) {
             continue;
         }
         $lastPong = $conn->lastPong ?? $conn->connectedAt ?? $now;

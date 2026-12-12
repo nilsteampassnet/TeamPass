@@ -68,7 +68,10 @@ class WebSocketServer implements MessageComponentInterface
         // Reject IPs that have exceeded the failed-auth rate limit
         $remoteIp = $conn->remoteAddress ?? '';
         if ($this->isAuthRateLimited($remoteIp)) {
-            $this->logger->warning('Auth rate limit exceeded by IP', ['resourceId' => $conn->resourceId]);
+            $this->logger->warning('Auth rate limit exceeded by IP', [
+                'resourceId' => $conn->resourceId,
+                'ip' => filter_var($remoteIp, FILTER_VALIDATE_IP) ?: null,
+            ]);
             $conn->closeCause = 'rate_limited';
             $conn->send(json_encode([
                 'type' => 'error',
@@ -82,39 +85,20 @@ class WebSocketServer implements MessageComponentInterface
         // Extract cookies from HTTP headers
         $cookies = $this->extractCookies($conn);
 
-        // Attempt authentication
-        $userData = null;
-
-        // Try WebSocket token authentication first (for web clients)
-        if ($token !== '') {
-            // First try as WebSocket token (64 hex chars)
-            $userData = $this->authValidator->validateFromToken($token);
-            if ($userData) {
-                $this->logger->debug('WebSocket token authentication successful', [
-                    'resourceId' => $conn->resourceId,
-                    'user_id' => $userData['user_id'],
-                ]);
-            } else {
-                // Fall back to JWT authentication (for API clients)
+        try {
+            $userData = $token === '' ? null : $this->authValidator->validateFromToken($token);
+            if ($userData === null && $token !== '') {
                 $userData = $this->authValidator->validateFromJwt($token);
-                if ($userData) {
-                    $this->logger->debug('JWT authentication successful', [
-                        'resourceId' => $conn->resourceId,
-                        'user_id' => $userData['user_id'],
-                    ]);
-                }
             }
-        }
-
-        // Fall back to session authentication (legacy, may not work with encrypted sessions)
-        if ($userData === null && !empty($cookies['PHPSESSID'])) {
-            $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
-            if ($userData) {
-                $this->logger->debug('Session authentication successful', [
-                    'resourceId' => $conn->resourceId,
-                    'user_id' => $userData['user_id'],
-                ]);
+            if ($userData === null && !empty($cookies['PHPSESSID'])) {
+                $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
             }
+        } catch (\Throwable $exception) {
+            $this->logger->exception('WebSocket authentication unavailable', $exception, ['resourceId' => $conn->resourceId]);
+            $conn->closeCause = 'auth_unavailable';
+            $this->sendAuthorizationUnavailable($conn);
+            $conn->close();
+            return;
         }
 
         // Reject unauthenticated connections
@@ -179,9 +163,7 @@ class WebSocketServer implements MessageComponentInterface
             'total_connections' => $this->connections->getConnectionCount(),
         ]);
 
-        // Send connection confirmation.
-        // If authenticated via a single-use WS token, include a reconnect_token
-        // so the client can reconnect without a new page-load token.
+        // Send a credential for reconnecting without reloading the page.
         $connectedMsg = [
             'type' => 'connected',
             'user_id' => $userData['user_id'],
@@ -250,8 +232,14 @@ class WebSocketServer implements MessageComponentInterface
             ]));
             return;
         }
-        if (!in_array($message['action'] ?? null, ['ping', 'pong'], true) && !$this->recheckConnection($conn)) {
-            return;
+        if (!in_array($message['action'] ?? null, ['ping', 'pong'], true)) {
+            $authorized = $this->recheckConnection($conn);
+            if ($authorized === null) {
+                $this->sendAuthorizationUnavailable($conn, $message);
+            }
+            if ($authorized !== true) {
+                return;
+            }
         }
 
         try {
@@ -259,21 +247,35 @@ class WebSocketServer implements MessageComponentInterface
             if ($response !== null) {
                 $conn->send(json_encode($response, JSON_THROW_ON_ERROR));
             }
+        } catch (\MeekroDBException | \mysqli_sql_exception $exception) {
+            $this->logger->exception('WebSocket database request failed', $exception, ['resourceId' => $conn->resourceId]);
+            $this->sendAuthorizationUnavailable($conn, $message);
         } catch (\Throwable $exception) {
-            $this->logger->error('WebSocket message processing failed', [
-                'resourceId' => $conn->resourceId,
-                'exception_type' => get_class($exception),
-            ]);
+            $this->logger->exception('WebSocket message processing failed', $exception, ['resourceId' => $conn->resourceId]);
             $conn->closeCause = 'message_processing_error';
             $conn->close();
         }
     }
 
-    /** Close a registered connection when its backing authorization is no longer valid. */
-    public function recheckConnection(ConnectionInterface $conn): bool
+    /** Recheck a socket, returning null when authorization cannot currently be verified. */
+    public function recheckConnection(ConnectionInterface $conn): ?bool
     {
-        if ($this->authValidator->isConnectionAuthorized($conn->userData ?? [])) {
-            return true;
+        try {
+            $httpUser = null;
+            if ($this->authValidator->isConnectionAuthorized($conn->userData ?? [], $httpUser)) {
+                if ($httpUser !== null && ($conn->userData['auth_method'] ?? null) === 'ws_token' &&
+                    (int) $httpUser['session_end'] > (int) $conn->userData['reconnect_session_end']) {
+                    $newToken = \issueWebSocketSessionToken($httpUser, (int) $httpUser['session_end'] - time());
+                    if ($newToken !== null) {
+                        $conn->send(json_encode(['type' => 'connected', 'reconnect_token' => $newToken], JSON_THROW_ON_ERROR));
+                        $conn->userData['reconnect_session_end'] = (int) $httpUser['session_end'];
+                    }
+                }
+                return true;
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->exception('WebSocket session check unavailable', $exception, ['resourceId' => $conn->resourceId]);
+            return null;
         }
         $conn->closeCause = 'session_invalid';
         $conn->send(json_encode([
@@ -281,6 +283,19 @@ class WebSocketServer implements MessageComponentInterface
         ]));
         $conn->close();
         return false;
+    }
+
+    private function sendAuthorizationUnavailable(ConnectionInterface $conn, array $request = []): void
+    {
+        $response = [
+            'type' => 'error',
+            'error_code' => 'auth_unavailable',
+            'message' => 'Authorization is temporarily unavailable. Try again.',
+        ];
+        if (is_string($request['request_id'] ?? null) && strlen($request['request_id']) <= 128) {
+            $response['request_id'] = $request['request_id'];
+        }
+        $conn->send(json_encode($response, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -313,17 +328,19 @@ class WebSocketServer implements MessageComponentInterface
 
         // Clear volatile consultation presence held by this browser tab.
         $affectedViews = $this->connections->clearItemViewsForConnection($conn);
-        foreach ($affectedViews as $target) {
-            $this->connections->broadcastItemViewersChanged($target['folder_id'], $target['item_id']);
-        }
         $affectedKbViews = $this->connections->clearKbViewsForConnection($conn);
-        foreach ($affectedKbViews as $target) {
-            $this->connections->broadcastKbViewersChanged($target['kb_id']);
-        }
-
-        // Clean up
         $this->connections->removeConnection($conn);
         $this->rateLimiter->cleanup($conn);
+        try {
+            foreach ($affectedViews as $target) {
+                $this->connections->broadcastItemViewersChanged($target['folder_id'], $target['item_id']);
+            }
+            foreach ($affectedKbViews as $target) {
+                $this->connections->broadcastKbViewersChanged($target['kb_id']);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->exception('Could not send updated consultation presence', $exception);
+        }
 
         $this->logger->info('Connection closed', [
             'resourceId' => $conn->resourceId,
@@ -498,10 +515,9 @@ class WebSocketServer implements MessageComponentInterface
      */
     public function onError(ConnectionInterface $conn, Exception $e): void
     {
-        $this->logger->error('Connection error', [
+        $this->logger->exception('Connection error', $e, [
             'resourceId' => $conn->resourceId,
             'user_id' => $conn->userData['user_id'] ?? null,
-            'exception_type' => get_class($e),
         ]);
 
         $conn->closeCause = 'connection_error';

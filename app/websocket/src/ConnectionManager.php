@@ -50,6 +50,9 @@ class ConnectionManager
 
     private ?array $deliverySessions = null;
     private array $deliveryFolderIds = [];
+    private array $deliveryItemIds = [];
+    private array $deliveryItemsByUser = [];
+    private array $deliveryKbAccess = [];
 
     public function __construct(private ?AuthValidator $authValidator = null)
     {
@@ -57,10 +60,10 @@ class ConnectionManager
     }
 
     /** Bound redundant permission reads to one database event batch. */
-    public function beginDeliveryBatch(): void
+    public function beginDeliveryBatch(array $itemIds): void
     {
         $this->deliverySessions = [];
-        $this->deliveryFolderIds = [];
+        $this->deliveryItemIds = array_fill_keys($itemIds, true);
     }
 
     /** Discard event-batch authorization snapshots. */
@@ -68,11 +71,16 @@ class ConnectionManager
     {
         $this->deliverySessions = null;
         $this->deliveryFolderIds = [];
+        $this->deliveryItemIds = [];
+        $this->deliveryItemsByUser = [];
+        $this->deliveryKbAccess = [];
     }
 
     private function canDeliver(ConnectionInterface $conn): bool
     {
-        if ($this->authValidator === null) return true;
+        if ($this->authValidator === null) {
+            return true;
+        }
         if ($this->deliverySessions === null) {
             return $this->authValidator->isConnectionAuthorized($conn->userData ?? []);
         }
@@ -81,23 +89,51 @@ class ConnectionManager
 
     private function canDeliverToFolder(ConnectionInterface $conn, int $folderId, array $message): bool
     {
-        if (!$this->canDeliver($conn)) return false;
-        if ($this->authValidator === null) return true;
+        if (!$this->canDeliver($conn)) {
+            return false;
+        }
+        if ($this->authValidator === null) {
+            return true;
+        }
         $userData = $conn->userData ?? [];
+        $userId = (int) $userData['user_id'];
         $folders = $this->deliverySessions === null
             ? $this->authValidator->accessibleFolderIds($userData)
-            : ($this->deliveryFolderIds[$conn->resourceId] ??= $this->authValidator->accessibleFolderIds($userData));
-        if (!in_array($folderId, $folders, true)) return false;
+            : ($this->deliveryFolderIds[$userId][$this->folderScopeKey($userData)] ??= $this->authValidator->accessibleFolderIds($userData));
+        if (!in_array($folderId, $folders, true)) {
+            return false;
+        }
 
         $event = (string) ($message['event'] ?? '');
         $payloadFolderId = (int) ($message['data']['folder_id'] ?? 0);
         if (str_starts_with($event, 'folder_') && $payloadFolderId > 0 && !in_array($payloadFolderId, $folders, true)) {
             return false;
         }
-        $itemId = $event === 'item_copied' && isset($message['data']['new_item_id'])
+        $itemId = self::eventItemId($message);
+        if ($itemId === 0) {
+            return true;
+        }
+        if (!isset($this->deliveryItemIds[$itemId])) {
+            return $this->authValidator->accessibleItemIds($userData, [$itemId]) !== [];
+        }
+        $accessible = $this->deliveryItemsByUser[$userId] ??= array_fill_keys(
+            $this->authValidator->accessibleItemIds($userData, array_keys($this->deliveryItemIds)),
+            true
+        );
+        return isset($accessible[$itemId]);
+    }
+
+    /** Identify the item whose restrictions apply to the event payload. */
+    public static function eventItemId(array $message): int
+    {
+        return ($message['event'] ?? '') === 'item_copied' && isset($message['data']['new_item_id'])
             ? (int) $message['data']['new_item_id']
             : (int) ($message['data']['item_id'] ?? 0);
-        return $itemId === 0 || $this->authValidator->accessibleItemIds($userData, [$itemId]) !== [];
+    }
+
+    private function folderScopeKey(array $userData): string
+    {
+        return ($userData['auth_method'] ?? null) === 'jwt' ? serialize($userData['api_accessible_folders'] ?? []) : 'web';
     }
 
     /**
@@ -664,7 +700,7 @@ class ConnectionManager
         $folderId = (int) ($message['data']['folder_id'] ?? 0);
 
         foreach ($this->getUserConnections($userId) as $conn) {
-            if ($event !== 'session_expired' && !$this->canDeliver($conn)) {
+            if (!$this->canDeliver($conn) && $event !== 'session_expired') {
                 continue;
             }
             if ($event !== 'folder_permission_changed' && $folderId > 0 && !$this->canDeliverToFolder($conn, $folderId, $message)) {
@@ -695,7 +731,9 @@ class ConnectionManager
             if ($excludeUserId !== null && ($conn->userData['user_id'] ?? null) === $excludeUserId) {
                 continue;
             }
-            if (!$this->canDeliverToFolder($conn, $folderId, $message)) continue;
+            if (!$this->canDeliverToFolder($conn, $folderId, $message)) {
+                continue;
+            }
 
             $conn->send($json);
             $count++;
@@ -720,9 +758,19 @@ class ConnectionManager
             if ($excludeUserId !== null && ($conn->userData['user_id'] ?? null) === $excludeUserId) {
                 continue;
             }
-            if (!$this->canDeliver($conn) ||
-                ($this->authValidator !== null && !$this->authValidator->canAccessKnowledgeBase($conn->userData ?? []))) {
+            if (!$this->canDeliver($conn)) {
                 continue;
+            }
+            if ($this->authValidator !== null) {
+                $userData = $conn->userData ?? [];
+                $userId = (int) $userData['user_id'];
+                $authType = ($userData['auth_method'] ?? null) === 'jwt' ? 'jwt' : 'web';
+                $accessible = $this->deliverySessions === null
+                    ? $this->authValidator->canAccessKnowledgeBase($userData)
+                    : ($this->deliveryKbAccess[$userId][$authType] ??= $this->authValidator->canAccessKnowledgeBase($userData));
+                if (!$accessible) {
+                    continue;
+                }
             }
 
             $conn->send($json);
@@ -751,7 +799,9 @@ class ConnectionManager
                 continue;
             }
             if ($folderId > 0) {
-                if (!$this->canDeliverToFolder($conn, $folderId, $message)) continue;
+                if (!$this->canDeliverToFolder($conn, $folderId, $message)) {
+                    continue;
+                }
             } elseif (!$this->canDeliver($conn)) {
                 continue;
             }
@@ -766,10 +816,17 @@ class ConnectionManager
     /** Reconcile each connection with its live, possibly token-scoped folder access. */
     public function refreshUserFolderAccess(int $userId): void
     {
-        if ($this->authValidator === null) return;
+        if ($this->authValidator === null) {
+            return;
+        }
+        unset($this->deliveryFolderIds[$userId], $this->deliveryItemsByUser[$userId], $this->deliveryKbAccess[$userId]);
         foreach ($this->getUserConnections($userId) as $conn) {
-            $folders = $this->authValidator->accessibleFolderIds($conn->userData ?? []);
+            $userData = $conn->userData ?? [];
+            $folders = $this->authValidator->accessibleFolderIds($userData);
             $this->syncUserFolderAccess($userId, $folders, $conn);
+            if ($this->deliverySessions !== null) {
+                $this->deliveryFolderIds[$userId][$this->folderScopeKey($userData)] = $folders;
+            }
         }
     }
 
@@ -809,11 +866,12 @@ class ConnectionManager
 
         // Refresh accessible_folders in all active connections of this user
         foreach ($this->getUserConnections($userId) as $conn) {
-            if ($specificConn !== null && $conn !== $specificConn) continue;
+            if ($specificConn !== null && $conn !== $specificConn) {
+                continue;
+            }
             if (isset($conn->userData)) {
                 $conn->userData['accessible_folders'] = $accessibleFolderIds;
             }
-            unset($this->deliveryFolderIds[$conn->resourceId]);
             $view = $this->itemViews[$conn->resourceId] ?? null;
             if ($view !== null && !in_array($view['folder_id'], $accessibleFolderIds, true)) {
                 foreach ($this->clearItemViewsForConnection($conn) as $target) {

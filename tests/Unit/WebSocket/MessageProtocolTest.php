@@ -33,6 +33,37 @@ final class ProtocolConnection implements ConnectionInterface
 
 final class MessageProtocolTest extends TestCase
 {
+    /** A failed live lookup permits transport heartbeats but suppresses application requests. */
+    public function testDatabaseErrorDoesNotRevokeTheConnection(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'tp-ws-');
+        self::assertIsString($file);
+        try {
+            $logger = new Logger($file);
+            $auth = $this->createStub(AuthValidator::class);
+            $auth->method('isConnectionAuthorized')->willThrowException(
+                new \MeekroDBException('fixture-only exception text', 'fixture-only SQL', 1146)
+            );
+            $connections = new ConnectionManager($auth);
+            $limiter = new RateLimiter();
+            $server = new WebSocketServer($connections, $auth, new MessageHandler($connections, $limiter, $logger, $auth), $limiter, $logger, []);
+            $socket = new ProtocolConnection();
+            $connections->addConnection(1, $socket);
+
+            $server->onMessage($socket, '{"action":"get_status","request_id":"status-fixture"}');
+            $server->onMessage($socket, '{"action":"ping","request_id":"ping-fixture"}');
+            self::assertSame('auth_unavailable', $socket->messages[0]['error_code']);
+            self::assertSame('status-fixture', $socket->messages[0]['request_id']);
+            self::assertSame('pong', $socket->messages[1]['type']);
+            self::assertFalse($socket->closed);
+            $log = (string) file_get_contents($file);
+            self::assertStringContainsString('"db_error_code":1146', $log);
+            self::assertStringNotContainsString('fixture-only', $log);
+        } finally {
+            unlink($file);
+        }
+    }
+
     /** Validate request shapes and continue serving normal actions on the same connection. */
     public function testProtocolRefusesInvalidShapesAndContinuesToServePing(): void
     {

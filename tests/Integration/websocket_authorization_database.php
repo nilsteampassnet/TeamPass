@@ -7,12 +7,16 @@ declare(strict_types=1);
  */
 
 use Firebase\JWT\JWT;
+use GuzzleHttp\Psr7\Request;
 use Ratchet\ConnectionInterface;
+use React\EventLoop\Loop;
 use TeampassWebSocket\AuthValidator;
 use TeampassWebSocket\ConnectionManager;
+use TeampassWebSocket\EventBroadcaster;
 use TeampassWebSocket\Logger;
 use TeampassWebSocket\MessageHandler;
 use TeampassWebSocket\RateLimiter;
+use TeampassWebSocket\WebSocketServer;
 
 require_once __DIR__ . '/../../app/vendor/autoload.php';
 require_once __DIR__ . '/../../app/sources/websocket_auth.functions.php';
@@ -40,7 +44,9 @@ function prefixTable(string $name): string
 /** Fail the integration run with the case that regressed. */
 function check(bool $condition, string $failure): void
 {
-    if (!$condition) throw new RuntimeException($failure);
+    if (!$condition) {
+        throw new RuntimeException($failure);
+    }
 }
 
 /** The fixture already owns a configured throwaway database connection. */
@@ -50,7 +56,7 @@ function loadClasses(string $className): void {}
 function loadFolderScopeQueries(): void
 {
     $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/main.functions.php'));
-    foreach (['securityPostureUserRoleIds', 'securityPostureAuthorizedFolderIds',
+    foreach (['securityPostureUserRoleIds', 'securityPostureAuthorizedFolderIds', 'securityPostureEditableFolderIds', 'evaluateFolderAccesLevel',
         'getOwnPersonalFolderIds', 'getPersonalFolderIdsWithDescendants'] as $name) {
         $start = strpos($source, 'function ' . $name . '(');
         check($start !== false, 'A shared folder scope query is missing.');
@@ -64,15 +70,29 @@ final class AuthorizationTestSocket implements ConnectionInterface
 {
     public int $resourceId = 1;
     public array $messages = [];
+    public bool $closed = false;
+    public ?Closure $onSend = null;
+    public string $closeCause = '';
+    public array $subscriptions = [];
+    public Request $httpRequest;
 
     /** Keep only the test's authenticated identity in memory. */
     public function __construct(public array $userData) {}
 
     /** Capture dispatched metadata for assertions. */
-    public function send($data) { $this->messages[] = json_decode($data, true, flags: JSON_THROW_ON_ERROR); }
+    public function send($data)
+    {
+        $this->messages[] = json_decode($data, true, flags: JSON_THROW_ON_ERROR);
+        if ($this->onSend !== null) {
+            ($this->onSend)();
+        }
+    }
 
-    /** No transport cleanup is needed for the fixture. */
-    public function close() {}
+    /** Record a server-initiated close. */
+    public function close()
+    {
+        $this->closed = true;
+    }
 }
 
 $schema = [
@@ -92,8 +112,14 @@ $schema = [
     'api' => 'user_id INT, session_key VARCHAR(100), enabled TINYINT, allowed_to_read TINYINT,
         allowed_to_create TINYINT, allowed_to_update TINYINT, allowed_to_delete TINYINT',
     'api_sessions' => 'jti VARCHAR(100), user_id INT, key_tempo VARCHAR(100), expires_at INT, revoked_at INT NULL',
+    'kb' => 'id INT PRIMARY KEY, author_id INT, anyone_can_modify TINYINT, deleted_at INT NULL',
+    'websocket_events' => 'id INT PRIMARY KEY AUTO_INCREMENT, event_type VARCHAR(32), target_type VARCHAR(32),
+        target_id INT, payload TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        processed TINYINT DEFAULT 0, processed_at TIMESTAMP NULL, INDEX (processed, created_at)',
 ];
 
+$testLog = tempnam(sys_get_temp_dir(), 'tp-ws-');
+check(is_string($testLog), 'Could not create a temporary daemon log.');
 try {
     foreach ($schema as $table => $columns) {
         DB::query('CREATE TABLE %l (' . $columns . ')', prefixTable($table));
@@ -148,7 +174,10 @@ try {
     sort($folders);
     check($folders === [21, 23, 25], 'Direct grants, role reads, personal containment or denials differ from HTTP.');
     $connections = new ConnectionManager($auth);
-    $handler = new MessageHandler($connections, new RateLimiter(), new Logger('/dev/null'), $auth);
+    $limiter = new RateLimiter();
+    $logger = new Logger($testLog, 'error');
+    $handler = new MessageHandler($connections, $limiter, $logger, $auth);
+    $server = new WebSocketServer($connections, $auth, $handler, $limiter, $logger, []);
     $socket = new AuthorizationTestSocket($webSocketUser);
     $connections->addConnection(6, $socket);
     $snapshot = $handler->handle($socket, ['action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => 21]]);
@@ -157,6 +186,64 @@ try {
     check($restrictedView['error_code'] === 'forbidden', 'A restricted item allowed consultation presence.');
     check($connections->broadcastToFolder(21, ['event' => 'item_updated', 'data' => ['item_id' => 11]]) === 1, 'A permitted item event was missed.');
     check($connections->broadcastToFolder(21, ['event' => 'item_updated', 'data' => ['item_id' => 12]]) === 0, 'A restricted item event was delivered.');
+    check($auth->canRenewItemLock($webSocketUser, 11), 'The editor cannot renew an allowed item lease.');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_kb', 'valeur' => '1']);
+    DB::insert(prefixTable('kb'), ['id' => 31, 'author_id' => 6, 'anyone_can_modify' => 0]);
+    check($auth->canRenewKbLock($webSocketUser, 31), 'A knowledge base author cannot renew their lease.');
+
+    $extraSockets = [];
+    for ($i = 2; $i <= 5; $i++) {
+        $extra = new AuthorizationTestSocket($webSocketUser);
+        $extra->resourceId = $i;
+        $connections->addConnection(6, $extra);
+        $connections->subscribeToFolder(6, 21, $extra);
+        $extraSockets[] = $extra;
+    }
+    $event = ['event_type' => 'item_updated', 'target_type' => 'folder', 'target_id' => 21,
+        'payload' => json_encode(['item_id' => 11, 'folder_id' => 21], JSON_THROW_ON_ERROR)];
+    DB::insert(prefixTable('websocket_events'), array_fill(0, 20, $event));
+    $producer = new MeekroDB(DB::$host, DB::$user, DB::$password, $database, DB::$port);
+    $producer->query('SET SESSION innodb_lock_wait_timeout = 1');
+    $socket->onSend = static function () use ($socket, $producer, $event): void {
+        $socket->onSend = null;
+        $producer->insert(prefixTable('websocket_events'), $event);
+    };
+    $queryCount = 0;
+    $hook = DB::addHook('post_run', static function () use (&$queryCount): void {
+        $queryCount++;
+    });
+    $broadcaster = new EventBroadcaster($connections, $logger, Loop::get(), []);
+    $broadcaster->pollAndBroadcast();
+    DB::removeHook('post_run', $hook);
+    check($queryCount < 40, 'Permission queries scaled with the number of events or browser tabs.');
+    foreach ($extraSockets as $extra) {
+        check(count($extra->messages) === 20, 'The full batch did not reach a subscribed browser tab.');
+        $connections->removeConnection($extra);
+    }
+    check((int) DB::queryFirstField('SELECT COUNT(*) FROM %l WHERE processed = 0', prefixTable('websocket_events')) === 1,
+        'The concurrent producer could not enqueue during delivery, or its new event was already marked processed.');
+
+    $connectionId = (int) DB::queryFirstField('SELECT CONNECTION_ID()');
+    $producer->query('KILL CONNECTION %i', $connectionId);
+    $incoming = new AuthorizationTestSocket([]);
+    $incoming->httpRequest = new Request('GET', 'http://localhost/ws?token=' . rawurlencode($reconnectToken));
+    $server->onOpen($incoming);
+    check($incoming->closed && $incoming->messages[0]['error_code'] === 'auth_unavailable',
+        'A client opening a valid session during a database interruption received a permanent refusal.');
+    $connectionId = (int) DB::queryFirstField('SELECT CONNECTION_ID()');
+    $producer->query('KILL CONNECTION %i', $connectionId);
+    check($server->recheckConnection($socket) === null && !$socket->closed, 'A lost database connection revoked a valid session.');
+    check($server->recheckConnection($socket) === true, 'The same socket did not recover on a new database connection.');
+    DB::update(prefixTable('users'), ['session_end' => time() + 600], 'id = %i', 6);
+    check($server->recheckConnection($socket) === true, 'The extended HTTP session was refused.');
+    $refresh = $socket->messages[array_key_last($socket->messages)];
+    check($refresh['type'] === 'connected' && resolveWebSocketSessionToken($refresh['reconnect_token']) !== null,
+        'The active socket did not receive a valid replacement credential.');
+    DB::query('UPDATE %l SET expires_at = NOW() WHERE token = %s', prefixTable('websocket_tokens'),
+        hash_hmac('sha256', $reconnectToken, $shortLogin));
+    check(resolveWebSocketSessionToken($reconnectToken) === null && $auth->validateFromToken($refresh['reconnect_token']) !== null,
+        'The replacement fails once the original reconnect credential expires.');
+
     $connections->startItemView($socket, 21, 11);
     DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 6, 'group_id' => 21]);
     $connections->refreshUserFolderAccess(6);
@@ -165,6 +252,7 @@ try {
     DB::update(prefixTable('users'), ['read_only' => 1], 'id = %i', 6);
     check($auth->canAccessFolder($webSocketUser, 23), 'A read-only account lost its collaboration read scope.');
     check(!$auth->canRenewItemLock($webSocketUser, 11), 'A read-only account could renew an editing lease.');
+    check(!$auth->canRenewKbLock($webSocketUser, 31), 'A read-only account could renew a knowledge base lease.');
     DB::update(prefixTable('users'), ['admin' => 1], 'id = %i', 6);
     check($auth->accessibleFolderIds($webSocketUser) === [], 'An administrator was assigned vault folder access.');
     check($handler->handle($socket, ['action' => 'get_stats'])['type'] === 'stats', 'An active administrator could not read daemon statistics.');
@@ -185,8 +273,9 @@ try {
     check(!$auth->isConnectionAuthorized($apiSocketUser), 'A revoked JWT remained valid for a registered socket.');
     check($auth->validateFromJwt($jwt) === null, 'A revoked JWT could establish a new socket.');
 
-    echo "WebSocket session revocation, folder access, restricted item delivery and presence checks passed.\n";
+    echo "WebSocket session recovery, renewal, access and presence checks passed ($queryCount queries for 20 events and 5 tabs).\n";
 } finally {
+    unlink($testLog);
     foreach (array_keys($schema) as $table) {
         DB::query('DROP TABLE IF EXISTS %l', prefixTable($table));
     }

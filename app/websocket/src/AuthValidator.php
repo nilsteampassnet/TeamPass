@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace TeampassWebSocket;
 
 use TeampassClasses\ConfigManager\ConfigManager;
-use Exception;
 
 /**
  * Validates WebSocket connection authentication
@@ -33,17 +32,13 @@ class AuthValidator
      */
     private function loadJwtKey(): ?string
     {
-        try {
-            $key = \DB::queryFirstField(
-                'SELECT valeur FROM %l WHERE type = %s AND intitule = %s',
-                \prefixTable('misc'),
-                'admin',
-                'api_jwt_secret'
-            );
-            return is_string($key) && strlen($key) >= 32 ? $key : null;
-        } catch (Exception $e) {
-            return null;
-        }
+        $key = \DB::queryFirstField(
+            'SELECT valeur FROM %l WHERE type = %s AND intitule = %s',
+            \prefixTable('misc'),
+            'admin',
+            'api_jwt_secret'
+        );
+        return is_string($key) && strlen($key) >= 32 ? $key : null;
     }
 
     /**
@@ -57,60 +52,55 @@ class AuthValidator
      */
     public function validateFromSession(string $sessionId): ?array
     {
-        try {
-            // Validate session ID format (prevent path traversal)
-            if (!preg_match('/^[a-zA-Z0-9,-]{22,256}$/', $sessionId)) {
-                return null;
-            }
-
-            // Get session save path
-            $sessionPath = session_save_path();
-            if (empty($sessionPath)) {
-                $sessionPath = sys_get_temp_dir();
-            }
-
-            $sessionFile = $sessionPath . '/sess_' . $sessionId;
-
-            if (!file_exists($sessionFile)) {
-                return null;
-            }
-
-            // Read and parse session data
-            $sessionData = file_get_contents($sessionFile);
-            if ($sessionData === false) {
-                return null;
-            }
-
-            $userData = $this->parseSessionData($sessionData);
-
-            if ($userData === null) {
-                return null;
-            }
-
-            // Verify session is not expired
-            if (isset($userData['user-session_duration'])) {
-                if (time() > (int) $userData['user-session_duration']) {
-                    return null;
-                }
-            }
-
-            $userId = (int) ($userData['user-id'] ?? 0);
-            $key = $userData['key'] ?? null;
-            $user = $userId > 0 ? \webSocketActiveHttpUser($userId) : null;
-            if ($user === null || !is_string($key) || !hash_equals((string) $user['key_tempo'], $key)) {
-                return null;
-            }
-
-            $formatted = $this->formatUserData($userData);
-            if ($formatted !== null) {
-                $formatted['session_fingerprint'] = hash('sha256', $key);
-                $formatted['is_admin'] = (int) $user['admin'] === 1;
-            }
-            return $formatted;
-
-        } catch (Exception $e) {
+        // Validate session ID format (prevent path traversal)
+        if (!preg_match('/^[a-zA-Z0-9,-]{22,256}$/', $sessionId)) {
             return null;
         }
+
+        // Get session save path
+        $sessionPath = session_save_path();
+        if (empty($sessionPath)) {
+            $sessionPath = sys_get_temp_dir();
+        }
+
+        $sessionFile = $sessionPath . '/sess_' . $sessionId;
+
+        if (!file_exists($sessionFile)) {
+            return null;
+        }
+
+        // Read and parse session data
+        $sessionData = file_get_contents($sessionFile);
+        if ($sessionData === false) {
+            return null;
+        }
+
+        $userData = $this->parseSessionData($sessionData);
+
+        if ($userData === null) {
+            return null;
+        }
+
+        // Verify session is not expired
+        if (isset($userData['user-session_duration'])) {
+            if (time() > (int) $userData['user-session_duration']) {
+                return null;
+            }
+        }
+
+        $userId = (int) ($userData['user-id'] ?? 0);
+        $key = $userData['key'] ?? null;
+        $user = $userId > 0 ? \webSocketActiveHttpUser($userId) : null;
+        if ($user === null || !is_string($key) || !hash_equals((string) $user['key_tempo'], $key)) {
+            return null;
+        }
+
+        $formatted = $this->formatUserData($userData);
+        if ($formatted !== null) {
+            $formatted['session_fingerprint'] = hash('sha256', $key);
+            $formatted['is_admin'] = (int) $user['admin'] === 1;
+        }
+        return $formatted;
     }
 
     /**
@@ -176,42 +166,38 @@ class AuthValidator
      */
     public function validateFromToken(string $token): ?array
     {
-        try {
-            $tokenData = \resolveWebSocketSessionToken($token);
-            if (!$tokenData) {
-                return null;
-            }
-            $userId = (int) $tokenData['id'];
-
-            // The reconnect credential never outlives the HTTP login that issued it.
-            $reconnectToken = \issueWebSocketSessionToken($tokenData, (int) $tokenData['session_end'] - time());
-
-            $userLogin = (string) $tokenData['login'];
-
-            return [
-                'user_id' => $userId,
-                'user_login' => $userLogin,
-                'user_display_name' => $this->buildUserDisplayName(
-                    (string) ($tokenData['name'] ?? ''),
-                    (string) ($tokenData['lastname'] ?? ''),
-                    $userLogin
-                ),
-                'is_admin' => (int) $tokenData['admin'] === 1,
-                'auth_method' => 'ws_token',
-                'session_fingerprint' => hash('sha256', (string) $tokenData['key_tempo']),
-                'reconnect_token' => $reconnectToken,
-                // Reflect the user's actual API permissions instead of granting full CRUD blindly
-                'permissions' => [
-                    'read'   => (int) ($tokenData['api_allowed_to_read']   ?? 1) === 1,
-                    'create' => (int) ($tokenData['api_allowed_to_create'] ?? 0) === 1,
-                    'update' => (int) ($tokenData['api_allowed_to_update'] ?? 0) === 1,
-                    'delete' => (int) ($tokenData['api_allowed_to_delete'] ?? 0) === 1,
-                ],
-            ];
-
-        } catch (Exception $e) {
+        $tokenData = \resolveWebSocketSessionToken($token);
+        if (!$tokenData) {
             return null;
         }
+        $userId = (int) $tokenData['id'];
+
+        // The reconnect credential never outlives the HTTP login that issued it.
+        $reconnectToken = \issueWebSocketSessionToken($tokenData, (int) $tokenData['session_end'] - time());
+
+        $userLogin = (string) $tokenData['login'];
+
+        return [
+            'user_id' => $userId,
+            'user_login' => $userLogin,
+            'user_display_name' => $this->buildUserDisplayName(
+                (string) ($tokenData['name'] ?? ''),
+                (string) ($tokenData['lastname'] ?? ''),
+                $userLogin
+            ),
+            'is_admin' => (int) $tokenData['admin'] === 1,
+            'auth_method' => 'ws_token',
+            'session_fingerprint' => hash('sha256', (string) $tokenData['key_tempo']),
+            'reconnect_token' => $reconnectToken,
+            'reconnect_session_end' => (int) $tokenData['session_end'],
+            // Reflect the user's actual API permissions instead of granting full CRUD blindly
+            'permissions' => [
+                'read'   => (int) ($tokenData['api_allowed_to_read']   ?? 1) === 1,
+                'create' => (int) ($tokenData['api_allowed_to_create'] ?? 0) === 1,
+                'update' => (int) ($tokenData['api_allowed_to_update'] ?? 0) === 1,
+                'delete' => (int) ($tokenData['api_allowed_to_delete'] ?? 0) === 1,
+            ],
+        ];
     }
 
     /**
@@ -222,76 +208,73 @@ class AuthValidator
      */
     public function validateFromJwt(string $token): ?array
     {
+        if (substr_count($token, '.') !== 2) {
+            return null;
+        }
         $key = $this->loadJwtKey();
         if ($key === null) {
             return null;
         }
 
-        try {
-            require_once $this->rootPath . '/app/api/inc/jwt_utils.php';
-            $decoded = \validate_and_get_jwt_payload($token, $key);
-            $userId = (int) ($decoded['id'] ?? $decoded['sub'] ?? 0);
-            $sessionKey = $decoded['key_tempo'] ?? null;
-            if ($userId <= 0 || !is_string($sessionKey) || $sessionKey === '') {
-                return null;
-            }
-
-            $user = $this->loadApiUser($userId);
-            if ($user === null) {
-                return null;
-            }
-
-            $userLogin = (string) $user['login'];
-            $folders = $decoded['allowed_folders'] ?? '';
-            $data = [
-                'user_id' => $userId,
-                'user_login' => $userLogin,
-                'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
-                'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
-                'is_admin' => (int) $user['admin'] === 1,
-                'auth_method' => 'jwt',
-                'session_fingerprint' => hash('sha256', $sessionKey),
-                'jwt_signing_fingerprint' => hash('sha256', $key),
-                'jwt_expires_at' => (int) $decoded['exp'],
-                'jwt_id' => (string) ($decoded['jti'] ?? ''),
-                'source_token_id' => isset($decoded['source_token_id']) ? (int) $decoded['source_token_id'] : null,
-                'permissions' => [
-                    'read' => (int) $user['allowed_to_read'] === 1,
-                    'create' => (int) $user['allowed_to_create'] === 1,
-                    'update' => (int) $user['allowed_to_update'] === 1,
-                    'delete' => (int) $user['allowed_to_delete'] === 1,
-                ],
-            ];
-
-            return $this->isApiSessionActive($data, (string) $user['session_key']) ? $data : null;
-
-        } catch (Exception $e) {
+        require_once $this->rootPath . '/app/api/inc/jwt_utils.php';
+        $decoded = \validate_and_get_jwt_payload($token, $key);
+        $userId = (int) ($decoded['id'] ?? $decoded['sub'] ?? 0);
+        $sessionKey = $decoded['key_tempo'] ?? null;
+        if ($userId <= 0 || !is_string($sessionKey) || $sessionKey === '') {
             return null;
         }
+
+        $user = $this->loadApiUser($userId);
+        if ($user === null) {
+            return null;
+        }
+
+        $userLogin = (string) $user['login'];
+        $folders = $decoded['allowed_folders'] ?? '';
+        $data = [
+            'user_id' => $userId,
+            'user_login' => $userLogin,
+            'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
+            'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
+            'is_admin' => (int) $user['admin'] === 1,
+            'auth_method' => 'jwt',
+            'session_fingerprint' => hash('sha256', $sessionKey),
+            'jwt_signing_fingerprint' => hash('sha256', $key),
+            'jwt_expires_at' => (int) $decoded['exp'],
+            'jwt_id' => (string) ($decoded['jti'] ?? ''),
+            'source_token_id' => isset($decoded['source_token_id']) ? (int) $decoded['source_token_id'] : null,
+            'permissions' => [
+                'read' => (int) $user['allowed_to_read'] === 1,
+                'create' => (int) $user['allowed_to_create'] === 1,
+                'update' => (int) $user['allowed_to_update'] === 1,
+                'delete' => (int) $user['allowed_to_delete'] === 1,
+            ],
+        ];
+
+        return $this->isApiSessionActive($data, (string) $user['session_key']) ? $data : null;
     }
 
-    /** Recheck a registered socket against the current HTTP or API session. */
-    public function isConnectionAuthorized(array $data): bool
+    /**
+     * Recheck a registered socket against its current HTTP or API session.
+     * Database errors propagate so a temporary failure cannot be treated as revocation.
+     */
+    public function isConnectionAuthorized(array $data, ?array &$httpUser = null): bool
     {
-        try {
-            $userId = (int) ($data['user_id'] ?? 0);
-            $fingerprint = $data['session_fingerprint'] ?? '';
-            if ($userId <= 0 || !is_string($fingerprint) || $fingerprint === '') {
-                return false;
-            }
-            if (($data['auth_method'] ?? null) === 'jwt') {
-                $key = $this->loadJwtKey();
-                if ($key === null || !hash_equals(hash('sha256', $key), (string) $data['jwt_signing_fingerprint'])) {
-                    return false;
-                }
-                $user = $this->loadApiUser($userId);
-                return $user !== null && $this->isApiSessionActive($data, (string) $user['session_key']);
-            }
-            $user = \webSocketActiveHttpUser($userId);
-            return $user !== null && hash_equals(hash('sha256', (string) $user['key_tempo']), $fingerprint);
-        } catch (Exception $exception) {
+        $userId = (int) ($data['user_id'] ?? 0);
+        $fingerprint = $data['session_fingerprint'] ?? '';
+        if ($userId <= 0 || !is_string($fingerprint) || $fingerprint === '') {
             return false;
         }
+        if (($data['auth_method'] ?? null) === 'jwt') {
+            $key = $this->loadJwtKey();
+            if ($key === null || !hash_equals(hash('sha256', $key), (string) $data['jwt_signing_fingerprint'])) {
+                return false;
+            }
+            $user = $this->loadApiUser($userId);
+            return $user !== null && $this->isApiSessionActive($data, (string) $user['session_key']);
+        }
+        $httpUser = \webSocketActiveHttpUser($userId);
+        return $httpUser !== null && hash_equals(hash('sha256', (string) $httpUser['key_tempo']), $fingerprint);
     }
 
     /** Load live status and API permissions, without reading any encryption keys. */
@@ -311,7 +294,9 @@ class AuthValidator
     /** Match the presentation to its API login without decrypting an API private key. */
     private function isApiSessionActive(array $data, string $legacyKey): bool
     {
-        if ((int) $data['jwt_expires_at'] <= time()) return false;
+        if ((int) $data['jwt_expires_at'] <= time()) {
+            return false;
+        }
 
         if ($data['jwt_id'] !== '') {
             $session = \DB::queryFirstRow(
@@ -328,7 +313,9 @@ class AuthValidator
                 if ($data['source_token_id'] !== null) {
                     require_once $this->rootPath . '/app/sources/api_device_credentials.php';
                     $settings = \apiDeviceCurrentSettings((new ConfigManager())->getAllSettings());
-                    if (!\apiDeviceSchemaReady($settings)) return false;
+                    if (!\apiDeviceSchemaReady($settings)) {
+                        return false;
+                    }
                     $sourceToken = \DB::queryFirstField(
                         'SELECT source_token_id FROM %l WHERE jti = %s AND user_id = %i',
                         \prefixTable('api_sessions'),
@@ -405,53 +392,55 @@ class AuthValidator
     /** Resolve live folder grants and denials using the existing HTTP item scope. */
     public function accessibleFolderIds(array $userData): array
     {
-        try {
-            if (!$this->canReadCollaboration($userData)) return [];
-            $userId = (int) $userData['user_id'];
-            $personalFoldersEnabled = \DB::queryFirstField(
-                'SELECT valeur FROM %l WHERE intitule = %s',
-                \prefixTable('misc'),
-                'enable_pf_feature'
-            );
-            $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
-            if (($userData['auth_method'] ?? null) === 'jwt') {
-                return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
-            }
-            return $folders;
-        } catch (Exception $exception) {
+        if (!$this->canReadCollaboration($userData)) {
             return [];
         }
+        $userId = (int) $userData['user_id'];
+        $personalFoldersEnabled = \DB::queryFirstField(
+            'SELECT valeur FROM %l WHERE intitule = %s',
+            \prefixTable('misc'),
+            'enable_pf_feature'
+        );
+        $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
+        if (($userData['auth_method'] ?? null) === 'jwt') {
+            return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
+        }
+        return $folders;
     }
 
     /** Filter item IDs against the same user and role restrictions used by the item APIs. */
     public function accessibleItemIds(array $userData, array $itemIds): array
     {
-        if ($itemIds === []) return [];
-        try {
-            $userId = (int) ($userData['user_id'] ?? 0);
-            if ($userId <= 0) return [];
-            $predicate = \itemRestrictionSqlPredicate(
-                $userId,
-                \securityPostureUserRoleIds($userId, true),
-                'i',
-                \prefixTable('restriction_to_roles')
-            );
-            return array_map('intval', \DB::queryFirstColumn(
-                'SELECT i.id FROM %l AS i WHERE i.id IN %li AND ' . $predicate,
-                \prefixTable('items'),
-                $itemIds
-            ));
-        } catch (Exception $exception) {
+        if ($itemIds === []) {
             return [];
         }
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if ($userId <= 0) {
+            return [];
+        }
+        $predicate = \itemRestrictionSqlPredicate(
+            $userId,
+            \securityPostureUserRoleIds($userId, true),
+            'i',
+            \prefixTable('restriction_to_roles')
+        );
+        return array_map('intval', \DB::queryFirstColumn(
+            'SELECT i.id FROM %l AS i WHERE i.id IN %li AND ' . $predicate,
+            \prefixTable('items'),
+            $itemIds
+        ));
     }
 
     /** Apply live item, folder and account edit rules to the legacy lock action. */
     public function canRenewItemLock(array $userData, int $itemId): bool
     {
-        if ($itemId <= 0 || !$this->canWriteCollaboration($userData)) return false;
+        if ($itemId <= 0 || !$this->canWriteCollaboration($userData)) {
+            return false;
+        }
         $folder = \DB::queryFirstField('SELECT id_tree FROM %l WHERE id = %i', \prefixTable('items'), $itemId);
-        if ($folder === null || !$this->canAccessFolder($userData, (int) $folder)) return false;
+        if ($folder === null || !$this->canAccessFolder($userData, (int) $folder)) {
+            return false;
+        }
         $settings = (new ConfigManager())->getAllSettings();
         return in_array((int) $folder, \securityPostureEditableFolderIds((int) $userData['user_id'], $settings), true)
             && $this->accessibleItemIds($userData, [$itemId]) !== [];
@@ -460,7 +449,9 @@ class AuthValidator
     /** Apply the article editor's owner and shared-edit rules to the legacy lock action. */
     public function canRenewKbLock(array $userData, int $kbId): bool
     {
-        if ($kbId <= 0 || !$this->canAccessKnowledgeBase($userData) || !$this->canWriteCollaboration($userData)) return false;
+        if ($kbId <= 0 || !$this->canAccessKnowledgeBase($userData) || !$this->canWriteCollaboration($userData)) {
+            return false;
+        }
         $row = \DB::queryFirstRow(
             'SELECT author_id, anyone_can_modify FROM %l WHERE id = %i AND deleted_at IS NULL',
             \prefixTable('kb'),
@@ -474,7 +465,9 @@ class AuthValidator
         $userId = (int) ($userData['user_id'] ?? 0);
         if (($userData['auth_method'] ?? null) === 'jwt') {
             $user = $this->loadApiUser($userId);
-            if ($user === null || (int) $user['allowed_to_update'] !== 1) return false;
+            if ($user === null || (int) $user['allowed_to_update'] !== 1) {
+                return false;
+            }
         } else {
             $user = \webSocketActiveHttpUser($userId);
         }
@@ -485,7 +478,9 @@ class AuthValidator
     public function canAccessStatistics(array $userData): bool
     {
         $userId = (int) ($userData['user_id'] ?? 0);
-        if ($userId <= 0) return false;
+        if ($userId <= 0) {
+            return false;
+        }
         $user = ($userData['auth_method'] ?? null) === 'jwt'
             ? $this->loadApiUser($userId)
             : \webSocketActiveHttpUser($userId);
@@ -496,7 +491,9 @@ class AuthValidator
     private function canReadCollaboration(array $userData): bool
     {
         $userId = (int) ($userData['user_id'] ?? 0);
-        if ($userId <= 0) return false;
+        if ($userId <= 0) {
+            return false;
+        }
         if (($userData['auth_method'] ?? null) === 'jwt') {
             $user = $this->loadApiUser($userId);
             return $user !== null && (int) $user['admin'] === 0 && (int) $user['allowed_to_read'] === 1;
@@ -510,18 +507,14 @@ class AuthValidator
      */
     public function canAccessKnowledgeBase(array $userData): bool
     {
-        try {
-            if (!$this->canReadCollaboration($userData)) return false;
-            $enabled = \DB::queryFirstField(
-                'SELECT valeur FROM %l WHERE intitule = %s',
-                \prefixTable('misc'),
-                'enable_kb'
-            );
-        } catch (Exception $e) {
+        if (!$this->canReadCollaboration($userData)) {
             return false;
         }
-
-        return (int) $enabled === 1;
+        return (int) \DB::queryFirstField(
+            'SELECT valeur FROM %l WHERE intitule = %s',
+            \prefixTable('misc'),
+            'enable_kb'
+        ) === 1;
     }
 
     /**

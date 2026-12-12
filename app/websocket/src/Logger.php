@@ -73,6 +73,24 @@ class Logger
     }
 
     /**
+     * Log actionable error details without the exception message or SQL.
+     * Drop a lost MySQL connection so the next operation can open a fresh one.
+     */
+    public function exception(string $message, \Throwable $exception, array $context = []): void
+    {
+        $context['exception_type'] = get_class($exception);
+        $context['file'] = basename($exception->getFile());
+        $context['line'] = $exception->getLine();
+        if ($exception instanceof \MeekroDBException || $exception instanceof \mysqli_sql_exception) {
+            $context['db_error_code'] = $exception->getCode();
+            if (in_array($exception->getCode(), [1927, 2006, 2013, 2055, 4031], true)) {
+                \DB::disconnect();
+            }
+        }
+        $this->error($message, $context);
+    }
+
+    /**
      * Write a log entry
      *
      * @param string $level Log level
