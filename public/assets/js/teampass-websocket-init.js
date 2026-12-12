@@ -571,21 +571,23 @@
   }
 
   // Retry only idempotent requests refused because the server could not check authorization.
-  function retryAuthorization(send, isCurrent) {
+  function retryAuthorization(send, isCurrent, maxRetries = Infinity) {
     var generation = connectionGeneration
     var attempts = 0
+    var delay = 1000
     function current() {
       return generation === connectionGeneration && tpWs.isConnectedNow() && isCurrent()
     }
     function attempt() {
       return send().catch(function(error) {
-        if (!error || error.error_code !== 'auth_unavailable' || !current() || attempts >= 10) {
+        if (!error || error.error_code !== 'auth_unavailable' || !current() || attempts >= maxRetries) {
           throw error
         }
-        var delay = Math.min(30000, 1000 * Math.pow(2, attempts++))
+        attempts++
         return new Promise(function(resolve) { setTimeout(resolve, delay) })
           .then(function() {
             if (!current()) throw error
+            delay = Math.min(30000, delay * 2)
             return attempt()
           })
       })
@@ -612,7 +614,7 @@
         return tpWs.unsubscribeFromFolder(previousFolderId)
       }, function() {
         return currentFolderId !== previousFolderId
-      }).catch(function() {})
+      }, 10).catch(function() {})
       if (window.tpLockedItems) {
         Object.keys(window.tpLockedItems).forEach(function(itemId) {
           removeEditionLockIndicator(itemId)

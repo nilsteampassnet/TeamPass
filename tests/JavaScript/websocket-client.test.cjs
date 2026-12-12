@@ -382,6 +382,28 @@ test('a temporary authorization failure retries only the current folder and KB o
   client.disconnect()
 })
 
+test('a long authorization outage keeps one bounded retry for the current subscription', async () => {
+  const { initializePage, sockets, timeouts, runTimeout, window } = fixture()
+  const client = initializePage()
+  const socket = sockets[0]
+  socket.open()
+  socket.receive({ type: 'connected' })
+  window.tpWsSubscribeToFolder(7)
+  for (let failure = 0; failure < 12; failure++) {
+    socket.receive({ type: 'error', error_code: 'auth_unavailable', request_id: socket.sent.at(-1).request_id })
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(runTimeout(), Math.min(30000, 1000 * 2 ** failure))
+    await new Promise(resolve => setImmediate(resolve))
+  }
+  assert.equal(sockets.length, 1)
+  assert.equal(socket.sent.length, 13)
+  assert.equal(socket.sent.at(-1).data.folder_id, 7)
+  socket.receive({ type: 'response', request_id: socket.sent.at(-1).request_id })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(timeouts.size, 0)
+  client.disconnect()
+})
+
 test('recovery subscribes once to the folder selected offline and the KB', async () => {
   const { initializePage, sockets, window, pageEvents } = fixture()
   const client = initializePage()
