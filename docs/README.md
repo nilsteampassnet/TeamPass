@@ -26,7 +26,7 @@
 **Access control**
 
 - [Folders](features/folders.md) — unlimited nesting with per-folder complexity rules
-- [Roles](features/roles.md) and [rights](features/rights.md) — resolved least-permissive-wins
+- [Roles](features/roles.md) and [rights](features/rights.md) — how the rights of several roles combine
 - [Users](features/users.md) — per-user overrides, and personal folders nobody else can read
 
 **Encryption**

@@ -631,28 +631,14 @@ if ($filters['terms'] === [] && $attachmentName === '') {
 // Mass-operation rights, resolved in ONE query for the whole page instead of
 // one query per role per row.
 $massOperationEnabled = (int) ($SETTINGS['enable_massive_move_delete'] ?? 0) === 1;
-$folderAccessLevel = [];
-if ($massOperationEnabled === true && count($rows) > 0 && count($userRoleIds) > 0) {
-    $pageFolderIds = array_values(array_unique(array_map(
-        static fn (array $row): int => (int) $row['id_tree'],
-        $rows
-    )));
-    $accessRows = DB::query(
-        'SELECT folder_id, type
-        FROM ' . prefixTable('roles_values') . '
-        WHERE role_id IN %li AND folder_id IN %li',
+$folderAccessType = [];
+if ($massOperationEnabled === true) {
+    // Same multi-role rule as getRoleBasedAccess()
+    $folderAccessType = resolveFolderAccessTypesByFolder(
+        array_column($rows, 'id_tree'),
         $userRoleIds,
-        $pageFolderIds
+        (array) $session->get('user-allowed_folders_by_definition')
     );
-    // Least permissive wins, same scale as before: W=0, R/NE/NDNE=1, ND=2.
-    $levelByType = ['W' => 0, 'R' => 1, 'NE' => 1, 'NDNE' => 1, 'ND' => 2];
-    foreach ($accessRows as $accessRow) {
-        $folderId = (int) $accessRow['folder_id'];
-        $level = $levelByType[(string) $accessRow['type']] ?? 4;
-        $folderAccessLevel[$folderId] = isset($folderAccessLevel[$folderId])
-            ? min($folderAccessLevel[$folderId], $level)
-            : $level;
-    }
 }
 
 $classificationLabels = [1 => 'public', 2 => 'internal', 3 => 'confidential', 4 => 'restricted'];
@@ -673,8 +659,7 @@ foreach ($rows as $record) {
         $expired = 1;
     }
 
-    $accessLevel = $folderAccessLevel[$folderId] ?? 4;
-    $canMassOperate = $massOperationEnabled === true && $accessLevel === 0;
+    $canMassOperate = ($folderAccessType[$folderId] ?? '') === 'W';
 
     // Column 0 — selection only. The row actions live in the last column, where
     // the eye ends its scan; the row itself opens the detail modal.

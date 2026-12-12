@@ -621,17 +621,17 @@ class FolderEndpointsRegressionTest extends TestCase
 
     /**
      * The API must resolve multiple role types with the SAME implementation as the
-     * web (evaluateFolderAccesLevel), not a hasReadOnly/hasWrite heuristic which
-     * made R + W writable — the opposite of the documented least-permissive rule.
+     * web (resolveFolderAccessTypes), not a hasReadOnly/hasWrite heuristic which
+     * made R + W writable whatever the configured multi-role rule.
      */
     public function testAccessLevelResolutionReusesTheSharedEvaluator(): void
     {
         $model = $this->readSource('/app/api/Model/FolderAccessModel.php');
 
         self::assertStringContainsString(
-            'evaluateFolderAccesLevel(',
+            'resolveFolderAccessTypes(',
             $model,
-            'FolderAccessModel must fold role types through the shared web resolver'
+            'FolderAccessModel must resolve role types through the shared web resolver'
         );
         self::assertStringNotContainsString(
             '$hasReadOnly && !$hasWrite',

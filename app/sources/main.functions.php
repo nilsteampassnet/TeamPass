@@ -73,6 +73,7 @@ require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
 require_once __DIR__ . '/item_attachment_storage.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/role_access_logic.php';
 // Directory access shared by the login and by the LDAP settings page test.
 require_once __DIR__ . '/ldap.functions.php';
 require_once __DIR__ . '/password_strength.functions.php';
@@ -867,35 +868,64 @@ function identUser(
 }
 
 /**
- * Resolve the effective access level when a user has multiple roles on the same folder.
- * The least permissive type wins (R > NDNE > {ND, NE} > W).
- * Special case: ND + NE combine into NDNE (both restrictions apply).
+ * Multi-role rule chosen by the administrator (Settings > Users > Permissions), read once per request.
+ * A missing or unexpected value means 'restrictive'.
  *
- * @param string $new_val      New permission type to evaluate
- * @param string $existing_val Current resolved permission type
- * @return string              Resolved permission type
+ * @return string 'restrictive' or 'permissive'
  */
-function evaluateFolderAccesLevel(string $new_val, string $existing_val): string
+function roleAccessResolutionMode(): string
 {
-    $levels = [
-        'W'    => 10,
-        'ND'   => 20,
-        'NE'   => 20,
-        'NDNE' => 30,
-        'R'    => 40,
-    ];
-
-    // ND + NE together means no edit AND no delete
-    if (($new_val === 'ND' && $existing_val === 'NE')
-        || ($new_val === 'NE' && $existing_val === 'ND')
-    ) {
-        return 'NDNE';
+    static $mode = null;
+    if ($mode === null) {
+        $mode = roleAccessNormalizeMode((new ConfigManager())->getSetting('roles_access_resolution'));
     }
 
-    $current_points = empty($existing_val) ? 0 : ($levels[$existing_val] ?? 0);
-    $new_points     = empty($new_val)      ? 0 : ($levels[$new_val] ?? 0);
+    return $mode;
+}
 
-    return $current_points >= $new_points ? $existing_val : $new_val;
+/**
+ * Resolve the effective access type of a user on a folder from every type their roles define on it,
+ * with the multi-role rule chosen by the administrator.
+ * Always pass the whole set of types, see roleAccessResolveTypes().
+ *
+ * @param array<int, mixed> $types Types from roles_values for one folder
+ *
+ * @return string Resolved type, '' when no known type
+ */
+function resolveFolderAccessTypes(array $types): string
+{
+    return roleAccessResolveTypes($types, roleAccessResolutionMode());
+}
+
+/**
+ * Resolve the effective access type of a user on several folders in one query,
+ * see resolveFolderAccessTypes(). A folder no role and no grant covers is absent from the result.
+ *
+ * @param array $folderIds          Folders to resolve
+ * @param array $roleIds            Every role of the user, whatever its source
+ * @param array $directGrantFolders Folders granted to the user directly: always W, whatever the roles say
+ *
+ * @return array<int, string> Folder id => resolved type
+ */
+function resolveFolderAccessTypesByFolder(array $folderIds, array $roleIds, array $directGrantFolders = []): array
+{
+    $folderIds = folderCacheNormalizeIds($folderIds);
+    $roleIds = folderCacheNormalizeIds($roleIds);
+    $typesByFolder = [];
+    if ($folderIds !== [] && $roleIds !== []) {
+        $accessRows = DB::query(
+            'SELECT DISTINCT folder_id, type FROM ' . prefixTable('roles_values') . '
+            WHERE role_id IN %li AND folder_id IN %li',
+            $roleIds,
+            $folderIds
+        );
+        foreach ($accessRows as $accessRow) {
+            $typesByFolder[(int) $accessRow['folder_id']][] = (string) $accessRow['type'];
+        }
+    }
+    $grantedFolders = array_intersect($folderIds, array_map('intval', $directGrantFolders));
+
+    return array_fill_keys($grantedFolders, 'W') + array_map('resolveFolderAccessTypes', $typesByFolder);
 }
 
 /**
@@ -934,12 +964,13 @@ function identUserGetFoldersFromRoles(array $userRoles, array $allowedFoldersByR
     $allowedFoldersByRoles = array_unique($allowedFoldersByRoles);
     $readOnlyFolders = array_unique($readOnlyFolders);
     
-    // Clean arrays — least permissive wins: R overrides W/ND/NE/NDNE on the same folder
-    foreach ($readOnlyFolders as $value) {
-        $key = array_search($value, $allowedFoldersByRoles);
-        if ($key !== false) {
-            unset($allowedFoldersByRoles[$key]);
-        }
+    // Same multi-role rule as resolveFolderAccessTypes(), on folders with R and another type
+    if (roleAccessResolutionMode() === 'permissive') {
+        // Any other type overrides R
+        $readOnlyFolders = array_diff($readOnlyFolders, $allowedFoldersByRoles);
+    } else {
+        // R overrides W/ND/NE/NDNE
+        $allowedFoldersByRoles = array_diff($allowedFoldersByRoles, $readOnlyFolders);
     }
     return [
         'readOnlyFolders' => $readOnlyFolders,
@@ -1813,24 +1844,8 @@ function securityPostureEditableFolderIds(int $userId): array
         )
     );
 
-    // Access type per folder, least permissive wins across roles — as getRoleBasedAccess().
-    $roleAccessByFolder = [];
-    $userRoleIds = securityPostureUserRoleIds($userId);
-    if (count($userRoleIds) > 0) {
-        $rows = DB::query(
-            'SELECT folder_id, type FROM ' . prefixTable('roles_values') . '
-            WHERE role_id IN %li AND folder_id IN %li',
-            $userRoleIds,
-            $authorizedFolders
-        );
-        foreach ($rows as $row) {
-            $folderId = (int) $row['folder_id'];
-            $roleAccessByFolder[$folderId] = evaluateFolderAccesLevel(
-                (string) $row['type'],
-                $roleAccessByFolder[$folderId] ?? ''
-            );
-        }
-    }
+    // Access type per folder, same multi-role rule as getRoleBasedAccess().
+    $roleAccessByFolder = resolveFolderAccessTypesByFolder($authorizedFolders, securityPostureUserRoleIds($userId));
 
     // The read scope only holds the user's own personal tree, never another owner's.
     $ownPersonalFolders = array_values(array_intersect(
