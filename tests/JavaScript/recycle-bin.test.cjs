@@ -1,0 +1,222 @@
+/**
+ * Teampass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+const assert = require('node:assert/strict')
+const { readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const { test } = require('node:test')
+const { runInNewContext } = require('node:vm')
+
+const source = readFileSync(join(__dirname, '../../app/pages/utilities.deletion.js.php'), 'utf8').replace(/\r\n/g, '\n')
+const shared = readFileSync(join(__dirname, '../../public/assets/js/functions.js'), 'utf8').replace(/\r\n/g, '\n')
+const storageDecoder = shared.slice(shared.indexOf('const storageEntities ='), shared.indexOf('/**\n * Run DOMPurify'))
+const labels = Object.fromEntries([...source.matchAll(/^    '([a-z_]+)',?$/gm)].map(([, key]) => [key, key]))
+const script = source.split('<script>')[1].split('</script>')[0]
+    .replace(/<\?php echo json_encode\(\$clientMessages, \$jsonFlags\); \?>/, JSON.stringify(labels))
+    .replace(/<\?php echo json_encode\(\$session->get\('key'\), \$jsonFlags\); \?>/, '"test-key"')
+const tick = () => new Promise(resolve => setImmediate(resolve))
+
+class Element {
+    constructor(tag, id = '') {
+        this.tag = tag
+        this.id = id
+        this.children = []
+        this.dataset = {}
+        this.attributes = {}
+        this.listeners = {}
+        this.className = ''
+        this.textContent = ''
+        this.checked = false
+        this.disabled = false
+        this.hidden = false
+        this.classList = { toggle() {} }
+    }
+
+    insertRow() { return this.append(new Element('tr')) }
+    insertCell() { return this.append(new Element('td')) }
+    get rows() { return this.children }
+    append(child) { this.children.push(child); child.parent = this; return child }
+    replaceChildren(...children) { this.children = []; children.forEach(child => this.append(child)) }
+    setAttribute(name, value) { this.attributes[name] = value }
+    focus() { this.focused = true }
+    matches(selector) {
+        if (selector.startsWith('#')) return this.id === selector.slice(1)
+        if (selector.startsWith('.')) return this.className.split(' ').includes(selector.slice(1))
+        if (selector === '[data-bin-action]') return this.dataset.binAction !== undefined
+        if (selector === 'tbody tr') return this.tag === 'tr' && this.parent.tag === 'tbody'
+        return this.tag === selector
+    }
+
+    querySelectorAll(selector) {
+        return this.children.flatMap(child => [
+            ...(child.matches(selector) ? [child] : []),
+            ...child.querySelectorAll(selector),
+        ])
+    }
+
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null }
+    closest(selector) { return this.matches(selector) ? this : this.parent?.closest(selector) || null }
+    addEventListener(event, callback) { this.listeners[event] = callback }
+}
+
+function fixture(withKb = true) {
+    const root = new Element('div', 'recycled-bin')
+    const selectAll = root.append(new Element('input', 'recycled-bin-select-all'))
+    const panel = root.append(new Element('section', 'recycled-bin-confirm'))
+    panel.hidden = true
+    for (const id of ['recycled-bin-confirm-title', 'recycled-bin-confirm-message', 'recycled-bin-selected-count']) {
+        panel.append(new Element('span', id))
+    }
+    const sections = {}
+    for (const name of withKb ? ['folders', 'items', 'kbs'] : ['folders', 'items']) {
+        sections[name] = root.append(new Element('div', 'recycled-' + name))
+    }
+    const buttons = {}
+    for (const action of ['restore', 'delete', 'refresh', 'cancel', 'submit', 'preview']) {
+        buttons[action] = root.append(new Element('button'))
+        buttons[action].dataset.binAction = action
+    }
+
+    const requests = []
+    const notices = []
+    const $ = callback => callback()
+    $.ajax = ({url, data}) => new Promise((resolve, reject) => requests.push({url, data, resolve, reject}))
+    runInNewContext(storageDecoder + '\n' + script, {
+        $,
+        document: { getElementById: () => root, createElement: tag => new Element(tag) },
+        prepareExchangedData: data => data,
+        htmlEncode: value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+        toastr: { success: message => notices.push(['success', message]), error: (...args) => notices.push(['error', ...args]) },
+    })
+    return {
+        selectAll, panel, sections, buttons, requests, notices,
+        count: () => panel.querySelector('#recycled-bin-selected-count').textContent,
+        entries: name => sections[name].querySelectorAll('.recycled-bin-select'),
+        click(action) { root.listeners.click({target: buttons[action]}) },
+        check(input, checked) {
+            assert.equal(input.disabled, false)
+            input.checked = checked
+            root.listeners.change({target: input})
+        },
+    }
+}
+
+test('a mixed bin loads independently and preserves stored labels as text', async () => {
+    const bin = fixture()
+    bin.requests[0].resolve({error: false, folders: [], items: [
+        {id: 20, label: 'R&amp;D O&#039;Brien &quot;draft&quot; &lt;QA&gt;', folder_path: 'Root &amp; tests'},
+    ]})
+    bin.requests[1].resolve({error: true, message: 'KB unavailable'})
+    await tick()
+
+    assert.equal(bin.sections.folders.children[0].textContent, 'empty_list')
+    const [item] = bin.entries('items')
+    assert.equal(item.attributes['aria-label'], 'R&D O\'Brien "draft" <QA>')
+    assert.equal(item.closest('tr').children[1].textContent, 'R&D O\'Brien "draft" <QA>')
+    assert.equal(item.closest('tr').children[2].textContent, 'Root & tests')
+    assert.equal(bin.sections.kbs.children[0].textContent, 'KB unavailable')
+    assert.equal(bin.selectAll.disabled, false)
+})
+
+test('all recycle bin row types render labels and metadata as literal text', async () => {
+    const bin = fixture()
+    bin.requests[0].resolve({error: false, folders: [
+        {id: 10, path: 'Root / &lt;Folder&gt;', date: '<date>', name: '<Name>', login: '&quot;login&quot;'},
+    ], items: [
+        {id: 20, label: '<Item>', folder_path: 'Root / &lt;Parent&gt;', date: '<date>', name: '<Name>', login: '&quot;login&quot;'},
+    ]})
+    bin.requests[1].resolve({error: false, entries: [
+        {trash_id: 21, label: '<Article>', category: 'R&amp;D &lt;Category&gt;', date: '<date>', deleted_by: '<Author>'},
+    ]})
+    await tick()
+
+    for (const [section, label, expected] of [
+        ['folders', 'Root / <Folder>', ['Root / <Folder>', '<date>', '<Name> ["login"]']],
+        ['items', '<Item>', ['<Item>', 'Root / <Parent>', '<date>', '<Name> ["login"]']],
+        ['kbs', '<Article>', ['<Article>', 'R&D <Category>', '<date>', '<Author>']],
+    ]) {
+        const [input] = bin.entries(section)
+        const cells = input.closest('tr').children.slice(1)
+        assert.equal(input.attributes['aria-label'], label)
+        assert.deepEqual(cells.map(cell => cell.textContent), expected)
+        assert.ok(cells.every(cell => cell.children.length === 0))
+    }
+})
+
+test('confirmation counts only entries, switches action and restores the list on cancel', async () => {
+    const bin = fixture(false)
+    assert.equal(bin.requests.length, 1)
+    bin.requests[0].resolve({error: false, folders: [{id: 10, label: 'folder'}], items: [{id: 20, label: 'item'}]})
+    await tick()
+    const [item] = bin.entries('items')
+    const [folder] = bin.entries('folders')
+    bin.check(bin.selectAll, true)
+    bin.click('delete')
+    assert.equal(bin.count(), '2')
+    assert.equal(item.disabled, true)
+    bin.click('restore')
+    assert.equal(bin.buttons.submit.textContent, 'restore')
+    bin.click('cancel')
+    assert.equal(bin.panel.hidden, true)
+
+    bin.check(folder, false)
+    assert.equal(bin.selectAll.indeterminate, true)
+    bin.click('restore')
+    assert.equal(folder.closest('tr').hidden, true)
+    bin.click('preview')
+    assert.equal(folder.closest('tr').hidden, false)
+    bin.click('preview')
+    bin.click('cancel')
+    assert.equal(folder.closest('tr').hidden, false)
+    assert.equal(item.checked, true)
+    assert.equal(bin.requests.length, 1)
+})
+
+test('restore freezes the submitted selection and reloads the empty state', async () => {
+    const bin = fixture(false)
+    bin.requests[0].resolve({error: false, folders: [], items: [{id: 20, label: 'item'}]})
+    await tick()
+    bin.check(bin.selectAll, true)
+    bin.click('restore')
+    bin.click('submit')
+    bin.click('submit')
+    assert.equal(bin.requests.length, 2)
+    assert.equal(bin.entries('items')[0].disabled, true)
+    assert.equal(bin.requests[1].data.type, 'restore_selected_objects')
+    assert.deepEqual(JSON.parse(bin.requests[1].data.data), {folders: [], items: [20]})
+    bin.requests[1].resolve({error: false})
+    await tick()
+    bin.requests[2].resolve({error: false, folders: [], items: []})
+    await tick()
+    assert.equal(bin.sections.items.children[0].textContent, 'empty_list')
+    assert.equal(bin.panel.hidden, true)
+    assert.equal(bin.selectAll.checked, false)
+    assert.equal(bin.selectAll.disabled, true)
+    assert.deepEqual(bin.notices, [['success', 'done']])
+})
+
+test('a partially successful delete reloads both lists after a lost response', async () => {
+    const bin = fixture()
+    bin.requests[0].resolve({error: false, folders: [], items: [{id: 20, label: 'item'}]})
+    bin.requests[1].resolve({error: false, entries: [{trash_id: 21, label: 'article'}]})
+    await tick()
+    bin.check(bin.selectAll, true)
+    bin.click('delete')
+    bin.click('submit')
+    assert.equal(bin.requests[2].data.type, 'delete_selected_objects')
+    assert.equal(bin.requests[3].data.type, 'purge_deleted_kbs')
+    assert.deepEqual(JSON.parse(bin.requests[3].data.data), {ids: [21]})
+    bin.requests[2].reject(new Error('response lost'))
+    bin.requests[3].resolve({error: false})
+    await tick()
+    bin.requests[4].resolve({error: false, folders: [], items: [{id: 20, label: 'item'}]})
+    bin.requests[5].resolve({error: false, entries: []})
+    await tick()
+    assert.equal(bin.entries('items').length, 1)
+    assert.equal(bin.entries('items')[0].checked, false)
+    assert.equal(bin.sections.kbs.children[0].textContent, 'empty_list')
+    assert.deepEqual(bin.notices, [['error', 'server_answer_error', 'recycled_bin_partial_result']])
+})

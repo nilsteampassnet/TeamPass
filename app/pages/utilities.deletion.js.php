@@ -30,7 +30,6 @@ declare(strict_types=1);
  */
 
 use TeampassClasses\PerformChecks\PerformChecks;
-use TeampassClasses\ConfigManager\ConfigManager;
 use TeampassClasses\SessionManager\SessionManager;
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use TeampassClasses\Language\Language;
@@ -51,10 +50,6 @@ $lang = new Language($session->get('user-language') ?? 'english');
 if ($session->get('key') === null) {
     die('Hacking attempt...');
 }
-
-// Load config
-$configManager = new ConfigManager();
-$SETTINGS = $configManager->getAllSettings();
 
 // Do checks
 $checkUserAccess = new PerformChecks(
@@ -79,428 +74,328 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     include TEAMPASS_ROOT . '/public/error.php';
     exit;
 }
+$clientMessages = [];
+foreach ([
+    'automatic_deletion_engaged',
+    'belong_of_deleted_folder',
+    'confirm_selection_restore',
+    'done',
+    'empty_list',
+    'error',
+    'loading_data',
+    'recycled_bin_confirm_permanent_delete',
+    'recycled_bin_delete_permanently',
+    'recycled_bin_folder_contains_items',
+    'recycled_bin_partial_result',
+    'recycled_bin_show_all',
+    'recycled_bin_show_selected',
+    'restore',
+    'server_answer_error',
+] as $messageKey) {
+    $clientMessages[$messageKey] = $lang->get($messageKey);
+}
+$jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+    | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR;
 ?>
 
+<script>
+$(function () {
+    const bin = document.getElementById('recycled-bin');
+    const selectAll = bin.querySelector('#recycled-bin-select-all');
+    const confirmPanel = bin.querySelector('#recycled-bin-confirm');
+    const buttons = Object.fromEntries([...bin.querySelectorAll('[data-bin-action]')]
+        .map(button => [button.dataset.binAction, button]));
+    const sections = {
+        folders: bin.querySelector('#recycled-folders'),
+        items: bin.querySelector('#recycled-items'),
+        kbs: bin.querySelector('#recycled-kbs'),
+    };
+    const messages = <?php echo json_encode($clientMessages, $jsonFlags); ?>;
+    const key = <?php echo json_encode($session->get('key'), $jsonFlags); ?>;
+    const utilitiesUrl = 'sources/utilities.queries.php';
+    const kbUrl = 'sources/kb.queries.php';
+    let confirmation = null;
+    let busy = false;
 
-<script type='text/javascript'>
-    //<![CDATA[
-    var debugJavascript = false;
-    // Same rule as in utilities.deletion.php: deleted knowledge base entries are administrator only
-    var kbEnabled = <?php echo isset($SETTINGS['enable_kb']) === true && (int) $SETTINGS['enable_kb'] === 1 && (int) $session->get('user-admin') === 1 ? 'true' : 'false'; ?>;
+    function selectionInputs() {
+        return [...bin.querySelectorAll('.recycled-bin-select')];
+    }
 
-
-    // Prepare tooltips
-    $('.infotip').tooltip();
-
-    // Prepare iCheck
-    $('#toggle-all').iCheck({
-        checkboxClass: 'icheckbox_flat-blue'
-    });
-
-
-    /**
-     * ON START
-     */
-    $(function() {
-        // Show spinner
-        toastr.remove();
-        toastr.info('<?php echo $lang->get('loading_data'); ?> ... <i class="fas fa-circle-notch fa-spin fa-2x"></i>');
-        // Do clean
-        $('#recycled-folders, #recycled-items').html('<div class="text-warning"><i class="fas fa-info mr-2"></i><?php echo $lang->get('refreshing'); ?></div>');
-        if (kbEnabled === true && $('#recycled-kbs').length > 0) {
-            $('#recycled-kbs').html('<div class="text-warning"><i class="fas fa-info mr-2"></i><?php echo $lang->get('refreshing'); ?></div>');
+    function syncSelection() {
+        const inputs = selectionInputs();
+        const selected = inputs.filter(input => input.checked).length;
+        selectAll.checked = selected > 0 && selected === inputs.length;
+        selectAll.indeterminate = selected > 0 && selected < inputs.length;
+        selectAll.disabled = busy || confirmation !== null || inputs.length === 0;
+        buttons.restore.disabled = busy || selected === 0;
+        buttons.delete.disabled = busy || selected === 0;
+        buttons.refresh.disabled = busy || confirmation !== null;
+        buttons.submit.disabled = busy || selected === 0;
+        for (const input of inputs) {
+            input.disabled = busy || confirmation !== null;
         }
-        $('#temp-message').remove();
+    }
 
-        // Launch action
-        var requests = [
-            $.post(
-                'sources/utilities.queries.php', {
-                    type: 'recycled_bin_elements',
-                    key: '<?php echo $session->get('key'); ?>'
-                }
-            )
-        ];
-
-        if (kbEnabled === true && $('#recycled-kbs').length > 0) {
-            requests.push(
-                $.post(
-                    'sources/kb.queries.php', {
-                        type: 'load_deleted_kbs',
-                        key: '<?php echo $session->get('key'); ?>'
-                    }
-                )
-            );
+    async function postQuery(url, type, data, timeout) {
+        const payload = {type, key};
+        if (data !== undefined) {
+            payload.data = prepareExchangedData(JSON.stringify(data), 'encode', key);
         }
+        let response;
+        try {
+            const raw = await $.ajax({url, method: 'POST', data: payload, timeout});
+            // These endpoints return plain fields. Preserve their text and render it at text-only sinks.
+            response = prepareExchangedData(raw, 'decode', key, '', '', false);
+        } catch {
+            throw new Error(messages.server_answer_error);
+        }
+        if (response?.error !== false) {
+            throw new Error(typeof response?.message === 'string' && response.message
+                ? response.message
+                : messages.server_answer_error);
+        }
+        return response;
+    }
 
-        $.when.apply($, requests).done(function() {
-            var data = decodeQueryReturn(requests.length === 1 ? arguments[0] : arguments[0][0], '<?php echo $session->get('key'); ?>');
-            var kbData = {error: false, entries: []};
-            if (requests.length > 1) {
-                kbData = decodeQueryReturn(arguments[1][0], '<?php echo $session->get('key'); ?>');
+    function showSectionStatus(section, message, isError = false) {
+        const status = document.createElement('p');
+        status.className = isError ? 'text-danger mb-3' : 'text-muted mb-3';
+        status.setAttribute('role', 'status');
+        status.textContent = message;
+        section.replaceChildren(status);
+    }
+
+    function renderSection(name, records) {
+        const section = sections[name];
+        const rows = document.createElement('tbody');
+        for (const record of records) {
+            const id = Number(name === 'kbs' ? record.trash_id : record.id);
+            if (!Number.isSafeInteger(id) || id <= 0) {
+                continue;
             }
-            if (data.error === true || kbData.error === true) {
-                toastr.remove();
-                toastr.error(
-                    data.error === true ? data.message : kbData.message,
-                    '<?php echo $lang->get('error'); ?>', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-            } else {
-                // FOLDERS - Build table
-                if (data.folders.length === 0) {
-                    $('#recycled-folders').html(
-                        '<div class="alert alert-info" id="temp-message">' +
-                        '<?php echo $lang->get('empty_list'); ?>' +
-                        '</div>'
-                    );
-                } else {
-                    var foldersHtml = '',
-                        itemsHtml = '',
-                        kbsHtml = '',
-                        folderContainsItemsTpl = '<?php echo addslashes($lang->get('recycled_bin_folder_contains_items')); ?>';
 
-                    $.each(data.folders, function(index, value) {
-                        var folderLabel = (value.path ? value.path : value.label);
-                        var folderExtra = '';
-                        if (typeof value.items_count !== 'undefined' && parseInt(value.items_count) > 0) {
-                            folderExtra = '<br><small class="text-muted">' +
-                                '<i class="fa-regular fa-file-lines mr-1"></i>' +
-                                folderContainsItemsTpl.replace('%s', value.items_count) +
-                                '</small>';
-                        }
+            const label = decodeStorageEntities(record.path || record.label || '');
+            const {name: fullName, login} = record;
+            const author = name === 'kbs'
+                ? record.deleted_by
+                : [fullName, login ? `[${login}]` : ''].filter(Boolean).join(' ');
+            const row = rows.insertRow();
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.className = 'recycled-bin-select';
+            checkbox.value = String(id);
+            checkbox.dataset.section = name;
+            checkbox.disabled = busy;
+            checkbox.setAttribute('aria-label', label || String(id));
+            row.insertCell().append(checkbox);
 
-                        var deletedDate = (typeof value.date !== 'undefined' && value.date ? value.date : '');
-                        var deletedBy = '';
-                        if (typeof value.name !== 'undefined' && value.name) {
-                            deletedBy += value.name;
-                        }
-                        if (typeof value.login !== 'undefined' && value.login) {
-                            deletedBy += (deletedBy ? ' ' : '') + '[' + htmlEncode(value.login) + ']';
-                        }
-
-                        // Every server value below is rendered through .html(): encode each one.
-                        // folderExtra is markup built here, from an integer count, and stays raw.
-                        foldersHtml += '<tr class="icheck-toggle">' +
-                            '<td width="35px"><input type="checkbox" data-id="' + parseInt(value.id, 10) + '" class="folder-select"></td>' +
-                            '<td class="font-weight-bold">' + htmlEncode(folderLabel) + folderExtra + '</td>' +
-                            '<td class="font-weight-light"><i class="fa-regular fa-calendar-alt mr-1"></i>' + htmlEncode(deletedDate) + '</td>' +
-                            '<td class=""><i class="fa-regular fa-user mr-1"></i>' + htmlEncode(deletedBy) + '</td>' +
-                            '</tr>';
-                    });
-                    $('#recycled-folders').html(foldersHtml);
-                }
-
-                // Items - Build table
-                if (data.items.length === 0) {
-                    $('#recycled-items').html(
-                        '<div class="alert alert-info" id="temp-message">' +
-                        '<?php echo $lang->get('empty_list'); ?>' +
-                        '</div>'
-                    );
-                } else {
-                    $.each(data.items, function(index, value) {
-                        // Same rule as above: the item label and its folder path are user-supplied
-                        // and reach this table verbatim, so encode every server value before it is
-                        // parsed as HTML by .html() (GHSA-r298-6mxv-j9hc).
-                        itemsHtml += '<tr class="icheck-toggle">' +
-                            '<td width="35px"><input type="checkbox" data-id="' + parseInt(value.id, 10) + '" class="item-select"></td>' +
-                            '<td class="font-weight-bold">' + htmlEncode(value.path ? value.path : value.label) + '</td>' +
-                            '<td class="font-weight-light"><i class="fa-regular fa-calendar-alt mr-1"></i>' + htmlEncode(value.date) + '</td>' +
-                            '<td class=""><i class="fa-regular fa-user mr-1"></i>' + htmlEncode(value.name) + ' [' + htmlEncode(value.login) + ']</td>' +
-                            '<td class="font-italic"><i class="fa-regular fa-folder mr-1"></i>' + htmlEncode(value.folder_path ? value.folder_path : value.folder_label) + '</td>' +
-                            (value.folder_deleted === true ?
-                                '<td class=""><?php echo $lang->get('belong_of_deleted_folder'); ?></td>' :
-                                '') +
-                            ((value.del_enabled === true && parseInt(value.del_type) === 1 && parseInt(value.del_value) === 0) ?
-                                '<td><i class="fa-solid fa-trash-can mr-1 mt-1 pointer text-info" title="Automatic deletation after X views"></i></td>' :
-                                '') +
-                            '</tr>';
-                    });
-                    $('#recycled-items').html(itemsHtml);
-                }
-
-                // KB - Build table
-                if (kbEnabled === true && $('#recycled-kbs').length > 0) {
-                    if (!kbData.entries || kbData.entries.length === 0) {
-                        $('#recycled-kbs').html(
-                            '<div class="alert alert-info" id="temp-message">' +
-                            '<?php echo $lang->get('empty_list'); ?>' +
-                            '</div>'
-                        );
-                    } else {
-                        $.each(kbData.entries, function(index, value) {
-                            kbsHtml += '<tr class="icheck-toggle">' +
-                                '<td width="35px"><input type="checkbox" data-id="' + value.trash_id + '" class="kb-select"></td>' +
-                                '<td class="font-weight-bold">' + htmlEncode(value.label) + '</td>' +
-                                '<td class="font-weight-light">' + htmlEncode(value.category || '') + '</td>' +
-                                '<td class="font-weight-light"><i class="fa-regular fa-calendar-alt mr-1"></i>' + htmlEncode(value.date || '') + '</td>' +
-                                '<td class=""><i class="fa-regular fa-user mr-1"></i>' + htmlEncode(value.deleted_by || '') + '</td>' +
-                                '</tr>';
-                        });
-                        $('#recycled-kbs').html(kbsHtml);
-                    }
-                }
-
-                // Prepare iCheck
-                $('#recycled-bin input[type="checkbox"]').iCheck({
-                    checkboxClass: 'icheckbox_flat-blue'
-                });
-
-                // Global checkboxes toggle
-                $('#toggle-all').off('ifChanged').on('ifChanged', function(event) {
-                    if ($(this).is(':checked') === true) {
-                        $('.item-select, .folder-select, .kb-select').iCheck('check');
-                    } else {
-                        $('.item-select, .folder-select, .kb-select').iCheck('uncheck');
-                    }
-                });
-
-                toastr.remove();
-                toastr.success(
-                    '<?php echo $lang->get('done'); ?>',
-                    '', {
-                        timeOut: 1000
-                    }
-                );
+            const labelCell = row.insertCell();
+            labelCell.className = 'font-weight-bold text-break';
+            labelCell.textContent = label;
+            const notes = [];
+            if (name === 'folders' && Number(record.items_count) > 0) {
+                notes.push(messages.recycled_bin_folder_contains_items.replace('%s', Number(record.items_count)));
             }
-        }).fail(function() {
-            toastr.remove();
-            toastr.error(
-                '<?php echo $lang->get('server_answer_error'); ?>',
-                '<?php echo $lang->get('error'); ?>', {
-                    timeOut: 5000,
-                    progressBar: true
-                }
-            );
-        });
-    });
+            if (name === 'items' && record.folder_deleted === true) {
+                notes.push(messages.belong_of_deleted_folder);
+            }
+            if (name === 'items' && record.del_enabled === true && Number(record.del_type) === 1 && Number(record.del_value) === 0) {
+                notes.push(messages.automatic_deletion_engaged);
+            }
+            for (const note of notes) {
+                const description = document.createElement('small');
+                description.className = 'd-block text-muted font-weight-normal';
+                description.textContent = note;
+                labelCell.append(description);
+            }
 
-
-    // Toggle checkbox on row click
-    $(document).on('click', '.icheck-toggle', function() {
-        $(":checkbox:eq(0)", this).iCheck('toggle');
-
-        // Inc / Dec counter
-        updateCounter($(":checkbox:eq(0)", this));
-    });
-
-
-    $(document).on('click', '#highlight', function() {
-        showSelected();
-    });
-
-    // On click, show all delected elements
-    $(document).on('click', '#highlight-cancel', function() {
-        $('.icheck-toggle').each(function(index, obj) {
-            $(obj).removeClass('hidden');
-        });
-    });
-
-
-    // Buttons action
-    $('button').click(function() {
-        if ($(this).data('action') === 'restore' && $('#recycled-bin input[type=checkbox]:checked').length > 0) {
-            // Show text to user
-            $('#recycled-bin-confirm-restore div').find('.card-body')
-                .html('<div class="callout callout-info"><h5>' +
-                    '<?php echo $lang->get('number_of_selected_objects'); ?>: <span id="objects_counter" class="text-bold">' +
-                    $('input:checkbox:checked').length + '</span></h5>' +
-                    '<?php echo $lang->get('highlight_selected'); ?>:<i class="fa-regular fa-check-circle fa-lg ml-2 pointer text-success" id="highlight"></i>' +
-                    '<i class="fa-regular fa-times-circle fa-lg ml-2 pointer text-danger" id="highlight-cancel"></i></div>' +
-                    '<div class="alert alert-info"><i class="fas fa-warning mr-2"></i><?php echo $lang->get('confirm_selection_restore'); ?></div>');
-
-            // Hide other confirm box
-            $('#recycled-bin-confirm-restore').addClass('hidden');
-
-            // SHow confirm
-            $('#recycled-bin-confirm-restore').removeClass('hidden');
-
-            // Perform filter
-            showSelected();
-        } else if ($(this).data('action') === 'delete' && $('#recycled-bin input[type=checkbox]:checked').length > 0) {
-            // Show text to user
-            $('#recycled-bin-confirm-delete div').find('.card-body')
-                .html('<div class="callout callout-warning"><h5>' +
-                    '<?php echo $lang->get('number_of_selected_objects'); ?>: <span id="objects_counter" class="text-bold">' +
-                    $('input:checkbox:checked').length + '</span></h5>' +
-                    '<?php echo $lang->get('highlight_selected'); ?>:<i class="fa-regular fa-check-circle fa-lg ml-2 pointer text-success" id="highlight"></i>' +
-                    '<i class="fa-regular fa-times-circle fa-lg ml-2 pointer text-danger" id="highlight-cancel"></i></div>' +
-                    '<div class="alert alert-warning"><i class="fas fa-warning mr-2"></i><?php echo $lang->get('confirm_selection_delete'); ?></div>');
-
-            // Hide other confirm box
-            $('#recycled-bin-confirm-restore').addClass('hidden');
-
-            // SHow confirm        
-            $('#recycled-bin-confirm-delete').removeClass('hidden');
-
-            // Perform filter
-            showSelected();
-        } else if ($(this).data('action') === 'cancel-restore') {
-            // Hide the confirm box
-            $('#recycled-bin-confirm-restore').addClass('hidden');
-        } else if ($(this).data('action') === 'cancel-delete') {
-            // Hide the confirm box
-            $('#recycled-bin-confirm-delete').addClass('hidden');
-        } else if ($(this).data('action') === 'submit-restore') {
-            // Now perform RESTORE
-            restoreOrDelete(
-                'restore_selected_objects',
-                'recycled-bin-confirm-restore'
-            );
-        } else if ($(this).data('action') === 'submit-delete') {
-            // Now perform DELETE
-            restoreOrDelete(
-                'delete_selected_objects',
-                'recycled-bin-confirm-delete'
-            );
+            if (name === 'items') {
+                row.insertCell().textContent = decodeStorageEntities(record.folder_path || record.folder_label || '');
+            }
+            if (name === 'kbs') {
+                row.insertCell().textContent = decodeStorageEntities(record.category || '');
+            }
+            row.insertCell().textContent = record.date || '';
+            row.insertCell().textContent = decodeStorageEntities(author || '');
         }
-    });
 
+        if (rows.rows.length === 0) {
+            showSectionStatus(section, messages.empty_list);
+            return;
+        }
+        const wrapper = document.createElement('div');
+        wrapper.className = 'table-responsive';
+        const table = document.createElement('table');
+        table.className = 'table table-sm table-hover';
+        table.append(rows);
+        wrapper.append(table);
+        section.replaceChildren(wrapper);
+    }
 
-    function updateCounter(checkbox) {
-        if ($('#objects_counter').length > 0) {
-            if (checkbox.is(':checked') === true) {
-                $('#objects_counter').text(parseInt($('#objects_counter').text()) + 1);
-            } else {
-                $('#objects_counter').text(parseInt($('#objects_counter').text()) - 1);
+    async function loadGroup(url, type, fields) {
+        for (const name of Object.keys(fields)) {
+            showSectionStatus(sections[name], messages.loading_data);
+        }
+        try {
+            const response = await postQuery(url, type, undefined, 30000);
+            for (const [name, field] of Object.entries(fields)) {
+                if (Array.isArray(response[field])) {
+                    renderSection(name, response[field]);
+                } else {
+                    showSectionStatus(sections[name], messages.server_answer_error, true);
+                }
+            }
+        } catch (error) {
+            for (const name of Object.keys(fields)) {
+                showSectionStatus(sections[name], error.message, true);
             }
         }
     }
 
-
-    function showSelected() {
-        $('.icheck-toggle').each(function(index, obj) {
-            if ($(":checkbox:eq(0)", obj)[0].checked === true) {
-                $(obj).removeClass('hidden');
-            } else {
-                $(obj).addClass('hidden');
+    async function reloadLists() {
+        busy = true;
+        syncSelection();
+        try {
+            const requests = [loadGroup(utilitiesUrl, 'recycled_bin_elements', {folders: 'folders', items: 'items'})];
+            if (sections.kbs) {
+                requests.push(loadGroup(kbUrl, 'load_deleted_kbs', {kbs: 'entries'}));
             }
-        });
+            await Promise.all(requests);
+        } finally {
+            busy = false;
+            syncSelection();
+        }
     }
 
+    function displayPreview(selectedOnly) {
+        for (const input of selectionInputs()) {
+            input.closest('tr').hidden = selectedOnly && !input.checked;
+        }
+        buttons.preview.textContent = selectedOnly ? messages.recycled_bin_show_all : messages.recycled_bin_show_selected;
+    }
 
-    function restoreOrDelete(action, id) {
-        // Show spinner
-        toastr.remove();
-        toastr.info('<?php echo $lang->get('in_progress'); ?> ... <i class="fas fa-circle-notch fa-spin fa-2x"></i>');
+    function openConfirmation(action) {
+        const selected = selectionInputs().filter(input => input.checked);
+        if (busy || selected.length === 0) {
+            return;
+        }
+        const deleting = action === 'delete';
+        const title = deleting ? messages.recycled_bin_delete_permanently : messages.restore;
+        confirmation = {action, selectedOnly: true};
+        confirmPanel.querySelector('#recycled-bin-confirm-title').textContent = title;
+        confirmPanel.querySelector('#recycled-bin-confirm-message').textContent = deleting
+            ? messages.recycled_bin_confirm_permanent_delete
+            : messages.confirm_selection_restore;
+        confirmPanel.querySelector('#recycled-bin-selected-count').textContent = String(selected.length);
+        buttons.submit.textContent = title;
+        buttons.submit.classList.toggle('btn-danger', deleting);
+        buttons.submit.classList.toggle('btn-primary', !deleting);
+        confirmPanel.hidden = false;
+        displayPreview(true);
+        syncSelection();
+        buttons.cancel.focus();
+    }
 
-        // Prepare selected data
-        var folders = [],
-            items = [],
-            kbs = [];
-        $('.icheck-toggle').each(function(index, obj) {
-            var my = $(":checkbox:eq(0)", obj);
-            if (my[0].checked === true) {
-                if (my.hasClass('folder-select') === true) {
-                    folders.push(my.data('id'));
-                } else if (my.hasClass('item-select') === true) {
-                    items.push(my.data('id'));
-                } else if (my.hasClass('kb-select') === true) {
-                    kbs.push(my.data('id'));
-                }
+    function closeConfirmation() {
+        confirmation = null;
+        confirmPanel.hidden = true;
+        displayPreview(false);
+        syncSelection();
+    }
+
+    async function submitSelection() {
+        if (busy || confirmation === null) {
+            return;
+        }
+        const selection = {folders: [], items: [], kbs: []};
+        for (const input of selectionInputs()) {
+            if (input.checked) {
+                selection[input.dataset.section].push(Number(input.value));
             }
-        });
-        var data = {
-            'folders': folders,
-            'items': items,
         }
-        if (debugJavascript === true) {
-            console.log("Selection action: " + action);
-            console.log(data);
-            console.log(kbs);
+        const {folders, items, kbs} = selection;
+        if (folders.length + items.length + kbs.length === 0) {
+            return;
         }
-
-        var requests = [];
-        if (folders.length > 0 || items.length > 0) {
-            requests.push(
-                $.post(
-                    'sources/utilities.queries.php', {
-                        type: action,
-                        data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-                        key: '<?php echo $session->get('key'); ?>'
-                    }
-                )
-            );
+        const deleting = confirmation.action === 'delete';
+        busy = true;
+        syncSelection();
+        buttons.cancel.disabled = true;
+        buttons.preview.disabled = true;
+        const requests = [];
+        if (folders.length + items.length > 0) {
+            requests.push(postQuery(utilitiesUrl, deleting ? 'delete_selected_objects' : 'restore_selected_objects', {folders, items}));
         }
         if (kbs.length > 0) {
-            requests.push(
-                $.post(
-                    'sources/kb.queries.php', {
-                        type: action === 'restore_selected_objects' ? 'restore_deleted_kbs' : 'purge_deleted_kbs',
-                        data: prepareExchangedData(JSON.stringify({'ids': kbs}), "encode", "<?php echo $session->get('key'); ?>"),
-                        key: '<?php echo $session->get('key'); ?>'
-                    }
-                )
-            );
+            requests.push(postQuery(kbUrl, deleting ? 'purge_deleted_kbs' : 'restore_deleted_kbs', {ids: kbs}));
         }
+        const results = await Promise.allSettled(requests);
+        closeConfirmation();
+        buttons.cancel.disabled = false;
+        buttons.preview.disabled = false;
+        // A failed or lost response can follow a committed change. Always reload the real list.
+        await reloadLists();
 
-        if (requests.length === 0) {
-            toastr.remove();
-            toastr.warning(
-                '<?php echo $lang->get('no_selection_done'); ?>',
-                '', {
-                    timeOut: 5000,
-                    progressBar: true
-                }
-            );
+        const failures = results.filter(result => result.status === 'rejected');
+        if (failures.length > 0) {
+            const errors = [...new Set(failures.map(result => result.reason.message))];
+            const title = failures.length < results.length ? messages.recycled_bin_partial_result : messages.error;
+            toastr.error(errors.map(htmlEncode).join('<br>'), htmlEncode(title));
+        } else {
+            toastr.success(htmlEncode(messages.done));
+        }
+        buttons.refresh.focus();
+    }
+
+    bin.addEventListener('change', event => {
+        if (event.target === selectAll) {
+            for (const input of selectionInputs()) {
+                input.checked = selectAll.checked;
+            }
+        }
+        if (event.target === selectAll || event.target.matches('.recycled-bin-select')) {
+            syncSelection();
+        }
+    });
+
+    bin.addEventListener('click', event => {
+        const button = event.target.closest('[data-bin-action]');
+        if (!button) {
+            const row = event.target.closest('tbody tr');
+            const checkbox = row?.querySelector('.recycled-bin-select');
+            if (checkbox && event.target !== checkbox && !checkbox.disabled) {
+                checkbox.click();
+            }
+            return;
+        }
+        if (button.disabled || busy) {
             return;
         }
 
-        $.when.apply($, requests).done(function() {
-            var hasError = false;
-            var errorMessage = '';
-            for (var i = 0; i < arguments.length; i++) {
-                var response = requests.length === 1 ? arguments[0] : arguments[i][0];
-                var decoded = decodeQueryReturn(response, '<?php echo $session->get('key'); ?>');
-                if (decoded.error === true) {
-                    hasError = true;
-                    errorMessage = decoded.message;
-                    break;
-                }
+        switch (button.dataset.binAction) {
+            case 'restore':
+            case 'delete':
+                openConfirmation(button.dataset.binAction);
+                break;
+            case 'cancel': {
+                const action = confirmation.action;
+                closeConfirmation();
+                buttons[action].focus();
+                break;
             }
+            case 'preview':
+                confirmation.selectedOnly = !confirmation.selectedOnly;
+                displayPreview(confirmation.selectedOnly);
+                break;
+            case 'submit':
+                void submitSelection();
+                break;
+            case 'refresh':
+                void reloadLists();
+                break;
+        }
+    });
 
-            if (hasError === true) {
-                toastr.remove();
-                toastr.error(
-                    errorMessage,
-                    '<?php echo $lang->get('error'); ?>', {
-                        timeOut: 5000,
-                        progressBar: true
-                    }
-                );
-            } else {
-                $('.icheck-toggle').each(function(index, obj) {
-                    var my = $(":checkbox:eq(0)", obj);
-                    if (my[0].checked === true) {
-                        $(obj).remove();
-                    } else {
-                        $(obj).removeClass('hidden');
-                    }
-                });
-
-                $('#' + id).addClass('hidden');
-
-                toastr.remove();
-                toastr.success(
-                    '<?php echo $lang->get('done'); ?>',
-                    '', {
-                        timeOut: 5000
-                    }
-                );
-            }
-        }).fail(function() {
-            toastr.remove();
-            toastr.error(
-                '<?php echo $lang->get('server_answer_error'); ?>',
-                '<?php echo $lang->get('error'); ?>', {
-                    timeOut: 5000,
-                    progressBar: true
-                }
-            );
-        });
-    }
-    //]]>
+    void reloadLists();
+});
 </script>
