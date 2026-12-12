@@ -49,6 +49,7 @@
     this.pingInterval = options.pingInterval || 25000
     this.requestTimeout = options.requestTimeout || 10000
     this.connectionTimeout = options.connectionTimeout || 10000
+    this.restoreSubscriptions = options.restoreSubscriptions !== false
     this.debug = options.debug || false
     
     // State
@@ -357,7 +358,7 @@
         this._log('info', 'Authenticated')
         this._startPingInterval()
         attempt.resolve()
-        this._resubscribe()
+        if (this.restoreSubscriptions) this._resubscribe()
         this._emit('connected', message)
         this._onOpen()
       } else if (message.type === 'error') {

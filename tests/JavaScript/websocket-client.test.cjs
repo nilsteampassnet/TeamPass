@@ -67,6 +67,7 @@ function fixture(options = {}) {
   const pageHandlers = new Map()
   const toasts = []
   const clearedToasts = []
+  const pageEvents = []
   const indicator = { style: {} }
   const window = {
     location: { protocol: 'https:', host: 'dev.invalid' },
@@ -90,7 +91,9 @@ function fixture(options = {}) {
   const context = vm.createContext({
     window, WebSocket: Socket,
     URL, document: { readyState: 'complete', getElementById: () => indicator },
-    jQuery: selector => selector === '<span>' ? { text: value => ({ html: () => value }) } : { on() {} },
+    jQuery: selector => selector === '<span>' ? { text: value => ({ html: () => value }) } : {
+      length: 0, on() {}, trigger: event => pageEvents.push(event)
+    },
     toastr: { warning: captureToast('warning'), error: captureToast('error'), clear: toast => clearedToasts.push(toast) },
     debugJavascript: false,
     console: { log: capture, warn: capture, error: capture },
@@ -109,7 +112,7 @@ function fixture(options = {}) {
 
   return {
     client: new window.TeamPassWebSocket(options), sockets, timeouts, intervals, logs, runTimeout,
-    initializePage, pageHandlers, toasts, clearedToasts, indicator, window
+    initializePage, pageHandlers, pageEvents, toasts, clearedToasts, indicator, window
   }
 }
 
@@ -292,4 +295,53 @@ test('slow recovery clears its own warning and a terminal refusal replaces it', 
   assert.equal(timeouts.size, 0)
   assert.equal(toasts[1].type, 'error')
   assert.match(toasts[1].message, /authentication refused/)
+})
+
+test('recovery subscribes once to the folder selected offline and the KB', async () => {
+  const { initializePage, sockets, window, pageEvents } = fixture()
+  const client = initializePage()
+  sockets[0].open()
+  sockets[0].receive({ type: 'connected' })
+  window.tpWsSubscribeToFolder(7)
+  window.tpWsSubscribeToKb()
+  sockets[0].close(1006)
+  window.tpWsSubscribeToFolder(8)
+  window.tpWsStartItemView(55, 8)
+  window.tpWsStartKbView(9)
+  const connection = client.connect()
+  const socket = sockets[1]
+  socket.open()
+  socket.receive({ type: 'connected' })
+  await connection
+
+  const subscriptions = socket.sent.slice()
+  assert.deepEqual(subscriptions.map(message => [message.channel, message.data.folder_id]), [
+    ['folder', 8], ['kb', undefined]
+  ])
+  assert.deepEqual(pageEvents, ['teampass:realtime:restored'])
+  for (const subscription of subscriptions) {
+    socket.receive({ type: 'response', request_id: subscription.request_id })
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(socket.sent.slice(2).map(message => message.action), ['start_item_view', 'start_kb_view'])
+  assert.ok(pageEvents.includes('teampass:kb:refresh'))
+  window.tpWsStartKbView(9)
+  window.tpWsSubscribeToFolder('8')
+  assert.equal(socket.sent.length, 4)
+  client.disconnect()
+})
+
+test('a late folder snapshot cannot replace the active selection', async () => {
+  const { initializePage, sockets, window } = fixture()
+  initializePage()
+  const socket = sockets[0]
+  socket.open()
+  socket.receive({ type: 'connected' })
+  window.tpWsSubscribeToFolder(7)
+  window.tpWsSubscribeToFolder(8)
+  const [stale, , current] = socket.sent
+  socket.receive({ type: 'response', request_id: current.request_id, locked_items: [] })
+  socket.receive({ type: 'response', request_id: stale.request_id, locked_items: [{ item_id: 66 }] })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(Object.keys(window.tpLockedItems), [])
 })

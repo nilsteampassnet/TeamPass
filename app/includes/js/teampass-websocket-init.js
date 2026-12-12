@@ -100,6 +100,7 @@
     debug: window.TeamPassWebSocketDebug || false,
     url: wsUrl,
     token: window.TeamPassWebSocketToken,
+    restoreSubscriptions: false,
   })
 
   // Store reference globally
@@ -112,6 +113,9 @@
   var attachmentRefreshSequence = 0
   var activeKbView = null
   var kbSubscriptionRequested = false
+  var folderSubscription = null
+  var kbSubscription = null
+  var hasConnected = false
   var pageSuspended = false
   var waitingForNetwork = false
   var terminalConnectionFailure = false
@@ -133,12 +137,16 @@
         terminalConnectionFailure = false
         clearConnectionNotice()
 
-        // Subscribe to current folder if any
+        var restoring = hasConnected
+        hasConnected = true
         if (currentFolderId) {
-          subscribeToFolder(currentFolderId)
+          subscribeToFolder(currentFolderId, restoring)
         }
         if (kbSubscriptionRequested) {
-          subscribeToKb()
+          subscribeToKb(restoring)
+        }
+        if (restoring && $) {
+          $(document).trigger('teampass:realtime:restored')
         }
 
         // Show subtle connection indicator
@@ -147,6 +155,15 @@
       .onClose(function(event) {
         tpWsDebug('[TeamPass WS] Disconnected - ' + event.code, 'log')
         updateConnectionStatus(false)
+        folderSubscription = null
+        kbSubscription = null
+        attachmentRefreshSequence++
+        if (attachmentRefreshTimer !== null) {
+          clearTimeout(attachmentRefreshTimer)
+          attachmentRefreshTimer = null
+        }
+        if (activeItemView) activeItemView.registration = null
+        if (activeKbView) activeKbView.registration = null
 
         if (!event.intentional && !pageSuspended && !terminalConnectionFailure) {
           scheduleConnectionNotice()
@@ -227,9 +244,6 @@
     tpWs.on('connected', function(data) {
       if (data && data.user_id) {
         window.TeamPassCurrentUserId = parseInt(data.user_id, 10)
-      }
-      if (activeKbView) {
-        sendStartKbView(activeKbView.kbId)
       }
     })
 
@@ -545,8 +559,9 @@
   /**
    * Subscribe to a folder for real-time updates
    */
-  function subscribeToFolder(folderId) {
-    if (!folderId || !tpWs.isConnectedNow()) return
+  function subscribeToFolder(folderId, restoring) {
+    folderId = Number(folderId)
+    if (!Number.isInteger(folderId) || folderId <= 0) return
 
     if (activeItemView && parseInt(activeItemView.folderId) !== parseInt(folderId)) {
       stopItemView()
@@ -554,10 +569,12 @@
 
     // Unsubscribe from previous folder and clear its lock indicators
     if (currentFolderId && currentFolderId !== folderId) {
+      folderSubscription = null
       tpWs.unsubscribeFromFolder(currentFolderId).catch(function() {})
       if (window.tpLockedItems) {
         Object.keys(window.tpLockedItems).forEach(function(itemId) {
           removeEditionLockIndicator(itemId)
+          removeEditionLockFromDetailView(itemId)
         })
         window.tpLockedItems = {}
       }
@@ -571,9 +588,13 @@
     }
 
     currentFolderId = folderId
+    if (!tpWs.isConnectedNow() || folderSubscription) return
+    var subscription = {}
+    folderSubscription = subscription
 
     tpWs.subscribeToFolder(folderId)
       .then(function(response) {
+        if (folderSubscription !== subscription) return
         tpWsDebug('[TeamPass WS] Subscribed to folder ' + folderId, 'log')
         // Sync initial lock state: show badges for items already locked in this folder
         if (response && Array.isArray(response.locked_items)) {
@@ -601,11 +622,19 @@
             setItemViewers(itemView.item_id, itemView.viewers || [])
           })
         }
-        if (activeItemView && parseInt(activeItemView.folderId) === parseInt(folderId)) {
-          sendStartItemView(activeItemView.itemId, activeItemView.folderId)
+        var viewedItem = activeItemView && activeItemView.folderId === folderId ? activeItemView : null
+        if (viewedItem) sendStartItemView(viewedItem)
+        // Refresh read-only state without reopening an editor or replaying writes.
+        if (restoring && (!$ || !$('.form-item:not(.hidden)').length)) {
+          refreshItemsList()
+          if (viewedItem && typeof window.refreshItemDetails === 'function') {
+            window.refreshItemDetails(viewedItem.itemId)
+          }
         }
       })
       .catch(function() {
+        if (folderSubscription !== subscription) return
+        folderSubscription = null
         tpWsDebug('[TeamPass WS] Failed to subscribe to folder', 'error')
       })
   }
@@ -613,12 +642,15 @@
   /**
    * Subscribe to the global knowledge base channel for real-time updates.
    */
-  function subscribeToKb() {
+  function subscribeToKb(restoring) {
     kbSubscriptionRequested = true
-    if (!tpWs.isConnectedNow() || typeof tpWs.subscribeToKb !== 'function') return
+    if (!tpWs.isConnectedNow() || kbSubscription || typeof tpWs.subscribeToKb !== 'function') return
+    var subscription = {}
+    kbSubscription = subscription
 
     tpWs.subscribeToKb()
       .then(function(response) {
+        if (kbSubscription !== subscription) return
         tpWsDebug('[TeamPass WS] Subscribed to knowledge base channel', 'log')
 
         if (response && Array.isArray(response.locked_kbs)) {
@@ -650,10 +682,18 @@
         }
 
         if (activeKbView) {
-          sendStartKbView(activeKbView.kbId)
+          sendStartKbView(activeKbView)
+        }
+        if (restoring && $ && !$('#kb-editor-card:not(.hidden)').length) {
+          $(document).trigger('teampass:kb:refresh')
+          if (activeKbView) {
+            $(document).trigger('teampass:kb:updated', [{ kb_id: activeKbView.kbId }])
+          }
         }
       })
       .catch(function() {
+        if (kbSubscription !== subscription) return
+        kbSubscription = null
         tpWsDebug('[TeamPass WS] Failed to subscribe to knowledge base channel', 'error')
       })
   }
@@ -938,16 +978,21 @@
     updateItemViewersInDetailView(itemId, normalizedViewers)
   }
 
-  function sendStartItemView(itemId, folderId) {
-    if (!tpWs.isConnectedNow()) return
+  function sendStartItemView(view) {
+    if (!tpWs.isConnectedNow() || activeItemView !== view || view.registration) return
+    var registration = {}
+    view.registration = registration
     tpWs.send({
       action: 'start_item_view',
       data: {
-        item_id: parseInt(itemId, 10),
-        folder_id: parseInt(folderId, 10)
+        item_id: view.itemId,
+        folder_id: view.folderId
       }
     }).catch(function() {
-      tpWsDebug('[TeamPass WS] Failed to start item view presence', 'warn')
+      if (view.registration === registration) {
+        view.registration = null
+        tpWsDebug('[TeamPass WS] Failed to start item view presence', 'warn')
+      }
     })
   }
 
@@ -959,14 +1004,16 @@
     if (activeItemView &&
         parseInt(activeItemView.itemId) === itemId &&
         parseInt(activeItemView.folderId) === folderId) {
+      sendStartItemView(activeItemView)
       return
     }
 
     var previousItemView = activeItemView
-    activeItemView = { itemId: itemId, folderId: folderId }
+    var view = { itemId: itemId, folderId: folderId, registration: null }
+    activeItemView = view
 
     var start = function() {
-      sendStartItemView(itemId, folderId)
+      sendStartItemView(view)
     }
 
     if (previousItemView && tpWs.isConnectedNow()) {
@@ -976,7 +1023,7 @@
           item_id: parseInt(previousItemView.itemId, 10),
           folder_id: parseInt(previousItemView.folderId, 10)
         }
-      }).then(start).catch(start)
+      }).then(start, start)
     } else {
       start()
     }
@@ -1220,15 +1267,20 @@
     $viewer.find('.kb-view-detail-badge').remove()
   }
 
-  function sendStartKbView(kbId) {
-    if (!tpWs.isConnectedNow()) return
+  function sendStartKbView(view) {
+    if (!tpWs.isConnectedNow() || activeKbView !== view || view.registration) return
+    var registration = {}
+    view.registration = registration
     tpWs.send({
       action: 'start_kb_view',
       data: {
-        kb_id: parseInt(kbId, 10)
+        kb_id: view.kbId
       }
     }).catch(function() {
-      tpWsDebug('[TeamPass WS] Failed to start KB view presence', 'warn')
+      if (view.registration === registration) {
+        view.registration = null
+        tpWsDebug('[TeamPass WS] Failed to start KB view presence', 'warn')
+      }
     })
   }
 
@@ -1237,14 +1289,16 @@
     if (!kbId) return
 
     if (activeKbView && parseInt(activeKbView.kbId) === kbId) {
+      sendStartKbView(activeKbView)
       return
     }
 
     var previousKbView = activeKbView
-    activeKbView = { kbId: kbId }
+    var view = { kbId: kbId, registration: null }
+    activeKbView = view
 
     var start = function() {
-      sendStartKbView(kbId)
+      sendStartKbView(view)
     }
 
     if (previousKbView && tpWs.isConnectedNow()) {
@@ -1253,7 +1307,7 @@
         data: {
           kb_id: parseInt(previousKbView.kbId, 10)
         }
-      }).then(start).catch(start)
+      }).then(start, start)
     } else {
       start()
     }
