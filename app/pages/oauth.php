@@ -285,6 +285,18 @@ $ldap_type = $SETTINGS['ldap_type'] ?? '';
                                 </div>
                             </div>
 
+                            <div class='row mb-2'>
+                                <div class='col-10'>
+                                    <?php echo $lang->get('oauth2_sync_roles'); ?>
+                                    <small class='form-text text-muted'>
+                                        <?php echo $lang->get('oauth2_sync_roles_tip'); ?>
+                                    </small>
+                                </div>
+                                <div class='col-2'>
+                                    <div class='toggle toggle-modern' id='oauth2_sync_roles' data-toggle-on='<?php echo (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='oauth2_sync_roles_input' value='<?php echo (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1 ? 1 : 0; ?>'>
+                                </div>
+                            </div>
+
                             <?php
                             // The test reads the directory: Microsoft Entra ID only
                             $oauth2TestIsEntra = OAuth2Controller::isEntraEndpoint((string) ($SETTINGS['oauth2_client_endpoint'] ?? ''));

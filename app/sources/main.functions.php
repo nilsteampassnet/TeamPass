@@ -602,7 +602,7 @@ function refreshUserFolderPermissionScope(array $SETTINGS): bool
         LEFT JOIN (
             SELECT user_id,
                 GROUP_CONCAT(DISTINCT CASE WHEN source = "manual" THEN role_id END ORDER BY role_id SEPARATOR ";") AS fonction_id,
-                GROUP_CONCAT(DISTINCT CASE WHEN source = "ad" THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
+                GROUP_CONCAT(DISTINCT CASE WHEN source IN ("ad", "oauth2") THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
             FROM ' . prefixTable('users_roles') . '
             GROUP BY user_id
         ) agg_roles ON agg_roles.user_id = u.id
@@ -9348,10 +9348,10 @@ function getUsersWithRoles(
         // loop on users and check if user has this role
         $rows = DB::query(
             'SELECT u.id,
-            GROUP_CONCAT(ur.role_id ORDER BY ur.role_id SEPARATOR ";") AS fonction_id
+            GROUP_CONCAT(DISTINCT ur.role_id ORDER BY ur.role_id SEPARATOR ";") AS fonction_id
             FROM ' . prefixTable('users') . ' AS u
             INNER JOIN ' . prefixTable('users_roles') . ' AS ur 
-                ON ur.user_id = u.id AND ur.source = "manual"
+                ON ur.user_id = u.id
             WHERE u.id != %i AND u.admin = 0
             GROUP BY u.id',
             $session->get('user-id')
@@ -11772,7 +11772,7 @@ function getUserCompleteData($login = null, $userId = null)
         LEFT JOIN (
             SELECT user_id,
                 GROUP_CONCAT(DISTINCT CASE WHEN source = "manual" THEN role_id END ORDER BY role_id SEPARATOR ";") AS fonction_id,
-                GROUP_CONCAT(DISTINCT CASE WHEN source = "ad" THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
+                GROUP_CONCAT(DISTINCT CASE WHEN source IN ("ad", "oauth2") THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
             FROM ' . prefixTable('users_roles') . '
             GROUP BY user_id
         ) agg_roles ON agg_roles.user_id = u.id

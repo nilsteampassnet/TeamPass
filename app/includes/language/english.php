@@ -4494,4 +4494,7 @@ return array(
     'roles_access_resolution_tip' => 'Applies when roles of the same user define different rights on the same folder. Most restrictive: the strictest right applies, so a Read role limits every other role. Most permissive: the broadest right applies, so a Write role overrides a Read role. In both modes, "Cannot delete items" and "Cannot edit items" coming from two roles add up, unless the most permissive mode finds a Write role, and forbidden folders always stay forbidden. Users do not need to sign in again.',
     'roles_access_resolution_restrictive' => 'Most restrictive right (default)',
     'roles_access_resolution_permissive' => 'Most permissive right',
+    'oauth2_sync_roles' => 'Synchronize the roles with the groups at each SSO sign-in',
+    'oauth2_sync_roles_tip' => 'At each OAuth2 sign-in, the user receives the roles named after their groups at the identity provider and loses the synchronized roles whose group they left. Roles assigned manually are never changed, including those assigned when the account was created before this option was enabled: review them on the Users page. The provider must send the groups: if it sends none, all the synchronized roles are removed. Enable it only if users cannot create or rename groups themselves at the provider.',
+    'log_user_oauth2_roles_synced' => 'Roles synchronized with the OAuth2 groups',
 );

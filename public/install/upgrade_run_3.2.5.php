@@ -93,6 +93,14 @@ mysqli_query(
      VALUES ('admin', 'roles_access_resolution', 'restrictive')"
 );
 
+// Roles synchronized with the groups of the identity provider at every OAuth2 sign-in (#5518):
+// off until an administrator opts in. INSERT IGNORE: a replay never overrides that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'oauth2_sync_roles', '0')"
+);
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,
