@@ -59,18 +59,35 @@ class MessageHandler
     {
         $action = $message['action'] ?? null;
         $requestId = $message['request_id'] ?? null;
+        if ($requestId !== null && (!is_string($requestId) || strlen($requestId) > 128)) {
+            return $this->error('invalid_request', 'Invalid request identifier', null);
+        }
+        if ((isset($message['channel']) && !is_string($message['channel'])) ||
+            (isset($message['data']) && !is_array($message['data']))) {
+            return $this->error('invalid_request', 'Invalid action parameters', $requestId);
+        }
+        foreach (['item_id', 'folder_id', 'kb_id'] as $field) {
+            $value = $message['data'][$field] ?? null;
+            if ($value !== null && !is_int($value) && !(is_string($value) && ctype_digit($value))) {
+                return $this->error('invalid_request', 'Invalid object identifier', $requestId);
+            }
+        }
 
         // Validate action
-        if ($action === null || !in_array($action, self::ALLOWED_ACTIONS, true)) {
+        if (!is_string($action) || !in_array($action, self::ALLOWED_ACTIONS, true)) {
             return $this->error(
                 'unknown_action',
-                "Action '$action' is not recognized",
+                'Action is not recognized',
                 $requestId
             );
         }
 
-        // Rate limiting check (except for pong which is a response)
-        if ($action !== 'pong' && !$this->rateLimiter->check($conn)) {
+        // A pong is a response to the daemon's heartbeat and has no payload to dispatch.
+        if ($action === 'pong') {
+            $conn->lastPong = time();
+            return null;
+        }
+        if (!$this->rateLimiter->check($conn)) {
             $this->logger->warning('Rate limit exceeded', [
                 'resourceId' => $conn->resourceId,
                 'user_id' => $conn->userData['user_id'] ?? null,
@@ -83,13 +100,21 @@ class MessageHandler
                 $requestId
             );
         }
+        $userData = $conn->userData ?? [];
+        if ($action === 'renew_item_lock' &&
+            !$this->authValidator->canRenewItemLock($userData, (int) ($message['data']['item_id'] ?? 0))) {
+            return $this->error('forbidden', 'Item editing access is required', $requestId);
+        }
+        if ($action === 'renew_kb_lock' &&
+            !$this->authValidator->canRenewKbLock($userData, (int) ($message['data']['kb_id'] ?? 0))) {
+            return $this->error('forbidden', 'Knowledge base editing access is required', $requestId);
+        }
 
         // Route to appropriate handler
         return match ($action) {
             'subscribe' => $this->handleSubscribe($conn, $message, $requestId),
             'unsubscribe' => $this->handleUnsubscribe($conn, $message, $requestId),
             'ping' => $this->handlePing($conn, $requestId),
-            'pong' => $this->handlePong($conn, $requestId),
             'get_status' => $this->handleGetStatus($conn, $requestId),
             'get_stats' => $this->handleGetStats($conn, $requestId),
             'renew_item_lock' => $this->handleRenewItemLock($conn, $message, $requestId),
@@ -98,7 +123,6 @@ class MessageHandler
             'renew_kb_lock' => $this->handleRenewKbLock($conn, $message, $requestId),
             'start_kb_view' => $this->handleStartKbView($conn, $message, $requestId),
             'stop_kb_view' => $this->handleStopKbView($conn, $message, $requestId),
-            default => null,
         };
     }
 
@@ -181,18 +205,23 @@ class MessageHandler
             } catch (\Exception $e) {
                 $this->logger->warning('Failed to fetch locked items for folder', [
                     'folder_id' => $folderId,
-                    'error'     => $e->getMessage(),
                 ]);
             }
 
+            $viewingItems = $this->connections->getItemViewersForFolder($folderId);
+            $allowedIds = $this->authValidator->accessibleItemIds($userData, array_values(array_unique(array_merge(
+                array_column($lockedItems, 'item_id'),
+                array_column($viewingItems, 'item_id')
+            ))));
+            $canRead = static fn (array $item): bool => in_array((int) $item['item_id'], $allowedIds, true);
             return [
                 'type'         => 'response',
                 'status'       => 'success',
                 'action'       => 'subscribed',
                 'channel'      => 'folder',
                 'folder_id'    => $folderId,
-                'locked_items' => $lockedItems,
-                'viewing_items' => $this->connections->getItemViewersForFolder($folderId),
+                'locked_items' => array_values(array_filter($lockedItems, $canRead)),
+                'viewing_items' => array_values(array_filter($viewingItems, $canRead)),
                 'request_id'   => $requestId,
             ];
         }
@@ -259,7 +288,7 @@ class MessageHandler
             ];
         }
 
-        return $this->error('invalid_channel', "Channel '$channel' is not supported", $requestId);
+        return $this->error('invalid_channel', 'Channel is not supported', $requestId);
     }
 
     /**
@@ -325,7 +354,7 @@ class MessageHandler
             ];
         }
 
-        return $this->error('invalid_channel', "Channel '$channel' is not supported", $requestId);
+        return $this->error('invalid_channel', 'Channel is not supported', $requestId);
     }
 
     /**
@@ -340,17 +369,6 @@ class MessageHandler
             'timestamp' => time(),
             'request_id' => $requestId,
         ];
-    }
-
-    /**
-     * Handle pong response from client (to server ping)
-     */
-    private function handlePong(ConnectionInterface $conn, ?string $requestId): ?array
-    {
-        $conn->lastPong = time();
-
-        // No response needed for pong
-        return null;
     }
 
     /**
@@ -382,7 +400,7 @@ class MessageHandler
         $userData = $conn->userData ?? [];
 
         // Check admin permission
-        if (!($userData['is_admin'] ?? false)) {
+        if (!$this->authValidator->canAccessStatistics($userData)) {
             return $this->error('forbidden', 'Admin access required', $requestId);
         }
 
@@ -486,7 +504,8 @@ class MessageHandler
             return $this->error('not_found', 'Item not found', $requestId);
         }
 
-        if (!$this->authValidator->canAccessFolder($userData, $folderId)) {
+        if (!$this->authValidator->canAccessFolder($userData, $folderId) ||
+            $this->authValidator->accessibleItemIds($userData, [$itemId]) === []) {
             return $this->error('forbidden', 'Access denied to this item folder', $requestId);
         }
 

@@ -61,6 +61,7 @@ require_once __DIR__ . '/item_revisions_logic.php';
 require_once __DIR__ . '/upgrade_requirement_logic.php';
 require_once __DIR__ . '/folder_cache_logic.php';
 require_once __DIR__ . '/api_auth_logic.php';
+require_once __DIR__ . '/websocket_auth.functions.php';
 require_once __DIR__ . '/ldap_config_logic.php';
 require_once __DIR__ . '/branding_logic.php';
 require_once __DIR__ . '/user_keys_task_logic.php';
@@ -1754,13 +1755,14 @@ function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = 
  * Memoized per user.
  *
  * @param int $userId User whose edit scope is resolved.
+ * @param array|null $liveSettings Settings for an uncached authorization check.
  *
  * @return int[] Editable folder ids, unique and sorted ascending.
  */
-function securityPostureEditableFolderIds(int $userId): array
+function securityPostureEditableFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
@@ -1770,10 +1772,10 @@ function securityPostureEditableFolderIds(int $userId): array
         'SELECT admin, read_only FROM ' . prefixTable('users') . ' WHERE id = %i',
         $userId
     );
-    $authorizedFolders = securityPostureAuthorizedFolderIds($userId);
+    $authorizedFolders = securityPostureAuthorizedFolderIds($userId, $liveSettings);
     if (is_array($account) === false || count($authorizedFolders) === 0) {
-        $cache[$userId] = [];
-        return $cache[$userId];
+        if ($liveSettings === null) $cache[$userId] = [];
+        return [];
     }
 
     $directGrantFolders = array_map(
@@ -1786,7 +1788,7 @@ function securityPostureEditableFolderIds(int $userId): array
 
     // Access type per folder, least permissive wins across roles — as getRoleBasedAccess().
     $roleAccessByFolder = [];
-    $userRoleIds = securityPostureUserRoleIds($userId);
+    $userRoleIds = securityPostureUserRoleIds($userId, $liveSettings !== null);
     if (count($userRoleIds) > 0) {
         $rows = DB::query(
             'SELECT folder_id, type FROM ' . prefixTable('roles_values') . '
@@ -1809,7 +1811,7 @@ function securityPostureEditableFolderIds(int $userId): array
         getPersonalFolderIdsWithDescendants()
     ));
 
-    $cache[$userId] = securityPostureResolveEditableFolders(
+    $editableFolders = securityPostureResolveEditableFolders(
         $authorizedFolders,
         $directGrantFolders,
         $roleAccessByFolder,
@@ -1818,7 +1820,8 @@ function securityPostureEditableFolderIds(int $userId): array
         (int) $account['read_only'] === 1
     );
 
-    return $cache[$userId];
+    if ($liveSettings === null) $cache[$userId] = $editableFolders;
+    return $editableFolders;
 }
 
 /**
@@ -13172,133 +13175,35 @@ function emitTaskProgress(
     return emitWebSocketEvent($eventType, 'user', $userId, $payload);
 }
 
-/**
- * Generate a temporary WebSocket authentication token for a user
- *
- * This token is used to authenticate WebSocket connections since
- * the WebSocket server cannot read encrypted PHP sessions.
- *
- * @param int $userId User ID
- * @param int $validitySeconds Token validity duration in seconds (default: 1 hour)
- * @return string|null The generated token, or null on failure
- */
+/** Generate a WebSocket bootstrap credential for the current authenticated HTTP login. */
 function generateWebSocketToken(int $userId, int $validitySeconds = 60): ?string
 {
-    // Check if WebSocket is enabled
     try {
-        $wsEnabled = DB::queryFirstField(
-            'SELECT valeur FROM %l WHERE intitule = %s',
-            prefixTable('misc'),
-            'websocket_enabled'
-        );
-
-        if ($wsEnabled !== '1') {
+        $session = SessionManager::getSession();
+        $key = $session->get('key');
+        if ((int) $session->get('user-id') !== $userId || !is_string($key) || $key === '') {
             return null;
         }
-    } catch (Exception $e) {
-        return null;
-    }
+        $user = webSocketActiveHttpUser($userId);
+        if ($user === null || !hash_equals((string) $user['key_tempo'], $key)) {
+            return null;
+        }
+        if ((int) DB::queryFirstField('SELECT valeur FROM %l WHERE intitule = %s', prefixTable('misc'), 'websocket_enabled') !== 1) {
+            return null;
+        }
 
-    // Generate a secure random token
-    $token = bin2hex(random_bytes(32)); // 64 characters
-
-    try {
-        // Remove expired or used tokens for this user, but keep valid reconnect tokens
-        // so that other open tabs are not invalidated by a new page load.
         DB::query(
             'DELETE FROM %l WHERE user_id = %i AND (used = 1 OR expires_at < NOW())',
             prefixTable('websocket_tokens'),
             $userId
         );
-
-        // Insert new token with expiration calculated by MySQL to avoid timezone issues
-        DB::query(
-            'INSERT INTO %l (user_id, token, expires_at, used) VALUES (%i, %s, DATE_ADD(NOW(), INTERVAL %i SECOND), 0)',
-            prefixTable('websocket_tokens'),
-            $userId,
-            $token,
-            $validitySeconds
-        );
-
-        return $token;
-
-    } catch (Exception $e) {
-        error_log("generateWebSocketToken: Failed - " . $e->getMessage());
+        return issueWebSocketSessionToken($user, $validitySeconds);
+    } catch (Exception $exception) {
+        error_log('TeamPass could not issue a WebSocket bootstrap credential.');
         return null;
     }
 }
 
-/**
- * Validate a WebSocket authentication token
- *
- * @param string $token The token to validate
- * @return array|null User data if valid, null otherwise
- */
-function validateWebSocketToken(string $token): ?array
-{
-    try {
-        // Find the token with user info
-        $tokenData = DB::queryFirstRow(
-            'SELECT wt.*, u.login, u.name, u.lastname, u.admin
-             FROM %l wt
-             JOIN %l u ON wt.user_id = u.id
-             WHERE wt.token = %s AND wt.expires_at > NOW() AND u.disabled = 0',
-            prefixTable('websocket_tokens'),
-            prefixTable('users'),
-            $token
-        );
-
-        if (!$tokenData) {
-            return null;
-        }
-
-        $userId = (int) $tokenData['user_id'];
-
-        // Get user's accessible folders from users_groups table
-        $userGroups = DB::queryFirstColumn(
-            'SELECT group_id FROM %l WHERE user_id = %i',
-            prefixTable('users_groups'),
-            $userId
-        );
-        $accessibleFolders = array_map('intval', $userGroups ?: []);
-
-        // Get user's roles from users_roles table
-        $userRoles = DB::queryFirstColumn(
-            'SELECT role_id FROM %l WHERE user_id = %i',
-            prefixTable('users_roles'),
-            $userId
-        );
-
-        // Get folders accessible via roles
-        if (!empty($userRoles)) {
-            $roleFolders = DB::queryFirstColumn(
-                'SELECT DISTINCT folder_id FROM %l WHERE role_id IN %ls',
-                prefixTable('roles_values'),
-                $userRoles
-            );
-            $accessibleFolders = array_unique(array_merge($accessibleFolders, array_map('intval', $roleFolders ?: [])));
-        }
-
-        $userLogin = (string) $tokenData['login'];
-
-        return [
-            'user_id' => $userId,
-            'user_login' => $userLogin,
-            'user_display_name' => teampassBuildUserDisplayName(
-                (string) ($tokenData['name'] ?? ''),
-                (string) ($tokenData['lastname'] ?? ''),
-                $userLogin
-            ),
-            'accessible_folders' => $accessibleFolders,
-            'is_admin' => $tokenData['admin'] === '1',
-            'auth_method' => 'ws_token',
-        ];
-
-    } catch (Exception $e) {
-        error_log("validateWebSocketToken: Failed - " . $e->getMessage());
-        return null;
-    }
-}
 /**
  * Load the DataTables translation catalog shipped for a TeamPass language.
  *

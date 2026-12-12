@@ -3,8 +3,7 @@ declare(strict_types=1);
 
 namespace TeampassWebSocket;
 
-use Firebase\JWT\JWT;
-use Firebase\JWT\Key;
+use TeampassClasses\ConfigManager\ConfigManager;
 use Exception;
 
 /**
@@ -22,44 +21,28 @@ class AuthValidator
     private string $rootPath;
 
     /**
-     * JWT secret key (loaded from TeamPass config)
-     */
-    private ?string $jwtKey = null;
-
-    /**
-     * Database table prefix
-     */
-    private string $tablePrefix;
-
-    /**
      * @param string $rootPath Path to TeamPass installation root
      */
     public function __construct(string $rootPath)
     {
         $this->rootPath = $rootPath;
-        $this->tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
-        $this->loadJwtKey();
     }
 
     /**
      * Load JWT key from TeamPass configuration
      */
-    private function loadJwtKey(): void
+    private function loadJwtKey(): ?string
     {
-        // JWT key is typically stored in the database or a config file
-        // For now, we'll try to load it from the misc table
         try {
-            $result = \DB::queryFirstRow(
-                'SELECT valeur FROM %l WHERE intitule = %s',
-                $this->tablePrefix . 'misc',
-                'jwt_secret'
+            $key = \DB::queryFirstField(
+                'SELECT valeur FROM %l WHERE type = %s AND intitule = %s',
+                \prefixTable('misc'),
+                'admin',
+                'api_jwt_secret'
             );
-
-            if ($result && !empty($result['valeur'])) {
-                $this->jwtKey = $result['valeur'];
-            }
+            return is_string($key) && strlen($key) >= 32 ? $key : null;
         } catch (Exception $e) {
-            // JWT key not available, JWT auth will be disabled
+            return null;
         }
     }
 
@@ -111,20 +94,19 @@ class AuthValidator
                 }
             }
 
-            // Verify key_tempo matches (session validity check)
-            if (isset($userData['user-id']) && isset($userData['key'])) {
-                $dbUser = \DB::queryFirstRow(
-                    'SELECT key_tempo FROM %l WHERE id = %i',
-                    $this->tablePrefix . 'users',
-                    (int) $userData['user-id']
-                );
-
-                if (!$dbUser || $dbUser['key_tempo'] !== $userData['key']) {
-                    return null;
-                }
+            $userId = (int) ($userData['user-id'] ?? 0);
+            $key = $userData['key'] ?? null;
+            $user = $userId > 0 ? \webSocketActiveHttpUser($userId) : null;
+            if ($user === null || !is_string($key) || !hash_equals((string) $user['key_tempo'], $key)) {
+                return null;
             }
 
-            return $this->formatUserData($userData);
+            $formatted = $this->formatUserData($userData);
+            if ($formatted !== null) {
+                $formatted['session_fingerprint'] = hash('sha256', $key);
+                $formatted['is_admin'] = (int) $user['admin'] === 1;
+            }
+            return $formatted;
 
         } catch (Exception $e) {
             return null;
@@ -194,59 +176,15 @@ class AuthValidator
      */
     public function validateFromToken(string $token): ?array
     {
-        // Token must be 64 hex characters
-        if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
-            return null;
-        }
-
         try {
-            // Find a valid token in database with user info (reusable within validity window)
-            $tokenData = \DB::queryFirstRow(
-                'SELECT wt.*, u.login, u.name, u.lastname, u.admin
-                 FROM %l wt
-                 JOIN %l u ON wt.user_id = u.id
-                 WHERE wt.token = %s AND wt.expires_at > NOW() AND u.disabled = 0',
-                $this->tablePrefix . 'websocket_tokens',
-                $this->tablePrefix . 'users',
-                $token
-            );
-
+            $tokenData = \resolveWebSocketSessionToken($token);
             if (!$tokenData) {
                 return null;
             }
+            $userId = (int) $tokenData['id'];
 
-            // Token remains valid until expires_at to allow reconnections within the validity window.
-            // Cleanup of expired tokens happens in generateWebSocketToken() on next page load.
-
-            $userId = (int) $tokenData['user_id'];
-
-            // Get user's accessible folders from users_groups table
-            $userGroups = \DB::queryFirstColumn(
-                'SELECT group_id FROM %l WHERE user_id = %i',
-                $this->tablePrefix . 'users_groups',
-                $userId
-            );
-            $accessibleFolders = array_map('intval', $userGroups ?: []);
-
-            // Get user's roles from users_roles table
-            $userRoles = \DB::queryFirstColumn(
-                'SELECT role_id FROM %l WHERE user_id = %i',
-                $this->tablePrefix . 'users_roles',
-                $userId
-            );
-
-            // Get folders accessible via roles
-            if (!empty($userRoles)) {
-                $roleFolders = \DB::queryFirstColumn(
-                    'SELECT DISTINCT folder_id FROM %l WHERE role_id IN %ls',
-                    $this->tablePrefix . 'roles_values',
-                    $userRoles
-                );
-                $accessibleFolders = array_unique(array_merge($accessibleFolders, array_map('intval', $roleFolders ?: [])));
-            }
-
-            // Generate a long-lived reconnect token sent over the secure WS channel
-            $reconnectToken = $this->generateReconnectToken($userId);
+            // The reconnect credential never outlives the HTTP login that issued it.
+            $reconnectToken = \issueWebSocketSessionToken($tokenData, (int) $tokenData['session_end'] - time());
 
             $userLogin = (string) $tokenData['login'];
 
@@ -258,9 +196,9 @@ class AuthValidator
                     (string) ($tokenData['lastname'] ?? ''),
                     $userLogin
                 ),
-                'accessible_folders' => $accessibleFolders,
-                'is_admin' => $tokenData['admin'] === '1',
+                'is_admin' => (int) $tokenData['admin'] === 1,
                 'auth_method' => 'ws_token',
+                'session_fingerprint' => hash('sha256', (string) $tokenData['key_tempo']),
                 'reconnect_token' => $reconnectToken,
                 // Reflect the user's actual API permissions instead of granting full CRUD blindly
                 'permissions' => [
@@ -277,32 +215,6 @@ class AuthValidator
     }
 
     /**
-     * Generate a long-lived reconnect token for an authenticated user.
-     *
-     * Called after a successful initial WS token validation so the client
-     * can reconnect without needing a new page-load token.
-     * The token is transmitted only over the encrypted WS channel.
-     *
-     * @param int $userId
-     * @return string|null 64-char hex token, or null on failure
-     */
-    private function generateReconnectToken(int $userId): ?string
-    {
-        try {
-            $token = bin2hex(random_bytes(32)); // 64 hex chars
-            \DB::query(
-                'INSERT INTO %l (user_id, token, expires_at, used) VALUES (%i, %s, DATE_ADD(NOW(), INTERVAL 3600 SECOND), 0)',
-                $this->tablePrefix . 'websocket_tokens',
-                $userId,
-                $token
-            );
-            return $token;
-        } catch (Exception $e) {
-            return null;
-        }
-    }
-
-    /**
      * Validate authentication from a JWT token
      *
      * @param string $token JWT token
@@ -310,55 +222,128 @@ class AuthValidator
      */
     public function validateFromJwt(string $token): ?array
     {
-        if ($this->jwtKey === null) {
+        $key = $this->loadJwtKey();
+        if ($key === null) {
             return null;
         }
 
         try {
-            $decoded = JWT::decode($token, new Key($this->jwtKey, 'HS256'));
-
-            // Check expiration
-            if (isset($decoded->exp) && $decoded->exp < time()) {
+            require_once $this->rootPath . '/app/api/inc/jwt_utils.php';
+            $decoded = \validate_and_get_jwt_payload($token, $key);
+            $userId = (int) ($decoded['id'] ?? $decoded['sub'] ?? 0);
+            $sessionKey = $decoded['key_tempo'] ?? null;
+            if ($userId <= 0 || !is_string($sessionKey) || $sessionKey === '') {
                 return null;
             }
 
-            // Verify user still exists and is active
-            $user = \DB::queryFirstRow(
-                'SELECT id, login, name, lastname, admin, disabled FROM %l WHERE id = %i',
-                $this->tablePrefix . 'users',
-                (int) $decoded->sub
-            );
-
-            if (!$user || $user['disabled'] === '1') {
+            $user = $this->loadApiUser($userId);
+            if ($user === null) {
                 return null;
             }
 
-            $userLogin = (string) ($decoded->username ?? $user['login']);
-
-            return [
-                'user_id' => (int) $decoded->sub,
+            $userLogin = (string) $user['login'];
+            $folders = $decoded['allowed_folders'] ?? '';
+            $data = [
+                'user_id' => $userId,
                 'user_login' => $userLogin,
-                'user_display_name' => $this->buildUserDisplayName(
-                    (string) ($user['name'] ?? ''),
-                    (string) ($user['lastname'] ?? ''),
-                    $userLogin
-                ),
-                'accessible_folders' => isset($decoded->allowed_folders)
-                    ? array_map('intval', explode(',', $decoded->allowed_folders))
-                    : [],
-                'is_admin' => $user['admin'] === '1',
+                'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
+                'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
+                'is_admin' => (int) $user['admin'] === 1,
                 'auth_method' => 'jwt',
+                'session_fingerprint' => hash('sha256', $sessionKey),
+                'jwt_signing_fingerprint' => hash('sha256', $key),
+                'jwt_expires_at' => (int) $decoded['exp'],
+                'jwt_id' => (string) ($decoded['jti'] ?? ''),
+                'source_token_id' => isset($decoded['source_token_id']) ? (int) $decoded['source_token_id'] : null,
                 'permissions' => [
-                    'read' => $decoded->allowed_to_read ?? false,
-                    'create' => $decoded->allowed_to_create ?? false,
-                    'update' => $decoded->allowed_to_update ?? false,
-                    'delete' => $decoded->allowed_to_delete ?? false,
+                    'read' => (int) $user['allowed_to_read'] === 1,
+                    'create' => (int) $user['allowed_to_create'] === 1,
+                    'update' => (int) $user['allowed_to_update'] === 1,
+                    'delete' => (int) $user['allowed_to_delete'] === 1,
                 ],
             ];
+
+            return $this->isApiSessionActive($data, (string) $user['session_key']) ? $data : null;
 
         } catch (Exception $e) {
             return null;
         }
+    }
+
+    /** Recheck a registered socket against the current HTTP or API session. */
+    public function isConnectionAuthorized(array $data): bool
+    {
+        try {
+            $userId = (int) ($data['user_id'] ?? 0);
+            $fingerprint = $data['session_fingerprint'] ?? '';
+            if ($userId <= 0 || !is_string($fingerprint) || $fingerprint === '') {
+                return false;
+            }
+            if (($data['auth_method'] ?? null) === 'jwt') {
+                $key = $this->loadJwtKey();
+                if ($key === null || !hash_equals(hash('sha256', $key), (string) $data['jwt_signing_fingerprint'])) {
+                    return false;
+                }
+                $user = $this->loadApiUser($userId);
+                return $user !== null && $this->isApiSessionActive($data, (string) $user['session_key']);
+            }
+            $user = \webSocketActiveHttpUser($userId);
+            return $user !== null && hash_equals(hash('sha256', (string) $user['key_tempo']), $fingerprint);
+        } catch (Exception $exception) {
+            return false;
+        }
+    }
+
+    /** Load live status and API permissions, without reading any encryption keys. */
+    private function loadApiUser(int $userId): ?array
+    {
+        return \DB::queryFirstRow(
+            'SELECT u.login, u.name, u.lastname, u.admin, u.read_only, a.session_key,
+                a.allowed_to_create, a.allowed_to_read, a.allowed_to_update, a.allowed_to_delete
+             FROM %l AS u JOIN %l AS a ON a.user_id = u.id
+             WHERE u.id = %i AND u.disabled = 0 AND u.deleted_at IS NULL AND a.enabled = 1',
+            \prefixTable('users'),
+            \prefixTable('api'),
+            $userId
+        );
+    }
+
+    /** Match the presentation to its API login without decrypting an API private key. */
+    private function isApiSessionActive(array $data, string $legacyKey): bool
+    {
+        if ((int) $data['jwt_expires_at'] <= time()) return false;
+
+        if ($data['jwt_id'] !== '') {
+            $session = \DB::queryFirstRow(
+                'SELECT revoked_at, expires_at, key_tempo FROM %l WHERE jti = %s AND user_id = %i',
+                \prefixTable('api_sessions'),
+                $data['jwt_id'],
+                (int) $data['user_id']
+            );
+            if ($session !== null) {
+                if ($session['revoked_at'] !== null || (int) $session['expires_at'] <= time() ||
+                    !hash_equals(hash('sha256', (string) $session['key_tempo']), $data['session_fingerprint'])) {
+                    return false;
+                }
+                if ($data['source_token_id'] !== null) {
+                    require_once $this->rootPath . '/app/sources/api_device_credentials.php';
+                    $settings = \apiDeviceCurrentSettings((new ConfigManager())->getAllSettings());
+                    if (!\apiDeviceSchemaReady($settings)) return false;
+                    $sourceToken = \DB::queryFirstField(
+                        'SELECT source_token_id FROM %l WHERE jti = %s AND user_id = %i',
+                        \prefixTable('api_sessions'),
+                        $data['jwt_id'],
+                        (int) $data['user_id']
+                    );
+                    return (int) $sourceToken === $data['source_token_id']
+                        && \apiDeviceSessionSourceAllowed((int) $data['user_id'], $data['source_token_id'], $settings);
+                }
+                return true;
+            }
+        }
+
+        return $data['source_token_id'] === null && $legacyKey !== ''
+            && hash_equals(hash('sha256', $legacyKey), $data['session_fingerprint']);
     }
 
     /**
@@ -373,16 +358,6 @@ class AuthValidator
             return null;
         }
 
-        $accessibleFolders = [];
-        if (isset($sessionData['user-accessible_folders'])) {
-            $folders = $sessionData['user-accessible_folders'];
-            if (is_string($folders)) {
-                $accessibleFolders = array_map('intval', explode(';', $folders));
-            } elseif (is_array($folders)) {
-                $accessibleFolders = array_map('intval', $folders);
-            }
-        }
-
         $userLogin = (string) ($sessionData['user-login'] ?? 'unknown');
 
         return [
@@ -393,7 +368,6 @@ class AuthValidator
                 (string) ($sessionData['user-lastname'] ?? ''),
                 $userLogin
             ),
-            'accessible_folders' => $accessibleFolders,
             'is_admin' => ($sessionData['user-admin'] ?? '0') === '1',
             'auth_method' => 'session',
             'permissions' => [
@@ -425,13 +399,110 @@ class AuthValidator
      */
     public function canAccessFolder(array $userData, int $folderId): bool
     {
-        // Admins have access to all folders
-        if ($userData['is_admin'] ?? false) {
-            return true;
-        }
+        return in_array($folderId, $this->accessibleFolderIds($userData), true);
+    }
 
-        $accessibleFolders = $userData['accessible_folders'] ?? [];
-        return in_array($folderId, $accessibleFolders, true);
+    /** Resolve live folder grants and denials using the existing HTTP item scope. */
+    public function accessibleFolderIds(array $userData): array
+    {
+        try {
+            if (!$this->canReadCollaboration($userData)) return [];
+            $userId = (int) $userData['user_id'];
+            $personalFoldersEnabled = \DB::queryFirstField(
+                'SELECT valeur FROM %l WHERE intitule = %s',
+                \prefixTable('misc'),
+                'enable_pf_feature'
+            );
+            $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
+            if (($userData['auth_method'] ?? null) === 'jwt') {
+                return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
+            }
+            return $folders;
+        } catch (Exception $exception) {
+            return [];
+        }
+    }
+
+    /** Filter item IDs against the same user and role restrictions used by the item APIs. */
+    public function accessibleItemIds(array $userData, array $itemIds): array
+    {
+        if ($itemIds === []) return [];
+        try {
+            $userId = (int) ($userData['user_id'] ?? 0);
+            if ($userId <= 0) return [];
+            $predicate = \itemRestrictionSqlPredicate(
+                $userId,
+                \securityPostureUserRoleIds($userId, true),
+                'i',
+                \prefixTable('restriction_to_roles')
+            );
+            return array_map('intval', \DB::queryFirstColumn(
+                'SELECT i.id FROM %l AS i WHERE i.id IN %li AND ' . $predicate,
+                \prefixTable('items'),
+                $itemIds
+            ));
+        } catch (Exception $exception) {
+            return [];
+        }
+    }
+
+    /** Apply live item, folder and account edit rules to the legacy lock action. */
+    public function canRenewItemLock(array $userData, int $itemId): bool
+    {
+        if ($itemId <= 0 || !$this->canWriteCollaboration($userData)) return false;
+        $folder = \DB::queryFirstField('SELECT id_tree FROM %l WHERE id = %i', \prefixTable('items'), $itemId);
+        if ($folder === null || !$this->canAccessFolder($userData, (int) $folder)) return false;
+        $settings = (new ConfigManager())->getAllSettings();
+        return in_array((int) $folder, \securityPostureEditableFolderIds((int) $userData['user_id'], $settings), true)
+            && $this->accessibleItemIds($userData, [$itemId]) !== [];
+    }
+
+    /** Apply the article editor's owner and shared-edit rules to the legacy lock action. */
+    public function canRenewKbLock(array $userData, int $kbId): bool
+    {
+        if ($kbId <= 0 || !$this->canAccessKnowledgeBase($userData) || !$this->canWriteCollaboration($userData)) return false;
+        $row = \DB::queryFirstRow(
+            'SELECT author_id, anyone_can_modify FROM %l WHERE id = %i AND deleted_at IS NULL',
+            \prefixTable('kb'),
+            $kbId
+        );
+        return $row !== null && ((int) $row['author_id'] === (int) $userData['user_id'] || (int) $row['anyone_can_modify'] === 1);
+    }
+
+    private function canWriteCollaboration(array $userData): bool
+    {
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if (($userData['auth_method'] ?? null) === 'jwt') {
+            $user = $this->loadApiUser($userId);
+            if ($user === null || (int) $user['allowed_to_update'] !== 1) return false;
+        } else {
+            $user = \webSocketActiveHttpUser($userId);
+        }
+        return $user !== null && (int) $user['admin'] === 0 && (int) $user['read_only'] === 0;
+    }
+
+    /** Restrict daemon statistics to a currently active administrator. */
+    public function canAccessStatistics(array $userData): bool
+    {
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if ($userId <= 0) return false;
+        $user = ($userData['auth_method'] ?? null) === 'jwt'
+            ? $this->loadApiUser($userId)
+            : \webSocketActiveHttpUser($userId);
+        return $user !== null && (int) $user['admin'] === 1;
+    }
+
+    /** Consult the current account and API read status before exposing collaboration data. */
+    private function canReadCollaboration(array $userData): bool
+    {
+        $userId = (int) ($userData['user_id'] ?? 0);
+        if ($userId <= 0) return false;
+        if (($userData['auth_method'] ?? null) === 'jwt') {
+            $user = $this->loadApiUser($userId);
+            return $user !== null && (int) $user['admin'] === 0 && (int) $user['allowed_to_read'] === 1;
+        }
+        $user = \webSocketActiveHttpUser($userId);
+        return $user !== null && (int) $user['admin'] === 0;
     }
 
     /**
@@ -439,14 +510,11 @@ class AuthValidator
      */
     public function canAccessKnowledgeBase(array $userData): bool
     {
-        if ($userData['is_admin'] ?? false) {
-            return false;
-        }
-
         try {
+            if (!$this->canReadCollaboration($userData)) return false;
             $enabled = \DB::queryFirstField(
                 'SELECT valeur FROM %l WHERE intitule = %s',
-                $this->tablePrefix . 'misc',
+                \prefixTable('misc'),
                 'enable_kb'
             );
         } catch (Exception $e) {
@@ -461,6 +529,6 @@ class AuthValidator
      */
     public function isJwtAvailable(): bool
     {
-        return $this->jwtKey !== null;
+        return $this->loadJwtKey() !== null;
     }
 }

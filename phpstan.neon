@@ -22,6 +22,7 @@ parameters:
         - app/scripts
         - app/includes
         - app/pages
+        - app/websocket
         - public/install/permissions.php
         - public/install/permissions.view.php
         - public/install/cleanup_install.php
@@ -58,6 +59,10 @@ parameters:
           path: app/scripts/background_tasks___worker.php
 
     reportUnmatchedIgnoredErrors: false
+
+    # Ratchet's decorated connections carry transport and application metadata.
+    universalObjectCratesClasses:
+        - Ratchet\ConnectionInterface
 
     # Constants whose values are dynamic (PHPStan won't inline them)
     dynamicConstantNames:

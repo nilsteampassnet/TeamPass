@@ -25,6 +25,7 @@ class WebSocketServer implements MessageComponentInterface
 
     /** @var array<string, list<int>> Failed auth timestamps indexed by IP */
     private array $failedAuthByIp = [];
+    private int $lastFailedAuthCleanup = 0;
 
     /** Maximum failed auth attempts per IP within the window before blocking */
     private const MAX_FAILED_AUTH = 10;
@@ -62,11 +63,13 @@ class WebSocketServer implements MessageComponentInterface
         // Extract query parameters from WebSocket handshake
         $queryString = $conn->httpRequest->getUri()->getQuery();
         parse_str($queryString, $params);
+        $token = isset($params['token']) && is_string($params['token']) ? $params['token'] : '';
 
         // Reject IPs that have exceeded the failed-auth rate limit
         $remoteIp = $conn->remoteAddress ?? '';
         if ($this->isAuthRateLimited($remoteIp)) {
-            $this->logger->warning('Auth rate limit exceeded by IP', ['ip' => $remoteIp]);
+            $this->logger->warning('Auth rate limit exceeded by IP', ['resourceId' => $conn->resourceId]);
+            $conn->closeCause = 'rate_limited';
             $conn->send(json_encode([
                 'type' => 'error',
                 'error_code' => 'rate_limited',
@@ -83,9 +86,9 @@ class WebSocketServer implements MessageComponentInterface
         $userData = null;
 
         // Try WebSocket token authentication first (for web clients)
-        if (!empty($params['token'])) {
+        if ($token !== '') {
             // First try as WebSocket token (64 hex chars)
-            $userData = $this->authValidator->validateFromToken($params['token']);
+            $userData = $this->authValidator->validateFromToken($token);
             if ($userData) {
                 $this->logger->debug('WebSocket token authentication successful', [
                     'resourceId' => $conn->resourceId,
@@ -93,7 +96,7 @@ class WebSocketServer implements MessageComponentInterface
                 ]);
             } else {
                 // Fall back to JWT authentication (for API clients)
-                $userData = $this->authValidator->validateFromJwt($params['token']);
+                $userData = $this->authValidator->validateFromJwt($token);
                 if ($userData) {
                     $this->logger->debug('JWT authentication successful', [
                         'resourceId' => $conn->resourceId,
@@ -116,6 +119,7 @@ class WebSocketServer implements MessageComponentInterface
 
         // Reject unauthenticated connections
         if ($userData === null) {
+            $conn->closeCause = 'auth_failed';
             $this->logger->warning('Authentication failed', [
                 'resourceId' => $conn->resourceId,
                 'has_token' => !empty($params['token']),
@@ -140,6 +144,7 @@ class WebSocketServer implements MessageComponentInterface
         $maxConnections = $this->config['max_connections_per_user'] ?? 5;
 
         if (count($existingConnections) >= $maxConnections) {
+            $conn->closeCause = 'max_connections';
             $this->logger->warning('Connection limit exceeded', [
                 'resourceId' => $conn->resourceId,
                 'user_id' => $userData['user_id'],
@@ -201,6 +206,9 @@ class WebSocketServer implements MessageComponentInterface
      */
     public function onMessage(ConnectionInterface $conn, $msg): void
     {
+        if (!$this->connections->getAllConnections()->contains($conn)) {
+            return;
+        }
         // Check message size
         $maxSize = $this->config['max_message_size'] ?? 65536;
         if (strlen($msg) > $maxSize) {
@@ -236,19 +244,43 @@ class WebSocketServer implements MessageComponentInterface
             return;
         }
 
-        $this->logger->debug('Message received', [
-            'resourceId' => $conn->resourceId,
-            'action' => $message['action'] ?? 'unknown',
-            'user_id' => $conn->userData['user_id'] ?? null,
-        ]);
-
-        // Process the message
-        $response = $this->messageHandler->handle($conn, $message);
-
-        // Send response if any
-        if ($response !== null) {
-            $conn->send(json_encode($response));
+        if (!is_array($message)) {
+            $conn->send(json_encode([
+                'type' => 'error', 'error_code' => 'invalid_request', 'message' => 'An action object is required.',
+            ]));
+            return;
         }
+        if (!in_array($message['action'] ?? null, ['ping', 'pong'], true) && !$this->recheckConnection($conn)) {
+            return;
+        }
+
+        try {
+            $response = $this->messageHandler->handle($conn, $message);
+            if ($response !== null) {
+                $conn->send(json_encode($response, JSON_THROW_ON_ERROR));
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->error('WebSocket message processing failed', [
+                'resourceId' => $conn->resourceId,
+                'exception_type' => get_class($exception),
+            ]);
+            $conn->closeCause = 'message_processing_error';
+            $conn->close();
+        }
+    }
+
+    /** Close a registered connection when its backing authorization is no longer valid. */
+    public function recheckConnection(ConnectionInterface $conn): bool
+    {
+        if ($this->authValidator->isConnectionAuthorized($conn->userData ?? [])) {
+            return true;
+        }
+        $conn->closeCause = 'session_invalid';
+        $conn->send(json_encode([
+            'type' => 'error', 'error_code' => 'auth_failed', 'message' => 'The session is no longer active.',
+        ]));
+        $conn->close();
+        return false;
     }
 
     /**
@@ -298,6 +330,7 @@ class WebSocketServer implements MessageComponentInterface
             'user_id' => $userId ?? 'unknown',
             'user_login' => $userLogin,
             'duration_seconds' => $duration,
+            'cause' => $conn->closeCause ?? 'transport_closed',
             'remaining_connections' => $this->connections->getConnectionCount(),
         ]);
     }
@@ -468,11 +501,10 @@ class WebSocketServer implements MessageComponentInterface
         $this->logger->error('Connection error', [
             'resourceId' => $conn->resourceId,
             'user_id' => $conn->userData['user_id'] ?? null,
-            'error' => $e->getMessage(),
-            'file' => $e->getFile(),
-            'line' => $e->getLine(),
+            'exception_type' => get_class($e),
         ]);
 
+        $conn->closeCause = 'connection_error';
         $conn->close();
     }
 
@@ -508,12 +540,20 @@ class WebSocketServer implements MessageComponentInterface
     {
         // Connections from localhost are always from the reverse proxy —
         // rate limiting by IP would block all users at once.
-        if ($ip === '' || $ip === '127.0.0.1' || $ip === '::1') {
+        if ($this->isProxyLoopback($ip)) {
             return false;
         }
 
         $now = time();
         $windowStart = $now - self::FAILED_AUTH_WINDOW_SEC;
+        if ($this->lastFailedAuthCleanup <= $windowStart) {
+            foreach ($this->failedAuthByIp as $address => $failures) {
+                if (end($failures) <= $windowStart) {
+                    unset($this->failedAuthByIp[$address]);
+                }
+            }
+            $this->lastFailedAuthCleanup = $now;
+        }
 
         if (!isset($this->failedAuthByIp[$ip])) {
             return false;
@@ -532,11 +572,16 @@ class WebSocketServer implements MessageComponentInterface
      */
     private function recordFailedAuth(string $ip): void
     {
-        if ($ip === '') {
+        if ($this->isProxyLoopback($ip)) {
             return;
         }
 
         $this->failedAuthByIp[$ip][] = time();
+    }
+
+    private function isProxyLoopback(string $ip): bool
+    {
+        return $ip === '' || $ip === '127.0.0.1' || $ip === '::1' || $ip === '::ffff:127.0.0.1';
     }
 
     /**

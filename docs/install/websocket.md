@@ -150,6 +150,8 @@ Go to **Administration > Dashboard**. The health check section shows the WebSock
 
 ## 5. Verify the Installation
 
+After upgrading both the web application and daemon, reload open TeamPass pages so they receive current WebSocket credentials. Reconnect credentials are tied to the HTTP login that issued them, and REST JWT connections use the API login's expiry and revocation rules.
+
 ### Check the server is listening
 
 ```

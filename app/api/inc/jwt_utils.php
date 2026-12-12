@@ -91,14 +91,15 @@ const TEAMPASS_API_JWT_AUDIENCE = 'teampass-api';
  * claims were introduced keep working until they expire (max 24h).
  *
  * @param string $jwt
+ * @param string|null $signingKey Existing signing key when validation must not provision one.
  * @return array|null Decoded payload, or null when the token is invalid
  */
-function validate_and_get_jwt_payload(string $jwt): ?array
+function validate_and_get_jwt_payload(string $jwt, ?string $signingKey = null): ?array
 {
 	try {
 		// Tolerate small clock skew between servers for nbf/iat/exp checks
 		JWT::$leeway = 60;
-		$decoded = (array) JWT::decode($jwt, new Key(getApiJwtSigningKey(), 'HS256'));
+		$decoded = (array) JWT::decode($jwt, new Key($signingKey ?? getApiJwtSigningKey(), 'HS256'));
 
 		// Check if expiration is reached
 		if (isset($decoded['exp']) === false || $decoded['exp'] - time() < 0) {
