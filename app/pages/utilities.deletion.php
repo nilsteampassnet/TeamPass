@@ -185,6 +185,7 @@ $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES
                             <button type="button" class="btn btn-default btn-sm mr-2 my-1" data-bin-action="cancel"><?php echo $escape($lang->get('cancel')); ?></button>
                             <button type="button" class="btn btn-sm mr-2 my-1" data-bin-action="submit"></button>
                             <button type="button" class="btn btn-link btn-sm my-1" data-bin-action="preview" aria-controls="recycled-bin-lists"></button>
+                            <span id="recycled-bin-operation-status" class="ml-2 text-muted" role="status"></span>
                         </div>
                     </section>
 

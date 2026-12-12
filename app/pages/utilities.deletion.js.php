@@ -82,7 +82,9 @@ foreach ([
     'done',
     'empty_list',
     'error',
+    'in_progress',
     'loading_data',
+    'purging_in_progress',
     'recycled_bin_confirm_permanent_delete',
     'recycled_bin_delete_permanently',
     'recycled_bin_folder_contains_items',
@@ -104,6 +106,7 @@ $(function () {
     const bin = document.getElementById('recycled-bin');
     const selectAll = bin.querySelector('#recycled-bin-select-all');
     const confirmPanel = bin.querySelector('#recycled-bin-confirm');
+    const operationStatus = confirmPanel.querySelector('#recycled-bin-operation-status');
     const buttons = Object.fromEntries([...bin.querySelectorAll('[data-bin-action]')]
         .map(button => [button.dataset.binAction, button]));
     const sections = {
@@ -115,6 +118,7 @@ $(function () {
     const key = <?php echo json_encode($session->get('key'), $jsonFlags); ?>;
     const utilitiesUrl = 'sources/utilities.queries.php';
     const kbUrl = 'sources/kb.queries.php';
+    const resultToastOptions = {timeOut: 5000, extendedTimeOut: 1000, progressBar: true};
     let confirmation = null;
     let busy = false;
 
@@ -137,14 +141,14 @@ $(function () {
         }
     }
 
-    async function postQuery(url, type, data, timeout) {
+    async function postQuery(url, type, data) {
         const payload = {type, key};
         if (data !== undefined) {
             payload.data = prepareExchangedData(JSON.stringify(data), 'encode', key);
         }
         let response;
         try {
-            const raw = await $.ajax({url, method: 'POST', data: payload, timeout});
+            const raw = await $.ajax({url, method: 'POST', data: payload});
             // These endpoints return plain fields. Preserve their text and render it at text-only sinks.
             response = prepareExchangedData(raw, 'decode', key, '', '', false);
         } catch {
@@ -250,7 +254,7 @@ $(function () {
             showSectionStatus(section, messages.loading_data);
         }
         try {
-            const response = await postQuery(url, type, undefined, 30000);
+            const response = await postQuery(url, type);
             for (const [name, field] of Object.entries(fields)) {
                 if (Array.isArray(response[field])) {
                     renderSection(name, response[field]);
@@ -344,6 +348,7 @@ $(function () {
         syncSelection();
         buttons.cancel.disabled = true;
         buttons.preview.disabled = true;
+        operationStatus.textContent = deleting ? messages.purging_in_progress : messages.in_progress;
         const requests = [];
         if (folders.length + items.length > 0) {
             requests.push(postQuery(utilitiesUrl, deleting ? 'delete_selected_objects' : 'restore_selected_objects', {folders, items}));
@@ -352,6 +357,7 @@ $(function () {
             requests.push(postQuery(kbUrl, deleting ? 'purge_deleted_kbs' : 'restore_deleted_kbs', {ids: kbs}));
         }
         const results = await Promise.allSettled(requests);
+        operationStatus.textContent = '';
         closeConfirmation();
         buttons.cancel.disabled = false;
         buttons.preview.disabled = false;
@@ -362,9 +368,9 @@ $(function () {
         if (failures.length > 0) {
             const errors = [...new Set(failures.map(result => result.reason.message))];
             const title = failures.length < results.length ? messages.recycled_bin_partial_result : messages.error;
-            toastr.error(errors.map(htmlEncode).join('<br>'), htmlEncode(title));
+            toastr.error(errors.map(htmlEncode).join('<br>'), htmlEncode(title), resultToastOptions);
         } else {
-            toastr.success(htmlEncode(messages.done));
+            toastr.success(htmlEncode(messages.done), '', resultToastOptions);
         }
         buttons.refresh.focus();
     }

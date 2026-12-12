@@ -81,7 +81,7 @@ function fixture(withKb = true) {
     const selectAll = root.append(new Element('input', 'recycled-bin-select-all'))
     const panel = root.append(new Element('section', 'recycled-bin-confirm'))
     panel.hidden = true
-    for (const id of ['recycled-bin-confirm-title', 'recycled-bin-confirm-message', 'recycled-bin-selected-count']) {
+    for (const id of ['recycled-bin-confirm-title', 'recycled-bin-confirm-message', 'recycled-bin-selected-count', 'recycled-bin-operation-status']) {
         panel.append(new Element('span', id))
     }
     const sections = {}
@@ -103,18 +103,20 @@ function fixture(withKb = true) {
     const requests = []
     const notices = []
     const $ = callback => callback()
-    $.ajax = ({url, data}) => new Promise((resolve, reject) => requests.push({url, data, resolve, reject}))
+    $.ajax = options => new Promise((resolve, reject) => requests.push({...options, resolve, reject}))
+    const recordNotice = type => (message, title, options) => notices.push([type, message, title, {...options}])
     runInNewContext(htmlDecoder + '\n' + script, {
         $,
         DOMParser: TextDOMParser,
         document: { getElementById: () => root, createElement: tag => new Element(tag) },
         prepareExchangedData: data => data,
         htmlEncode: value => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-        toastr: { success: message => notices.push(['success', message]), error: (...args) => notices.push(['error', ...args]) },
+        toastr: {success: recordNotice('success'), error: recordNotice('error')},
     })
     return {
         selectAll, panel, sections, buttons, requests, notices,
         count: () => panel.querySelector('#recycled-bin-selected-count').textContent,
+        operationStatus: () => panel.querySelector('#recycled-bin-operation-status').textContent,
         sectionCount: name => sections[name].querySelector('[data-bin-count]'),
         status: name => sections[name].querySelector('[data-bin-status]').textContent,
         entries: name => sections[name].querySelectorAll('.recycled-bin-select'),
@@ -129,6 +131,7 @@ function fixture(withKb = true) {
 
 test('a mixed bin loads independently and preserves stored labels as text', async () => {
     const bin = fixture()
+    assert.ok(bin.requests.every(request => !Object.hasOwn(request, 'timeout')))
     bin.requests[0].resolve({error: false, folders: [], items: [
         {id: 20, label: 'R&amp;D O&#039;Brien &quot;draft&quot; &lt;QA&gt;', path: 'Root / label', folder_path: 'Root &amp; tests'},
     ]})
@@ -278,12 +281,14 @@ test('restore freezes the submitted selection and reloads the empty state', asyn
     bin.click('restore')
     bin.click('submit')
     bin.click('submit')
+    assert.equal(bin.operationStatus(), 'in_progress')
     assert.equal(bin.requests.length, 2)
     assert.equal(bin.entries('items')[0].disabled, true)
     assert.equal(bin.requests[1].data.type, 'restore_selected_objects')
     assert.deepEqual(JSON.parse(bin.requests[1].data.data), {folders: [], items: [20]})
     bin.requests[1].resolve({error: false})
     await tick()
+    assert.equal(bin.operationStatus(), '')
     bin.requests[2].resolve({error: false, folders: [], items: []})
     await tick()
     assert.equal(bin.status('items'), 'empty_list')
@@ -291,7 +296,7 @@ test('restore freezes the submitted selection and reloads the empty state', asyn
     assert.equal(bin.panel.hidden, true)
     assert.equal(bin.selectAll.checked, false)
     assert.equal(bin.selectAll.disabled, true)
-    assert.deepEqual(bin.notices, [['success', 'done']])
+    assert.deepEqual(bin.notices, [['success', 'done', '', {timeOut: 5000, extendedTimeOut: 1000, progressBar: true}]])
 })
 
 test('a partially successful delete reloads both lists after a lost response', async () => {
@@ -302,17 +307,19 @@ test('a partially successful delete reloads both lists after a lost response', a
     bin.check(bin.selectAll, true)
     bin.click('delete')
     bin.click('submit')
+    assert.equal(bin.operationStatus(), 'purging_in_progress')
     assert.equal(bin.requests[2].data.type, 'delete_selected_objects')
     assert.equal(bin.requests[3].data.type, 'purge_deleted_kbs')
     assert.deepEqual(JSON.parse(bin.requests[3].data.data), {ids: [21]})
     bin.requests[2].reject(new Error('response lost'))
     bin.requests[3].resolve({error: false})
     await tick()
+    assert.equal(bin.operationStatus(), '')
     bin.requests[4].resolve({error: false, folders: [], items: [{id: 20, label: 'item'}]})
     bin.requests[5].resolve({error: false, entries: []})
     await tick()
     assert.equal(bin.entries('items').length, 1)
     assert.equal(bin.entries('items')[0].checked, false)
     assert.equal(bin.status('kbs'), 'empty_list')
-    assert.deepEqual(bin.notices, [['error', 'server_answer_error', 'recycled_bin_partial_result']])
+    assert.deepEqual(bin.notices, [['error', 'server_answer_error', 'recycled_bin_partial_result', {timeOut: 5000, extendedTimeOut: 1000, progressBar: true}]])
 })
