@@ -86,6 +86,7 @@ foreach ([
     'recycled_bin_confirm_permanent_delete',
     'recycled_bin_delete_permanently',
     'recycled_bin_folder_contains_items',
+    'recycled_bin_no_selection_in_section',
     'recycled_bin_partial_result',
     'recycled_bin_show_all',
     'recycled_bin_show_selected',
@@ -158,23 +159,24 @@ $(function () {
     }
 
     function showSectionStatus(section, message, isError = false) {
-        const status = document.createElement('p');
-        status.className = isError ? 'text-danger mb-3' : 'text-muted mb-3';
-        status.setAttribute('role', 'status');
+        const status = section.querySelector('[data-bin-status]');
+        status.classList.toggle('text-danger', isError);
+        status.classList.toggle('text-muted', !isError);
+        status.hidden = message === '';
         status.textContent = message;
-        section.replaceChildren(status);
     }
 
     function renderSection(name, records) {
         const section = sections[name];
-        const rows = document.createElement('tbody');
+        const rows = section.querySelector('tbody');
         for (const record of records) {
             const id = Number(name === 'kbs' ? record.trash_id : record.id);
             if (!Number.isSafeInteger(id) || id <= 0) {
                 continue;
             }
 
-            const label = decodeStorageEntities(record.path || record.label || '');
+            const labelSource = name === 'folders' ? record.path || record.label : record.label || record.path;
+            const label = decodeStorageEntities(labelSource || '');
             const {name: fullName, login} = record;
             const author = name === 'kbs'
                 ? record.deleted_by
@@ -187,7 +189,9 @@ $(function () {
             checkbox.dataset.section = name;
             checkbox.disabled = busy;
             checkbox.setAttribute('aria-label', label || String(id));
-            row.insertCell().append(checkbox);
+            const selectionCell = row.insertCell();
+            selectionCell.className = 'pl-3';
+            selectionCell.append(checkbox);
 
             const labelCell = row.insertCell();
             labelCell.className = 'font-weight-bold text-break';
@@ -209,32 +213,36 @@ $(function () {
                 labelCell.append(description);
             }
 
-            if (name === 'items') {
-                row.insertCell().textContent = decodeStorageEntities(record.folder_path || record.folder_label || '');
+            if (name !== 'folders') {
+                const context = row.insertCell();
+                context.className = 'text-break';
+                context.textContent = decodeStorageEntities(name === 'items'
+                    ? record.folder_path || record.folder_label || ''
+                    : record.category || '');
             }
-            if (name === 'kbs') {
-                row.insertCell().textContent = decodeStorageEntities(record.category || '');
-            }
-            row.insertCell().textContent = record.date || '';
-            row.insertCell().textContent = decodeStorageEntities(author || '');
+            const date = row.insertCell();
+            date.className = 'text-break text-right pr-2';
+            date.textContent = record.date || '';
+            const authorCell = row.insertCell();
+            authorCell.className = 'text-break';
+            authorCell.textContent = decodeStorageEntities(author || '');
         }
 
-        if (rows.rows.length === 0) {
-            showSectionStatus(section, messages.empty_list);
-            return;
-        }
-        const wrapper = document.createElement('div');
-        wrapper.className = 'table-responsive';
-        const table = document.createElement('table');
-        table.className = 'table table-sm table-hover';
-        table.append(rows);
-        wrapper.append(table);
-        section.replaceChildren(wrapper);
+        const count = section.querySelector('[data-bin-count]');
+        count.textContent = String(rows.rows.length);
+        count.hidden = false;
+        const empty = rows.rows.length === 0;
+        section.querySelector('[data-bin-table]').hidden = empty;
+        showSectionStatus(section, empty ? messages.empty_list : '');
     }
 
     async function loadGroup(url, type, fields) {
         for (const name of Object.keys(fields)) {
-            showSectionStatus(sections[name], messages.loading_data);
+            const section = sections[name];
+            section.querySelector('tbody').replaceChildren();
+            section.querySelector('[data-bin-table]').hidden = true;
+            section.querySelector('[data-bin-count]').hidden = true;
+            showSectionStatus(section, messages.loading_data);
         }
         try {
             const response = await postQuery(url, type, undefined, 30000);
@@ -268,8 +276,17 @@ $(function () {
     }
 
     function displayPreview(selectedOnly) {
-        for (const input of selectionInputs()) {
-            input.closest('tr').hidden = selectedOnly && !input.checked;
+        for (const section of Object.values(sections).filter(Boolean)) {
+            const inputs = [...section.querySelectorAll('.recycled-bin-select')];
+            if (inputs.length === 0) {
+                continue;
+            }
+            for (const input of inputs) {
+                input.closest('tr').hidden = selectedOnly && !input.checked;
+            }
+            const emptyPreview = selectedOnly && !inputs.some(input => input.checked);
+            section.querySelector('[data-bin-table]').hidden = emptyPreview;
+            showSectionStatus(section, emptyPreview ? messages.recycled_bin_no_selection_in_section : '');
         }
         buttons.preview.textContent = selectedOnly ? messages.recycled_bin_show_all : messages.recycled_bin_show_selected;
     }

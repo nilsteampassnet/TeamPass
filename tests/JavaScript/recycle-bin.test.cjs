@@ -46,6 +46,7 @@ class Element {
         if (selector.startsWith('#')) return this.id === selector.slice(1)
         if (selector.startsWith('.')) return this.className.split(' ').includes(selector.slice(1))
         if (selector === '[data-bin-action]') return this.dataset.binAction !== undefined
+        if (selector.startsWith('[')) return Object.hasOwn(this.attributes, selector.slice(1, -1))
         if (selector === 'tbody tr') return this.tag === 'tr' && this.parent.tag === 'tbody'
         return this.tag === selector
     }
@@ -72,7 +73,13 @@ function fixture(withKb = true) {
     }
     const sections = {}
     for (const name of withKb ? ['folders', 'items', 'kbs'] : ['folders', 'items']) {
-        sections[name] = root.append(new Element('div', 'recycled-' + name))
+        const section = root.append(new Element('section', 'recycled-' + name))
+        section.append(new Element('span')).setAttribute('data-bin-count', '')
+        section.append(new Element('p')).setAttribute('data-bin-status', '')
+        const wrapper = section.append(new Element('div'))
+        wrapper.setAttribute('data-bin-table', '')
+        wrapper.append(new Element('table')).append(new Element('tbody'))
+        sections[name] = section
     }
     const buttons = {}
     for (const action of ['restore', 'delete', 'refresh', 'cancel', 'submit', 'preview']) {
@@ -94,6 +101,8 @@ function fixture(withKb = true) {
     return {
         selectAll, panel, sections, buttons, requests, notices,
         count: () => panel.querySelector('#recycled-bin-selected-count').textContent,
+        sectionCount: name => sections[name].querySelector('[data-bin-count]'),
+        status: name => sections[name].querySelector('[data-bin-status]').textContent,
         entries: name => sections[name].querySelectorAll('.recycled-bin-select'),
         click(action) { root.listeners.click({target: buttons[action]}) },
         check(input, checked) {
@@ -107,17 +116,20 @@ function fixture(withKb = true) {
 test('a mixed bin loads independently and preserves stored labels as text', async () => {
     const bin = fixture()
     bin.requests[0].resolve({error: false, folders: [], items: [
-        {id: 20, label: 'R&amp;D O&#039;Brien &quot;draft&quot; &lt;QA&gt;', folder_path: 'Root &amp; tests'},
+        {id: 20, label: 'R&amp;D O&#039;Brien &quot;draft&quot; &lt;QA&gt;', path: 'Root / label', folder_path: 'Root &amp; tests'},
     ]})
     bin.requests[1].resolve({error: true, message: 'KB unavailable'})
     await tick()
 
-    assert.equal(bin.sections.folders.children[0].textContent, 'empty_list')
+    assert.equal(bin.status('folders'), 'empty_list')
+    assert.equal(bin.sectionCount('folders').textContent, '0')
+    assert.equal(bin.sectionCount('items').textContent, '1')
+    assert.equal(bin.sectionCount('kbs').hidden, true)
     const [item] = bin.entries('items')
     assert.equal(item.attributes['aria-label'], 'R&D O\'Brien "draft" <QA>')
     assert.equal(item.closest('tr').children[1].textContent, 'R&D O\'Brien "draft" <QA>')
     assert.equal(item.closest('tr').children[2].textContent, 'Root & tests')
-    assert.equal(bin.sections.kbs.children[0].textContent, 'KB unavailable')
+    assert.equal(bin.status('kbs'), 'KB unavailable')
     assert.equal(bin.selectAll.disabled, false)
 })
 
@@ -166,13 +178,58 @@ test('confirmation counts only entries, switches action and restores the list on
     assert.equal(bin.selectAll.indeterminate, true)
     bin.click('restore')
     assert.equal(folder.closest('tr').hidden, true)
+    assert.equal(bin.status('folders'), 'recycled_bin_no_selection_in_section')
     bin.click('preview')
     assert.equal(folder.closest('tr').hidden, false)
+    assert.equal(bin.status('folders'), '')
     bin.click('preview')
     bin.click('cancel')
     assert.equal(folder.closest('tr').hidden, false)
     assert.equal(item.checked, true)
     assert.equal(bin.requests.length, 1)
+})
+
+test('long folder paths, item labels and knowledge-base entries remain complete and can wrap', async () => {
+    const bin = fixture()
+    const longTitle = 'Documentation des accès, certificats et connexions aux environnements de préproduction'
+    const unbrokenName = 'IdentifiantEnvironnement'.repeat(4)
+    const parent = 'Infrastructure / Applications métiers / Archives des procédures de renouvellement'
+    const path = [parent, longTitle, unbrokenName].join(' / ')
+    const itemLabel = 'Compte de validation des sauvegardes et accès techniques aux environnements de préproduction – ' +
+        'rotation des certificats et des identifiants de service'
+    const articleTitle = 'Procédure de renouvellement des certificats de préproduction pour les applications métier et les comptes de service ' +
+        'en cas de changement planifié de l’autorité et de reprise du service en maintenance'
+    const category = 'Infrastructure et sécurité des applications métier'
+    bin.requests[0].resolve({error: false, folders: [
+        {id: 10, label: longTitle, path: parent + ' / ' + longTitle},
+        {id: 11, label: unbrokenName, path, date: '12 December 2026'},
+    ], items: [{id: 20, label: itemLabel, folder_path: path, date: '12 December 2026'}]})
+    bin.requests[1].resolve({error: false, entries: [
+        {trash_id: 21, label: articleTitle, category, date: '2026-12-12 15:10:05', deleted_by: 'Équipe documentation [documentation]'},
+    ]})
+    await tick()
+
+    const [folder, deepFolder] = bin.entries('folders')
+    const [item] = bin.entries('items')
+    const [article] = bin.entries('kbs')
+    const articleCells = article.closest('tr').children
+    assert.equal(folder.closest('tr').children[1].textContent, parent + ' / ' + longTitle)
+    assert.equal(deepFolder.closest('tr').children[1].textContent, path)
+    assert.equal(deepFolder.attributes['aria-label'], path)
+    assert.equal(item.closest('tr').children[1].textContent, itemLabel)
+    assert.equal(item.attributes['aria-label'], itemLabel)
+    assert.equal(item.closest('tr').children[2].textContent, path)
+    assert.equal(article.attributes['aria-label'], articleTitle)
+    assert.equal(articleCells[1].textContent, articleTitle)
+    assert.equal(articleCells[2].textContent, category)
+    assert.equal(articleCells[3].textContent, '2026-12-12 15:10:05')
+    for (const cell of [deepFolder.closest('tr').children[1], ...item.closest('tr').children.slice(1, 3), ...articleCells.slice(1, 3)]) {
+        assert.ok(cell.matches('.text-break'))
+    }
+    for (const date of [deepFolder.closest('tr').children[2], item.closest('tr').children[3], articleCells[3]]) {
+        assert.ok(date.matches('.text-break'))
+        assert.ok(date.matches('.text-right'))
+    }
 })
 
 test('restore freezes the submitted selection and reloads the empty state', async () => {
@@ -191,7 +248,8 @@ test('restore freezes the submitted selection and reloads the empty state', asyn
     await tick()
     bin.requests[2].resolve({error: false, folders: [], items: []})
     await tick()
-    assert.equal(bin.sections.items.children[0].textContent, 'empty_list')
+    assert.equal(bin.status('items'), 'empty_list')
+    assert.equal(bin.sectionCount('items').textContent, '0')
     assert.equal(bin.panel.hidden, true)
     assert.equal(bin.selectAll.checked, false)
     assert.equal(bin.selectAll.disabled, true)
@@ -217,6 +275,6 @@ test('a partially successful delete reloads both lists after a lost response', a
     await tick()
     assert.equal(bin.entries('items').length, 1)
     assert.equal(bin.entries('items')[0].checked, false)
-    assert.equal(bin.sections.kbs.children[0].textContent, 'empty_list')
+    assert.equal(bin.status('kbs'), 'empty_list')
     assert.deepEqual(bin.notices, [['error', 'server_answer_error', 'recycled_bin_partial_result']])
 })

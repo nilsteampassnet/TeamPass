@@ -92,8 +92,52 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
 // anybody else, otherwise the page queries an action it is not allowed to run.
 $kbEnabled = isset($SETTINGS['enable_kb']) === true && (int) $SETTINGS['enable_kb'] === 1
     && (int) $session->get('user-admin') === 1;
+$sections = [
+    'folders' => ['deleted_folders', ['label', 'deleted_date', 'recycled_bin_deleted_by']],
+    'items' => ['deleted_items', ['label', 'folder', 'deleted_date', 'recycled_bin_deleted_by']],
+];
+if ($kbEnabled === true) {
+    $sections['kbs'] = ['kb_deleted_entries', ['label', 'category', 'deleted_date', 'recycled_bin_deleted_by']];
+}
 $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
+
+<style>
+    #recycled-bin-lists {
+        container: recycled-bin / inline-size;
+    }
+
+    #recycled-bin-lists col[data-column="deleted_date"] {
+        width: 23%;
+    }
+
+    #recycled-bin-lists col[data-column="recycled_bin_deleted_by"] {
+        width: 17%;
+    }
+
+    #recycled-bin-lists col[data-column="category"] {
+        width: 24%;
+    }
+
+    /* Switch to fixed widths as each column reaches its desktop size. */
+    @container recycled-bin (min-width: 44rem) {
+        #recycled-bin-lists col[data-column="deleted_date"] {
+            width: 10rem;
+        }
+    }
+
+    @container recycled-bin (min-width: 71rem) {
+        #recycled-bin-lists col[data-column="category"] {
+            width: 17rem;
+        }
+    }
+
+    @container recycled-bin (min-width: 83rem) {
+        #recycled-bin-lists col[data-column="recycled_bin_deleted_by"] {
+            width: 14rem;
+        }
+    }
+</style>
 
 <!-- Content Header (Page header) -->
 <div class="content-header">
@@ -112,7 +156,6 @@ $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES
 <section class="content">
     <div class="container-fluid">
         <div class="row">
-            <!-- column Roles list -->
             <div class="col-md-12">
                 <div class="card" id="recycled-bin">
                     <div class="card-header p-2 d-flex flex-wrap align-items-center">
@@ -146,15 +189,43 @@ $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES
                     </section>
 
                     <div class="card-body" id="recycled-bin-lists">
-                        <h5><?php echo $escape($lang->get('deleted_folders')); ?></h5>
-                        <div id="recycled-folders"></div>
-
-                        <h5><?php echo $escape($lang->get('deleted_items')); ?></h5>
-                        <div id="recycled-items"></div>
-
-                        <?php if ($kbEnabled === true) { ?>
-                        <h5><?php echo $escape($lang->get('kb_deleted_entries')); ?></h5>
-                        <div id="recycled-kbs"></div>
+                        <?php foreach ($sections as $sectionId => [$title, $columns]) {
+                            $sectionId = $escape($sectionId);
+                            ?>
+                        <section class="card card-outline card-info mb-3" id="recycled-<?php echo $sectionId; ?>" aria-labelledby="recycled-title-<?php echo $sectionId; ?>">
+                            <header class="card-header px-3 py-2 d-flex align-items-center">
+                                <h2 class="h5 mb-0" id="recycled-title-<?php echo $sectionId; ?>"><?php echo $escape($lang->get($title)); ?></h2>
+                                <span class="badge badge-secondary ml-2" data-bin-count hidden></span>
+                            </header>
+                            <p class="px-3 py-2 mb-0 text-muted" role="status" data-bin-status>
+                                <?php echo $escape($lang->get('loading_data')); ?>
+                            </p>
+                            <div class="table-responsive" data-bin-table hidden>
+                                <table class="table table-sm table-striped mb-0" aria-labelledby="recycled-title-<?php echo $sectionId; ?>">
+                                    <colgroup>
+                                        <col style="width: 2.25rem;">
+                                        <?php foreach ($columns as $column) { ?>
+                                        <col data-column="<?php echo $escape($column); ?>">
+                                        <?php } ?>
+                                    </colgroup>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" class="pl-3">
+                                                <span class="sr-only"><?php echo $escape($lang->get('recycled_bin_selection')); ?></span>
+                                            </th>
+                                            <?php foreach ($columns as $column) {
+                                                $columnClass = $column === 'deleted_date' ? 'text-break text-right pr-2' : 'text-break';
+                                                ?>
+                                            <th scope="col" class="<?php echo $escape($columnClass); ?>">
+                                                <?php echo $escape($lang->get($column)); ?>
+                                            </th>
+                                            <?php } ?>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </section>
                         <?php } ?>
                     </div>
                 </div>
