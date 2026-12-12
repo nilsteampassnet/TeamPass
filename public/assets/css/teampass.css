@@ -1074,11 +1074,13 @@ body.dark-mode .form-control:focus-visible {
     padding: 2px 6px;
     border-radius: 5px;
     line-height: 1;
-    opacity: .8;
+    /* Reset the dark pill AdminLTE gives to every <kbd> */
+    background-color: transparent;
+    box-shadow: none;
 }
 .navbar-light .tp-topbar-kbd {
     border: 1px solid rgba(0, 0, 0, .18);
-    color: inherit;
+    color: #6c757d;
 }
 .navbar-dark .tp-topbar-kbd {
     border: 1px solid rgba(255, 255, 255, .22);
