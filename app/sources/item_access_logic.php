@@ -103,6 +103,28 @@ function itemAccessScopeFolderIds(
 }
 
 /**
+ * Keep the folder IDs of a client-supplied list that belong to the user's scope.
+ *
+ * Anything that is not a plain number is dropped, so the result is safe to use as
+ * an integer list in a query.
+ *
+ * @param mixed           $requested      Decoded request value, expected to be a list of IDs
+ * @param array<int, int> $scopeFolderIds Result of itemAccessScopeFolderIds()
+ *
+ * @return array<int, int> Distinct folder IDs in scope, in request order
+ */
+function itemAccessFilterFolderIds(mixed $requested, array $scopeFolderIds): array
+{
+    if (is_array($requested) === false) {
+        return [];
+    }
+
+    $folderIds = array_map('intval', array_filter($requested, 'is_numeric'));
+
+    return array_values(array_unique(array_intersect($folderIds, $scopeFolderIds)));
+}
+
+/**
  * Tell whether a resolved folder context permits item deletion.
  *
  * Direct grants and the user's own personal folders grant deletion. Otherwise,
