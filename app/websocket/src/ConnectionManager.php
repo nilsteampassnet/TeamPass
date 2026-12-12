@@ -408,7 +408,7 @@ class ConnectionManager
             $viewers[$userId] = [
                 'user_id' => $userId,
                 'user_login' => (string) $view['user_login'],
-                'user_display_name' => (string) ($view['user_display_name'] ?? $view['user_login']),
+                'user_display_name' => $view['user_display_name'],
             ];
         }
 
@@ -445,7 +445,7 @@ class ConnectionManager
             $items[$itemId]['viewers'][$userId] = [
                 'user_id' => $userId,
                 'user_login' => (string) $view['user_login'],
-                'user_display_name' => (string) ($view['user_display_name'] ?? $view['user_login']),
+                'user_display_name' => $view['user_display_name'],
             ];
         }
 
@@ -543,7 +543,7 @@ class ConnectionManager
             $viewers[$userId] = [
                 'user_id' => $userId,
                 'user_login' => (string) $view['user_login'],
-                'user_display_name' => (string) ($view['user_display_name'] ?? $view['user_login']),
+                'user_display_name' => $view['user_display_name'],
             ];
         }
 
@@ -576,7 +576,7 @@ class ConnectionManager
             $articles[$kbId]['viewers'][$userId] = [
                 'user_id' => $userId,
                 'user_login' => (string) $view['user_login'],
-                'user_display_name' => (string) ($view['user_display_name'] ?? $view['user_login']),
+                'user_display_name' => $view['user_display_name'],
             ];
         }
 
@@ -776,7 +776,7 @@ class ConnectionManager
     /**
      * Get server statistics
      *
-     * @return array{total_connections: int, unique_users: int, folder_subscriptions: int}
+     * @return array{total_connections: int, unique_users: int, folder_subscriptions: int, kb_subscriptions: int}
      */
     public function getStats(): array
     {

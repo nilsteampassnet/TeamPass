@@ -82,8 +82,12 @@ class MessageHandler
             );
         }
 
-        // Rate limiting check (except for pong which is a response)
-        if ($action !== 'pong' && !$this->rateLimiter->check($conn)) {
+        // A pong is a response to the daemon's heartbeat and has no payload to dispatch.
+        if ($action === 'pong') {
+            $conn->lastPong = time();
+            return null;
+        }
+        if (!$this->rateLimiter->check($conn)) {
             $this->logger->warning('Rate limit exceeded', [
                 'resourceId' => $conn->resourceId,
                 'user_id' => $conn->userData['user_id'] ?? null,
@@ -111,7 +115,6 @@ class MessageHandler
             'subscribe' => $this->handleSubscribe($conn, $message, $requestId),
             'unsubscribe' => $this->handleUnsubscribe($conn, $message, $requestId),
             'ping' => $this->handlePing($conn, $requestId),
-            'pong' => $this->handlePong($conn, $requestId),
             'get_status' => $this->handleGetStatus($conn, $requestId),
             'get_stats' => $this->handleGetStats($conn, $requestId),
             'renew_item_lock' => $this->handleRenewItemLock($conn, $message, $requestId),
@@ -120,7 +123,6 @@ class MessageHandler
             'renew_kb_lock' => $this->handleRenewKbLock($conn, $message, $requestId),
             'start_kb_view' => $this->handleStartKbView($conn, $message, $requestId),
             'stop_kb_view' => $this->handleStopKbView($conn, $message, $requestId),
-            default => null,
         };
     }
 
@@ -367,17 +369,6 @@ class MessageHandler
             'timestamp' => time(),
             'request_id' => $requestId,
         ];
-    }
-
-    /**
-     * Handle pong response from client (to server ping)
-     */
-    private function handlePong(ConnectionInterface $conn, ?string $requestId): ?array
-    {
-        $conn->lastPong = time();
-
-        // No response needed for pong
-        return null;
     }
 
     /**
