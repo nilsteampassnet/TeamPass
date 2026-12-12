@@ -64,7 +64,8 @@ function harness() {
     kbInitDescriptionEditor(html) { editorContent = html }, kbGetEditorContent() { return editorContent },
     kbRenderEditorAttachments() {}, kbFormatPlainText(text) { return text },
     kbByteLength(text) { return Buffer.byteLength(text) }, kbHasPendingAttachments() { return false },
-    kbEditorOptions: { maxDescriptionBytes: 4194304 }, kbSessionKey: 'test-session', kbEncodePayload: value => value
+    kbEditorOptions: { maxDescriptionBytes: 4194304 }, kbSessionKey: 'test-session', kbEncodePayload: value => value,
+    kbEditionLockLostId: 0, kbEditionLockInterval: null, kbEditionVersion: null
   })
   vm.runInContext(['kbEscapeHtml', 'kbDecodeHtmlEntities', 'kbArticleDateHtml', 'kbBuildListEntry', 'kbBuildListCategory', 'kbRenderViewer', 'kbHideViewer', 'kbFillEditor', 'kbSaveEntry'].map(section).join('\n'), context)
   return { context, requests, node: selector => nodes.get(selector).state,
@@ -79,7 +80,7 @@ test('opening and saving an encoded title/category repeatedly preserves the stor
   // Model the HTML text serialization used by the sanitizer at the transport boundary.
   h.context.DOMPurify.sanitize = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const entry = { id: 1, label: 'R&amp;D O\'Brien "VPN" &lt; 5 &gt; 1', category: 'R&amp;D &lt; 5 &gt; 1',
-    description_html: '<p>Unchanged body</p>', associated_items: [] }
+    description_html: '<p>Unchanged body</p>', associated_items: [], edition_version: 'fixture-version' }
   for (let round = 0; round < 3; round++) {
     h.context.kbFillEditor(entry)
     assert.equal(h.node('#kb-label').value, 'R&D O\'Brien "VPN" < 5 > 1')
@@ -89,6 +90,7 @@ test('opening and saving an encoded title/category repeatedly preserves the stor
     assert.equal(saved.label, entry.label)
     assert.equal(saved.category, entry.category)
     assert.equal(saved.description, entry.description_html)
+    assert.equal(saved.edition_version, entry.edition_version)
   }
 })
 
