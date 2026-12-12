@@ -250,6 +250,9 @@ class WebSocketServer implements MessageComponentInterface
             ]));
             return;
         }
+        if (!in_array($message['action'] ?? null, ['ping', 'pong'], true) && !$this->recheckConnection($conn)) {
+            return;
+        }
 
         try {
             $response = $this->messageHandler->handle($conn, $message);
@@ -264,6 +267,20 @@ class WebSocketServer implements MessageComponentInterface
             $conn->closeCause = 'message_processing_error';
             $conn->close();
         }
+    }
+
+    /** Close a registered connection when its backing authorization is no longer valid. */
+    public function recheckConnection(ConnectionInterface $conn): bool
+    {
+        if ($this->authValidator->isConnectionAuthorized($conn->userData ?? [])) {
+            return true;
+        }
+        $conn->closeCause = 'session_invalid';
+        $conn->send(json_encode([
+            'type' => 'error', 'error_code' => 'auth_failed', 'message' => 'The session is no longer active.',
+        ]));
+        $conn->close();
+        return false;
     }
 
     /**

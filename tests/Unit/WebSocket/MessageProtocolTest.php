@@ -41,7 +41,8 @@ final class MessageProtocolTest extends TestCase
         try {
             $logger = new Logger($file);
             $connections = new ConnectionManager();
-            $auth = new AuthValidator(__DIR__);
+            $auth = $this->createStub(AuthValidator::class);
+            $auth->method('isConnectionAuthorized')->willReturn(true);
             $limiter = new RateLimiter();
             $handler = new MessageHandler($connections, $limiter, $logger, $auth);
             $server = new WebSocketServer($connections, $auth, $handler, $limiter, $logger, []);

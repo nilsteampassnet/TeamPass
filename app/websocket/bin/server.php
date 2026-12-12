@@ -117,7 +117,7 @@ $eventBroadcaster->start();
 $pingInterval = $config['ping_interval_sec'] ?? 30;
 $pongTimeout = $config['pong_timeout_sec'] ?? 60;
 
-$loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pongTimeout, $logger) {
+$loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pongTimeout, $logger, $wsServer) {
     $now = time();
     $stats = $connectionManager->getStats();
 
@@ -126,7 +126,10 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
         'users' => $stats['unique_users'],
     ]);
 
-    foreach ($connectionManager->getAllConnections() as $conn) {
+    foreach (iterator_to_array($connectionManager->getAllConnections(), false) as $conn) {
+        if (!$wsServer->recheckConnection($conn)) {
+            continue;
+        }
         $lastPong = $conn->lastPong ?? $conn->connectedAt ?? $now;
 
         // Check if connection is dead (no pong received within timeout)
