@@ -101,7 +101,7 @@ if (function_exists('securityPostureResolveAuthorizedFolders') === false) {
      *   - only a folder of the read scope counts (securityPostureResolveAuthorizedFolders());
      *   - the user's own personal tree is editable;
      *   - a direct grant (users_groups) is editable whatever the roles say, as in identUser();
-     *   - otherwise the role access, resolved least-permissive-wins, must be W or ND. NE, NDNE and
+     *   - otherwise the role access, resolved by the configured multi-role rule, must be W or ND. NE, NDNE and
      *     R forbid editing existing items (getRoleBasedAccess()).
      *
      * @param int[]              $authorizedFolders  Read scope from securityPostureResolveAuthorizedFolders().

@@ -3203,7 +3203,7 @@
                     },
                     "access_type": {
                         "type": "string",
-                        "description": "Effective access level for items contained in this folder, least-permissive-wins across all the user's roles (R > NDNE > NE = ND > W).",
+                        "description": "Effective access level for items contained in this folder, resolved across all the user's roles with the rule selected by the administrator: most restrictive by default (R > NDNE > NE = ND > W), or most permissive.",
                         "enum": [
                             "R",
                             "W",

@@ -45,9 +45,17 @@ function prefixTable(string $name): string
     return 'custom_' . $name;
 }
 
+/** Rule chosen by the administrator, set by each test. */
+function roleAccessResolutionMode(): string
+{
+    return RoleAccessResolutionTest::$mode;
+}
+
 /** Folder rights of users holding several roles, from the stored role types (discussion #5467). */
 class RoleAccessResolutionTest extends TestCase
 {
+    public static string $mode = 'restrictive';
+
     /** Read a production file with normalized line endings. */
     private static function source(string $path): string
     {
@@ -73,6 +81,7 @@ class RoleAccessResolutionTest extends TestCase
 
     protected function setUp(): void
     {
+        self::$mode = 'restrictive';
         DB::$queries = 0;
         DB::$rows = [];
         // Role 1 = Operators, role 2 = Managers, role 9 is not held by the user.
@@ -94,6 +103,16 @@ class RoleAccessResolutionTest extends TestCase
         ksort($resolved);
         self::assertSame([10 => 'R', 11 => 'NDNE', 12 => 'ND', 13 => 'R', 14 => 'R'], $resolved);
         self::assertSame(1, DB::$queries);
+    }
+
+    /** With the opt-in rule, R limits nothing as soon as another role gives more. */
+    public function testPermissiveModeLiftsReadOnlyRoles(): void
+    {
+        self::$mode = 'permissive';
+        $resolved = resolveFolderAccessTypesByFolder([10, 11, 12, 13, 14, 15], [1, 2]);
+        ksort($resolved);
+        self::assertSame([10 => 'W', 11 => 'NDNE', 12 => 'W', 13 => 'R', 14 => 'R'], $resolved);
+        self::assertSame([13, 14], $this->readOnlyFolders());
     }
 
     /** The server gives full write access on a direct grant, even without any role. */
@@ -126,6 +145,52 @@ class RoleAccessResolutionTest extends TestCase
         self::assertSame(array_values(array_diff(array_keys($resolved), $readOnly)), $editable);
 
         return $readOnly;
+    }
+
+    /** The setting opts in with one exact value; a missing row keeps the restrictive rule. */
+    public function testModeIsReadFromTheSettings(): void
+    {
+        $reader = functionSource(self::source('app/sources/main.functions.php'), 'roleAccessResolutionMode');
+        foreach ([[null, 'restrictive'], ['', 'restrictive'], ['1', 'restrictive'], ['permissive', 'permissive']] as $index => [$stored, $expected]) {
+            // One namespace per value: the mode is cached for the whole request.
+            $namespace = __NAMESPACE__ . '\\Mode' . $index;
+            eval('namespace ' . $namespace . '; class ConfigManager { public function getSetting(string $key): ?string {'
+                . ' return $key === "roles_access_resolution" ? ' . var_export($stored, true) . ' : "permissive"; } } ' . $reader);
+            self::assertSame($expected, ($namespace . '\\roleAccessResolutionMode')());
+        }
+    }
+
+    /** Saving normalizes the value, then drops the cached trees after the settings cache. */
+    public function testSavingTheSettingRebuildsTheTrees(): void
+    {
+        $admin = self::source('app/sources/admin.queries.php');
+        $start = strpos($admin, "case 'save_option_change':");
+        self::assertNotFalse($start);
+        $handler = substr($admin, $start, strpos($admin, "case 'get_values_for_statistics':") - $start);
+        $positions = array_map(static fn (string $needle) => strpos($handler, $needle), [
+            '$post_value = roleAccessNormalizeMode($post_value);',
+            "'SELECT * FROM ' . prefixTable('misc')",
+            'ConfigManager::invalidateCache();',
+            'invalidateUserFolderCache(DB::queryFirstColumn(',
+            "'last_folder_change'",
+        ]);
+        self::assertNotContains(false, $positions);
+        $sorted = $positions;
+        sort($sorted);
+        self::assertSame($sorted, $positions);
+    }
+
+    /** New installations and upgrades both start on the restrictive rule. */
+    public function testInstallAndUpgradeSeedTheDefault(): void
+    {
+        self::assertStringContainsString(
+            "array('admin', 'roles_access_resolution', 'restrictive'),",
+            self::source('public/install/install-steps/run.step5.php')
+        );
+        self::assertMatchesRegularExpression(
+            "/INSERT IGNORE INTO `\" \\. \\\$pre \\. \"misc` [^;]+'roles_access_resolution', 'restrictive'/",
+            self::source('public/install/upgrade_run_3.2.5.php')
+        );
     }
 
     /** Every place deciding on several roles goes through the shared resolver. */

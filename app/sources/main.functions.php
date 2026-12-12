@@ -868,7 +868,24 @@ function identUser(
 }
 
 /**
- * Resolve the effective access type of a user on a folder from every type their roles define on it.
+ * Multi-role rule chosen by the administrator (Settings > Users > Permissions), read once per request.
+ * A missing or unexpected value means 'restrictive'.
+ *
+ * @return string 'restrictive' or 'permissive'
+ */
+function roleAccessResolutionMode(): string
+{
+    static $mode = null;
+    if ($mode === null) {
+        $mode = roleAccessNormalizeMode((new ConfigManager())->getSetting('roles_access_resolution'));
+    }
+
+    return $mode;
+}
+
+/**
+ * Resolve the effective access type of a user on a folder from every type their roles define on it,
+ * with the multi-role rule chosen by the administrator.
  * Always pass the whole set of types, see roleAccessResolveTypes().
  *
  * @param array<int, mixed> $types Types from roles_values for one folder
@@ -877,7 +894,7 @@ function identUser(
  */
 function resolveFolderAccessTypes(array $types): string
 {
-    return roleAccessResolveTypes($types, 'restrictive');
+    return roleAccessResolveTypes($types, roleAccessResolutionMode());
 }
 
 /**
@@ -947,12 +964,13 @@ function identUserGetFoldersFromRoles(array $userRoles, array $allowedFoldersByR
     $allowedFoldersByRoles = array_unique($allowedFoldersByRoles);
     $readOnlyFolders = array_unique($readOnlyFolders);
     
-    // Clean arrays — least permissive wins: R overrides W/ND/NE/NDNE on the same folder
-    foreach ($readOnlyFolders as $value) {
-        $key = array_search($value, $allowedFoldersByRoles);
-        if ($key !== false) {
-            unset($allowedFoldersByRoles[$key]);
-        }
+    // Same multi-role rule as resolveFolderAccessTypes(), on folders with R and another type
+    if (roleAccessResolutionMode() === 'permissive') {
+        // Any other type overrides R
+        $readOnlyFolders = array_diff($readOnlyFolders, $allowedFoldersByRoles);
+    } else {
+        // R overrides W/ND/NE/NDNE
+        $allowedFoldersByRoles = array_diff($allowedFoldersByRoles, $readOnlyFolders);
     }
     return [
         'readOnlyFolders' => $readOnlyFolders,

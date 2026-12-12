@@ -85,6 +85,14 @@ if ($db_link) {
 // No schema change yet. Patch releases of the 3.2.5 line append their idempotent DDL here:
 // every upgrade_run script is replayed on every upgrade.
 
+// Rights of users holding several roles (#5467): the restrictive rule stays in place until an
+// administrator opts in. INSERT IGNORE: a replay never overrides that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'roles_access_resolution', 'restrictive')"
+);
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

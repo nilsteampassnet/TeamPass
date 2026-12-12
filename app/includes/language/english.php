@@ -4490,4 +4490,8 @@ return array(
     'secure_send_email_cancel_running' => 'This Secure Send invitation is already being processed and cannot be cancelled.',
     'admin_notice_php_upcoming_minimum' => 'PHP %s will soon be required',
     'admin_notice_php_upcoming_minimum_desc' => 'This server runs PHP %1$s. TeamPass releases published from %3$s will require PHP %2$s or later: plan the PHP upgrade of this server now.',
+    'roles_access_resolution' => 'Rights of users holding several roles',
+    'roles_access_resolution_tip' => 'Applies when roles of the same user define different rights on the same folder. Most restrictive: the strictest right applies, so a Read role limits every other role. Most permissive: the broadest right applies, so a Write role overrides a Read role. In both modes, "Cannot delete items" and "Cannot edit items" coming from two roles add up, unless the most permissive mode finds a Write role, and forbidden folders always stay forbidden. Users do not need to sign in again.',
+    'roles_access_resolution_restrictive' => 'Most restrictive right (default)',
+    'roles_access_resolution_permissive' => 'Most permissive right',
 );

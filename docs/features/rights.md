@@ -86,33 +86,43 @@ Each role defines one permission type per folder it covers:
 
 When a user has exactly one role, their access to a folder is simply the permission type defined on that role for that folder. If the role has no entry for a given folder, the user has no access to it.
 
-### Multiple roles — the "least permissive wins" rule
+### Multiple roles — the resolution rule
 
 A user can have several roles simultaneously (manually assigned by an administrator, or inherited from LDAP/AD groups — see [Authentication](authentication.md)).
 
-When two or more roles define a permission on the **same folder**, Teampass applies a deterministic resolution rule:
+When two or more roles define a permission on the **same folder**, Teampass combines them with the rule selected by the administrator in **Settings → Users → Permissions → Rights of users holding several roles**:
 
-> **The least permissive permission type always wins.**
+| Rule | What applies | Priority order |
+|------|--------------|----------------|
+| **Most restrictive right** (default) | The strictest permission type | `R` > `NDNE` > `NE` = `ND` > `W` |
+| **Most permissive right** | The broadest permission type | `W` > `NE` = `ND` > `NDNE` > `R` |
 
-The priority order is: `R` > `NDNE` > `NE` = `ND` > `W`
+**Special case — `ND` + `NE`:** if one role grants `ND` (no delete) and another grants `NE` (no edit) on the same folder, the result is `NDNE` (no edit, no delete), **with both rules**. They restrict different rights, so both restrictions apply.
 
-**Special case — `ND` + `NE`:** if one role grants `ND` (no delete) and another grants `NE` (no edit) on the same folder, the result is `NDNE` (no edit, no delete). Both restrictions are combined.
+A role that has **no entry** for the folder does not count: it neither grants nor restricts anything.
 
 #### Examples
 
-| Role A on folder X | Role B on folder X | Effective access |
-|--------------------|-------------------|-----------------|
-| `W`                | `R`               | `R` — read only wins |
-| `ND`               | `R`               | `R` — read only wins |
-| `ND`               | `NE`              | `NDNE` — both restrictions apply |
-| `R`                | `R`               | `R` — read only |
-| `W`                | `ND`              | `ND` — restriction wins |
+| Roles on folder X | Most restrictive (default) | Most permissive |
+|-------------------|----------------------------|-----------------|
+| `W` + `R`         | `R`                        | `W`             |
+| `ND` + `R`        | `R`                        | `ND`            |
+| `W` + `ND`        | `ND`                       | `W`             |
+| `ND` + `NE`       | `NDNE`                     | `NDNE`          |
+| `ND` + `NE` + `W` | `NDNE`                     | `W`             |
+| `ND` + `NE` + `R` | `R`                        | `NDNE`          |
+| `R` + `R`         | `R`                        | `R`             |
 
-#### Practical implication
+#### Choosing the rule
 
-> 🔔 **A write role cannot override a more restrictive role on the same folder.** If a user belongs to a broad group that grants `W` and a more specific group that grants `R`, the effective access will be `R`.
+- **Most restrictive right** follows the least-privilege principle: a write role cannot override a more restrictive role on the same folder. To grant write access, **none** of the user's roles may define a more restrictive type (`R`, `NDNE`, `NE`, or `ND`) on that folder.
+- **Most permissive right** suits organizations where a user holds a role in order to administer it. For example, a manager must hold the `Operators` role to manage it: with this rule, setting `Operators` to `R` on a folder does not limit the write access they get from their `Managers` role.
 
-To grant write access, you must ensure that **none** of the user's roles grants a more restrictive type (`R`, `NDNE`, `NE`, or `ND`) on that folder.
+> 🔔 **With the most permissive rule, `R` no longer limits anything.** A role granting `W` cancels a read-only role on the same folder, and a role mapped from an LDAP/AD group can widen rights as well. Review the roles of your users before you enable it, and use [forbidden folders](#forbidden-folders-explicit-denials) when an access must be blocked whatever the roles say.
+
+The rule applies in the same way to the web interface and the API. Changing it takes effect without signing users out: their folder tree is rebuilt. If Teampass runs on several servers, the other servers may need up to one minute.
+
+The rule does not affect forbidden folders, direct grants, personal folders, item restrictions, read-only accounts, or the roles a manager may administer.
 
 ---
 
@@ -125,7 +135,7 @@ A user's roles can come from two sources, which are merged together:
 | **Manual** | Administrator assigns a role directly to the user in the Users page | `source = 'manual'` in `teampass_users_roles` |
 | **LDAP / AD groups** | At login, the user's AD group memberships are looked up and mapped to Teampass roles via the LDAP group mapping table | `source = 'ad'` in `teampass_users_roles` |
 
-Both sources are combined before resolving effective permissions. The same "least permissive wins" rule applies regardless of source.
+Both sources are combined before resolving effective permissions. The same [resolution rule](#multiple-roles--the-resolution-rule) applies regardless of source.
 
 > 💡 LDAP group mapping is configured in **Settings → LDAP** and **Roles → LDAP synchronization**. See [Roles](roles.md) for setup instructions.
 
@@ -168,7 +178,7 @@ User
  └── Forbidden folder ──► Folder 3: no access  (overrides role ND → blocked)
 
 Result:
-  Folder 1: R   (R beats W — least permissive role wins)
+  Folder 1: R   (R beats W with the default rule; W with the most permissive rule)
   Folder 2: W   (direct grant overrides role-based R)
   Folder 3: —   (forbidden folder overrides role-based ND)
 ```
@@ -177,4 +187,4 @@ The effective permission on each folder is calculated independently, applying al
 
 1. **Forbidden folder** — blocks the folder entirely, no matter what roles or direct grants say.
 2. **Direct grant** — gives full write (`W`), overriding any role-based read-only on that folder.
-3. **Role-based permission** — least-permissive role wins when multiple roles apply.
+3. **Role-based permission** — when multiple roles apply, they are combined with the selected rule (most restrictive by default).

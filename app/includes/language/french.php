@@ -4472,5 +4472,9 @@ return array(
     'extension_deployment_language_missing' => 'L’extension n’est pas traduite dans la langue par défaut de TeamPass : les utilisateurs l’auront en anglais tant qu’ils n’en choisissent pas une autre dans l’extension.',
     'admin_notice_php_upcoming_minimum' => 'PHP %s sera bientôt requis',
     'admin_notice_php_upcoming_minimum_desc' => 'Ce serveur utilise PHP %1$s. Les versions de TeamPass publiées à partir de %3$s exigeront PHP %2$s ou supérieur : planifiez dès maintenant la mise à niveau de PHP de ce serveur.',
+    'roles_access_resolution' => 'Droits des utilisateurs ayant plusieurs rôles',
+    'roles_access_resolution_tip' => 'S’applique lorsque des rôles d’un même utilisateur définissent des droits différents sur un même dossier. Le plus restrictif : le droit le plus strict s’applique, un rôle en Lecture limite donc tous les autres rôles. Le plus permissif : le droit le plus large s’applique, un rôle en Ecriture l’emporte donc sur un rôle en Lecture. Dans les deux modes, « Ne peut pas effacer des éléments » et « Ne peut pas éditer des éléments » venant de deux rôles s’additionnent, sauf si le mode le plus permissif trouve un rôle en Ecriture, et les dossiers interdits le restent toujours. Les utilisateurs n’ont pas besoin de se reconnecter.',
+    'roles_access_resolution_restrictive' => 'Droit le plus restrictif (par défaut)',
+    'roles_access_resolution_permissive' => 'Droit le plus permissif',
 
 );
