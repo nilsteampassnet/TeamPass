@@ -694,8 +694,7 @@ class ConnectionManager
      */
     public function broadcastToUser(int $userId, array $message): int
     {
-        $json = json_encode($message);
-        $count = 0;
+        $recipients = [];
         $event = $message['event'] ?? '';
         $folderId = (int) ($message['data']['folder_id'] ?? 0);
 
@@ -706,11 +705,10 @@ class ConnectionManager
             if ($event !== 'folder_permission_changed' && $folderId > 0 && !$this->canDeliverToFolder($conn, $folderId, $message)) {
                 continue;
             }
-            $conn->send($json);
-            $count++;
+            $recipients[] = $conn;
         }
 
-        return $count;
+        return $this->sendToRecipients($recipients, $message);
     }
 
     /**
@@ -723,8 +721,7 @@ class ConnectionManager
      */
     public function broadcastToFolder(int $folderId, array $message, ?int $excludeUserId = null): int
     {
-        $json = json_encode($message);
-        $count = 0;
+        $recipients = [];
 
         foreach ($this->getFolderSubscribers($folderId) as $conn) {
             // Skip excluded user
@@ -735,11 +732,10 @@ class ConnectionManager
                 continue;
             }
 
-            $conn->send($json);
-            $count++;
+            $recipients[] = $conn;
         }
 
-        return $count;
+        return $this->sendToRecipients($recipients, $message);
     }
 
     /**
@@ -751,8 +747,7 @@ class ConnectionManager
      */
     public function broadcastToKb(array $message, ?int $excludeUserId = null): int
     {
-        $json = json_encode($message);
-        $count = 0;
+        $recipients = [];
 
         foreach ($this->getKbSubscribers() as $conn) {
             if ($excludeUserId !== null && ($conn->userData['user_id'] ?? null) === $excludeUserId) {
@@ -773,11 +768,10 @@ class ConnectionManager
                 }
             }
 
-            $conn->send($json);
-            $count++;
+            $recipients[] = $conn;
         }
 
-        return $count;
+        return $this->sendToRecipients($recipients, $message);
     }
 
     /**
@@ -789,8 +783,7 @@ class ConnectionManager
      */
     public function broadcastToAll(array $message, ?int $excludeUserId = null): int
     {
-        $json = json_encode($message);
-        $count = 0;
+        $recipients = [];
         $folderId = (int) ($message['data']['folder_id'] ?? 0);
 
         foreach ($this->connections as $conn) {
@@ -806,11 +799,23 @@ class ConnectionManager
                 continue;
             }
 
-            $conn->send($json);
-            $count++;
+            $recipients[] = $conn;
         }
 
-        return $count;
+        return $this->sendToRecipients($recipients, $message);
+    }
+
+    /** Send only after all recipient authorization checks for this event succeed. */
+    private function sendToRecipients(array $recipients, array $message): int
+    {
+        if ($recipients === []) {
+            return 0;
+        }
+        $json = json_encode($message, JSON_THROW_ON_ERROR);
+        foreach ($recipients as $conn) {
+            $conn->send($json);
+        }
+        return count($recipients);
     }
 
     /** Reconcile each connection with its live, possibly token-scoped folder access. */

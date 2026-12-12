@@ -14,6 +14,8 @@ use Exception;
  */
 class EventBroadcaster
 {
+    private const RETRY_DELAY_SECONDS = 5;
+
     private ConnectionManager $connections;
     private Logger $logger;
     private LoopInterface $loop;
@@ -91,9 +93,12 @@ class EventBroadcaster
             if ((int) \DB::queryFirstField('SELECT GET_LOCK(%s, 0)', $pollLock) !== 1) {
                 return;
             }
+            $lockLost = false;
             try {
                 $events = \DB::query(
-                    'SELECT * FROM %l WHERE processed = 0 ORDER BY created_at ASC, id ASC LIMIT %i',
+                    'SELECT * FROM %l
+                     WHERE processed = 0 AND (processed_at IS NULL OR processed_at <= NOW())
+                     ORDER BY created_at ASC, id ASC LIMIT %i',
                     $tableName,
                     $batchSize
                 );
@@ -119,6 +124,7 @@ class EventBroadcaster
                 }
 
                 $this->connections->beginDeliveryBatch($itemIds);
+                $deferredIds = [];
                 foreach ($events as $event) {
                     $id = (int) $event['id'];
                     if (!isset($payloads[$id])) {
@@ -127,11 +133,12 @@ class EventBroadcaster
                     try {
                         $this->dispatchEvent($event, $payloads[$id]);
                         $processedIds[] = $id;
-                    } catch (\MeekroDBException | \mysqli_sql_exception $exception) {
-                        // Defer this event and the rest of the batch to the next poll.
-                        throw $exception;
                     } catch (\Throwable $exception) {
-                        $this->logger->exception('Failed to dispatch event', $exception, ['event_id' => $id]);
+                        if (Logger::isDatabaseConnectionError($exception)) {
+                            throw $exception;
+                        }
+                        $deferredIds[] = $id;
+                        $this->logger->exception('WebSocket event deferred', $exception, ['event_id' => $id]);
                     }
                 }
                 if ($processedIds !== []) {
@@ -142,9 +149,23 @@ class EventBroadcaster
                     );
                     $this->logger->debug('Events processed', ['count' => count($processedIds)]);
                 }
+                if ($deferredIds !== []) {
+                    // Pending events use processed_at as the earliest next attempt.
+                    \DB::query(
+                        'UPDATE %l SET processed_at = DATE_ADD(NOW(), INTERVAL %i SECOND) WHERE id IN %li',
+                        $tableName,
+                        self::RETRY_DELAY_SECONDS,
+                        $deferredIds
+                    );
+                }
+            } catch (\Throwable $exception) {
+                $lockLost = Logger::isDatabaseConnectionError($exception);
+                throw $exception;
             } finally {
                 $this->connections->endDeliveryBatch();
-                \DB::queryFirstField('SELECT RELEASE_LOCK(%s)', $pollLock);
+                if (!$lockLost) {
+                    \DB::queryFirstField('SELECT RELEASE_LOCK(%s)', $pollLock);
+                }
             }
         } catch (\Throwable $exception) {
             $this->logger->exception('WebSocket event poll failed', $exception);

@@ -61,7 +61,9 @@ The daemon rechecks the backing session before handling application requests, du
 
 Folder and item events use the live HTTP grants, explicit denials, personal-folder boundaries and item restrictions. REST tokens also constrain the folder scope. Subscriptions and presence are reconciled after a permission change.
 
-The poller uses a database advisory lock to coordinate daemons. Web requests can enqueue events while the daemon checks permissions and sends messages. The daemon checks each session once per batch and groups item checks per user across the batch. Permission snapshots expire at the end of the batch and are refreshed for a user when a permission event is processed. Successfully dispatched events are marked processed after delivery. A daemon interruption can cause a batch to be retried.
+The poller uses a database advisory lock to coordinate daemons. Web requests can enqueue events while the daemon checks permissions and sends messages. The daemon checks each session once per batch and groups item checks per user across the batch. Permission snapshots expire at the end of the batch and are refreshed for a user when a permission event is processed.
+
+An event waits until all its recipients have been checked. A statement failure defers that event for five seconds and lets the remaining events in the batch proceed. For a pending row, `processed_at` records the earliest retry time. Successfully dispatched events are marked processed after delivery. A daemon interruption or connection loss before that update can cause an event to be retried.
 
 ## Message Protocol
 

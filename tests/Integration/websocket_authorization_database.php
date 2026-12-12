@@ -223,6 +223,52 @@ try {
     check((int) DB::queryFirstField('SELECT COUNT(*) FROM %l WHERE processed = 0', prefixTable('websocket_events')) === 1,
         'The concurrent producer could not enqueue during delivery, or its new event was already marked processed.');
 
+    DB::query('DELETE FROM %l', prefixTable('websocket_events'));
+    $failureAuth = new class(dirname(__DIR__, 2)) extends AuthValidator {
+        public bool $fail = true;
+
+        /** Simulate a retryable statement failure while the daemon still owns the queue mutex. */
+        public function isConnectionAuthorized(array $data, ?array &$httpUser = null): bool
+        {
+            if ($this->fail && ($data['fixture_check_timed_out'] ?? false)) {
+                throw new MeekroDBException('A controlled query failure', '', 1205);
+            }
+            return true;
+        }
+    };
+    $delivery = new ConnectionManager($failureAuth);
+    $healthy = new AuthorizationTestSocket(['user_id' => 6]);
+    $healthy->resourceId = 51;
+    $firstRecipient = new AuthorizationTestSocket(['user_id' => 7]);
+    $firstRecipient->resourceId = 52;
+    $delayedRecipient = new AuthorizationTestSocket(['user_id' => 7, 'fixture_check_timed_out' => true]);
+    $delayedRecipient->resourceId = 53;
+    $delivery->addConnection(6, $healthy);
+    $delivery->addConnection(7, $firstRecipient);
+    $delivery->addConnection(7, $delayedRecipient);
+    foreach ([6, 7, 6] as $position => $target) {
+        DB::insert(prefixTable('websocket_events'), [
+            'event_type' => 'task_completed', 'target_type' => 'user', 'target_id' => $target,
+            'payload' => json_encode(['position' => $position], JSON_THROW_ON_ERROR),
+        ]);
+    }
+    $retryBroadcaster = new EventBroadcaster($delivery, $logger, Loop::get(), []);
+    $retryBroadcaster->pollAndBroadcast();
+    $retryBroadcaster->pollAndBroadcast();
+    check(array_column(array_column($healthy->messages, 'data'), 'position') === [0, 2],
+        'A failed authorization lookup repeated a sent event or blocked a later event.');
+    check($firstRecipient->messages === [] && $delayedRecipient->messages === [],
+        'Part of an event was sent before all its authorization checks succeeded.');
+    check((int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM %l WHERE processed = 0 AND processed_at > NOW()', prefixTable('websocket_events')
+    ) === 1, 'The failed event was not deferred.');
+    $failureAuth->fail = false;
+    DB::query('UPDATE %l SET processed_at = NOW() WHERE processed = 0', prefixTable('websocket_events'));
+    $retryBroadcaster->pollAndBroadcast();
+    check(count($firstRecipient->messages) === 1 && count($delayedRecipient->messages) === 1,
+        'The deferred event did not reach each recipient once after the authorization check recovered.');
+    check(count($healthy->messages) === 2, 'The retry repeated an already processed event.');
+
     $connectionId = (int) DB::queryFirstField('SELECT CONNECTION_ID()');
     $producer->query('KILL CONNECTION %i', $connectionId);
     $incoming = new AuthorizationTestSocket([]);

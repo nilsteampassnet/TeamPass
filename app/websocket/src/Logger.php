@@ -83,11 +83,18 @@ class Logger
         $context['line'] = $exception->getLine();
         if ($exception instanceof \MeekroDBException || $exception instanceof \mysqli_sql_exception) {
             $context['db_error_code'] = $exception->getCode();
-            if (in_array($exception->getCode(), [1927, 2006, 2013, 2055, 4031], true)) {
+            if (self::isDatabaseConnectionError($exception)) {
                 \DB::disconnect();
             }
         }
         $this->error($message, $context);
+    }
+
+    /** Identify connection failures, which also invalidate connection-scoped locks. */
+    public static function isDatabaseConnectionError(\Throwable $exception): bool
+    {
+        return ($exception instanceof \MeekroDBException || $exception instanceof \mysqli_sql_exception)
+            && in_array($exception->getCode(), [1927, 2002, 2003, 2006, 2013, 2055, 4031], true);
     }
 
     /**
