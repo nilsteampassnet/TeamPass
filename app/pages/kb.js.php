@@ -81,6 +81,7 @@ if (
 <script type="text/javascript">
     const kbSessionKey = <?php echo json_encode((string) $session->get('key')); ?>;
     const kbTranslations = {
+        edition_lock_lost: <?php echo json_encode($lang->get('edition_lock_lost'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
         server_answer_error: <?php echo json_encode($lang->get('server_answer_error')); ?>,
         kb_saved: <?php echo json_encode($lang->get('kb_saved')); ?>,
         kb_deleted: <?php echo json_encode($lang->get('kb_deleted')); ?>,
@@ -173,6 +174,7 @@ if (
     let kbLoadedDirectId = false;
     let kbEditionLockInterval = null;
     let kbActiveEditionLockId = 0;
+    let kbEditionLockLostId = 0;
     let kbRestoreViewerAfterEditionId = 0;
 
     function kbEncodePayload(payload) {
@@ -849,7 +851,7 @@ if (
         }
     }
 
-    function kbRenewEditionLock(kbId) {
+    function kbRenewEditionLock(kbId, timer) {
         kbId = parseInt(kbId, 10) || 0;
         if (!kbId) {
             return;
@@ -863,12 +865,9 @@ if (
                 key: kbSessionKey
             },
             function(response) {
+                if (kbEditionLockInterval !== timer) return;
                 const data = kbDecodeResponse(response, 'handle_kb_edition_lock');
-                if (data.error === true && data.edition_locked === true) {
-                    kbToastEditionLocked(data);
-                    kbStopEditionLockHeartbeat();
-                    kbActiveEditionLockId = 0;
-                }
+                if (data?.edition_lock_lost === true) kbMarkEditionLockLost(kbId);
             }
         );
     }
@@ -882,9 +881,19 @@ if (
         }
 
         kbActiveEditionLockId = kbId;
-        kbEditionLockInterval = setInterval(function() {
-            kbRenewEditionLock(kbId);
+        kbEditionLockLostId = 0;
+        const timer = setInterval(function() {
+            kbRenewEditionLock(kbId, timer);
         }, 10000);
+        kbEditionLockInterval = timer;
+    }
+
+    function kbMarkEditionLockLost(kbId) {
+        if (kbEditionLockLostId === kbId) return;
+        kbEditionLockLostId = kbId;
+        kbStopEditionLockHeartbeat();
+        kbActiveEditionLockId = 0;
+        kbToastError(kbTranslations.edition_lock_lost);
     }
 
     function kbReleaseEditionLock(kbId) {
@@ -1403,6 +1412,11 @@ if (
     }
 
     function kbSaveEntry() {
+        const kbId = parseInt($('#kb-id').val(), 10) || 0;
+        if (kbId > 0 && kbEditionLockLostId === kbId) {
+            kbToastError(kbTranslations.edition_lock_lost);
+            return false;
+        }
         const label = ($('#kb-label').val() || '').toString().trim();
         const category = ($('#kb-category').val() || '').toString().trim();
         const description = kbGetEditorContent();
@@ -1423,7 +1437,7 @@ if (
         });
 
         const payload = {
-            id: parseInt($('#kb-id').val(), 10) || 0,
+            id: kbId,
             label: DOMPurify.sanitize(label, {USE_PROFILES: {html: false}}),
             category: DOMPurify.sanitize(category, {USE_PROFILES: {html: false}}),
             description: description,
@@ -1433,6 +1447,7 @@ if (
             keep_lock_after_save: kbHasPendingAttachments() === true ? 1 : 0
         };
 
+        const submittedEditionTimer = kbEditionLockInterval;
         $.post(
             'sources/kb.queries.php',
             {
@@ -1443,7 +1458,10 @@ if (
             function(response) {
                 const data = kbDecodeResponse(response, 'save_kb');
                 if (data.error === true) {
-                    if (data.edition_locked === true) {
+                    if (data.edition_lock_lost === true && submittedEditionTimer === kbEditionLockInterval &&
+                        payload.id === (parseInt($('#kb-id').val(), 10) || 0)) {
+                        kbMarkEditionLockLost(payload.id);
+                    } else if (data.edition_locked === true) {
                         window.tpBlockedEditKbId = payload.id;
                         kbToastEditionLocked(data);
                     } else {

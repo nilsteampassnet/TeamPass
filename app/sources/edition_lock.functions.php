@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Part of TeamPass, a collaborative passwords manager.
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/** Serialize lease changes and saves for one object on a shared SQL server. */
+final class EditionLockGuard
+{
+    private function __construct(private string $name) {}
+
+    /** Acquire the object lock on the request's database connection. */
+    public static function acquire(string $table, int $objectId): ?self
+    {
+        $name = 'tp-edition-' . substr(hash('sha256', DB::getMDB()->dbName . ':' . prefixTable($table) . ':' . $objectId), 0, 48);
+        return (int) DB::queryFirstField('SELECT GET_LOCK(%s, 0)', $name) === 1 ? new self($name) : null;
+    }
+
+    /** Release the connection-scoped mutex when its owning operation ends. */
+    public function __destruct()
+    {
+        try {
+            DB::queryFirstField('SELECT RELEASE_LOCK(%s)', $this->name);
+        } catch (Throwable $exception) {
+            error_log('TeamPass could not release an editing mutex.');
+        }
+    }
+}
+
+/** Renew an existing, unexpired lease. Null denotes a concurrent operation, not a lost lease. */
+function renewEditionLock(string $table, string $objectColumn, int $objectId, int $userId): ?bool
+{
+    $guard = EditionLockGuard::acquire($table, $objectId);
+    if ($guard === null) {
+        return null;
+    }
+
+    $now = time();
+    $timeout = defined('EDITION_LOCK_HEARTBEAT_TIMEOUT') ? EDITION_LOCK_HEARTBEAT_TIMEOUT : 300;
+    $active = DB::query(
+        'SELECT increment_id, user_id FROM %l WHERE %l = %i AND timestamp BETWEEN %i AND %i',
+        prefixTable($table),
+        $objectColumn,
+        $objectId,
+        $now - $timeout,
+        $now + $timeout
+    );
+    $owned = [];
+    foreach ($active as $lease) {
+        if ((int) $lease['user_id'] !== $userId) {
+            return false;
+        }
+        $owned[] = (int) $lease['increment_id'];
+    }
+    if ($owned === []) {
+        return false;
+    }
+    // A renewal during the same second is still successful, even if MariaDB
+    // reports zero changed rows.
+    DB::query('UPDATE %l SET timestamp = %i WHERE increment_id IN %li', prefixTable($table), $now, $owned);
+    return true;
+}

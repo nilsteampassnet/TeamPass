@@ -15,6 +15,7 @@ use TeampassWebSocket\RateLimiter;
 use TeampassWebSocket\WebSocketServer;
 
 require_once __DIR__ . '/../../app/vendor/autoload.php';
+require_once __DIR__ . '/../../app/sources/edition_lock.functions.php';
 
 $database = (string) getenv('TEAMPASS_TEST_DB');
 if (!preg_match('/\Ateampass_test_[a-z0-9_]+\z/', $database)) {
@@ -81,7 +82,25 @@ try {
     check($connections->getConnectionCount() === 0, 'The closed transport was retained.');
     check($connections->getItemViewers(21, 11) === [], 'The closed item view was retained.');
     check($connections->getKbViewers(31) === [], 'The closed knowledge base view was retained.');
-    echo "WebSocket closure retained both editing leases and cleared both viewing presences.\n";
+    check(renewEditionLock('items_edition', 'item_id', 11, 1) === true, 'An active item lease could not be renewed.');
+    check(renewEditionLock('kb_edition', 'kb_id', 31, 1) === true, 'An active knowledge base lease could not be renewed.');
+    check(renewEditionLock('items_edition', 'item_id', 11, 2) === false, 'An editor without the lease renewed it.');
+    DB::update(prefixTable('items_edition'), ['timestamp' => time() - 600], 'item_id = %i', 11);
+    check(renewEditionLock('items_edition', 'item_id', 11, 1) === false, 'Renewal revived an expired lease.');
+    DB::insert(prefixTable('kb_edition'), ['kb_id' => 31, 'user_id' => 2, 'timestamp' => time()]);
+    check(renewEditionLock('kb_edition', 'kb_id', 31, 1) === false, 'Renewal continued despite conflicting active rows.');
+
+    $other = new MeekroDB(DB::$host, DB::$user, DB::$password, DB::$dbName, DB::$port);
+    $mutex = 'tp-edition-' . substr(hash('sha256', $database . ':' . prefixTable('items_edition') . ':11'), 0, 48);
+    check((int) $other->queryFirstField('SELECT GET_LOCK(%s, 0)', $mutex) === 1, 'The fixture could not acquire the second connection mutex.');
+    try {
+        check(renewEditionLock('items_edition', 'item_id', 11, 1) === null, 'Renewal did not defer to a concurrent operation.');
+        check(EditionLockGuard::acquire('kb_edition', 31) !== null, 'The item mutex blocked an unrelated article.');
+    } finally {
+        $other->queryFirstField('SELECT RELEASE_LOCK(%s)', $mutex);
+    }
+    check(EditionLockGuard::acquire('items_edition', 11) !== null, 'The object mutex was unavailable after release.');
+    echo "WebSocket closure, lease expiry, ownership and concurrent renewal checks passed.\n";
 } finally {
     foreach ($tables as $table) {
         DB::query('DROP TABLE IF EXISTS %l', prefixTable($table));

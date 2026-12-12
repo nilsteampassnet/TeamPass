@@ -1330,31 +1330,33 @@ switch ($type) {
         $action = (string) ($payload['action'] ?? '');
         $kb = kbLoadRow($kbId);
         if ($kb === null) {
-            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('kb_direct_link_not_found')], 'encode');
+            echo (string) prepareExchangedData([
+                'error' => true,
+                'message' => $lang->get('kb_direct_link_not_found'),
+                'edition_lock_lost' => $action === 'renew_lock',
+            ], 'encode');
             break;
         }
 
         if ($action === 'release_lock') {
+            $releaseGuard = EditionLockGuard::acquire('kb_edition', $kbId);
+            if ($releaseGuard === null) {
+                echo (string) prepareExchangedData(['error' => true], 'encode');
+                break;
+            }
             kbReleaseEditionLock($kbId, (int) $session->get('user-id'), (string) ($session->get('user-login') ?? ''));
             echo (string) prepareExchangedData(['error' => false], 'encode');
             break;
         }
 
         if ($action === 'renew_lock') {
-            if (!kbCanEdit($kb, $session)) {
-                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
-                break;
-            }
-
-            DB::update(
-                prefixTable('kb_edition'),
-                ['timestamp' => time()],
-                'kb_id = %i AND user_id = %i',
-                $kbId,
-                (int) $session->get('user-id')
-            );
-
-            echo (string) prepareExchangedData(['error' => false], 'encode');
+            $renewed = kbCanEdit($kb, $session)
+                ? renewEditionLock('kb_edition', 'kb_id', $kbId, (int) $session->get('user-id'))
+                : false;
+            echo (string) prepareExchangedData([
+                'error' => $renewed !== true,
+                'edition_lock_lost' => $renewed === false,
+            ], 'encode');
             break;
         }
 
@@ -1532,7 +1534,10 @@ switch ($type) {
             }
             $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'));
             if ($editionLockForSave['allowed'] !== true) {
-                echo (string) prepareExchangedData(kbEditionLockErrorPayload($lang, $editionLockForSave), 'encode');
+                echo (string) prepareExchangedData(
+                    kbEditionLockErrorPayload($lang, $editionLockForSave) + ['edition_lock_lost' => true],
+                    'encode'
+                );
                 break;
             }
 

@@ -672,6 +672,7 @@ return array(
     'progress' => 'Progress',
     'password_length_by_default' => 'By default password length',
     'error_item_currently_being_updated' => 'Item is currently being updated and cannot be edited',
+    'edition_lock_lost' => 'Your editing lock is no longer available. Your draft is still on this page. Copy your changes before reopening the editor.',
     'item_viewed_by' => 'Viewed by',
     'restore_in_progress' => 'Restore process is at',
     'settings_ldap_group_objectclasses_attibute' => 'AD Group ObjectClasses attribute',

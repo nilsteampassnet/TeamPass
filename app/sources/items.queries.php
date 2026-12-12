@@ -1298,6 +1298,8 @@ switch ($inputData['type']) {
                     'error' => true,
                     'message' => $lang->get('error_item_currently_being_updated'),
                     'delay' => $editionLockForSave['delay'] ?? null,
+                    'edition_lock_lost' => true,
+                    'id' => (int) $inputData['itemId'],
                 ),
                 'encode'
             );
@@ -6090,16 +6092,22 @@ switch ($inputData['type']) {
         $action = filter_var($dataReceived['action'], FILTER_SANITIZE_SPECIAL_CHARS);
 
         if ($action === 'release_lock') {
+            $releaseGuard = EditionLockGuard::acquire('items_edition', (int) $itemId);
+            if ($releaseGuard === null) {
+                echo (string) prepareExchangedData(['error' => true], 'encode');
+                break;
+            }
             DB::delete(
                 prefixTable('items_edition'),
                 'item_id = %i AND user_id = %i',
                 $itemId,
                 $session->get('user-id')
             );
+            $released = DB::affectedRows() > 0;
 
             // Notify other users via WebSocket that this item is now free
             $folderId = getItemFolderIdFromDb((int) $itemId);
-            if ($folderId !== null) {
+            if ($released && $folderId !== null) {
                 emitEditionLockEvent(
                     'stopped',
                     (int) $itemId,
@@ -6109,14 +6117,17 @@ switch ($inputData['type']) {
                 );
             }
         } elseif ($action === 'renew_lock') {
-            // Heartbeat: refresh the lock timestamp to keep the lock alive
-            DB::update(
-                prefixTable('items_edition'),
-                ['timestamp' => time()],
-                'item_id = %i AND user_id = %i',
-                $itemId,
-                $session->get('user-id')
-            );
+            $userId = (int) $session->get('user-id');
+            $folderId = getItemFolderIdFromDb((int) $itemId);
+            $canEdit = $folderId !== null
+                && getCurrentFolderAccessRights($userId, $folderId)['edit']
+                && getItemRestrictedUsersList((int) $itemId, $userId);
+            $renewed = $canEdit ? renewEditionLock('items_edition', 'item_id', (int) $itemId, $userId) : false;
+            echo (string) prepareExchangedData([
+                'error' => $renewed !== true,
+                'edition_lock_lost' => $renewed === false,
+            ], 'encode');
+            break;
         }
 
         echo (string) prepareExchangedData(
