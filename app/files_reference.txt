@@ -501,13 +501,13 @@ app/sources/import.queries.php 9e6a7d4d514c09454675c04fa215ac17
 app/sources/inactive_users_mgmt.queries.php 9557d4625387921e46c2e499cbd9fd49
 app/sources/index.html 5f1f28d1adcb7eac03989f0ca3e7068e
 app/sources/install_security_logic.php 6d2b0d8fd5618e5be088932bc3e3f108
-app/sources/item_access_logic.php 4b281bea84ec365c83ce582d0d8a7bb0
+app/sources/item_access_logic.php b9822a1dd90edb0838889a4db649098a
 app/sources/item_attachment_storage.php 6d9928bde8a3a825b8f36d1647b5e4ef
 app/sources/item_restriction_logic.php 03631ad66964e79f673edcfb00268123
 app/sources/item_revisions_logic.php fccb52144b217d13608b64e1e4f8a7d6
 app/sources/item_update_logic.php e283d1f1e5e0a0f8ce26f19d60345726
 app/sources/items.logs.php d6d8651775aea37bb0a5310c689871a6
-app/sources/items.queries.php 851ed6e0b1473b8ac850bb899649e69a
+app/sources/items.queries.php 4617f97fabdc28243faf8fe6aee39823
 app/sources/kb.queries.php 9e6c9c638f336bfada50a1fc97f956b4
 app/sources/kb_dates.php c95cb4dcb3f2db6df0ec85628675c4e8
 app/sources/lapr.functions.php 2602fd72504fe83ceab30c9769030018
