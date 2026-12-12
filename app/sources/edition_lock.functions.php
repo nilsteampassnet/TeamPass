@@ -62,3 +62,19 @@ function renewEditionLock(string $table, string $objectColumn, int $objectId, in
     DB::query('UPDATE %l SET timestamp = %i WHERE increment_id IN %li', prefixTable($table), $now, $owned);
     return true;
 }
+
+/** Version the editable article snapshot, including links hidden from the editor. */
+function kbEditionVersion(array $article, array $associatedItemIds): string
+{
+    sort($associatedItemIds, SORT_NUMERIC);
+    return hash('sha256', serialize([
+        (int) ($article['id'] ?? 0),
+        (string) ($article['label'] ?? ''),
+        (string) ($article['description'] ?? ''),
+        (int) ($article['category_id'] ?? 0),
+        (string) ($article['category'] ?? ''),
+        (int) ($article['anyone_can_modify'] ?? 0),
+        (int) ($article['allow_comments'] ?? 0),
+        $associatedItemIds,
+    ]));
+}

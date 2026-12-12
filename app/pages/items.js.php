@@ -5407,6 +5407,10 @@ require __DIR__ . '/icon.picker.js.php';
 
                 // Purify now
                 data = purifyData(data, true, false, false);
+                const editionRevision = store.get('teampassItem')?.edition_revision;
+                if ($('#form-item-button-save').data('action') === 'update_item' && typeof editionRevision === 'string') {
+                    data.edition_revision = editionRevision;
+                }
                 if ((data.attachment_file_ids.length > 0 && !itemAttachmentStagingId && itemAttachmentTargetId !== Number(data.id))
                     || (data.removed_attachment_ids.length > 0 && Number($('#items-details-container').data('id')) !== Number(data.id))) {
                     toastrUpdate(loadingToast, 'error',
@@ -7664,6 +7668,7 @@ require __DIR__ . '/icon.picker.js.php';
                         'teampassItem',
                         function(teampassItem) {
                             teampassItem.id = parseInt(data.id),
+                            teampassItem.edition_revision = data.edition_revision,
                             teampassItem.tree_id = parseInt(data.folder),
                             teampassItem.folderId = parseInt(data.folder),
                             teampassItem.timestamp = data.timestamp,

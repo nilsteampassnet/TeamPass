@@ -100,7 +100,14 @@ try {
         $other->queryFirstField('SELECT RELEASE_LOCK(%s)', $mutex);
     }
     check(EditionLockGuard::acquire('items_edition', 11) !== null, 'The object mutex was unavailable after release.');
-    echo "WebSocket closure, lease expiry, ownership and concurrent renewal checks passed.\n";
+
+    $saving = EditionLockGuard::acquire('items_edition', 11);
+    check($saving !== null, 'The saver could not acquire the object mutex.');
+    check((int) $other->queryFirstField('SELECT GET_LOCK(%s, 0)', $mutex) === 0, 'A competing editor could enter during the save.');
+    unset($saving);
+    check((int) $other->queryFirstField('SELECT GET_LOCK(%s, 0)', $mutex) === 1, 'A competing editor could not acquire the object after the save.');
+    $other->queryFirstField('SELECT RELEASE_LOCK(%s)', $mutex);
+    echo "WebSocket closure, lease expiry, ownership and concurrent edit guards passed.\n";
 } finally {
     foreach ($tables as $table) {
         DB::query('DROP TABLE IF EXISTS %l', prefixTable($table));

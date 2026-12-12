@@ -18,6 +18,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Session\SessionInterface;
 
 require_once __DIR__ . '/../../app/sources/kb_dates.php';
+require_once __DIR__ . '/../../app/sources/edition_lock.functions.php';
 
 /** In-memory storage boundary for executing the production controller actions. */
 final class DB
@@ -103,6 +104,12 @@ function kbLoadAssociatedItemIds(int $id): array { return DB::$items; }
 function kbBuildPersistedAssociatedItemIds(int $id, array $requested, mixed $session): array { return array_values(array_unique(array_merge($requested, DB::$items))); }
 /** The fixture owns the edit lock. */
 function kbEditionLockSaveStatus(int $id, int $user): array { return ['allowed' => true]; }
+/** A fixture execution has no competing SQL connection. */
+final class EditionLockGuard
+{
+    /** Supply the object's mutex for the production action snippet. */
+    public static function acquire(string $table, int $id): self { return new self(); }
+}
 /** No other editor owns the fixture's article. */
 function kbIsLocked(mixed ...$args): array { return ['status' => false]; }
 /** External side effects are outside this storage regression. */
@@ -255,6 +262,30 @@ final class KbArticleDatePersistenceTest extends TestCase
             self::assertSame([], DB::$writes);
             self::assertSame(200, DB::$article['updated_at']);
         }
+    }
+
+    /** A simultaneous editor must reopen a newer snapshot before overwriting it. */
+    public function testStaleEditorVersionCannotOverwriteArticleOrLinks(): void
+    {
+        DB::$items = [5, 6];
+        $staleVersion = \kbEditionVersion(DB::$article, DB::$items);
+        DB::$items = [5, 7];
+        $currentArticle = DB::$article;
+        $payload = $currentArticle;
+        $payload['description'] = '<p>Draft</p>';
+        $payload['edition_version'] = $staleVersion;
+
+        $rejected = $this->action('save_kb', $payload);
+        self::assertTrue($rejected['error']);
+        self::assertSame('edition_version_changed', $rejected['message']);
+        self::assertSame($currentArticle, DB::$article);
+        self::assertSame([5, 7], DB::$items);
+        self::assertSame([], DB::$writes);
+
+        $payload['edition_version'] = \kbEditionVersion($currentArticle, [7, 5]);
+        $saved = $this->action('save_kb', $payload);
+        self::assertFalse($saved['error']);
+        self::assertSame('<p>Draft</p>', DB::$article['description']);
     }
 
     /** A no-op save must not overwrite a timestamp committed by another request. */

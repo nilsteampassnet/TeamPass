@@ -1072,6 +1072,10 @@ function kbIsLocked(int $kbId, SessionInterface $session, int $userId, string $a
     if ($kbId <= 0 || $userId <= 0) {
         return ['status' => false];
     }
+    $guard = EditionLockGuard::acquire('kb_edition', $kbId);
+    if ($guard === null) {
+        return ['status' => true, 'delay' => 1];
+    }
 
     $now = time();
     $lastLock = kbLatestEditionLock($kbId);
@@ -1420,6 +1424,10 @@ switch ($type) {
         $kbId = (int) ($payload['id'] ?? 0);
         $logView = (int) ($payload['log_view'] ?? 0);
         $lockForEdit = (int) ($payload['lock_for_edit'] ?? 0);
+        if ($lockForEdit === 1 && ($openEditorGuard = EditionLockGuard::acquire('kb_edition', $kbId)) === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
         $kb = kbLoadRow($kbId);
         if ($kb === null) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('kb_direct_link_not_found')], 'encode');
@@ -1447,6 +1455,9 @@ switch ($type) {
         }
 
         $entry = kbBuildEntryPayload($kb, $session, (string) ($SETTINGS['cpassman_url'] ?? ''));
+        if ($lockForEdit === 1) {
+            $entry['edition_version'] = kbEditionVersion($kb, kbLoadAssociatedItemIds($kbId));
+        }
         if ($logView === 1) {
             kbInsertLog($SETTINGS, $session, $kbId, (string) $kb['label'], 'at_shown');
         }
@@ -1495,6 +1506,39 @@ switch ($type) {
             break;
         }
 
+        $oldKb = null;
+        $oldAssociatedItems = [];
+        if ($kbId > 0) {
+            $saveEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId);
+            if ($saveEditionGuard === null) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+                break;
+            }
+            $oldKb = kbLoadRow($kbId);
+            if ($oldKb === null) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('kb_direct_link_not_found')], 'encode');
+                break;
+            }
+            if (!kbCanEdit($oldKb, $session)) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
+                break;
+            }
+            $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'));
+            if ($editionLockForSave['allowed'] !== true) {
+                echo (string) prepareExchangedData(
+                    kbEditionLockErrorPayload($lang, $editionLockForSave) + ['edition_lock_lost' => true],
+                    'encode'
+                );
+                break;
+            }
+            $oldAssociatedItems = kbLoadAssociatedItemIds($kbId);
+            if (isset($payload['edition_version']) &&
+                $payload['edition_version'] !== kbEditionVersion($oldKb, $oldAssociatedItems)) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_version_changed')], 'encode');
+                break;
+            }
+        }
+
         $categoryRow = DB::queryFirstRow(
             'SELECT id
             FROM ' . prefixTable('kb_categories') . '
@@ -1513,8 +1557,6 @@ switch ($type) {
             $categoryId = (int) $categoryRow['id'];
         }
 
-        $oldKb = null;
-        $oldAssociatedItems = [];
         $articleValues = [
             'category_id' => $categoryId,
             'label' => $label,
@@ -1522,26 +1564,7 @@ switch ($type) {
             'anyone_can_modify' => $anyoneCanModify,
             'allow_comments' => $allowComments,
         ];
-        if ($kbId > 0) {
-            $oldKb = kbLoadRow($kbId);
-            if ($oldKb === null) {
-                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('kb_direct_link_not_found')], 'encode');
-                break;
-            }
-            if (!kbCanEdit($oldKb, $session)) {
-                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
-                break;
-            }
-            $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'));
-            if ($editionLockForSave['allowed'] !== true) {
-                echo (string) prepareExchangedData(
-                    kbEditionLockErrorPayload($lang, $editionLockForSave) + ['edition_lock_lost' => true],
-                    'encode'
-                );
-                break;
-            }
-
-            $oldAssociatedItems = kbLoadAssociatedItemIds($kbId);
+        if ($oldKb !== null) {
             $associatedItemsToPersist = kbBuildPersistedAssociatedItemIds($kbId, $requestedAssociatedItems, $session);
             $changes = kbArticleChangedFields(
                 $oldKb,
@@ -1622,7 +1645,11 @@ switch ($type) {
             kbReleaseAllEditionLocks($kbId, (string) ($session->get('user-login') ?? ''), (int) $session->get('user-id'));
         }
 
-        $entry = kbBuildEntryPayload(kbLoadRow($kbId) ?? [], $session, (string) ($SETTINGS['cpassman_url'] ?? ''));
+        $savedKb = kbLoadRow($kbId) ?? [];
+        $entry = kbBuildEntryPayload($savedKb, $session, (string) ($SETTINGS['cpassman_url'] ?? ''));
+        if ($keepLockAfterSave === 1) {
+            $entry['edition_version'] = kbEditionVersion($savedKb, $associatedItemsToPersist);
+        }
         echo (string) prepareExchangedData(['error' => false, 'message' => $lang->get('kb_saved'), 'id' => $kbId, 'entry' => $entry], 'encode');
         break;
 
@@ -1643,6 +1670,11 @@ switch ($type) {
         }
 
         $kbId = (int) ($payload['id'] ?? 0);
+        $deleteEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId);
+        if ($deleteEditionGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
         $kb = kbLoadRow($kbId);
         if ($kb === null) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('kb_direct_link_not_found')], 'encode');

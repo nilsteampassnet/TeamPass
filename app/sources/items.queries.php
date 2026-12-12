@@ -1199,6 +1199,12 @@ switch ($inputData['type']) {
         $encrypted_password_key = '';
         $encrypted_password_iv = '';
 
+        $saveEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['itemId']);
+        if ($saveEditionGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
+
         // Get all informations for this item
         $dataItem = DB::queryFirstRow(
             'SELECT i.*,
@@ -1303,6 +1309,14 @@ switch ($inputData['type']) {
                 ),
                 'encode'
             );
+            break;
+        }
+        if (isset($dataReceived['edition_revision']) &&
+            $dataReceived['edition_revision'] !== (string) ($dataItem['revision'] ?? 0)) {
+            echo (string) prepareExchangedData([
+                'error' => true,
+                'message' => $lang->get('edition_version_changed'),
+            ], 'encode');
             break;
         }
 
@@ -3966,6 +3980,7 @@ switch ($inputData['type']) {
         }
 
         if ((int) $arrData['show_details'] === 1) {
+            $arrData['edition_revision'] = (string) ($dataItem['revision'] ?? 0);
             $itemRelations = laprGetItemRelations([(int) $inputData['id']], $SETTINGS);
             $arrData['lapr'] = $itemRelations[(int) $inputData['id']] ?? [
                 'is_managed' => false,
@@ -4479,7 +4494,10 @@ switch ($inputData['type']) {
         }
 
         // Reject deletion if item is currently being edited by another user
-        $lockCheck = isItemLocked(intval($inputData['itemId']), $session, intval($session->get('user-id')));
+        $deleteEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['itemId']);
+        $lockCheck = $deleteEditionGuard === null
+            ? ['status' => true]
+            : isItemLocked(intval($inputData['itemId']), $session, intval($session->get('user-id')));
         if ($lockCheck['status'] === true) {
             echo (string) prepareExchangedData(
                 array(
@@ -7194,6 +7212,12 @@ switch ($inputData['type']) {
             break;
         }
 
+        $releaseEditionGuard = EditionLockGuard::acquire('items_edition', (int) $inputData['id']);
+        if ($releaseEditionGuard === null) {
+            echo '[ { "error" : "lock_busy" } ]';
+            break;
+        }
+
         // Do
         DB::delete(
             prefixTable('items_edition'),
@@ -8857,6 +8881,10 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
     if ($itemId === 0) {
         return ['status' => false];
     }
+    $guard = EditionLockGuard::acquire('items_edition', $itemId);
+    if ($guard === null) {
+        return ['status' => true, 'delay' => 1];
+    }
 
     $now = time();
     $lastLock = getLatestItemEditionLock($itemId);
@@ -8894,7 +8922,7 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
 
     // Use heartbeat-based timeout: lock expires only if no heartbeat renewal
     // was received within EDITION_LOCK_HEARTBEAT_TIMEOUT (default 5 minutes).
-    // The client sends a WebSocket renew_item_lock every 60s while editing.
+    // The browser renews the lease over HTTP while the editor is open.
     $heartbeatTimeout = getEditionLockHeartbeatTimeout();
 
     // Calculate the elapsed time since the last lock refresh (heartbeat or creation)

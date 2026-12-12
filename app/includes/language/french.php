@@ -1129,6 +1129,8 @@ return array(
     'error_folder_not_allowed_for_this_user' => 'Répertoire non accessible pour cet utilisateur',
     'error_item_currently_being_updated' => 'L’élément est en cours de mise à jour et ne peut pas être modifié',
     'edition_lock_lost' => 'Votre verrou d’édition n’est plus disponible. Votre brouillon reste sur cette page. Copiez vos modifications avant de rouvrir l’éditeur.',
+    'edition_lock_busy' => 'Une autre opération est en cours. Réessayez dans un instant.',
+    'edition_version_changed' => 'La version enregistrée a changé depuis l’ouverture de l’éditeur. Votre brouillon reste sur cette page. Copiez vos modifications avant de rouvrir l’éditeur.',
     'restore_in_progress' => 'Le processus de restauration en est à',
     'at_otp_status' => 'Status de l&apos;OTP',
     'enable_refresh_task_last_execution' => 'Afficher la date et l’heure de la dernière exécution de la tâche',

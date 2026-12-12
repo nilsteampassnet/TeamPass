@@ -175,6 +175,7 @@ if (
     let kbEditionLockInterval = null;
     let kbActiveEditionLockId = 0;
     let kbEditionLockLostId = 0;
+    let kbEditionVersion = null;
     let kbRestoreViewerAfterEditionId = 0;
 
     function kbEncodePayload(payload) {
@@ -797,6 +798,7 @@ if (
     }
 
     function kbResetForm() {
+        kbEditionVersion = null;
         $('#kb-id').val('0');
         $('#kb-label').val('');
         $('#kb-category').val('');
@@ -1237,6 +1239,7 @@ if (
     }
 
     function kbFillEditor(entry) {
+        kbEditionVersion = entry.edition_version || null;
         kbResetForm();
         $('#kb-id').val(String(entry.id || 0));
         $('#kb-label').val(kbDecodeHtmlEntities(entry.label));
@@ -1438,6 +1441,7 @@ if (
 
         const payload = {
             id: kbId,
+            edition_version: kbEditionVersion,
             label: DOMPurify.sanitize(label, {USE_PROFILES: {html: false}}),
             category: DOMPurify.sanitize(category, {USE_PROFILES: {html: false}}),
             description: description,
@@ -1486,6 +1490,7 @@ if (
 
                 if (entryId > 0 && kbHasPendingAttachments() === true) {
                     $('#kb-id').val(entryId);
+                    kbEditionVersion = data.entry?.edition_version || null;
                     kbStartEditionLockHeartbeat(entryId);
                     kbUploadAttachments(entryId, function() {
                         finalizeSave(kbTranslations.kb_attachment_uploaded, true);

@@ -20,6 +20,8 @@ When a user opens an item for edition, everyone else in the folder sees a **lock
 
 Saving or canceling releases an item's lock. An editor with a valid HTTP session can keep editing through a real-time interruption. When the editor stops renewing the lock, it expires after five minutes by default.
 
+If the lease expires or the saved version changes, TeamPass keeps the draft on the current page and refuses a stale save. Copy the draft before reopening the editor.
+
 ### Consultation presence — *who is viewing*
 
 An **eye badge** (👁) on the item row and detail panel shows who currently has the item open in read-only consultation. Multiple viewers are collapsed (`alice +2`); hovering lists the names. The same presence exists on knowledge base articles.

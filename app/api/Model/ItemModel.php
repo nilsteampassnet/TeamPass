@@ -1967,6 +1967,14 @@ class ItemModel
             $SETTINGS = $configManager->getAllSettings();
 
             // Load current item data
+            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId);
+            if ($editionGuard === null) {
+                return [
+                    'error' => true,
+                    'error_message' => 'Another operation on this item is in progress. Try again.',
+                    'error_header' => 'HTTP/1.1 409 Conflict',
+                ];
+            }
             $currentItem = DB::queryFirstRow(
                 'SELECT * FROM ' . prefixTable('items') . ' WHERE id = %i',
                 $itemId
@@ -2678,6 +2686,14 @@ class ItemModel
             $configManager = new ConfigManager();
             $SETTINGS = $configManager->getAllSettings();
 
+            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId);
+            if ($editionGuard === null) {
+                return [
+                    'error' => true,
+                    'error_message' => 'Another operation on this item is in progress. Try again.',
+                    'error_header' => 'HTTP/1.1 409 Conflict',
+                ];
+            }
             DB::startTransaction();
             $transactionStarted = true;
             if ($idempotencyModel !== null && $idempotencyReservation !== null) {
