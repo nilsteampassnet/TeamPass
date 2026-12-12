@@ -1225,7 +1225,11 @@ switch ($inputData['type']) {
             break;
         }
         $targetFolderId = (int) $inputData['folderId'];
-        $editionLockForSave = getItemEditionLockSaveStatus((int) $inputData['itemId'], (int) $session->get('user-id'));
+        $editionLockForSave = getItemEditionLockSaveStatus(
+            (int) $inputData['itemId'],
+            (int) $session->get('user-id'),
+            (int) ($dataReceived['edition_lease_id'] ?? 0)
+        );
 
         // Rights are evaluated on the folder the item actually lives in, never on the
         // client-supplied destination alone (GHSA-vxv5-cr34-5q7g). Same rules as
@@ -2579,27 +2583,26 @@ switch ($inputData['type']) {
                 }
             }
 
-            // Remove the edition lock after a successful save
-            DB::delete(
-                prefixTable('items_edition'),
-                'item_id = %i',
-                $inputData['itemId']
-            );
-
-            // Notify other users via WebSocket that this item is now free.
-            // If the item has been moved while editing, notify both folders so
-            // stale lock badges are cleared for users still subscribed to the
-            // original folder.
-            emitEditionLockEvent(
-                'stopped',
+            $itemFreed = releaseEditorLease(
+                'items_edition',
+                'item_id',
                 (int) $inputData['itemId'],
-                $originalFolderId,
-                $session->get('user-login') ?? '',
-                (int) $session->get('user-id')
+                (int) $session->get('user-id'),
+                $editionLockForSave['lease_id']
             );
-            if ($targetFolderId !== $originalFolderId) {
+            // A move also clears the original folder's badge.
+            if ($itemFreed || $targetFolderId !== $originalFolderId) {
                 emitEditionLockEvent(
                     'stopped',
+                    (int) $inputData['itemId'],
+                    $originalFolderId,
+                    $session->get('user-login') ?? '',
+                    (int) $session->get('user-id')
+                );
+            }
+            if ($targetFolderId !== $originalFolderId) {
+                emitEditionLockEvent(
+                    $itemFreed ? 'stopped' : 'started',
                     (int) $inputData['itemId'],
                     $targetFolderId,
                     $session->get('user-login') ?? '',
@@ -6110,6 +6113,7 @@ switch ($inputData['type']) {
         );
         $itemId = filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
         $action = filter_var($dataReceived['action'], FILTER_SANITIZE_SPECIAL_CHARS);
+        $leaseId = (int) ($dataReceived['edition_lease_id'] ?? 0);
 
         if ($action === 'release_lock') {
             $releaseGuard = EditionLockGuard::acquire('items_edition', (int) $itemId, 2);
@@ -6117,13 +6121,9 @@ switch ($inputData['type']) {
                 echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
                 break;
             }
-            DB::delete(
-                prefixTable('items_edition'),
-                'item_id = %i AND user_id = %i',
-                $itemId,
-                $session->get('user-id')
+            $released = releaseEditorLease(
+                'items_edition', 'item_id', (int) $itemId, (int) $session->get('user-id'), $leaseId
             );
-            $released = DB::affectedRows() > 0;
 
             // Notify other users via WebSocket that this item is now free
             $folderId = getItemFolderIdFromDb((int) $itemId);
@@ -6142,7 +6142,7 @@ switch ($inputData['type']) {
             $canEdit = $folderId !== null
                 && getCurrentFolderAccessRights($userId, $folderId)['edit']
                 && getItemRestrictedUsersList((int) $itemId, $userId);
-            $renewed = $canEdit ? renewEditionLock('items_edition', 'item_id', (int) $itemId, $userId) : false;
+            $renewed = $canEdit ? renewEditionLock('items_edition', 'item_id', (int) $itemId, $userId, $leaseId) : false;
             echo (string) prepareExchangedData([
                 'error' => $renewed !== true,
                 'edition_lock_lost' => $renewed === false,
@@ -8266,6 +8266,7 @@ switch ($inputData['type']) {
             $checkItemId,
             $checkTreeId,
             (string) filter_var($dataReceived['action'], FILTER_SANITIZE_SPECIAL_CHARS),
+            isset($dataReceived['edition_lease_id']) ? (int) $dataReceived['edition_lease_id'] : null
         );
 
         // send data
@@ -8706,7 +8707,7 @@ function getCurrentFolderAccessRights(int $userId, int $treeId): array
  *
  * @return array with access rights.
  */
-function getCurrentAccessRights(int $userId, int $itemId, int $treeId, string $action = ''): array
+function getCurrentAccessRights(int $userId, int $itemId, int $treeId, string $action = '', ?int $leaseRequest = null): array
 {
     $session = SessionManager::getSession();
 
@@ -8731,7 +8732,7 @@ function getCurrentAccessRights(int $userId, int $itemId, int $treeId, string $a
     // Only create/check the edition lock when the user actually enters edit mode.
     // If edit=false or the action is read-only, no lock is acquired or refreshed.
     $editionLock = ($folderRights['edit'] && $action === 'edit')
-        ? isItemLocked($itemId, $session, $userId, $action)
+        ? isItemLocked($itemId, $session, $userId, $action, $leaseRequest)
         : ['status' => false];
 
     return getAccessResponse(
@@ -8844,9 +8845,10 @@ function getLatestItemEditionLock(int $itemId): ?array
  *
  * @param int $itemId Item ID
  * @param int $userId Current user ID
- * @return array{allowed: bool, reason?: string, delay?: int}
+ * @param int $leaseId Editor lease ID, or zero for an older page with a single lease.
+ * @return array{allowed: true, lease_id: int}|array{allowed: false, reason: string, delay?: int}
  */
-function getItemEditionLockSaveStatus(int $itemId, int $userId): array
+function getItemEditionLockSaveStatus(int $itemId, int $userId, int $leaseId = 0): array
 {
     if ($itemId <= 0 || $userId <= 0) {
         return ['allowed' => false, 'reason' => 'invalid'];
@@ -8865,7 +8867,7 @@ function getItemEditionLockSaveStatus(int $itemId, int $userId): array
 
     $now = time();
     $timeout = getEditionLockHeartbeatTimeout();
-    $hasOwnActiveLock = false;
+    $active = [];
 
     foreach ($locks as $lock) {
         $elapsed = abs($now - (int) $lock['timestamp']);
@@ -8881,11 +8883,12 @@ function getItemEditionLockSaveStatus(int $itemId, int $userId): array
             ];
         }
 
-        $hasOwnActiveLock = true;
+        $active[] = $lock;
     }
 
-    return $hasOwnActiveLock === true
-        ? ['allowed' => true]
+    $selectedLease = findEditorLease($active, $userId, $leaseId);
+    return $selectedLease !== null
+        ? ['allowed' => true, 'lease_id' => $selectedLease]
         : ['allowed' => false, 'reason' => 'missing_active_lock'];
 }
 
@@ -8900,7 +8903,7 @@ function getItemEditionLockSaveStatus(int $itemId, int $userId): array
  * 
  * @return array True if the item is locked, false otherwise
  */
-function isItemLocked(int $itemId, $session, int $userId, string $actionType = ''): array
+function isItemLocked(int $itemId, $session, int $userId, string $actionType = '', ?int $leaseRequest = null): array
 {
     global $SETTINGS;
 
@@ -8916,35 +8919,46 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
     $now = time();
     $lastLock = getLatestItemEditionLock($itemId);
 
-    // Check if there are any locks for this item
-    if ($lastLock === null) {
-        // If no locks exist and the action is 'edit', create a new lock
+    $active = activeEditionLocks('items_edition', 'item_id', $itemId);
+    foreach ($active as $lease) {
+        if ((int) $lease['user_id'] !== $userId) {
+            return ['status' => true, 'delay' => max(0, getEditionLockHeartbeatTimeout() - abs($now - (int) $lease['timestamp']))];
+        }
+    }
+
+    if ($active !== []) {
+        if ($actionType !== 'edit') {
+            return ['status' => false];
+        }
+        if ($leaseRequest === 0) {
+            return ['status' => false, 'lease_id' => createEditionLock($itemId, $userId, $now)];
+        }
+        $leaseId = findEditorLease($active, $userId, $leaseRequest ?? 0);
+        if ($leaseId === null) {
+            return ['status' => true];
+        }
+        DB::update(prefixTable('items_edition'), ['timestamp' => $now], 'increment_id = %i', $leaseId);
+        return ['status' => false, 'lease_id' => $leaseId];
+    }
+
+    if ($leaseRequest !== null && $leaseRequest !== 0) {
+        return ['status' => true];
+    }
+    if ($lastLock === null || (int) $lastLock['user_id'] === $userId) {
         if ($actionType === 'edit') {
-            createEditionLock($itemId, $userId, $now);
+            if ($lastLock !== null) {
+                DB::delete(prefixTable('items_edition'), 'item_id = %i', $itemId);
+            }
+            $leaseId = createEditionLock($itemId, $userId, $now);
 
             // Notify other users via WebSocket that this item is now being edited
             $folderId = getItemFolderIdFromDb($itemId);
             if ($folderId !== null) {
                 emitEditionLockEvent('started', $itemId, $folderId, $session->get('user-login') ?? '', $userId);
             }
+            return ['status' => false, 'lease_id' => $leaseId];
         }
         return ['status' => false];
-    }
-
-    // If the lock is for the current user, update the timestamp only while
-    // entering edit mode. Read-only access checks must never keep a lock alive.
-    if (intval($lastLock['user_id']) === $userId) {
-        if ($actionType === 'edit') {
-            DB::update(
-                prefixTable('items_edition'),
-                ['timestamp' => $now],
-                'increment_id = %i',
-                $lastLock['increment_id']
-            );
-        }
-        return [
-            'status' => false,
-        ];
     }
 
     // Use heartbeat-based timeout: lock expires only if no heartbeat renewal
@@ -8997,12 +9011,13 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
         if (DB::count() === 0) {
             // Create a new lock for the requesting user if action is edit
             if ($actionType === 'edit') {
-                createEditionLock($itemId, $userId, $now);
+                $leaseId = createEditionLock($itemId, $userId, $now);
 
                 $folderId = getItemFolderIdFromDb($itemId);
                 if ($folderId !== null) {
                     emitEditionLockEvent('started', $itemId, $folderId, $session->get('user-login') ?? '', $userId);
                 }
+                return ['status' => false, 'lease_id' => $leaseId];
             }
             return [
                 'status' => false,
@@ -9029,9 +9044,9 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
  * @param int $userId The ID of the user who is locking the item
  * @param int $timestamp The timestamp of the lock
  * 
- * @return void
+ * @return int ID of the new editor lease
  */
-function createEditionLock(int $itemId, int $userId, int $timestamp): void
+function createEditionLock(int $itemId, int $userId, int $timestamp): int
 {
     DB::insert(
         prefixTable('items_edition'),
@@ -9041,6 +9056,7 @@ function createEditionLock(int $itemId, int $userId, int $timestamp): void
             'user_id' => $userId,
         ]
     );
+    return (int) DB::insertId();
 }
 
 
@@ -9194,6 +9210,7 @@ function getAccessResponse(bool $error, bool $access, bool $edit, bool $delete, 
         'create' => $create,
         'edition_locked' => $editionLocked['status'] ?? false,
         'edition_locked_delay' => $editionLocked['delay'] ?? null,
+        'edition_lease_id' => $editionLocked['lease_id'] ?? null,
     ];
 }
 

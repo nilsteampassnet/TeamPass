@@ -1033,7 +1033,7 @@ function kbLatestEditionLock(int $kbId): ?array
     return $lock === null ? null : $lock;
 }
 
-function kbCreateEditionLock(int $kbId, int $userId, int $timestamp): void
+function kbCreateEditionLock(int $kbId, int $userId, int $timestamp): int
 {
     DB::insert(
         prefixTable('kb_edition'),
@@ -1043,18 +1043,12 @@ function kbCreateEditionLock(int $kbId, int $userId, int $timestamp): void
             'user_id' => $userId,
         ]
     );
+    return (int) DB::insertId();
 }
 
-function kbReleaseEditionLock(int $kbId, int $userId, string $userLogin): void
+function kbReleaseEditionLock(int $kbId, int $userId, string $userLogin, int $leaseId): void
 {
-    DB::delete(
-        prefixTable('kb_edition'),
-        'kb_id = %i AND user_id = %i',
-        $kbId,
-        $userId
-    );
-
-    if (DB::affectedRows() > 0) {
+    if (releaseEditorLease('kb_edition', 'kb_id', $kbId, $userId, $leaseId)) {
         emitKbEditionLockEvent('stopped', $kbId, $userLogin, $userId);
     }
 }
@@ -1067,7 +1061,7 @@ function kbReleaseAllEditionLocks(int $kbId, string $userLogin, int $userId): vo
     }
 }
 
-function kbIsLocked(int $kbId, SessionInterface $session, int $userId, string $actionType = ''): array
+function kbIsLocked(int $kbId, SessionInterface $session, int $userId, string $actionType = '', ?int $leaseRequest = null): array
 {
     if ($kbId <= 0 || $userId <= 0) {
         return ['status' => false];
@@ -1078,34 +1072,32 @@ function kbIsLocked(int $kbId, SessionInterface $session, int $userId, string $a
     }
 
     $now = time();
+    $active = activeEditionLocks('kb_edition', 'kb_id', $kbId);
+    foreach ($active as $lease) {
+        if ((int) $lease['user_id'] !== $userId) {
+            return ['status' => true, 'delay' => max(0, kbEditionLockHeartbeatTimeout() - abs($now - (int) $lease['timestamp']))];
+        }
+    }
+    if ($active !== []) {
+        if ($actionType !== 'edit') {
+            return ['status' => false];
+        }
+        if ($leaseRequest === 0) {
+            return ['status' => false, 'lease_id' => kbCreateEditionLock($kbId, $userId, $now)];
+        }
+        $leaseId = findEditorLease($active, $userId, $leaseRequest ?? 0);
+        if ($leaseId === null) {
+            return ['status' => true];
+        }
+        DB::update(prefixTable('kb_edition'), ['timestamp' => $now], 'increment_id = %i', $leaseId);
+        return ['status' => false, 'lease_id' => $leaseId];
+    }
+
+    if ($leaseRequest !== null && $leaseRequest !== 0) {
+        return ['status' => true];
+    }
     $lastLock = kbLatestEditionLock($kbId);
-
-    if ($lastLock === null) {
-        if ($actionType === 'edit') {
-            kbCreateEditionLock($kbId, $userId, $now);
-            emitKbEditionLockEvent('started', $kbId, (string) ($session->get('user-login') ?? ''), $userId);
-        }
-
-        return ['status' => false];
-    }
-
-    if ((int) $lastLock['user_id'] === $userId) {
-        if ($actionType === 'edit') {
-            DB::update(
-                prefixTable('kb_edition'),
-                ['timestamp' => $now],
-                'increment_id = %i',
-                (int) $lastLock['increment_id']
-            );
-        }
-
-        return ['status' => false];
-    }
-
-    $heartbeatTimeout = kbEditionLockHeartbeatTimeout();
-    $elapsed = abs($now - (int) $lastLock['timestamp']);
-
-    if ($elapsed > $heartbeatTimeout) {
+    if ($lastLock !== null) {
         $lockOwnerLogin = DB::queryFirstField(
             'SELECT login FROM ' . prefixTable('users') . ' WHERE id = %i',
             (int) $lastLock['user_id']
@@ -1113,21 +1105,16 @@ function kbIsLocked(int $kbId, SessionInterface $session, int $userId, string $a
         emitKbEditionLockEvent('stopped', $kbId, (string) ($lockOwnerLogin ?? ''), (int) $lastLock['user_id']);
         DB::delete(prefixTable('kb_edition'), 'kb_id = %i', $kbId);
 
-        if ($actionType === 'edit') {
-            kbCreateEditionLock($kbId, $userId, $now);
-            emitKbEditionLockEvent('started', $kbId, (string) ($session->get('user-login') ?? ''), $userId);
-        }
-
-        return ['status' => false];
     }
-
-    return [
-        'status' => true,
-        'delay' => max(0, $heartbeatTimeout - $elapsed),
-    ];
+    if ($actionType === 'edit') {
+        $leaseId = kbCreateEditionLock($kbId, $userId, $now);
+        emitKbEditionLockEvent('started', $kbId, (string) ($session->get('user-login') ?? ''), $userId);
+        return ['status' => false, 'lease_id' => $leaseId];
+    }
+    return ['status' => false];
 }
 
-function kbEditionLockSaveStatus(int $kbId, int $userId): array
+function kbEditionLockSaveStatus(int $kbId, int $userId, int $leaseId = 0): array
 {
     if ($kbId <= 0 || $userId <= 0) {
         return ['allowed' => false, 'reason' => 'invalid'];
@@ -1146,7 +1133,7 @@ function kbEditionLockSaveStatus(int $kbId, int $userId): array
 
     $now = time();
     $timeout = kbEditionLockHeartbeatTimeout();
-    $hasOwnActiveLock = false;
+    $active = [];
 
     foreach ($locks as $lock) {
         $elapsed = abs($now - (int) $lock['timestamp']);
@@ -1162,11 +1149,12 @@ function kbEditionLockSaveStatus(int $kbId, int $userId): array
             ];
         }
 
-        $hasOwnActiveLock = true;
+        $active[] = $lock;
     }
 
-    return $hasOwnActiveLock === true
-        ? ['allowed' => true]
+    $selectedLease = findEditorLease($active, $userId, $leaseId);
+    return $selectedLease !== null
+        ? ['allowed' => true, 'lease_id' => $selectedLease]
         : ['allowed' => false, 'reason' => 'missing_active_lock'];
 }
 
@@ -1332,6 +1320,7 @@ switch ($type) {
 
         $kbId = (int) ($payload['kb_id'] ?? 0);
         $action = (string) ($payload['action'] ?? '');
+        $leaseId = (int) ($payload['edition_lease_id'] ?? 0);
         $kb = kbLoadRow($kbId);
         if ($kb === null) {
             echo (string) prepareExchangedData([
@@ -1348,14 +1337,14 @@ switch ($type) {
                 echo (string) prepareExchangedData(['error' => true], 'encode');
                 break;
             }
-            kbReleaseEditionLock($kbId, (int) $session->get('user-id'), (string) ($session->get('user-login') ?? ''));
+            kbReleaseEditionLock($kbId, (int) $session->get('user-id'), (string) ($session->get('user-login') ?? ''), $leaseId);
             echo (string) prepareExchangedData(['error' => false], 'encode');
             break;
         }
 
         if ($action === 'renew_lock') {
             $renewed = kbCanEdit($kb, $session)
-                ? renewEditionLock('kb_edition', 'kb_id', $kbId, (int) $session->get('user-id'))
+                ? renewEditionLock('kb_edition', 'kb_id', $kbId, (int) $session->get('user-id'), $leaseId)
                 : false;
             echo (string) prepareExchangedData([
                 'error' => $renewed !== true,
@@ -1439,7 +1428,13 @@ switch ($type) {
                 break;
             }
 
-            $editionLocked = kbIsLocked($kbId, $session, (int) $session->get('user-id'), 'edit');
+            $editionLocked = kbIsLocked(
+                $kbId,
+                $session,
+                (int) $session->get('user-id'),
+                'edit',
+                isset($payload['edition_lease_id']) ? (int) $payload['edition_lease_id'] : null
+            );
             if (($editionLocked['status'] ?? false) === true) {
                 echo (string) prepareExchangedData(
                     [
@@ -1457,6 +1452,7 @@ switch ($type) {
         $entry = kbBuildEntryPayload($kb, $session, (string) ($SETTINGS['cpassman_url'] ?? ''));
         if ($lockForEdit === 1) {
             $entry['edition_version'] = kbEditionVersion($kb, kbLoadAssociatedItemIds($kbId));
+            $entry['edition_lease_id'] = $editionLocked['lease_id'] ?? null;
         }
         if ($logView === 1) {
             kbInsertLog($SETTINGS, $session, $kbId, (string) $kb['label'], 'at_shown');
@@ -1508,6 +1504,7 @@ switch ($type) {
 
         $oldKb = null;
         $oldAssociatedItems = [];
+        $leaseId = (int) ($payload['edition_lease_id'] ?? 0);
         if ($kbId > 0) {
             $saveEditionGuard = EditionLockGuard::acquire('kb_edition', $kbId, 2);
             if ($saveEditionGuard === null) {
@@ -1523,7 +1520,7 @@ switch ($type) {
                 echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
                 break;
             }
-            $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'));
+            $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'), $leaseId);
             if ($editionLockForSave['allowed'] !== true) {
                 echo (string) prepareExchangedData(
                     kbEditionLockErrorPayload($lang, $editionLockForSave) + ['edition_lock_lost' => true],
@@ -1531,6 +1528,7 @@ switch ($type) {
                 );
                 break;
             }
+            $leaseId = $editionLockForSave['lease_id'];
             $oldAssociatedItems = kbLoadAssociatedItemIds($kbId);
             if (isset($payload['edition_version']) &&
                 $payload['edition_version'] !== kbEditionVersion($oldKb, $oldAssociatedItems)) {
@@ -1594,7 +1592,7 @@ switch ($type) {
             );
             $kbId = (int) DB::insertId();
             if ($keepLockAfterSave === 1) {
-                kbCreateEditionLock($kbId, (int) $session->get('user-id'), time());
+                $leaseId = kbCreateEditionLock($kbId, (int) $session->get('user-id'), time());
                 emitKbEditionLockEvent('started', $kbId, (string) ($session->get('user-login') ?? ''), (int) $session->get('user-id'));
             }
         }
@@ -1642,13 +1640,14 @@ switch ($type) {
         }
 
         if ($oldKb !== null && $keepLockAfterSave !== 1) {
-            kbReleaseAllEditionLocks($kbId, (string) ($session->get('user-login') ?? ''), (int) $session->get('user-id'));
+            kbReleaseEditionLock($kbId, (int) $session->get('user-id'), (string) ($session->get('user-login') ?? ''), $leaseId);
         }
 
         $savedKb = kbLoadRow($kbId) ?? [];
         $entry = kbBuildEntryPayload($savedKb, $session, (string) ($SETTINGS['cpassman_url'] ?? ''));
         if ($keepLockAfterSave === 1) {
             $entry['edition_version'] = kbEditionVersion($savedKb, $associatedItemsToPersist);
+            $entry['edition_lease_id'] = $leaseId;
         }
         echo (string) prepareExchangedData(['error' => false, 'message' => $lang->get('kb_saved'), 'id' => $kbId, 'entry' => $entry], 'encode');
         break;
@@ -1831,7 +1830,14 @@ switch ($type) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
             break;
         }
-        $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'));
+        $attachmentGuard = EditionLockGuard::acquire('kb_edition', $kbId, 2);
+        if ($attachmentGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
+        $editionLockForSave = kbEditionLockSaveStatus(
+            $kbId, (int) $session->get('user-id'), (int) $request->request->get('edition_lease_id', 0)
+        );
         if ($editionLockForSave['allowed'] !== true) {
             echo (string) prepareExchangedData(kbEditionLockErrorPayload($lang, $editionLockForSave), 'encode');
             break;
@@ -2063,7 +2069,14 @@ switch ($type) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
             break;
         }
-        $editionLockForSave = kbEditionLockSaveStatus($kbId, (int) $session->get('user-id'));
+        $attachmentGuard = EditionLockGuard::acquire('kb_edition', $kbId, 2);
+        if ($attachmentGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
+        }
+        $editionLockForSave = kbEditionLockSaveStatus(
+            $kbId, (int) $session->get('user-id'), (int) ($payload['edition_lease_id'] ?? 0)
+        );
         if ($editionLockForSave['allowed'] !== true) {
             echo (string) prepareExchangedData(kbEditionLockErrorPayload($lang, $editionLockForSave), 'encode');
             break;

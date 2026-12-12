@@ -65,7 +65,7 @@ function harness() {
     kbRenderEditorAttachments() {}, kbFormatPlainText(text) { return text },
     kbByteLength(text) { return Buffer.byteLength(text) }, kbHasPendingAttachments() { return false },
     kbEditorOptions: { maxDescriptionBytes: 4194304 }, kbSessionKey: 'test-session', kbEncodePayload: value => value,
-    kbEditionLockLostId: 0, kbEditionLockInterval: null, kbEditionVersion: null
+    kbEditionLockLostId: 0, kbEditionLockInterval: null, kbEditionVersion: null, kbActiveEditionLeaseId: 0
   })
   vm.runInContext(['kbEscapeHtml', 'kbDecodeHtmlEntities', 'kbArticleDateHtml', 'kbBuildListEntry', 'kbBuildListCategory', 'kbRenderViewer', 'kbHideViewer', 'kbResetForm', 'kbFillEditor', 'kbSaveEntry'].map(section).join('\n'), context)
   return { context, requests, node: selector => nodes.get(selector).state,
@@ -74,6 +74,34 @@ function harness() {
 
 const dates = { created_at: 100, created_at_label: '10/10/2026 09:15', created_date_label: '10/10/2026', created_at_iso: '2026-10-10T07:15:00Z',
   updated_at: 200, updated_at_label: '16/10/2026 14:32', updated_date_label: '16/10/2026', updated_at_iso: '2026-10-16T12:32:00Z' }
+
+test('KB page exit releases just its lease and a cached draft reports the release', () => {
+  const handlers = new Map()
+  const sent = []
+  const lost = []
+  const context = vm.createContext({
+    window: { addEventListener: (event, handler) => handlers.set(event, handler) },
+    kbActiveEditionLockId: 42, kbActiveEditionLeaseId: 17, kbEditorRequest: 0, cachedKbEditionId: 0,
+    kbSessionKey: 'fixture-key', kbEncodePayload: JSON.stringify,
+    kbStopEditionLockHeartbeat() {}, kbClearLocalEditionLock() {}, kbStopConsultationPresence() {},
+    kbMarkEditionLockLost: id => lost.push(id),
+    URLSearchParams, CSRFP: { CSRFP_TOKEN: 'csrf-header', _getAuthKey: () => 'fixture-csrf' },
+    fetch: async (url, options) => sent.push({ url, options })
+  })
+  const start = source.indexOf("window.addEventListener('pagehide'")
+  const end = source.indexOf('\n    });\n\n    function kbDeleteAttachment', start)
+  assert.ok(start >= 0 && end > start)
+  const functions = ['kbSendEditionLockRelease', 'kbReleaseEditionLock'].map(section).join('\n')
+  vm.runInContext(functions + '\n' + source.slice(start, end), context)
+  handlers.get('pagehide')({ persisted: true })
+  handlers.get('pageshow')({ persisted: true })
+  handlers.get('pagehide')({ persisted: false })
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].options.keepalive, true)
+  assert.equal(sent[0].options.headers['csrf-header'], 'fixture-csrf')
+  assert.deepEqual(JSON.parse(sent[0].options.body.get('data')), { kb_id: 42, action: 'release_lock', edition_lease_id: 17 })
+  assert.deepEqual(lost, [42])
+})
 
 test('opening and saving an encoded title/category repeatedly preserves the stored values', () => {
   const h = harness()

@@ -107,6 +107,25 @@ try {
     unset($saving);
     check((int) $other->queryFirstField('SELECT GET_LOCK(%s, 0)', $mutex) === 1, 'A competing editor could not acquire the object after the save.');
     $other->queryFirstField('SELECT RELEASE_LOCK(%s)', $mutex);
+
+    foreach (['items_edition' => 'item_id', 'kb_edition' => 'kb_id'] as $table => $column) {
+        DB::insert(prefixTable($table), [$column => 100, 'user_id' => 1, 'timestamp' => time()]);
+        $firstLease = (int) DB::insertId();
+        DB::insert(prefixTable($table), [$column => 100, 'user_id' => 1, 'timestamp' => time()]);
+        $secondLease = (int) DB::insertId();
+        $guard = EditionLockGuard::acquire($table, 100);
+        check($guard !== null, 'The fixture could not guard the two editors.');
+        check(!releaseEditorLease($table, $column, 100, 1, 0), 'An ambiguous release claimed the object was free.');
+        check(count(activeEditionLocks($table, $column, 100)) === 2, 'An ambiguous release removed an editor.');
+        check(!releaseEditorLease($table, $column, 100, 2, $firstLease), 'Another account released the object.');
+        check(!releaseEditorLease($table, $column, 100, 1, $firstLease), 'Closing one editor claimed the object was free.');
+        check(renewEditionLock($table, $column, 100, 1, $firstLease) === false, 'The closed editor could renew.');
+        check(renewEditionLock($table, $column, 100, 1, $secondLease) === true, 'The open editor lost its lease.');
+        check(!releaseEditorLease($table, $column, 100, 1, $firstLease), 'A late release affected the open editor.');
+        check(!releaseEditorLease($table, $column, 100, 1, 0), 'A legacy release removed the surviving editor.');
+        check(releaseEditorLease($table, $column, 100, 1, $secondLease), 'Closing the last editor did not free the object.');
+        unset($guard);
+    }
     echo "WebSocket closure, lease expiry, ownership and concurrent edit guards passed.\n";
 } finally {
     foreach ($tables as $table) {

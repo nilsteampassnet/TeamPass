@@ -96,8 +96,8 @@ test('Page exit releases the current item lease and a restored draft is warned',
   const lost = []
   const context = vm.createContext({
     window: { addEventListener: (event, handler) => handlers.set(event, handler) },
-    URLSearchParams, editionLockItemId: 42,
-    stopEditionLockHeartbeat() { context.editionLockItemId = 0 },
+    URLSearchParams, editionLockItemId: 42, editionLeaseId: 17,
+    stopEditionLockHeartbeat() { context.editionLockItemId = 0; context.editionLeaseId = 0 },
     stopConsultationPresence() {},
     CSRFP: { CSRFP_TOKEN: 'csrf-header', _getAuthKey: () => 'test-csrf' },
     prepareExchangedData: value => value,
@@ -111,7 +111,7 @@ test('Page exit releases the current item lease and a restored draft is warned',
   assert.equal(calls.length, 1)
   assert.equal(calls[0].options.keepalive, true)
   assert.equal(calls[0].options.headers['csrf-header'], 'test-csrf')
-  assert.deepEqual(JSON.parse(calls[0].options.body.get('data')), { item_id: 42, action: 'release_lock' })
+  assert.deepEqual(JSON.parse(calls[0].options.body.get('data')), { item_id: 42, action: 'release_lock', edition_lease_id: 17 })
   assert.deepEqual(lost, [42])
 })
 

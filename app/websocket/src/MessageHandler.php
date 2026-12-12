@@ -154,7 +154,7 @@ class MessageHandler
                     ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT
                     : 300;
                 $rows = \DB::query(
-                    'SELECT ie.item_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
+                    'SELECT DISTINCT ie.item_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
                      FROM %l ie
                      JOIN %l i ON ie.item_id = i.id
                      JOIN %l u ON ie.user_id = u.id
@@ -219,7 +219,7 @@ class MessageHandler
                     ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT
                     : 300;
                 $rows = \DB::query(
-                    'SELECT ke.kb_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
+                    'SELECT DISTINCT ke.kb_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
                      FROM %l ke
                      JOIN %l k ON ke.kb_id = k.id
                      JOIN %l u ON ke.user_id = u.id

@@ -103,7 +103,7 @@ function kbLoadAssociatedItemIds(int $id): array { return DB::$items; }
 /** Preserve links hidden from the current editor, as the real access helper does. */
 function kbBuildPersistedAssociatedItemIds(int $id, array $requested, mixed $session): array { return array_values(array_unique(array_merge($requested, DB::$items))); }
 /** The fixture owns the edit lock. */
-function kbEditionLockSaveStatus(int $id, int $user): array { return ['allowed' => true]; }
+function kbEditionLockSaveStatus(int $id, int $user): array { return ['allowed' => true, 'lease_id' => 17]; }
 /** A fixture execution has no competing SQL connection. */
 final class EditionLockGuard
 {
@@ -120,6 +120,8 @@ function emitKbEvent(mixed ...$args): void {}
 function tpQueueKnowledgeBasePublicationNotification(mixed ...$args): void {}
 /** External side effects are outside this storage regression. */
 function kbReleaseAllEditionLocks(mixed ...$args): void {}
+/** External side effects are outside this storage regression. */
+function kbReleaseEditionLock(mixed ...$args): void {}
 /** Capture the production trash snapshot before the article is deleted. */
 function kbInsertMiscRow(string $type, string $prefix, array $payload, mixed ...$args): void { DB::$trash = $payload; }
 /** Decode a recorded trash snapshot. */

@@ -40,37 +40,80 @@ function lockItemEditionRevision(int $itemId): ?string
     return $revision === null ? null : (string) $revision;
 }
 
-/** Renew an existing, unexpired lease. Null denotes a concurrent operation, not a lost lease. */
-function renewEditionLock(string $table, string $objectColumn, int $objectId, int $userId): ?bool
+/** List the unexpired leases for one object. */
+function activeEditionLocks(string $table, string $objectColumn, int $objectId): array
 {
-    $guard = EditionLockGuard::acquire($table, $objectId);
-    if ($guard === null) {
-        return null;
-    }
-
     $now = time();
     $timeout = defined('EDITION_LOCK_HEARTBEAT_TIMEOUT') ? EDITION_LOCK_HEARTBEAT_TIMEOUT : 300;
-    $active = DB::query(
-        'SELECT increment_id, user_id FROM %l WHERE %l = %i AND timestamp BETWEEN %i AND %i',
+    return DB::query(
+        'SELECT increment_id, user_id, timestamp FROM %l WHERE %l = %i AND timestamp BETWEEN %i AND %i',
         prefixTable($table),
         $objectColumn,
         $objectId,
         $now - $timeout,
         $now + $timeout
     );
+}
+
+/** Match one active editor. Older requests can use their sole unambiguous lease. */
+function findEditorLease(array $locks, int $userId, int $leaseId): ?int
+{
     $owned = [];
+    foreach ($locks as $lease) {
+        if ((int) $lease['user_id'] === $userId) {
+            $owned[] = (int) $lease['increment_id'];
+        }
+    }
+    if ($leaseId !== 0) {
+        return in_array($leaseId, $owned, true) ? $leaseId : null;
+    }
+    return count($owned) === 1 ? $owned[0] : null;
+}
+
+/** Release only the selected editor's lease. True means the object has become free. */
+function releaseEditorLease(string $table, string $objectColumn, int $objectId, int $userId, int $leaseId): bool
+{
+    // A release from a page without a lease ID cannot identify its editor.
+    if ($leaseId <= 0) {
+        return false;
+    }
+    $active = activeEditionLocks($table, $objectColumn, $objectId);
+    $leaseId = findEditorLease($active, $userId, $leaseId);
+    if ($leaseId === null) {
+        return false;
+    }
+    DB::delete(
+        prefixTable($table),
+        '%l = %i AND user_id = %i AND increment_id = %i',
+        $objectColumn,
+        $objectId,
+        $userId,
+        $leaseId
+    );
+    return DB::affectedRows() > 0 && count($active) === 1;
+}
+
+/** Renew an existing, unexpired lease. Null denotes a concurrent operation, not a lost lease. */
+function renewEditionLock(string $table, string $objectColumn, int $objectId, int $userId, int $leaseId = 0): ?bool
+{
+    $guard = EditionLockGuard::acquire($table, $objectId);
+    if ($guard === null) {
+        return null;
+    }
+
+    $active = activeEditionLocks($table, $objectColumn, $objectId);
     foreach ($active as $lease) {
         if ((int) $lease['user_id'] !== $userId) {
             return false;
         }
-        $owned[] = (int) $lease['increment_id'];
     }
-    if ($owned === []) {
+    $leaseId = findEditorLease($active, $userId, $leaseId);
+    if ($leaseId === null) {
         return false;
     }
     // A renewal during the same second is still successful, even if MariaDB
     // reports zero changed rows.
-    DB::query('UPDATE %l SET timestamp = %i WHERE increment_id IN %li', prefixTable($table), $now, $owned);
+    DB::update(prefixTable($table), ['timestamp' => time()], 'increment_id = %i', $leaseId);
     return true;
 }
 
