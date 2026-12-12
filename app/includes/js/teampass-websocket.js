@@ -48,11 +48,15 @@
     this.maxReconnectAttempts = options.maxReconnectAttempts || 10
     this.pingInterval = options.pingInterval || 25000
     this.requestTimeout = options.requestTimeout || 10000
+    this.connectionTimeout = options.connectionTimeout || 10000
+    this.restoreSubscriptions = options.restoreSubscriptions !== false
     this.debug = options.debug || false
     
     // State
     this.ws = null
+    this.connectionAttempt = null
     this.reconnectAttempts = 0
+    this.reconnectTimer = null
     this.pingTimer = null
     this.isIntentionallyClosed = false
     this.isConnected = false
@@ -111,62 +115,91 @@
    * @returns {Promise} Resolves when connected, rejects on error
    */
   TeamPassWebSocket.prototype.connect = function() {
-    var self = this
-
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (this.isConnectedNow()) {
       return Promise.resolve()
     }
+    if (this.connectionAttempt) {
+      return this.connectionAttempt.promise
+    }
+    if (this.ws) this.disconnect()
 
-    return new Promise(function(resolve, reject) {
-      self.isIntentionallyClosed = false
+    this._clearReconnectTimer()
+    this.isIntentionallyClosed = false
+    var url = this.url
+    if (this.token) {
+      url += (url.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(this.token)
+    }
 
-      var url = self.url
-      if (self.token) {
-        url += (url.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(self.token)
-      }
+    this._log('debug', 'Opening transport')
+    var socket
+    try {
+      socket = new WebSocket(url)
+    } catch (e) {
+      this._log('error', 'Failed to create WebSocket')
+      this._emit('reconnect_failed', { attempts: this.reconnectAttempts })
+      return Promise.reject(new Error('Failed to create WebSocket'))
+    }
 
-      self._log('debug', 'Connecting to', url)
-
-      try {
-        self.ws = new WebSocket(url)
-      } catch (e) {
-        self._log('error', 'Failed to create WebSocket', e)
-        reject(e)
-        return
-      }
-
-      self.ws.onopen = function() {
-        self._log('info', 'Connected')
-        self.isConnected = true
-        self.reconnectAttempts = 0
-        self._startPingInterval()
-        self._resubscribe()
-        self._onOpen()
-        resolve()
-      }
-
-      self.ws.onclose = function(event) {
-        self._log('info', 'Disconnected', { code: event.code, reason: event.reason })
-        self.isConnected = false
-        self._stopPingInterval()
-        self._rejectPendingRequests('Connection closed')
-        self._onClose(event)
-
-        if (!self.isIntentionallyClosed) {
-          self._scheduleReconnect()
-        }
-      }
-
-      self.ws.onerror = function(error) {
-        self._log('error', 'WebSocket error', error)
-        self._onError(error)
-        // Don't reject here - onclose will be called after onerror
-      }
-
-      self.ws.onmessage = function(event) {
-        self._handleMessage(event.data)
-      }
+    var self = this
+    var attempt = { errorCode: null }
+    attempt.promise = new Promise(function(resolve, reject) {
+      attempt.resolve = resolve
+      attempt.reject = reject
     })
+    this.ws = socket
+    this.connectionAttempt = attempt
+
+    socket.onclose = function(event) {
+      self._finishConnection(socket, { code: event.code, wasClean: event.wasClean })
+    }
+    socket.onerror = function(error) {
+      if (self.ws !== socket) return
+      self._log('error', 'WebSocket error')
+      self._onError(error)
+    }
+    socket.onmessage = function(event) {
+      if (self.ws === socket) self._handleMessage(event.data)
+    }
+    attempt.timeout = setTimeout(function() {
+      if (self.connectionAttempt !== attempt) return
+      try {
+        self._finishConnection(socket, { code: 1006, wasClean: false }, 'Authentication timed out')
+      } finally {
+        socket.close()
+      }
+    }, this.connectionTimeout)
+    return attempt.promise
+  }
+
+  /**
+   * Finish the current socket and settle any unfinished authentication attempt.
+   * @private
+   */
+  TeamPassWebSocket.prototype._finishConnection = function(socket, details, message) {
+    if (this.ws !== socket) return
+
+    var attempt = this.connectionAttempt
+    var errorCode = attempt && attempt.errorCode
+    var intentionallyClosed = this.isIntentionallyClosed
+    this.ws = null
+    this.connectionAttempt = null
+    this.isConnected = false
+    this._stopPingInterval()
+    this._rejectPendingRequests(message || 'Connection closed')
+    if (attempt) {
+      clearTimeout(attempt.timeout)
+      attempt.reject(new Error(errorCode || message || 'Connection closed before authentication'))
+    }
+
+    this._log('info', 'Disconnected', { code: details.code })
+    details.intentional = intentionallyClosed
+    try {
+      this._onClose(details)
+    } finally {
+      if (!intentionallyClosed && !this.isIntentionallyClosed && !this.ws) {
+        this._scheduleReconnect(errorCode)
+      }
+    }
   }
 
   /**
@@ -175,46 +208,61 @@
   TeamPassWebSocket.prototype.disconnect = function() {
     this._log('debug', 'Disconnecting')
     this.isIntentionallyClosed = true
-    this._stopPingInterval()
-    this._rejectPendingRequests('Disconnected by client')
+    this._clearReconnectTimer()
+    this.reconnectAttempts = 0
 
-    if (this.ws) {
-      this.ws.close(1000, 'Client disconnect')
-      this.ws = null
+    var socket = this.ws
+    if (!socket) return
+    try {
+      this._finishConnection(socket, { code: 1000, wasClean: true }, 'Disconnected by client')
+    } finally {
+      socket.close(1000)
     }
+  }
 
-    this.isConnected = false
+  /**
+   * Cancel the one pending automatic retry, if any.
+   * @private
+   */
+  TeamPassWebSocket.prototype._clearReconnectTimer = function() {
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
   }
 
   /**
    * Schedule a reconnection attempt
    * @private
    */
-  TeamPassWebSocket.prototype._scheduleReconnect = function() {
+  TeamPassWebSocket.prototype._scheduleReconnect = function(errorCode) {
     var self = this
 
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      this._log('error', 'Max reconnection attempts reached')
-      this._emit('reconnect_failed', { attempts: this.reconnectAttempts })
+    if (this.reconnectTimer !== null) return
+    if (errorCode === 'auth_failed' || errorCode === 'max_connections' ||
+        this.reconnectAttempts >= this.maxReconnectAttempts) {
+      this._emit('reconnect_failed', { attempts: this.reconnectAttempts, reason: errorCode })
       return
     }
 
     this.reconnectAttempts++
-    var delay = Math.min(
-      this.reconnectInterval * Math.pow(1.5, this.reconnectAttempts - 1),
-      30000 // Max 30 seconds
-    )
+    var backoff = Math.min(this.reconnectInterval * Math.pow(1.5, this.reconnectAttempts - 1), 30000)
+    var delay = Math.min(30000, Math.round(backoff * (0.8 + Math.random() * 0.4)))
+    if (errorCode === 'rate_limited') {
+      // Allow the server's one-minute failed-auth window to elapse.
+      delay += 60000
+    }
 
     this._log('info', 'Reconnecting in ' + delay + 'ms (attempt ' + this.reconnectAttempts + ')')
-    this._onReconnecting(this.reconnectAttempts, delay)
-
-    setTimeout(function() {
+    var timer = setTimeout(function() {
+      if (self.reconnectTimer !== timer) return
+      self.reconnectTimer = null
       if (!self.isIntentionallyClosed) {
-        self.connect().catch(function() {
-          // Error handled in connect()
-        })
+        self.connect().catch(function() {})
       }
     }, delay)
+    this.reconnectTimer = timer
+    this._onReconnecting(this.reconnectAttempts, delay)
   }
 
   /**
@@ -258,12 +306,12 @@
       var id = parts[1] ? parseInt(parts[1], 10) : null
 
       if (channel === 'folder' && id) {
-        self._sendSubscribe('folder', id).catch(function(err) {
-          self._log('warn', 'Failed to resubscribe to folder ' + id, err)
+        self._sendSubscribe('folder', id).catch(function() {
+          self._log('warn', 'Failed to resubscribe to folder')
         })
       } else if (channel === 'kb') {
-        self._sendSubscribe('kb', null).catch(function(err) {
-          self._log('warn', 'Failed to resubscribe to KB channel', err)
+        self._sendSubscribe('kb', null).catch(function() {
+          self._log('warn', 'Failed to resubscribe to KB channel')
         })
       }
     })
@@ -274,9 +322,7 @@
    * @private
    */
   TeamPassWebSocket.prototype._rejectPendingRequests = function(reason) {
-    var self = this
-
-    this.pendingRequests.forEach(function(pending, requestId) {
+    this.pendingRequests.forEach(function(pending) {
       clearTimeout(pending.timeout)
       pending.reject(new Error(reason))
     })
@@ -294,11 +340,35 @@
     try {
       message = JSON.parse(data)
     } catch (e) {
-      this._log('error', 'Invalid JSON received', data)
+      this._log('error', 'Invalid JSON received')
       return
     }
+    if (!message || typeof message.type !== 'string') return
 
-    this._log('debug', 'Message received', message)
+    var attempt = this.connectionAttempt
+    if (attempt) {
+      if (message.type === 'connected' && !attempt.errorCode) {
+        clearTimeout(attempt.timeout)
+        this.connectionAttempt = null
+        this.isConnected = true
+        this.reconnectAttempts = 0
+        if (typeof message.reconnect_token === 'string' && message.reconnect_token) {
+          this.token = message.reconnect_token
+        }
+        this._log('info', 'Authenticated')
+        this._startPingInterval()
+        attempt.resolve()
+        if (this.restoreSubscriptions) this._resubscribe()
+        this._emit('connected', message)
+        this._onOpen()
+      } else if (message.type === 'error') {
+        if (['auth_failed', 'max_connections', 'rate_limited'].indexOf(message.error_code) !== -1) {
+          attempt.errorCode = message.error_code
+        }
+        this._emit('server_error', message)
+      }
+      return
+    }
 
     // Handle response to pending request
     if (message.request_id && this.pendingRequests.has(message.request_id)) {
@@ -329,22 +399,13 @@
         // Server responded to our ping - connection is alive
         break
 
-      case 'connected':
-        // Store the reconnect token issued by the server so it is used
-        // for subsequent connections instead of the short-lived URL token.
-        if (message.reconnect_token) {
-          this.token = message.reconnect_token
-        }
-        this._emit('connected', message)
-        break
-
       case 'error':
-        this._log('error', 'Server error', message)
+        this._log('error', 'Server error')
         this._emit('server_error', message)
         break
 
       default:
-        this._log('debug', 'Unknown message type', message)
+        this._log('debug', 'Unknown message type')
     }
   }
 
@@ -356,7 +417,7 @@
   TeamPassWebSocket.prototype.send = function(payload) {
     var self = this
 
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (!this.isConnectedNow()) {
       return Promise.reject(new Error('Not connected'))
     }
 
@@ -377,7 +438,13 @@
         timeout: timeoutId
       })
 
-      self._sendRaw(payload)
+      try {
+        self._sendRaw(payload)
+      } catch (e) {
+        clearTimeout(timeoutId)
+        self.pendingRequests.delete(requestId)
+        reject(new Error('Failed to send WebSocket request'))
+      }
     })
   }
 
@@ -387,7 +454,6 @@
    */
   TeamPassWebSocket.prototype._sendRaw = function(payload) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this._log('debug', 'Sending', payload)
       this.ws.send(JSON.stringify(payload))
     }
   }
@@ -504,7 +570,7 @@
       try {
         handler(data)
       } catch (e) {
-        self._log('error', 'Event handler error', e)
+        self._log('error', 'Event handler error')
       }
     })
 
@@ -514,7 +580,7 @@
       try {
         handler(eventName, data)
       } catch (e) {
-        self._log('error', 'Wildcard handler error', e)
+        self._log('error', 'Wildcard handler error')
       }
     })
   }

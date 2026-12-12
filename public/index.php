@@ -1839,6 +1839,8 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             conflict_warning: <?php echo json_encode($lang->get('ws_conflict_warning'), JSON_HEX_TAG); ?>,
             item_modified_while_editing: <?php echo json_encode($lang->get('ws_item_modified_while_editing'), JSON_HEX_TAG); ?>,
             click_to_reload: <?php echo json_encode($lang->get('ws_click_to_reload')); ?>,
+            connection_auth_failed: <?php echo json_encode($lang->get('ws_connection_auth_failed'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+            connection_limit_reached: <?php echo json_encode($lang->get('ws_connection_limit_reached'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
             item_moved_away: <?php echo json_encode($lang->get('ws_item_moved_away'), JSON_HEX_TAG); ?>,
             item_moved_by: <?php echo json_encode($lang->get('ws_item_moved_by'), JSON_HEX_TAG); ?>,
             item_moved: <?php echo json_encode($lang->get('ws_item_moved')); ?>

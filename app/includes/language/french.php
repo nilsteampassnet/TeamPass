@@ -1552,6 +1552,8 @@ return array(
     'ws_maintenance' => 'Maintenance',
     'ws_connection_lost' => 'Connexion perdue',
     'ws_unable_to_reconnect' => 'Impossible de se reconnecter au serveur',
+    'ws_connection_auth_failed' => 'Le serveur a refusé la connexion temps réel. Vous devrez peut-être vous reconnecter à TeamPass.',
+    'ws_connection_limit_reached' => 'Trop de connexions temps réel sont ouvertes. Fermez un onglet TeamPass inutilisé avant de réessayer.',
     'ws_realtime_connected' => 'Temps réel : connecté',
     'ws_realtime_disconnected' => 'Temps réel : déconnecté',
     'ws_progress' => 'Progression',

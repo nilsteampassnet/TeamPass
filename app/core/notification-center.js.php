@@ -347,6 +347,7 @@ $lang = new Language($session->get('user-language') ?? 'english');
         }
 
         $(function () {
+            $(document).on('teampass:realtime:restored', loadInbox)
             // Show the bell immediately (server-rendered slot) and paint the last known
             // unread count from cache, so the cluster no longer pops in after each page.
             ensureBell()
