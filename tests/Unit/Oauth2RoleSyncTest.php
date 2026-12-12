@@ -14,8 +14,8 @@ final class World
 {
     /** @var array<string, array<int, int>> Roles of the account by source */
     public static array $roles = [];
-    /** @var array<int, mixed> */
-    public static array $groups = [];
+    /** @var array<int, mixed>|null */
+    public static ?array $groups = [];
     public static bool $bound = true;
     /** @var array<int, string> */
     public static array $writes = [];
@@ -62,7 +62,7 @@ final class Oauth2RoleSyncTest extends TestCase
             function prefixTable(string $t): string { return $t; }
             function error_log(string $m): bool { World::$writes[] = "error_log"; return true; }
             function isOauth2LoginBoundToUser(string $l): bool { return World::$bound; }
-            function oauth2SessionGroups(): array { return World::$groups; }
+            function oauth2TakeSessionGroups(): ?array { return World::$groups; }
             function getUserRoles(int $id, ?string $s = null): array { return World::$roles[$s] ?? []; }
             function setUserRoles(int $id, array $r, string $s = "manual"): void { World::$roles[$s] = $r; World::$writes[] = "roles:" . $s; }
             function invalidateUserFolderCache(array $ids): void { World::$writes[] = "cache"; }
@@ -151,6 +151,36 @@ final class Oauth2RoleSyncTest extends TestCase
         World::$roles['oauth2'] = [5];
         oauth2SyncUserRoles(['id' => 10], 'jdoe', ['oauth2_sync_roles' => '0']);
         self::assertSame(['manual' => [1], 'ad' => [2], 'oauth2' => []], World::$roles);
+    }
+
+    public function testGroupsAlreadyUsedOrTooOldChangeNothing(): void
+    {
+        World::$roles['oauth2'] = [5];
+        World::$groups = null;
+
+        oauth2SyncUserRoles(['id' => 10], 'jdoe', self::ON);
+
+        self::assertSame([], World::$writes);
+        self::assertSame([5], World::$roles['oauth2']);
+    }
+
+    public function testAProviderAnswerIsOnlyUsableForAShortTime(): void
+    {
+        $groups = [self::group('Finance')];
+        self::assertSame($groups, oauth2FreshGroups(['groups' => $groups, 'receivedAt' => 1000], 1600));
+        self::assertSame([], oauth2FreshGroups(['groups' => [], 'receivedAt' => 1000], 1000));
+        self::assertNull(oauth2FreshGroups(['groups' => $groups, 'receivedAt' => 1000], 1601));
+        self::assertNull(oauth2FreshGroups(['groups' => $groups, 'receivedAt' => 1000], 999));
+        self::assertNull(oauth2FreshGroups(['groups' => $groups], 1000));
+        self::assertNull(oauth2FreshGroups(['receivedAt' => 1000], 1000));
+        self::assertNull(oauth2FreshGroups('', 1000));
+    }
+
+    public function testTheGroupsLeaveTheSessionOnceUsed(): void
+    {
+        $take = self::functionSource(self::source('app/sources/identify.php'), 'oauth2TakeSessionGroups');
+        self::assertStringContainsString("unset(\$oauth2Info['groups']);", $take);
+        self::assertStringContainsString("['receivedAt' => time()]", self::source('app/core/login.php'));
     }
 
     public function testGroupsOfAnotherIdentityAreIgnored(): void

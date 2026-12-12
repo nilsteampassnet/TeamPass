@@ -3715,6 +3715,26 @@ function oauth2MatchRoleIds(array $groups): array
 }
 
 /**
+ * Take the groups of the provider answer out of the session, so that they are used only once.
+ *
+ * The rest of the answer is kept: the key password is derived from it after the sign-in.
+ *
+ * @return array<int, mixed>|null See oauth2FreshGroups()
+ */
+function oauth2TakeSessionGroups(): ?array
+{
+    $session = SessionManager::getSession();
+    $oauth2Info = $session->get('userOauth2Info');
+    $groups = oauth2FreshGroups($oauth2Info, time());
+    if (is_array($oauth2Info) === true) {
+        unset($oauth2Info['groups']);
+        $session->set('userOauth2Info', $oauth2Info);
+    }
+
+    return $groups;
+}
+
+/**
  * Align the roles of source 'oauth2' with the groups the provider just returned (#5518).
  *
  * Called only once the provider authenticated the user and the account is known to be theirs.
@@ -3733,8 +3753,15 @@ function oauth2SyncUserRoles(array $userInfo, string $username, array $SETTINGS)
         return $userInfo;
     }
 
-    $groups = oauth2SessionGroups();
     $syncEnabled = (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1;
+    $groups = oauth2TakeSessionGroups();
+    if ($groups === null) {
+        // Already used (MFA step of the same sign-in) or too old: the stored roles stay as they are
+        if ($syncEnabled === true) {
+            return $userInfo;
+        }
+        $groups = [];
+    }
     $groupsReadable = oauth2GroupNamesAreReadable($groups);
     if ($syncEnabled === true && $groupsReadable === false) {
         error_log('TEAMPASS OAuth2 - some groups of user ' . $userId . ' have no readable name (Group.Read.All permission?): no role revoked');

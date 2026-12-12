@@ -40,6 +40,11 @@ declare(strict_types=1);
 const OAUTH2_SELF_REGISTER_ANYONE = '*';
 
 /**
+ * Seconds during which the groups of a provider answer may change the roles of an account.
+ */
+const OAUTH2_GROUPS_MAX_AGE = 600;
+
+/**
  * Split the setting oauth_self_register_groups into the list of allowed groups.
  *
  * The setting is saved through FILTER_SANITIZE_FULL_SPECIAL_CHARS, so "R&D" or "Équipe" are
@@ -176,6 +181,28 @@ function oauth2RoleTitleCandidates(mixed $groupName): array
         $groupName,
         (string) filter_var($groupName, FILTER_SANITIZE_FULL_SPECIAL_CHARS),
     ]));
+}
+
+/**
+ * Groups of a provider answer that may still change the roles of the account.
+ *
+ * The answer stays in the session after the sign-in: without this limit, a session opened before
+ * the user left a group could replay it and get the revoked role back.
+ *
+ * @param mixed $oauth2Info Session value 'userOauth2Info'
+ * @param int   $now        Current timestamp
+ *
+ * @return array<int, mixed>|null The groups; null when already used, too old or of unknown age
+ */
+function oauth2FreshGroups(mixed $oauth2Info, int $now): ?array
+{
+    if (is_array($oauth2Info) === false || is_array($oauth2Info['groups'] ?? null) === false) {
+        return null;
+    }
+
+    $age = $now - (int) ($oauth2Info['receivedAt'] ?? 0);
+
+    return $age >= 0 && $age <= OAUTH2_GROUPS_MAX_AGE ? array_values($oauth2Info['groups']) : null;
 }
 
 /**

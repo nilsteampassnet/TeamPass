@@ -2187,9 +2187,8 @@ if (null !== $post_type) {
             $foldersData = [];
             $html = '';
 
-            if (((int) ($SETTINGS['ldap_mode'] ?? 0) === 1 && (int) ($SETTINGS['enable_ad_users_with_ad_groups'] ?? 0) === 1)
-                || (int) ($SETTINGS['oauth2_sync_roles'] ?? 0) === 1
-            ) {
+            // Directory roles apply until a sign-in removes them, whatever the current settings
+            if (empty($rowUser['roles_from_ad_groups']) === false) {
                 $rowUser['fonction_id'] = empty($rowUser['fonction_id'])  === true ? $rowUser['roles_from_ad_groups'] : $rowUser['fonction_id']. ';' . $rowUser['roles_from_ad_groups'];
             }
             $arrData['functions'] = array_filter(explode(';', $rowUser['fonction_id']));
