@@ -92,8 +92,52 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
 // anybody else, otherwise the page queries an action it is not allowed to run.
 $kbEnabled = isset($SETTINGS['enable_kb']) === true && (int) $SETTINGS['enable_kb'] === 1
     && (int) $session->get('user-admin') === 1;
- 
+$sections = [
+    'folders' => ['deleted_folders', ['label', 'deleted_date', 'recycled_bin_deleted_by']],
+    'items' => ['deleted_items', ['label', 'folder', 'deleted_date', 'recycled_bin_deleted_by']],
+];
+if ($kbEnabled === true) {
+    $sections['kbs'] = ['kb_deleted_entries', ['label', 'category', 'deleted_date', 'recycled_bin_deleted_by']];
+}
+$escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
+
+<style>
+    #recycled-bin-lists {
+        container: recycled-bin / inline-size;
+    }
+
+    #recycled-bin-lists col[data-column="deleted_date"] {
+        width: 23%;
+    }
+
+    #recycled-bin-lists col[data-column="recycled_bin_deleted_by"] {
+        width: 17%;
+    }
+
+    #recycled-bin-lists col[data-column="category"] {
+        width: 24%;
+    }
+
+    /* Switch to fixed widths as each column reaches its desktop size. */
+    @container recycled-bin (min-width: 44rem) {
+        #recycled-bin-lists col[data-column="deleted_date"] {
+            width: 10rem;
+        }
+    }
+
+    @container recycled-bin (min-width: 71rem) {
+        #recycled-bin-lists col[data-column="category"] {
+            width: 17rem;
+        }
+    }
+
+    @container recycled-bin (min-width: 83rem) {
+        #recycled-bin-lists col[data-column="recycled_bin_deleted_by"] {
+            width: 14rem;
+        }
+    }
+</style>
 
 <!-- Content Header (Page header) -->
 <div class="content-header">
@@ -101,7 +145,7 @@ $kbEnabled = isset($SETTINGS['enable_kb']) === true && (int) $SETTINGS['enable_k
         <div class="row mb-2">
             <div class="col-sm-6">
                 <h1 class="m-0 text-dark">
-                    <i class="fas fa-trash-alt mr-2"></i><?php echo $lang->get('recycled_bin'); ?>
+                    <i class="fas fa-trash-alt mr-2" aria-hidden="true"></i><?php echo $escape($lang->get('recycled_bin')); ?>
                 </h1>
             </div><!-- /.col -->
         </div><!-- /.row -->
@@ -112,59 +156,76 @@ $kbEnabled = isset($SETTINGS['enable_kb']) === true && (int) $SETTINGS['enable_k
 <section class="content">
     <div class="container-fluid">
         <div class="row">
-            <!-- column Roles list -->
             <div class="col-md-12">
                 <div class="card" id="recycled-bin">
-                    <div class="card-header p-2">
-                        <input type="checkbox" id="toggle-all">
-                        <button type="button" class="btn btn-primary btn-sm tp-action mr-2 ml-2" data-action="restore">
-                            <i class="fas fa-undo-alt mr-2"></i><?php echo $lang->get('restore'); ?>
+                    <div class="card-header p-2 d-flex flex-wrap align-items-center">
+                        <label class="mb-0 mx-2 py-1 font-weight-normal" for="recycled-bin-select-all">
+                            <input type="checkbox" id="recycled-bin-select-all" class="mr-1" disabled>
+                            <?php echo $escape($lang->get('select_all')); ?>
+                        </label>
+                        <button type="button" class="btn btn-primary btn-sm m-1" data-bin-action="restore" disabled>
+                            <i class="fas fa-undo-alt mr-2" aria-hidden="true"></i><?php echo $escape($lang->get('restore')); ?>
                         </button>
-                        <button type="button" class="btn btn-primary btn-sm tp-action mr-2" data-action="delete">
-                            <i class="far fa-trash-alt mr-2"></i><?php echo $lang->get('delete'); ?>
+                        <button type="button" class="btn btn-outline-danger btn-sm m-1" data-bin-action="delete" disabled>
+                            <i class="far fa-trash-alt mr-2" aria-hidden="true"></i><?php echo $escape($lang->get('recycled_bin_delete_permanently')); ?>
                         </button>
-                    </div><!-- /.card-header -->
-
-                    <div class="card-header p-2 hidden" id="recycled-bin-confirm-restore">
-                        <div class="card card-warning">
-                            <div class="card-header">
-                                <h4><?php echo $lang->get('restore'); ?></h4>
-                            </div>
-                            <div class="card-body">
-
-                            </div>
-                            <div class="card-footer">
-                                <button type="button" class="btn btn-warning tp-action" data-action="submit-restore"><?php echo $lang->get('submit'); ?></button>
-                                <button type="button" class="btn btn-default float-right tp-action" data-action="cancel-restore"><?php echo $lang->get('cancel'); ?></button>
-                            </div>
-                        </div>
+                        <button type="button" class="btn btn-default btn-sm m-1" data-bin-action="refresh" disabled>
+                            <i class="fas fa-sync-alt mr-2" aria-hidden="true"></i><?php echo $escape($lang->get('refresh')); ?>
+                        </button>
                     </div>
 
-                    <div class="card-header p-2 hidden" id="recycled-bin-confirm-delete">
-                        <div class="card card-danger">
-                            <div class="card-header">
-                                <h4><?php echo $lang->get('delete'); ?></h4>
-                            </div>
-                            <div class="card-body">
-
-                            </div>
-                            <div class="card-footer">
-                                <button type="button" class="btn btn-danger tp-action" data-action="submit-delete"><?php echo $lang->get('submit'); ?></button>
-                                <button type="button" class="btn btn-default float-right tp-action" data-action="cancel-delete"><?php echo $lang->get('cancel'); ?></button>
-                            </div>
+                    <section class="card-body border-bottom" id="recycled-bin-confirm" aria-labelledby="recycled-bin-confirm-title" hidden>
+                        <h2 class="h5" id="recycled-bin-confirm-title"></h2>
+                        <p id="recycled-bin-confirm-message" class="mb-2"></p>
+                        <p class="mb-2">
+                            <?php echo $escape($lang->get('number_of_selected_objects')); ?>
+                            <strong id="recycled-bin-selected-count"></strong>
+                        </p>
+                        <div class="d-flex flex-wrap align-items-center">
+                            <button type="button" class="btn btn-default btn-sm mr-2 my-1" data-bin-action="cancel"><?php echo $escape($lang->get('cancel')); ?></button>
+                            <button type="button" class="btn btn-sm mr-2 my-1" data-bin-action="submit"></button>
+                            <button type="button" class="btn btn-link btn-sm my-1" data-bin-action="preview" aria-controls="recycled-bin-lists"></button>
                         </div>
-                    </div>
+                    </section>
 
-                    <div class="card-body">
-                        <h5><?php echo $lang->get('deleted_folders'); ?></h5>
-                        <div class="table table-responsive" id="recycled-folders"></div>
-
-                        <h5><?php echo $lang->get('deleted_items'); ?></h5>
-                        <div class="table table-responsive" id="recycled-items"></div>
-
-                        <?php if ($kbEnabled === true) { ?>
-                        <h5><?php echo $lang->get('kb_deleted_entries'); ?></h5>
-                        <div class="table table-responsive" id="recycled-kbs"></div>
+                    <div class="card-body" id="recycled-bin-lists">
+                        <?php foreach ($sections as $sectionId => [$title, $columns]) {
+                            $sectionId = $escape($sectionId);
+                            ?>
+                        <section class="card card-outline card-info mb-3" id="recycled-<?php echo $sectionId; ?>" aria-labelledby="recycled-title-<?php echo $sectionId; ?>">
+                            <header class="card-header px-3 py-2 d-flex align-items-center">
+                                <h2 class="h5 mb-0" id="recycled-title-<?php echo $sectionId; ?>"><?php echo $escape($lang->get($title)); ?></h2>
+                                <span class="badge badge-secondary ml-2" data-bin-count hidden></span>
+                            </header>
+                            <p class="px-3 py-2 mb-0 text-muted" role="status" data-bin-status>
+                                <?php echo $escape($lang->get('loading_data')); ?>
+                            </p>
+                            <div class="table-responsive" data-bin-table hidden>
+                                <table class="table table-sm table-striped mb-0" aria-labelledby="recycled-title-<?php echo $sectionId; ?>">
+                                    <colgroup>
+                                        <col style="width: 2.25rem;">
+                                        <?php foreach ($columns as $column) { ?>
+                                        <col data-column="<?php echo $escape($column); ?>">
+                                        <?php } ?>
+                                    </colgroup>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col" class="pl-3">
+                                                <span class="sr-only"><?php echo $escape($lang->get('recycled_bin_selection')); ?></span>
+                                            </th>
+                                            <?php foreach ($columns as $column) {
+                                                $columnClass = $column === 'deleted_date' ? 'text-break text-right pr-2' : 'text-break';
+                                                ?>
+                                            <th scope="col" class="<?php echo $escape($columnClass); ?>">
+                                                <?php echo $escape($lang->get($column)); ?>
+                                            </th>
+                                            <?php } ?>
+                                        </tr>
+                                    </thead>
+                                    <tbody></tbody>
+                                </table>
+                            </div>
+                        </section>
                         <?php } ?>
                     </div>
                 </div>
