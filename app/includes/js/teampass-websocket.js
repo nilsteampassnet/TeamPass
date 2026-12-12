@@ -56,6 +56,7 @@
     this.ws = null
     this.connectionAttempt = null
     this.reconnectAttempts = 0
+    this.authRetryUsed = false
     this.reconnectTimer = null
     this.pingTimer = null
     this.isIntentionallyClosed = false
@@ -210,6 +211,7 @@
     this.isIntentionallyClosed = true
     this._clearReconnectTimer()
     this.reconnectAttempts = 0
+    this.authRetryUsed = false
 
     var socket = this.ws
     if (!socket) return
@@ -218,6 +220,16 @@
     } finally {
       socket.close(1000)
     }
+  }
+
+  /**
+   * Resume after the browser reports network availability, honoring any scheduled retry.
+   * @returns {Promise}
+   */
+  TeamPassWebSocket.prototype.resumeAfterNetworkChange = function() {
+    this.reconnectAttempts = 0
+    if (this.reconnectTimer !== null) return Promise.resolve()
+    return this.connect()
   }
 
   /**
@@ -239,7 +251,7 @@
     var self = this
 
     if (this.reconnectTimer !== null) return
-    if (errorCode === 'auth_failed' || errorCode === 'max_connections' ||
+    if ((errorCode === 'auth_failed' && this.authRetryUsed) ||
         this.reconnectAttempts >= this.maxReconnectAttempts) {
       this._emit('reconnect_failed', { attempts: this.reconnectAttempts, reason: errorCode })
       return
@@ -251,6 +263,13 @@
     if (errorCode === 'rate_limited') {
       // Allow the server's one-minute failed-auth window to elapse.
       delay += 60000
+    } else if (errorCode === 'max_connections') {
+      // Stale sockets may occupy the remaining slots until the heartbeat sweep.
+      delay += 90000
+    } else if (errorCode === 'auth_failed') {
+      // Older servers also report this for a database error. Try once more.
+      this.authRetryUsed = true
+      delay += 5000
     }
 
     this._log('info', 'Reconnecting in ' + delay + 'ms (attempt ' + this.reconnectAttempts + ')')
@@ -352,6 +371,7 @@
         this.connectionAttempt = null
         this.isConnected = true
         this.reconnectAttempts = 0
+        this.authRetryUsed = false
         if (typeof message.reconnect_token === 'string' && message.reconnect_token) {
           this.token = message.reconnect_token
         }
@@ -362,7 +382,7 @@
         this._emit('connected', message)
         this._onOpen()
       } else if (message.type === 'error') {
-        if (['auth_failed', 'max_connections', 'rate_limited'].indexOf(message.error_code) !== -1) {
+        if (['auth_failed', 'auth_unavailable', 'max_connections', 'rate_limited'].indexOf(message.error_code) !== -1) {
           attempt.errorCode = message.error_code
         }
         this._emit('server_error', message)
@@ -397,6 +417,13 @@
 
       case 'pong':
         // Server responded to our ping - connection is alive
+        break
+
+      case 'connected':
+        // A server can refresh the credential without reopening the socket.
+        if (typeof message.reconnect_token === 'string' && message.reconnect_token) {
+          this.token = message.reconnect_token
+        }
         break
 
       case 'error':

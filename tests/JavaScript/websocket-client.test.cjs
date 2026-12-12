@@ -83,8 +83,10 @@ function fixture(options = {}) {
     }
   }
   const capture = (...args) => logs.push(args)
-  const captureToast = type => (message, title) => {
-    const toast = { type, message, title }
+  const captureToast = type => (message, title, options) => {
+    const toast = { type, message, title, options, on(event, selector, handler) {
+      this.click = { event, selector, handler }
+    } }
     toasts.push(toast)
     return toast
   }
@@ -181,9 +183,9 @@ test('the authentication deadline settles an open transport that never confirms'
   client.disconnect()
 })
 
-test('application refusals stop or delay automatic recovery according to their cause', async () => {
-  for (const reason of ['auth_failed', 'max_connections', 'rate_limited']) {
-    const { client, sockets, timeouts } = fixture()
+test('application refusals have reason-specific delays and share a bounded retry budget', async () => {
+  for (const [reason, delay] of Object.entries({ auth_failed: 5000, max_connections: 90000, rate_limited: 60000, auth_unavailable: 0 })) {
+    const { client, sockets, timeouts, runTimeout } = fixture({ maxReconnectAttempts: 1 })
     const failures = []
     client.on('reconnect_failed', failure => failures.push(failure.reason))
     const connecting = client.connect()
@@ -191,14 +193,12 @@ test('application refusals stop or delay automatic recovery according to their c
     sockets[0].receive({ type: 'error', error_code: reason })
     sockets[0].close(1000)
     await assert.rejects(connecting, new RegExp(reason))
-    if (reason === 'rate_limited') {
-      assert.equal(timeouts.size, 1)
-      assert.ok(timeouts.values().next().value.delay >= 60000)
-      assert.deepEqual(failures, [])
-    } else {
-      assert.deepEqual(failures, [reason])
-      assert.equal(timeouts.size, 0)
-    }
+    assert.ok(runTimeout() >= delay)
+    assert.deepEqual(failures, [])
+    sockets[1].receive({ type: 'error', error_code: reason })
+    sockets[1].close(1000)
+    assert.deepEqual(failures, [reason])
+    assert.equal(timeouts.size, 0)
   }
 })
 
@@ -274,7 +274,7 @@ test('brief interruption does not show a toast and BFCache restoration reconnect
 })
 
 test('slow recovery clears its own warning and a terminal refusal replaces it', () => {
-  const { initializePage, sockets, timeouts, toasts, clearedToasts } = fixture()
+  const { initializePage, sockets, timeouts, toasts, clearedToasts, pageHandlers } = fixture()
   const client = initializePage()
   sockets[0].open()
   sockets[0].receive({ type: 'connected' })
@@ -292,14 +292,67 @@ test('slow recovery clears its own warning and a terminal refusal replaces it', 
   sockets[2].open()
   sockets[2].receive({ type: 'error', error_code: 'auth_failed' })
   sockets[2].close(1000)
+  const retry = [...timeouts.entries()].find(([, timer]) => timer.delay > 5000)
+  timeouts.delete(retry[0])
+  retry[1].callback()
+  sockets[3].receive({ type: 'error', error_code: 'auth_failed' })
+  sockets[3].close(1000)
   assert.equal(timeouts.size, 0)
   assert.equal(toasts[1].type, 'error')
   assert.match(toasts[1].message, /authentication refused/)
+  assert.match(toasts[1].message, /<button /)
+  assert.equal(toasts[1].options.onclick, undefined)
+  assert.equal(toasts[1].click.selector, 'button.btn-light')
+  pageHandlers.get('pagehide')({ persisted: true })
+  pageHandlers.get('pageshow')({ persisted: true })
+  assert.equal(toasts[2].type, 'error')
+  assert.equal(sockets.length, 4)
+})
+
+test('online renews the retry budget and honors the server connection-limit delay', () => {
+  const { initializePage, sockets, timeouts, pageHandlers } = fixture()
+  const client = initializePage()
+  client.maxReconnectAttempts = 1
+  sockets[0].close(1006)
+  const first = [...timeouts.entries()].find(([, timer]) => timer.delay < 5000)
+  timeouts.delete(first[0])
+  first[1].callback()
+  sockets[1].close(1006)
+  pageHandlers.get('online')()
+  sockets[2].receive({ type: 'error', error_code: 'max_connections' })
+  sockets[2].close(1000)
+  const delayed = [...timeouts.entries()].find(([, timer]) => timer.delay >= 90000)
+  assert.ok(delayed)
+  pageHandlers.get('online')()
+  assert.equal(sockets.length, 3)
+  assert.ok(timeouts.has(delayed[0]))
+  timeouts.delete(delayed[0])
+  delayed[1].callback()
+  sockets[3].open()
+  sockets[3].receive({ type: 'connected' })
+  assert.equal(client.isConnectedNow(), true)
+})
+
+test('credential refresh does not fire a second connection lifecycle', async () => {
+  const { client, sockets } = fixture()
+  let opened = 0
+  client.onOpen(() => opened++)
+  const connecting = client.connect()
+  sockets[0].open()
+  sockets[0].receive({ type: 'connected', reconnect_token: 'initial' })
+  await connecting
+  sockets[0].receive({ type: 'connected', reconnect_token: 'extended' })
+  assert.equal(client.token, 'extended')
+  assert.equal(opened, 1)
+  client.disconnect()
 })
 
 test('recovery subscribes once to the folder selected offline and the KB', async () => {
   const { initializePage, sockets, window, pageEvents } = fixture()
   const client = initializePage()
+  let listRefreshes = 0
+  window.refreshVisibleItems = () => listRefreshes++
+  window.refreshItemDetails = () => assert.fail('Recovery must not record a new item view')
   sockets[0].open()
   sockets[0].receive({ type: 'connected' })
   window.tpWsSubscribeToFolder(7)
@@ -325,9 +378,12 @@ test('recovery subscribes once to the folder selected offline and the KB', async
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(socket.sent.slice(2).map(message => message.action), ['start_item_view', 'start_kb_view'])
   assert.ok(pageEvents.includes('teampass:kb:refresh'))
+  assert.equal(listRefreshes, 1)
   window.tpWsStartKbView(9)
   window.tpWsSubscribeToFolder('8')
-  assert.equal(socket.sent.length, 4)
+  window.tpWsSubscribeToFolder('8')
+  assert.equal(socket.sent.length, 5)
+  assert.equal(socket.sent[4].action, 'subscribe')
   client.disconnect()
 })
 

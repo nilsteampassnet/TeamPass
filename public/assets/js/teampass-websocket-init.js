@@ -118,7 +118,7 @@
   var hasConnected = false
   var pageSuspended = false
   var waitingForNetwork = false
-  var terminalConnectionFailure = false
+  var connectionFailure = null
   var connectionNoticeTimer = null
   var connectionToast = null
 
@@ -134,7 +134,7 @@
     tpWs
       .onOpen(function() {
         tpWsDebug('[TeamPass WS] Connected to server', 'log')
-        terminalConnectionFailure = false
+        connectionFailure = null
         clearConnectionNotice()
 
         var restoring = hasConnected
@@ -165,7 +165,7 @@
         if (activeItemView) activeItemView.registration = null
         if (activeKbView) activeKbView.registration = null
 
-        if (!event.intentional && !pageSuspended && !terminalConnectionFailure) {
+        if (!event.intentional && !pageSuspended && !connectionFailure) {
           scheduleConnectionNotice()
         }
       })
@@ -187,25 +187,33 @@
     window.addEventListener('pageshow', function(event) {
       if (!event.persisted) return
       pageSuspended = false
-      if (!terminalConnectionFailure) connectWhenAvailable()
+      if (connectionFailure) {
+        showConnectionFailure()
+      } else {
+        connectWhenAvailable()
+      }
     })
     window.addEventListener('online', function() {
-      if (!pageSuspended && !terminalConnectionFailure && (waitingForNetwork || !tpWs.isConnectedNow())) {
-        connectWhenAvailable()
+      if (!pageSuspended && (!connectionFailure || connectionFailure.reason !== 'auth_failed') &&
+          (waitingForNetwork || !tpWs.isConnectedNow())) {
+        connectionFailure = null
+        clearConnectionNotice()
+        connectWhenAvailable(true)
       }
     })
 
     connectWhenAvailable()
   }
 
-  function connectWhenAvailable() {
+  function connectWhenAvailable(networkRestored) {
     waitingForNetwork = Boolean(window.navigator && window.navigator.onLine === false)
     if (waitingForNetwork) {
       updateConnectionStatus(false)
       scheduleConnectionNotice()
       return
     }
-    tpWs.connect().catch(function() {
+    var pending = networkRestored ? tpWs.resumeAfterNetworkChange() : tpWs.connect()
+    pending.catch(function() {
       tpWsDebug('[TeamPass WS] Initial connection failed', 'error')
     })
   }
@@ -214,7 +222,7 @@
     if (connectionNoticeTimer !== null || connectionToast) return
     connectionNoticeTimer = setTimeout(function() {
       connectionNoticeTimer = null
-      if (!pageSuspended && !tpWs.isConnectedNow() && !terminalConnectionFailure) {
+      if (!pageSuspended && !tpWs.isConnectedNow() && !connectionFailure) {
         connectionToast = showNotification('warning', L.realtime_connection_lost, L.reconnecting)
       }
     }, 5000)
@@ -536,24 +544,28 @@
     })
 
     tpWs.on('reconnect_failed', function(failure) {
-      clearConnectionNotice()
-      if (pageSuspended) return
-      // An exhausted network retry may recover when the browser comes back online.
-      terminalConnectionFailure = failure.reason === 'auth_failed' || failure.reason === 'max_connections'
-      var message = L.unable_to_reconnect
-      if (failure.reason === 'auth_failed') message = L.connection_auth_failed || message
-      if (failure.reason === 'max_connections') message = L.connection_limit_reached || message
-      if (typeof toastr !== 'undefined') {
-        connectionToast = toastr.error(
-          escapeHtml(message + ' ' + L.click_to_reload),
-          escapeHtml(L.connection_lost),
-          { timeOut: 0, extendedTimeOut: 0, closeButton: true, onclick: function() { window.location.reload() } }
-        )
-      } else {
-        showNotification('error', L.connection_lost, message)
-      }
+      connectionFailure = failure
+      if (!pageSuspended) showConnectionFailure()
     })
 
+  }
+
+  function showConnectionFailure() {
+    clearConnectionNotice()
+    var message = L.unable_to_reconnect
+    if (connectionFailure.reason === 'auth_failed') message = L.connection_auth_failed || message
+    if (connectionFailure.reason === 'max_connections') message = L.connection_limit_reached || message
+    if (typeof toastr !== 'undefined') {
+      connectionToast = toastr.error(
+        escapeHtml(message) + ' <button type="button" class="btn btn-sm btn-light">' +
+          escapeHtml(L.click_to_reload || 'Reload the page') + '</button>',
+        escapeHtml(L.connection_lost),
+        { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, escapeHtml: false }
+      )
+      connectionToast.on('click', 'button.btn-light', function() { window.location.reload() })
+    } else {
+      showNotification('error', L.connection_lost, message)
+    }
   }
 
   /**
@@ -588,13 +600,14 @@
     }
 
     currentFolderId = folderId
-    if (!tpWs.isConnectedNow() || folderSubscription) return
-    var subscription = {}
+    if (!tpWs.isConnectedNow() || (folderSubscription && folderSubscription.pending)) return
+    var subscription = { pending: true }
     folderSubscription = subscription
 
     tpWs.subscribeToFolder(folderId)
       .then(function(response) {
         if (folderSubscription !== subscription) return
+        subscription.pending = false
         tpWsDebug('[TeamPass WS] Subscribed to folder ' + folderId, 'log')
         // Sync initial lock state: show badges for items already locked in this folder
         if (response && Array.isArray(response.locked_items)) {
@@ -624,12 +637,9 @@
         }
         var viewedItem = activeItemView && activeItemView.folderId === folderId ? activeItemView : null
         if (viewedItem) sendStartItemView(viewedItem)
-        // Refresh read-only state without reopening an editor or replaying writes.
+        // Refresh the list without recording another item detail view in the audit log.
         if (restoring && (!$ || !$('.form-item:not(.hidden)').length)) {
           refreshItemsList()
-          if (viewedItem && typeof window.refreshItemDetails === 'function') {
-            window.refreshItemDetails(viewedItem.itemId)
-          }
         }
       })
       .catch(function() {

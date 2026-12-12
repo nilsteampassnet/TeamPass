@@ -2912,7 +2912,7 @@ return array(
     'ws_maintenance' => 'Maintenance',
     'ws_connection_lost' => 'Connection lost',
     'ws_unable_to_reconnect' => 'Unable to reconnect to server',
-    'ws_connection_auth_failed' => 'The server rejected the real-time connection. You may need to sign in again.',
+    'ws_connection_auth_failed' => 'The server rejected the real-time connection. Reload the page to try again.',
     'ws_connection_limit_reached' => 'Too many real-time connections are open. Close an unused TeamPass tab before retrying.',
     'ws_realtime_connected' => 'Real-time: connected',
     'ws_realtime_disconnected' => 'Real-time: disconnected',
