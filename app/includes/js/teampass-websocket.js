@@ -125,13 +125,13 @@
         url += (url.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(self.token)
       }
 
-      self._log('debug', 'Connecting to', url)
+      self._log('debug', 'Opening transport')
 
       try {
         self.ws = new WebSocket(url)
       } catch (e) {
-        self._log('error', 'Failed to create WebSocket', e)
-        reject(e)
+        self._log('error', 'Failed to create WebSocket')
+        reject(new Error('Failed to create WebSocket'))
         return
       }
 
@@ -146,7 +146,7 @@
       }
 
       self.ws.onclose = function(event) {
-        self._log('info', 'Disconnected', { code: event.code, reason: event.reason })
+        self._log('info', 'Disconnected', { code: event.code })
         self.isConnected = false
         self._stopPingInterval()
         self._rejectPendingRequests('Connection closed')
@@ -158,7 +158,7 @@
       }
 
       self.ws.onerror = function(error) {
-        self._log('error', 'WebSocket error', error)
+        self._log('error', 'WebSocket error')
         self._onError(error)
         // Don't reject here - onclose will be called after onerror
       }
@@ -258,12 +258,12 @@
       var id = parts[1] ? parseInt(parts[1], 10) : null
 
       if (channel === 'folder' && id) {
-        self._sendSubscribe('folder', id).catch(function(err) {
-          self._log('warn', 'Failed to resubscribe to folder ' + id, err)
+        self._sendSubscribe('folder', id).catch(function() {
+          self._log('warn', 'Failed to resubscribe to folder')
         })
       } else if (channel === 'kb') {
-        self._sendSubscribe('kb', null).catch(function(err) {
-          self._log('warn', 'Failed to resubscribe to KB channel', err)
+        self._sendSubscribe('kb', null).catch(function() {
+          self._log('warn', 'Failed to resubscribe to KB channel')
         })
       }
     })
@@ -294,11 +294,9 @@
     try {
       message = JSON.parse(data)
     } catch (e) {
-      this._log('error', 'Invalid JSON received', data)
+      this._log('error', 'Invalid JSON received')
       return
     }
-
-    this._log('debug', 'Message received', message)
 
     // Handle response to pending request
     if (message.request_id && this.pendingRequests.has(message.request_id)) {
@@ -339,12 +337,12 @@
         break
 
       case 'error':
-        this._log('error', 'Server error', message)
+        this._log('error', 'Server error')
         this._emit('server_error', message)
         break
 
       default:
-        this._log('debug', 'Unknown message type', message)
+        this._log('debug', 'Unknown message type')
     }
   }
 
@@ -387,7 +385,6 @@
    */
   TeamPassWebSocket.prototype._sendRaw = function(payload) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this._log('debug', 'Sending', payload)
       this.ws.send(JSON.stringify(payload))
     }
   }
@@ -504,7 +501,7 @@
       try {
         handler(data)
       } catch (e) {
-        self._log('error', 'Event handler error', e)
+        self._log('error', 'Event handler error')
       }
     })
 
@@ -514,7 +511,7 @@
       try {
         handler(eventName, data)
       } catch (e) {
-        self._log('error', 'Wildcard handler error', e)
+        self._log('error', 'Wildcard handler error')
       }
     })
   }

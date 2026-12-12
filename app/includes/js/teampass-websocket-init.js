@@ -149,16 +149,16 @@
       .onReconnecting(function(attempt, delay) {
         tpWsDebug('[TeamPass WS] Reconnecting, attempt' + attempt, 'log')
       })
-      .onError(function(error) {
-        tpWsDebug('[TeamPass WS] Error' + error, 'error')
+      .onError(function() {
+        tpWsDebug('[TeamPass WS] Transport error', 'error')
       })
 
     // Set up event handlers
     setupEventHandlers()
 
     // Connect
-    tpWs.connect().catch(function(err) {
-      tpWsDebug('[TeamPass WS] Initial connection failed' + err, 'error')
+    tpWs.connect().catch(function() {
+      tpWsDebug('[TeamPass WS] Initial connection failed', 'error')
     })
   }
 
@@ -487,12 +487,6 @@
       }
     })
 
-    // Debug: log all events
-    if (window.TeamPassWebSocketDebug) {
-      tpWs.on('*', function(eventName, data) {
-        tpWsDebug('[TeamPass WS Event] ' + eventName + " - " + data, 'log')
-      })
-    }
   }
 
   /**
@@ -558,8 +552,8 @@
           sendStartItemView(activeItemView.itemId, activeItemView.folderId)
         }
       })
-      .catch(function(err) {
-        tpWsDebug('[TeamPass WS] Failed to subscribe to folder ' + folderId + " - " + err, 'error')
+      .catch(function() {
+        tpWsDebug('[TeamPass WS] Failed to subscribe to folder', 'error')
       })
   }
 
@@ -606,8 +600,8 @@
           sendStartKbView(activeKbView.kbId)
         }
       })
-      .catch(function(err) {
-        tpWsDebug('[TeamPass WS] Failed to subscribe to knowledge base channel - ' + err, 'error')
+      .catch(function() {
+        tpWsDebug('[TeamPass WS] Failed to subscribe to knowledge base channel', 'error')
       })
   }
 
@@ -639,7 +633,7 @@
     } else if (typeof alertify !== 'undefined') {
       alertify[type === 'error' ? 'error' : type === 'warning' ? 'warning' : 'success'](title + ': ' + message)
     } else {
-      tpWsDebug('[TeamPass WS Notification] ' + type +" - " + title + " - " + message, 'log')
+      tpWsDebug('[TeamPass WS] Notification UI is unavailable', 'log')
     }
   }
 
@@ -899,8 +893,8 @@
         item_id: parseInt(itemId, 10),
         folder_id: parseInt(folderId, 10)
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to start item view presence - ' + err, 'warn')
+    }).catch(function() {
+      tpWsDebug('[TeamPass WS] Failed to start item view presence', 'warn')
     })
   }
 
@@ -950,8 +944,8 @@
         item_id: parseInt(previousItemView.itemId, 10),
         folder_id: parseInt(previousItemView.folderId, 10)
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to stop item view presence - ' + err, 'warn')
+    }).catch(function() {
+      tpWsDebug('[TeamPass WS] Failed to stop item view presence', 'warn')
     })
   }
 
@@ -1180,8 +1174,8 @@
       data: {
         kb_id: parseInt(kbId, 10)
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to start KB view presence - ' + err, 'warn')
+    }).catch(function() {
+      tpWsDebug('[TeamPass WS] Failed to start KB view presence', 'warn')
     })
   }
 
@@ -1226,8 +1220,8 @@
       data: {
         kb_id: parseInt(previousKbView.kbId, 10)
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to stop KB view presence - ' + err, 'warn')
+    }).catch(function() {
+      tpWsDebug('[TeamPass WS] Failed to stop KB view presence', 'warn')
     })
   }
 
