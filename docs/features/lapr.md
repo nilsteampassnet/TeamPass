@@ -76,7 +76,7 @@ Credential relationships are also checked server-side both before the SSH test a
 
 LAPR also detects targets that certainly or probably host the current TeamPass instance. Self-management is blocked by default. An administrator may enable the high-risk **Allow the TeamPass host to be managed by LAPR** setting, but enrollment still requires an explicit acknowledgement. These endpoints remain manual-rotation-only and are never selected by the scheduler.
 
-> ⚠️ **Store SSH credential items in a tightly restricted folder.** Anyone who can read that folder obtains the endpoint's SSH credential — often root. This folder is part of your crown jewels.
+> ⚠️ **Store SSH credential items in a tightly restricted folder.** Anyone who can read that folder obtains the endpoint's SSH credential — often root. This folder is part of your crown jewels. If the item is restricted to specific users or roles, only they can use it in LAPR; the same applies to the endpoint it enrols and to the items whose password is rotated.
 
 > ℹ️ The host key fingerprint format is **TeamPass-internal** and will not match `ssh-keygen -lf`. Enroll from a trusted network segment; TOFU then protects against later host-key changes.
 
