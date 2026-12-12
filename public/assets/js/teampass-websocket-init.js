@@ -112,6 +112,11 @@
   var attachmentRefreshSequence = 0
   var activeKbView = null
   var kbSubscriptionRequested = false
+  var pageSuspended = false
+  var waitingForNetwork = false
+  var terminalConnectionFailure = false
+  var connectionNoticeTimer = null
+  var connectionToast = null
 
   // item_id -> time its creation was announced. An API client (the browser extension saving a
   // passkey) creates an item then updates it at once: that update refreshes without a 2nd toast.
@@ -125,6 +130,8 @@
     tpWs
       .onOpen(function() {
         tpWsDebug('[TeamPass WS] Connected to server', 'log')
+        terminalConnectionFailure = false
+        clearConnectionNotice()
 
         // Subscribe to current folder if any
         if (currentFolderId) {
@@ -141,9 +148,8 @@
         tpWsDebug('[TeamPass WS] Disconnected - ' + event.code, 'log')
         updateConnectionStatus(false)
 
-        // Show notification only if not intentional
-        if (event.code !== 1000) {
-          showNotification('warning', L.realtime_connection_lost, L.reconnecting)
+        if (!event.intentional && !pageSuspended && !terminalConnectionFailure) {
+          scheduleConnectionNotice()
         }
       })
       .onReconnecting(function(attempt, delay) {
@@ -156,10 +162,54 @@
     // Set up event handlers
     setupEventHandlers()
 
-    // Connect
+    window.addEventListener('pagehide', function() {
+      pageSuspended = true
+      clearConnectionNotice()
+      tpWs.disconnect()
+    })
+    window.addEventListener('pageshow', function(event) {
+      if (!event.persisted) return
+      pageSuspended = false
+      if (!terminalConnectionFailure) connectWhenAvailable()
+    })
+    window.addEventListener('online', function() {
+      if (!pageSuspended && !terminalConnectionFailure && (waitingForNetwork || !tpWs.isConnectedNow())) {
+        connectWhenAvailable()
+      }
+    })
+
+    connectWhenAvailable()
+  }
+
+  function connectWhenAvailable() {
+    waitingForNetwork = Boolean(window.navigator && window.navigator.onLine === false)
+    if (waitingForNetwork) {
+      updateConnectionStatus(false)
+      scheduleConnectionNotice()
+      return
+    }
     tpWs.connect().catch(function() {
       tpWsDebug('[TeamPass WS] Initial connection failed', 'error')
     })
+  }
+
+  function scheduleConnectionNotice() {
+    if (connectionNoticeTimer !== null || connectionToast) return
+    connectionNoticeTimer = setTimeout(function() {
+      connectionNoticeTimer = null
+      if (!pageSuspended && !tpWs.isConnectedNow() && !terminalConnectionFailure) {
+        connectionToast = showNotification('warning', L.realtime_connection_lost, L.reconnecting)
+      }
+    }, 5000)
+  }
+
+  function clearConnectionNotice() {
+    if (connectionNoticeTimer !== null) {
+      clearTimeout(connectionNoticeTimer)
+      connectionNoticeTimer = null
+    }
+    if (connectionToast && typeof toastr !== 'undefined') toastr.clear(connectionToast)
+    connectionToast = null
   }
 
   /**
@@ -471,19 +521,22 @@
       showNotification('warning', L.maintenance, escapeHtml(data.message))
     })
 
-    // Reconnection failed: offer the user a way to restore the connection
-    // without requiring a full page reload (clicking the notification reloads).
-    tpWs.on('reconnect_failed', function() {
+    tpWs.on('reconnect_failed', function(failure) {
+      clearConnectionNotice()
+      if (pageSuspended) return
+      // An exhausted network retry may recover when the browser comes back online.
+      terminalConnectionFailure = failure.reason === 'auth_failed' || failure.reason === 'max_connections'
+      var message = L.unable_to_reconnect
+      if (failure.reason === 'auth_failed') message = L.connection_auth_failed || message
+      if (failure.reason === 'max_connections') message = L.connection_limit_reached || message
       if (typeof toastr !== 'undefined') {
-        toastr.error(
-          (L.unable_to_reconnect || 'Unable to reconnect') +
-          ' — <a href="javascript:window.location.reload()" style="color:#fff;text-decoration:underline">' +
-          (L.click_to_reload || 'Click to reload') + '</a>',
-          L.connection_lost || 'Connection lost',
-          { timeOut: 0, closeButton: true, allowHtml: true }
+        connectionToast = toastr.error(
+          escapeHtml(message + ' ' + L.click_to_reload),
+          escapeHtml(L.connection_lost),
+          { timeOut: 0, extendedTimeOut: 0, closeButton: true, onclick: function() { window.location.reload() } }
         )
       } else {
-        showNotification('error', L.connection_lost, L.unable_to_reconnect)
+        showNotification('error', L.connection_lost, message)
       }
     })
 
@@ -629,7 +682,7 @@
    */
   function showNotification(type, title, message, timeOut = 10000) {
     if (typeof toastr !== 'undefined') {
-      toastr[type](message, title, { timeOut: timeOut, extendedTimeOut: 3000, progressBar: true })
+      return toastr[type](message, title, { timeOut: timeOut, extendedTimeOut: 3000, progressBar: true })
     } else if (typeof alertify !== 'undefined') {
       alertify[type === 'error' ? 'error' : type === 'warning' ? 'warning' : 'success'](title + ': ' + message)
     } else {

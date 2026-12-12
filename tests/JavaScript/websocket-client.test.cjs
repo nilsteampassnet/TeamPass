@@ -10,6 +10,7 @@ const test = require('node:test')
 const vm = require('node:vm')
 
 const source = fs.readFileSync(path.join(__dirname, '../../public/assets/js/teampass-websocket.js'), 'utf8')
+const initSource = fs.readFileSync(path.join(__dirname, '../../public/assets/js/teampass-websocket-init.js'), 'utf8')
 
 function fixture(options = {}) {
   const sockets = []
@@ -63,18 +64,53 @@ function fixture(options = {}) {
     return timer.delay
   }
 
-  const window = { location: { protocol: 'https:', host: 'dev.invalid' } }
+  const pageHandlers = new Map()
+  const toasts = []
+  const clearedToasts = []
+  const indicator = { style: {} }
+  const window = {
+    location: { protocol: 'https:', host: 'dev.invalid' },
+    navigator: { onLine: true },
+    addEventListener: (event, handler) => pageHandlers.set(event, handler),
+    TeamPassWebSocketEnabled: true,
+    TeamPassWebSocketToken: 'test-page-token',
+    TeamPassWsLang: {
+      realtime_connection_lost: 'lost', reconnecting: 'reconnecting',
+      realtime_connected: 'connected', realtime_disconnected: 'disconnected',
+      connection_lost: 'offline', unable_to_reconnect: 'failed',
+      connection_auth_failed: 'authentication refused', click_to_reload: 'reload'
+    }
+  }
   const capture = (...args) => logs.push(args)
-  vm.runInNewContext(source, {
+  const captureToast = type => (message, title) => {
+    const toast = { type, message, title }
+    toasts.push(toast)
+    return toast
+  }
+  const context = vm.createContext({
     window, WebSocket: Socket,
+    URL, document: { readyState: 'complete', getElementById: () => indicator },
+    jQuery: selector => selector === '<span>' ? { text: value => ({ html: () => value }) } : { on() {} },
+    toastr: { warning: captureToast('warning'), error: captureToast('error'), clear: toast => clearedToasts.push(toast) },
+    debugJavascript: false,
     console: { log: capture, warn: capture, error: capture },
     setTimeout: (callback, delay) => registerTimer(timeouts, callback, delay),
     clearTimeout: id => timeouts.delete(id),
     setInterval: (callback, delay) => registerTimer(intervals, callback, delay),
     clearInterval: id => intervals.delete(id)
   })
+  vm.runInContext(source, context)
+  context.TeamPassWebSocket = window.TeamPassWebSocket
 
-  return { client: new window.TeamPassWebSocket(options), sockets, timeouts, intervals, logs, runTimeout }
+  function initializePage() {
+    vm.runInContext(initSource, context)
+    return window.tpWebSocket
+  }
+
+  return {
+    client: new window.TeamPassWebSocket(options), sockets, timeouts, intervals, logs, runTimeout,
+    initializePage, pageHandlers, toasts, clearedToasts, indicator, window
+  }
 }
 
 test('debug logs omit credentials, raw frames and transport objects', async () => {
@@ -209,4 +245,51 @@ test('intentional close cancels a retry and obsolete socket callbacks cannot aff
   client.disconnect()
   assert.equal(timeouts.size, 0)
   assert.equal(intervals.size, 0)
+})
+
+test('brief interruption does not show a toast and BFCache restoration reconnects cleanly', () => {
+  const { initializePage, sockets, timeouts, pageHandlers, toasts, indicator } = fixture()
+  initializePage()
+  sockets[0].open()
+  sockets[0].receive({ type: 'connected' })
+  assert.equal(indicator.title, 'connected')
+  pageHandlers.get('pagehide')({ persisted: true })
+  assert.equal(timeouts.size, 0)
+  assert.equal(indicator.title, 'disconnected')
+  pageHandlers.get('pageshow')({ persisted: true })
+  sockets[1].open()
+  sockets[1].receive({ type: 'connected' })
+  sockets[1].close(1000)
+  assert.equal(timeouts.size, 2)
+  const retry = [...timeouts.entries()].find(([, timer]) => timer.delay < 5000)
+  timeouts.delete(retry[0])
+  retry[1].callback()
+  sockets[2].open()
+  sockets[2].receive({ type: 'connected' })
+  assert.deepEqual(toasts, [])
+  assert.equal(timeouts.size, 0)
+})
+
+test('slow recovery clears its own warning and a terminal refusal replaces it', () => {
+  const { initializePage, sockets, timeouts, toasts, clearedToasts } = fixture()
+  const client = initializePage()
+  sockets[0].open()
+  sockets[0].receive({ type: 'connected' })
+  sockets[0].close(1006)
+  const notice = [...timeouts.entries()].find(([, timer]) => timer.delay === 5000)
+  timeouts.delete(notice[0])
+  notice[1].callback()
+  assert.equal(toasts[0].type, 'warning')
+  client.connect().catch(() => {})
+  sockets[1].open()
+  sockets[1].receive({ type: 'connected' })
+  assert.deepEqual(clearedToasts, [toasts[0]])
+  sockets[1].close(1000)
+  client.connect().catch(() => {})
+  sockets[2].open()
+  sockets[2].receive({ type: 'error', error_code: 'auth_failed' })
+  sockets[2].close(1000)
+  assert.equal(timeouts.size, 0)
+  assert.equal(toasts[1].type, 'error')
+  assert.match(toasts[1].message, /authentication refused/)
 })
