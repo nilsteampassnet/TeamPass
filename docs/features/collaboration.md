@@ -18,7 +18,7 @@ When someone creates, modifies, moves, copies or deletes an item in the folder y
 
 When a user opens an item for edition, everyone else in the folder sees a **lock badge** (🔒 with the editor's name) on the item row, and in the item detail panel. If you try to edit a locked item, TeamPass tells you who holds the lock — and notifies you the moment the item **becomes available** again.
 
-Locks are released automatically when the editor saves, cancels, or disconnects.
+Saving or canceling releases an item's lock. An editor with a valid HTTP session can keep editing through a real-time interruption. When the editor stops renewing the lock, it expires after five minutes by default.
 
 ### Consultation presence — *who is viewing*
 
