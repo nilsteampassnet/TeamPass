@@ -114,6 +114,11 @@ $chunks = $request->request->filter('chunks', 0, FILTER_SANITIZE_NUMBER_INT);
 if (null === $post_user_token) {
     handleAttachmentError('No user token found.', 110);
 } else {
+    // Security (GHSA-qqcv-qjgf-j483): the token is client input, so it must never be used
+    // as a session key name, or it could set or unset any session attribute (user-admin...).
+    // Its counter lives under a fixed prefix, and only item_attachments token rows are honoured.
+    $sessionTokenKey = 'upload-attachment_counter-' . hash('sha256', (string) $post_user_token);
+
     // Check post_max_size
     $maxSize = tpIniSizeToBytes((string) ini_get('post_max_size'));
     
@@ -131,9 +136,9 @@ if (null === $post_user_token) {
     DB::delete(prefixTable('tokens'), 'end_timestamp < %i', time());
 
     if (
-        null !== $session->get($post_user_token)
+        null !== $session->get($sessionTokenKey)
         && ($chunk < $chunks - 1)
-        && $session->get($post_user_token) >= 0
+        && $session->get($sessionTokenKey) >= 0
     ) {
         // increase end_timestamp for token
         DB::update(
@@ -141,34 +146,36 @@ if (null === $post_user_token) {
             array(
                 'end_timestamp' => time() + 10,
             ),
-            'user_id = %i AND token = %s',
+            'user_id = %i AND token = %s AND reason = %s',
             $session->get('user-id'),
-            $post_user_token
+            $post_user_token,
+            'item_attachments'
         );
     } else {
         // create a session if several files to upload
         if (
-            null === $session->get($post_user_token)
-            || empty($session->get($post_user_token)) === true
-            || (int) $session->get($post_user_token) === 0
+            null === $session->get($sessionTokenKey)
+            || empty($session->get($sessionTokenKey)) === true
+            || (int) $session->get($sessionTokenKey) === 0
         ) {
-            $session->set($post_user_token, $post_files_number);
-        } elseif ((int) $session->get($post_user_token) > 0) {
+            $session->set($sessionTokenKey, $post_files_number);
+        } elseif ((int) $session->get($sessionTokenKey) > 0) {
             // increase end_timestamp for token
             DB::update(
                 prefixTable('tokens'),
                 array(
                     'end_timestamp' => time() + 30,
                 ),
-                'user_id = %i AND token = %s',
+                'user_id = %i AND token = %s AND reason = %s',
                 $session->get('user-id'),
-                $post_user_token
+                $post_user_token,
+                'item_attachments'
             );
             // decrease counter of files to upload
-            $session->set($post_user_token, $session->get($post_user_token) - 1);
+            $session->set($sessionTokenKey, $session->get($sessionTokenKey) - 1);
         } else {
             // no more files to upload, kill session
-            $session->remove($post_user_token);
+            $session->remove($sessionTokenKey);
             handleAttachmentError('No user token found.', 110);
         }
 
@@ -176,24 +183,26 @@ if (null === $post_user_token) {
         $data = DB::queryFirstRow(
             'SELECT end_timestamp
             FROM ' . prefixTable('tokens') . '
-            WHERE user_id = %i AND token = %s',
+            WHERE user_id = %i AND token = %s AND reason = %s',
             $session->get('user-id'),
-            $post_user_token
+            $post_user_token,
+            'item_attachments'
         );
         // clear user token
-        if ((int) $session->get($post_user_token) === 0) {
+        if ((int) $session->get($sessionTokenKey) === 0) {
             DB::delete(
                 prefixTable('tokens'),
-                'user_id = %i AND token = %s',
+                'user_id = %i AND token = %s AND reason = %s',
                 $session->get('user-id'),
-                $post_user_token
+                $post_user_token,
+                'item_attachments'
             );
-            $session->remove($post_user_token);
+            $session->remove($sessionTokenKey);
         }
 
         if (time() > $data['end_timestamp']) {
             // too old
-            $session->remove($post_user_token);
+            $session->remove($sessionTokenKey);
             handleAttachmentError('User token expired.', 110);
         }
     }
