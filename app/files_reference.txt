@@ -34,7 +34,7 @@ app/config/index.html 5f1f28d1adcb7eac03989f0ca3e7068e
 app/config/settings.sample.php 15ed7c39ba4b70e0157292265f938860
 app/core/command-palette.js.php e4e3fd01a173bfdcbd02c96ea679375a
 app/core/extension-autoconfig.js.php d06b6f64d84f7def55ee35ce32b52cf6
-app/core/item-classification.js.php dde3300540213102eefcd528af22f9aa
+app/core/item-classification.js.php a3ac3ed4e4f95b23c1beb5888873632b
 app/core/load.js.php 5081fda3f945d335e37e00e31c49724d
 app/core/login.js.php 247434d11747d680c6ba8973df123b78
 app/core/login.oauth2.php 48dbb7be18a61ac09cbe046b31d38f1f
@@ -464,7 +464,7 @@ app/sources/backup_restore.php ed92b46ac8cc21804226e25596d74398
 app/sources/backups.queries.php dc1d37c22835ec8fef0372f1e728d598
 app/sources/branding_logic.php 3d3d7e54bf899d21ee68afc7b990373d
 app/sources/classification.functions.php 841ff71ea04ec94bfcfc1c67f8cd19b5
-app/sources/classification.queries.php 20bb512471634ccd68959dfbd0f10948
+app/sources/classification.queries.php cd82f1a7c55488a78548398496f7ea6a
 app/sources/config_access_logic.php 0b6604cb4f15ca4154138533262903b0
 app/sources/core.php 1c64d85a661ccd111f92301c2fbfa531
 app/sources/dashboard.queries.php f2825310ac2f060afce14ee6b2d43f14
@@ -508,12 +508,12 @@ app/sources/item_revisions_logic.php fccb52144b217d13608b64e1e4f8a7d6
 app/sources/item_update_logic.php e283d1f1e5e0a0f8ce26f19d60345726
 app/sources/items.logs.php d6d8651775aea37bb0a5310c689871a6
 app/sources/items.queries.php 4617f97fabdc28243faf8fe6aee39823
-app/sources/kb.queries.php 9e6c9c638f336bfada50a1fc97f956b4
+app/sources/kb.queries.php 29e057aa19216012172427f4aa56fa29
 app/sources/kb_dates.php c95cb4dcb3f2db6df0ec85628675c4e8
-app/sources/lapr.functions.php 2602fd72504fe83ceab30c9769030018
+app/sources/lapr.functions.php 373c519916b2de50184f7a94ee307f2f
 app/sources/lapr.monitoring.functions.php 058a6cd0786ae9cd550896e2d1096c5e
-app/sources/lapr_accounts.queries.php 6792858ab806e6ac4516f17be7dfba06
-app/sources/lapr_endpoints.queries.php dd5a6d99bbf7cd4cdf1c9ea8b18327b8
+app/sources/lapr_accounts.queries.php 5d36962719d4400da4fa362ee6be568b
+app/sources/lapr_endpoints.queries.php 199bd802f5d5763e8050c1911655aca6
 app/sources/lapr_policies.queries.php e5e6eadc931fba55bbe9b87933ec04c3
 app/sources/ldap.functions.php 734b1af7f81487a9a4a1fa31b597ce91
 app/sources/ldap.queries.php 9d7f55a3c84069a176602edaf82220c7
