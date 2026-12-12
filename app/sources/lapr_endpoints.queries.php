@@ -236,8 +236,8 @@ function laprSearchCredentialItems(array $data, $session, Language $lang): void
         return;
     }
 
-    // Folder scope: admins see every non-personal item, others only their own scope.
-    $scopeClause = $isAdmin === true ? '' : ' AND i.id_tree IN %li ';
+    // Admins see every non-personal item, others only the ones they can read.
+    $scopeClause = $isAdmin === true ? '' : ' AND i.id_tree IN %li AND ' . laprItemRestrictionSql($session) . ' ';
     $sql = 'SELECT i.id, i.label, i.login, i.id_tree
             FROM ' . prefixTable('items') . ' AS i
             WHERE i.perso = 0 AND i.inactif = 0 AND i.deleted_at IS NULL
@@ -333,14 +333,15 @@ function laprStartTest(array $data, $session, array $SETTINGS, int $userId, Lang
         return;
     }
 
-    // The credential item must be accessible to the user (folder scope) and non-personal.
+    // The credential item must be readable by the user (folder and item restrictions)
+    // and non-personal: the test sends its password to the submitted host.
     $item = DB::queryFirstRow(
         'SELECT id, id_tree, perso FROM ' . prefixTable('items') . '
          WHERE id = %i AND inactif = 0 AND deleted_at IS NULL',
         $credentialItemId
     );
     if ($item === null || (int) $item['perso'] === 1
-        || laprUserCanReadFolder((int) $item['id_tree'], $session) === false
+        || laprUserCanReadItem((int) $item['id'], (int) $item['id_tree'], $session) === false
     ) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
         return;
@@ -701,7 +702,7 @@ function laprAddEndpoint(array $data, SessionInterface $session, int $userId, ar
         $credentialItemId
     );
     if ($credentialItem === null || (int) $credentialItem['perso'] === 1
-        || laprUserCanReadFolder((int) $credentialItem['id_tree'], $session) === false
+        || laprUserCanReadItem((int) $credentialItem['id'], (int) $credentialItem['id_tree'], $session) === false
     ) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
         return;
@@ -777,7 +778,7 @@ function laprAddEndpoint(array $data, SessionInterface $session, int $userId, ar
         if ($lockedCredential === null
             || (int) $lockedCredential['perso'] === 1
             || (int) $lockedCredential['id_tree'] !== (int) $credentialItem['id_tree']
-            || laprUserCanReadFolder((int) $lockedCredential['id_tree'], $session) === false
+            || laprUserCanReadItem((int) $lockedCredential['id'], (int) $lockedCredential['id_tree'], $session) === false
         ) {
             DB::rollback();
             echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
@@ -1109,7 +1110,7 @@ function laprRestoreEndpoint(array $data, SessionInterface $session, int $userId
             );
             return;
         }
-        if (laprUserCanReadFolder((int) $lockedCredential['id_tree'], $session) === false) {
+        if (laprUserCanReadItem((int) $lockedCredential['id'], (int) $lockedCredential['id_tree'], $session) === false) {
             DB::rollback();
             echo prepareExchangedData(
                 ['error' => true, 'message' => $lang->get('error_not_allowed_to')],

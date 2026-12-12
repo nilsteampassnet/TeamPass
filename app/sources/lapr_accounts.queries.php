@@ -382,7 +382,8 @@ function laprFindManageableItems(SessionInterface $session, array $data, int $li
          AND (i.label LIKE %s_term_label OR i.login LIKE %s_term_login)
          AND i.id NOT IN (
             SELECT item_id FROM ' . prefixTable('lapr_accounts') . ' WHERE status != "deleted"
-         ) AND i.id_tree IN %li_folders' . $loginClause . '
+         ) AND i.id_tree IN %li_folders
+         AND ' . laprItemRestrictionSql($session) . $loginClause . '
          ORDER BY i.label ASC LIMIT %i_limit',
         $queryParameters
     );
@@ -446,8 +447,8 @@ function laprAddAccount(
         return;
     }
 
-    // Rotation writes the item → require write access to its folder.
-    if (laprUserCanWriteFolder((int) $item['id_tree'], $session) === false) {
+    // Rotation writes the item → require write access to it.
+    if (laprUserCanWriteItem((int) $item['id'], (int) $item['id_tree'], $session) === false) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
         return;
     }
@@ -533,7 +534,7 @@ function laprAddAccount(
             || (int) $lockedItem['perso'] === 1
             || (int) $lockedItem['id_tree'] !== (int) $item['id_tree']
             || (string) $lockedItem['login'] !== (string) $item['login']
-            || laprUserCanWriteFolder((int) $lockedItem['id_tree'], $session) === false
+            || laprUserCanWriteItem((int) $lockedItem['id'], (int) $lockedItem['id_tree'], $session) === false
         ) {
             DB::rollback();
             echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
@@ -659,7 +660,7 @@ function laprDeleteAccount(array $data, SessionInterface $session, int $userId, 
     }
 
     $account = DB::queryFirstRow(
-        'SELECT a.id, a.endpoint_id, i.id_tree
+        'SELECT a.id, a.item_id, a.endpoint_id, i.id_tree
          FROM ' . prefixTable('lapr_accounts') . ' AS a
          INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = a.item_id
          WHERE a.id = %i AND a.status != %s',
@@ -671,8 +672,8 @@ function laprDeleteAccount(array $data, SessionInterface $session, int $userId, 
         return;
     }
 
-    // Same folder scope as every other mutating account handler.
-    if (laprUserCanWriteFolder((int) $account['id_tree'], $session) === false
+    // Same item scope as every other mutating account handler.
+    if (laprUserCanWriteItem((int) $account['item_id'], (int) $account['id_tree'], $session) === false
         || laprUserCanUseEndpoint((int) $account['endpoint_id'], $session) === false
     ) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
@@ -732,7 +733,7 @@ function laprUpdateAccountPolicy(array $data, SessionInterface $session, int $us
     }
 
     $account = DB::queryFirstRow(
-        'SELECT a.id, a.last_rotation_at, a.endpoint_id, i.id_tree
+        'SELECT a.id, a.item_id, a.last_rotation_at, a.endpoint_id, i.id_tree
          FROM ' . prefixTable('lapr_accounts') . ' AS a
          INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = a.item_id
          WHERE a.id = %i AND a.status != %s',
@@ -747,7 +748,7 @@ function laprUpdateAccountPolicy(array $data, SessionInterface $session, int $us
     // The policy dictates the strength of the password pushed to a privileged
     // Linux account, and laprComputeNextRotation() clamps a past due date to
     // now: without this check any operator could weaken any managed account.
-    if (laprUserCanWriteFolder((int) $account['id_tree'], $session) === false
+    if (laprUserCanWriteItem((int) $account['item_id'], (int) $account['id_tree'], $session) === false
         || laprUserCanUseEndpoint((int) $account['endpoint_id'], $session) === false
     ) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
@@ -831,8 +832,8 @@ function laprStartDiscover(array $data, SessionInterface $session, int $userId, 
 }
 
 /**
- * Start a manual rotation for an account. Enforces write access to the item's
- * folder and a duplicate-rotation guard (C12 — exact match via item_id column).
+ * Start a manual rotation for an account. Enforces write access to the item
+ * and a duplicate-rotation guard (C12 — exact match via item_id column).
  *
  * @param array            $data    Decoded client payload
  * @param SessionInterface $session Current session
@@ -849,7 +850,7 @@ function laprStartRotation(array $data, SessionInterface $session, int $userId, 
     }
 
     $account = DB::queryFirstRow(
-        'SELECT a.id, a.status, a.endpoint_id, i.id_tree, e.status AS endpoint_status
+        'SELECT a.id, a.item_id, a.status, a.endpoint_id, i.id_tree, e.status AS endpoint_status
          FROM ' . prefixTable('lapr_accounts') . ' AS a
          INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = a.item_id
          INNER JOIN ' . prefixTable('lapr_endpoints') . ' AS e ON e.id = a.endpoint_id
@@ -862,8 +863,8 @@ function laprStartRotation(array $data, SessionInterface $session, int $userId, 
         return;
     }
 
-    // Rotation writes the item → require write access to its folder.
-    if (laprUserCanWriteFolder((int) $account['id_tree'], $session) === false) {
+    // Rotation writes the item → require write access to it.
+    if (laprUserCanWriteItem((int) $account['item_id'], (int) $account['id_tree'], $session) === false) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
         return;
     }
@@ -952,7 +953,7 @@ function laprResetAccount(array $data, SessionInterface $session, int $userId, L
     }
 
     $account = DB::queryFirstRow(
-        'SELECT a.id, a.policy_id, a.last_rotation_at, a.endpoint_id, i.id_tree
+        'SELECT a.id, a.item_id, a.policy_id, a.last_rotation_at, a.endpoint_id, i.id_tree
          FROM ' . prefixTable('lapr_accounts') . ' AS a
          INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = a.item_id
          WHERE a.id = %i AND a.status != %s',
@@ -964,7 +965,7 @@ function laprResetAccount(array $data, SessionInterface $session, int $userId, L
         return;
     }
 
-    if (laprUserCanWriteFolder((int) $account['id_tree'], $session) === false
+    if (laprUserCanWriteItem((int) $account['item_id'], (int) $account['id_tree'], $session) === false
         || laprUserCanUseEndpoint((int) $account['endpoint_id'], $session) === false
     ) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
@@ -1081,7 +1082,7 @@ function laprListAccountHistory(array $data, SessionInterface $session, Language
         return;
     }
 
-    if (laprUserCanReadFolder((int) $account['id_tree'], $session) === false) {
+    if (laprUserCanReadItem((int) $account['item_id'], (int) $account['id_tree'], $session) === false) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
         return;
     }

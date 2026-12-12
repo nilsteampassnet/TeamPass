@@ -55,7 +55,7 @@ preamble (C8). Operational LAPR pages are also absent from the administrator pag
 `PerformChecks` copies. `admin_lapr` remains admin-only (also in `$mngPages`, so `admin.js.php` wires its
 settings toggles via the generic `save_option_change`).
 Folder scope: **write** = `user-accessible_folders` − `user-read_only_folders` (add account / rotate / reset);
-**read** = `user-accessible_folders` (history). Folder helpers explicitly reject administrators as an
+**read** = `user-accessible_folders` (history). **Rule: folder scope is never enough for an item** — TP_USER ignores `restricted_to` / `restriction_to_roles`, so every check on an item (credential or managed target) goes through `laprUserCanReadItem()` / `laprUserCanWriteItem()`, and every list query adds `laprItemRestrictionSql()`. Never put that check in `laprReadItemPasswordAsTpUser()`: scheduled rotations have no human caller. Folder helpers explicitly reject administrators as an
 additional guard because operational LAPR access depends on TeamPass item access.
 
 ## Encryption integration (corrections C2/C3/C4)
