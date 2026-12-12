@@ -59,12 +59,25 @@ class MessageHandler
     {
         $action = $message['action'] ?? null;
         $requestId = $message['request_id'] ?? null;
+        if ($requestId !== null && (!is_string($requestId) || strlen($requestId) > 128)) {
+            return $this->error('invalid_request', 'Invalid request identifier', null);
+        }
+        if ((isset($message['channel']) && !is_string($message['channel'])) ||
+            (isset($message['data']) && !is_array($message['data']))) {
+            return $this->error('invalid_request', 'Invalid action parameters', $requestId);
+        }
+        foreach (['item_id', 'folder_id', 'kb_id'] as $field) {
+            $value = $message['data'][$field] ?? null;
+            if ($value !== null && !is_int($value) && !(is_string($value) && ctype_digit($value))) {
+                return $this->error('invalid_request', 'Invalid object identifier', $requestId);
+            }
+        }
 
         // Validate action
-        if ($action === null || !in_array($action, self::ALLOWED_ACTIONS, true)) {
+        if (!is_string($action) || !in_array($action, self::ALLOWED_ACTIONS, true)) {
             return $this->error(
                 'unknown_action',
-                "Action '$action' is not recognized",
+                'Action is not recognized',
                 $requestId
             );
         }
@@ -259,7 +272,7 @@ class MessageHandler
             ];
         }
 
-        return $this->error('invalid_channel', "Channel '$channel' is not supported", $requestId);
+        return $this->error('invalid_channel', 'Channel is not supported', $requestId);
     }
 
     /**
@@ -325,7 +338,7 @@ class MessageHandler
             ];
         }
 
-        return $this->error('invalid_channel', "Channel '$channel' is not supported", $requestId);
+        return $this->error('invalid_channel', 'Channel is not supported', $requestId);
     }
 
     /**

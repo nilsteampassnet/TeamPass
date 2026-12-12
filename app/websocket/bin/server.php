@@ -137,6 +137,7 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
                 'last_pong_ago' => $now - $lastPong,
             ]);
 
+            $conn->closeCause = 'heartbeat_timeout';
             $conn->close();
             continue;
         }
@@ -146,6 +147,19 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
             'type' => 'ping',
             'timestamp' => $now,
         ]));
+    }
+});
+
+// Measure stalls on the same loop that handles pings and database polling.
+$lastLoopTick = hrtime(true);
+$lastLoopWarning = 0;
+$loop->addPeriodicTimer(1.0, function () use (&$lastLoopTick, &$lastLoopWarning, $logger) {
+    $now = hrtime(true);
+    $delayMs = (int) (($now - $lastLoopTick) / 1000000) - 1000;
+    $lastLoopTick = $now;
+    if ($delayMs >= 500 && ($lastLoopWarning === 0 || $now - $lastLoopWarning >= 60000000000)) {
+        $lastLoopWarning = $now;
+        $logger->warning('WebSocket event loop delayed', ['delay_ms' => $delayMs]);
     }
 });
 
