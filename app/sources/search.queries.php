@@ -48,6 +48,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 require_once 'main.functions.php';
 require_once 'find.functions.php';
 require_once 'search.functions.php';
+require_once __DIR__ . '/new_badge_logic.php';
 
 // init
 loadClasses('DB');
@@ -567,7 +568,7 @@ $start = max(0, (int) $request->request->filter('start', 0, FILTER_SANITIZE_NUMB
 $length = (int) $request->request->filter('length', 25, FILTER_SANITIZE_NUMBER_INT);
 $length = ($length <= 0 || $length > 100) ? 100 : $length;
 
-$selectSql = 'SELECT c.id, c.label, c.login, c.description, c.tags, c.url, c.folder,
+$selectSql = 'SELECT c.id, c.label, c.login, c.description, c.tags, c.url, c.folder, i.created_at,
         c.id_tree, c.perso, c.author, c.restricted_to, ' . $effectivePeriodSql . ' AS renewal_period,
         ' . renewalBaseDateSql('c.timestamp') . ' AS timestamp'
     . $classificationSelect;
@@ -649,6 +650,8 @@ $canManageFavourites = searchCanManageFavourites($featureFavourites, (int) $sess
 $favouriteIds = $canManageFavourites ? array_fill_keys(array_map('intval', getUserFavorites($userId)), true) : [];
 
 $data = [];
+$showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1;
+$now = time();
 foreach ($rows as $record) {
     $itemId = (int) $record['id'];
     $folderId = (int) $record['id_tree'];
@@ -699,6 +702,12 @@ foreach ($rows as $record) {
     // modal, and this is what makes the same thing reachable with the keyboard.
     $label = '<button type="button" class="search-label-btn" id="item_label-' . $itemId . '">'
         . searchEscapeStoredText((string) $record['label']) . '</button>';
+    if ($showNewBadge) {
+        $badgeExpiry = newBadgeExpiresAt($record['created_at'], $now);
+        if ($badgeExpiry !== null) {
+            $label .= '<span data-new-badge-expires-at="' . $badgeExpiry . '"></span>';
+        }
+    }
     if ($featureClassification === true && (int) ($record['classification_level'] ?? 0) > 0) {
         $level = (int) $record['classification_level'];
         $label .= ' <span class="badge badge-' . ($classificationColours[$level] ?? 'secondary') . ' ml-1">'

@@ -40,6 +40,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 require_once 'main.functions.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/kb_dates.php';
+require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/search.functions.php';
 
 loadClasses('DB');
@@ -1412,8 +1413,14 @@ switch ($type) {
         );
 
         $entries = [];
+        $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1;
+        $now = time();
         foreach ($rows as $row) {
-            $entries[] = kbBuildEntryPayload($row, $session, (string) ($SETTINGS['cpassman_url'] ?? ''), false);
+            $entry = kbBuildEntryPayload($row, $session, (string) ($SETTINGS['cpassman_url'] ?? ''), false);
+            if ($showNewBadge) {
+                $entry['new_badge_expires_at'] = newBadgeExpiresAt($row['created_at'], $now);
+            }
+            $entries[] = $entry;
         }
 
         echo (string) prepareExchangedData(['error' => false, 'entries' => $entries], 'encode');

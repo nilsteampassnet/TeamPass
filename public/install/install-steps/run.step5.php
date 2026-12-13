@@ -776,6 +776,7 @@ class DatabaseInstaller
             array('admin', 'api_require_https', '1'),
             array('admin', 'api_rate_limit_per_minute', '120'),
             array('admin', 'show_item_data', '0'),
+            array('admin', 'show_new_badge', '0'),
             array('admin', 'oauth2_tenant_id', '', '1'),
             array('admin', 'limited_search_default', '0'),
             array('admin', 'highlight_selected', '0'),

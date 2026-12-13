@@ -269,7 +269,7 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
     // sit empty on every row.
     const massOperationEnabled = <?php echo (int) ($SETTINGS['enable_massive_move_delete'] ?? 0) === 1 ? 'true' : 'false'; ?>;
 
-    var oTable = $("#search-results-items").DataTable({
+    var oTable = $("#search-results-items").on('responsive-display.dt', newBadges.refresh).DataTable({
         "paging": true,
         "lengthMenu": [
             [10, 25, 50, 100],
@@ -375,6 +375,7 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
             }
         ],
         "drawCallback": function() {
+            newBadges.refresh();
             // A page redraw must not allow a second request for an item still being saved.
             $('#search-results-items [data-action="favourite"]').each(function() {
                 $(this).prop('disabled', pendingFavourites.has(String($(this).closest('.search-row-actions').data('id'))));

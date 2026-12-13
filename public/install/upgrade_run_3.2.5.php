@@ -101,6 +101,14 @@ mysqli_query(
      VALUES ('admin', 'oauth2_sync_roles', '0')"
 );
 
+// The New badge stays off until an administrator opts in. A replay preserves that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'show_new_badge', '0')"
+);
+ConfigManager::invalidateCache();
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,
