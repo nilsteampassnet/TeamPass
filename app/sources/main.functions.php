@@ -2957,34 +2957,46 @@ function securityScoreCompute(int $userId): array
 }
 
 /**
- * Returns the email body.
+ * Returns the email body wrapped in the layout shared by all TeamPass emails.
  *
- * @param string $textMail Text for the email
+ * @param string $textMail  Text for the email
+ * @param string $subject   Subject, shown as the title of the message
+ * @param string $recipient Recipient list, used to pick the language of the footer
+ * @param string $language  Fallback language of the footer
  */
-function emailBody(string $textMail): string
+function emailBody(string $textMail, string $subject = '', string $recipient = '', string $language = 'english'): string
 {
-    return '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.=
-    w3.org/TR/html4/loose.dtd"><html>
-    <head><title>Email Template</title>
-    <style type="text/css">
-    body { background-color: #f0f0f0; padding: 10px 0; margin:0 0 10px =0; }
-    </style></head>
-    <body style="-ms-text-size-adjust: none; size-adjust: none; margin: 0; padding: 10px 0; background-color: #f0f0f0;" bgcolor="#f0f0f0" leftmargin="0" topmargin="0" marginwidth="0" marginheight="0">
-    <table border="0" width="100%" height="100%" cellpadding="0" cellspacing="0" bgcolor="#f0f0f0" style="border-spacing: 0;">
-    <tr><td style="border-collapse: collapse;"><br>
-        <table border="0" width="100%" cellpadding="0" cellspacing="0" bgcolor="#17357c" style="border-spacing: 0; margin-bottom: 25px;">
-        <tr><td style="border-collapse: collapse; padding: 11px 20px;">
-            <div style="max-width:150px; max-height:34px; color:#f0f0f0; font-weight:bold;">Teampass</div>
-        </td></tr></table></td>
-    </tr>
-    <tr><td align="center" valign="top" bgcolor="#f0f0f0" style="border-collapse: collapse; background-color: #f0f0f0;">
-        <table width="600" cellpadding="0" cellspacing="0" border="0" class="container" bgcolor="#ffffff" style="border-spacing: 0; border-bottom: 1px solid #e0e0e0; box-shadow: 0 0 3px #ddd; color: #434343; font-family: Helvetica, Verdana, sans-serif;">
-        <tr><td class="container-padding" align="left" valign="top" bgcolor="#ffffff" style="border-collapse: collapse; border-left: 1px solid #e0e0e0; background-color: #ffffff; padding-left: 30px; padding-right: 30px; text-align: left;">
-        <br>' .
-        $textMail .
-        '<br><br></td></tr></table>
-    </td></tr></table>
-    <br></body></html>';
+    require_once __DIR__ . '/email_layout_logic.php';
+
+    $footer = '';
+    $instanceUrl = '';
+    try {
+        $settings = (new ConfigManager())->getAllSettings();
+        foreach (['email_server_url', 'cpassman_url'] as $setting) {
+            $url = trim((string) ($settings[$setting] ?? ''));
+            if (preg_match('~^https?://~i', $url) === 1 && parse_url($url, PHP_URL_USER) === null) {
+                $instanceUrl = $url;
+                break;
+            }
+        }
+
+        // The footer follows the recipient's own language when it can be told apart
+        if ($recipient !== '' && str_contains($recipient, ',') === false) {
+            $languages = DB::queryFirstColumn(
+                'SELECT DISTINCT user_language FROM ' . prefixTable('users') . ' WHERE email = %s',
+                $recipient
+            );
+            if (count($languages) === 1 && empty($languages[0]) === false && $languages[0] !== '0') {
+                $language = (string) $languages[0];
+            }
+        }
+        $footer = (string) (new Language($language))->get('email_layout_footer');
+    } catch (Throwable $error) {
+        // A decoration must never prevent the message from leaving.
+        error_log('Email layout context failure: ' . get_class($error));
+    }
+
+    return emailLayoutRender($textMail, $subject, $footer, $instanceUrl);
 }
 
 /**
