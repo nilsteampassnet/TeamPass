@@ -82,14 +82,30 @@ test('a logo preview decrypts to only the network and bank and is bound to the c
     const stored = await encryptCard(webcrypto, vault, 12, cardId, 3, label, {
         ...fixture, number: '4000000000001234', bank: 'caixa-economica-federal'
     });
+    const differentLogo = await encryptCard(webcrypto, vault, 12, cardId, 4, label, { ...fixture, bank: 'nubank' });
     const preview = { card_id: cardId, revision: 3, logo_preview: stored.logo_preview };
 
     assert.deepEqual(await decryptLogoPreview(webcrypto, vault, 12, preview), { network: 'visa', bank: 'caixa-economica-federal' });
     assert.notEqual(stored.logo_preview, stored.ciphertext);
+    assert.equal(Buffer.from(stored.logo_preview, 'base64').length, 156);
+    assert.equal(differentLogo.logo_preview.length, stored.logo_preview.length);
     await assert.rejects(decryptLogoPreview(webcrypto, vault, 12, { ...preview, revision: 2 }));
     await assert.rejects(decryptLogoPreview(webcrypto, vault, 12, { ...preview, card_id: 'b'.repeat(32) }));
     await assert.rejects(decryptLogoPreview(webcrypto, vault, 13, preview));
     await assert.rejects(decryptLogoPreview(webcrypto, vault, 12, { ...preview, logo_preview: stored.iv + stored.ciphertext }));
+});
+
+test('existing unpadded logo previews still open', async () => {
+    const vault = await newKey();
+    const oldLogos = { network: 'visa', bank: 'nubank' };
+    const iv = webcrypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await webcrypto.subtle.encrypt({
+        name: 'AES-GCM',
+        iv,
+        additionalData: Buffer.from(JSON.stringify(['TeamPass payment card logos', 1, 12, cardId, 1]))
+    }, vault.key, Buffer.from(JSON.stringify(oldLogos)));
+    const preview = { card_id: cardId, revision: 1, logo_preview: Buffer.concat([iv, Buffer.from(ciphertext)]).toString('base64') };
+    assert.deepEqual(await decryptLogoPreview(webcrypto, vault, 12, preview), oldLogos);
 });
 
 test('the shared bank catalogue has stable identifiers and vetted local artwork', () => {

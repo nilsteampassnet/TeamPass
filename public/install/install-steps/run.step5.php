@@ -1573,6 +1573,7 @@ class DatabaseInstaller
         require_once TEAMPASS_ROOT . '/app/sources/payment_cards_logic.php';
         $prefix = $this->inputData['tablePrefix'];
         DB::query(paymentCardsSchemaSql($prefix . 'payment_cards', $prefix . 'users'));
+        DB::query(paymentCardsAccessSchemaSql($prefix . 'payment_card_access', $prefix . 'users'));
     }
 
     // Create table api_rate_limit (sliding-window counters per user and per IP)

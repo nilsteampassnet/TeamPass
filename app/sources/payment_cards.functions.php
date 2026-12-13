@@ -11,6 +11,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/payment_cards_logic.php';
 
 const TP_PAYMENT_CARDS_LIMIT = 100;
+const TP_PAYMENT_CARDS_READ_SECONDS = 120;
 
 /** Expected refusal of a payment-card request. */
 final class PaymentCardsRefusal extends RuntimeException
@@ -78,6 +79,82 @@ function paymentCardsList(int $userId): array
     return ['cards' => $rows, 'key_tag' => $keyTag];
 }
 
+/** Replace the account's pending challenge while holding its user row lock. */
+function paymentCardsSaveChallenge(int $userId, string $sessionKey, array $operation, string $options): void
+{
+    $table = prefixTable('payment_card_access');
+    $sessionTag = hash('sha256', $sessionKey);
+    DB::delete($table, 'user_id = %i AND session_tag <> %s', $userId, $sessionTag);
+    DB::insertUpdate($table, [
+        'user_id' => $userId,
+        'session_tag' => $sessionTag,
+        'created_at' => time(),
+        'operation' => json_encode($operation, JSON_THROW_ON_ERROR),
+        'request_options' => $options,
+    ]);
+}
+
+/**
+ * Take a challenge once while holding the user row lock. Redis-backed PHP sessions
+ * do not serialize concurrent requests, so consumption happens inside the DB transaction.
+ */
+function paymentCardsTakeChallenge(int $userId, string $sessionKey): ?array
+{
+    $table = prefixTable('payment_card_access');
+    $sessionTag = hash('sha256', $sessionKey);
+    $scope = 'user_id = %i AND session_tag = %s';
+    $challenge = DB::queryFirstRow(
+        'SELECT created_at, operation, request_options AS `options` FROM ' . $table . ' WHERE ' . $scope . ' AND request_options IS NOT NULL',
+        $userId,
+        $sessionTag
+    );
+    if ($challenge === null) {
+        return null;
+    }
+
+    DB::update($table, ['created_at' => null, 'operation' => null, 'request_options' => null], $scope, $userId, $sessionTag);
+    return $challenge + ['purpose' => 'payment_cards'];
+}
+
+/** Issue a read-only token after a successful vault passkey verification. */
+function paymentCardsUnlock(int $userId, string $sessionKey): array
+{
+    $token = bin2hex(random_bytes(32));
+    DB::update(
+        prefixTable('payment_card_access'),
+        ['read_tag' => hash('sha256', $token), 'read_until' => time() + TP_PAYMENT_CARDS_READ_SECONDS],
+        'user_id = %i AND session_tag = %s',
+        $userId,
+        hash('sha256', $sessionKey)
+    );
+    return ['read_token' => $token, 'read_seconds' => TP_PAYMENT_CARDS_READ_SECONDS];
+}
+
+/** Check the current read grant against the authenticated session and the vault token. */
+function paymentCardsCanRead(int $userId, string $sessionKey, string $token): bool
+{
+    $grant = DB::queryFirstRow(
+        'SELECT read_tag, read_until FROM ' . prefixTable('payment_card_access') . ' WHERE user_id = %i AND session_tag = %s',
+        $userId,
+        hash('sha256', $sessionKey)
+    );
+    return $grant !== null && (int) $grant['read_until'] > time()
+        && hash_equals((string) $grant['read_tag'], hash('sha256', $token));
+}
+
+/** Close the grant associated with this browser's token without touching a newer grant. */
+function paymentCardsLock(int $userId, string $sessionKey, string $token): void
+{
+    DB::update(
+        prefixTable('payment_card_access'),
+        ['read_tag' => null, 'read_until' => null],
+        'user_id = %i AND session_tag = %s AND read_tag = %s',
+        $userId,
+        hash('sha256', $sessionKey),
+        hash('sha256', $token)
+    );
+}
+
 /**
  * Apply the operation authenticated by the dedicated passkey challenge.
  * The caller holds the user's row lock so creates, updates and deletes serialize.
@@ -86,7 +163,7 @@ function paymentCardsApply(int $userId, array $operation, array $input): array
 {
     $table = prefixTable('payment_cards');
     $action = $operation['action'];
-    if ($action === 'logos') {
+    if ($action === 'unlock') {
         $rows = DB::query(
             'SELECT card_id, revision, logo_preview FROM ' . $table . '
             WHERE user_id = %i AND logo_preview IS NOT NULL ORDER BY card_id LIMIT %i',

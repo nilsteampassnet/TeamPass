@@ -86,9 +86,11 @@
 
     async function encryptLogoPreview(crypto, vault, userId, cardId, revision, logos) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
+        // Network and bank IDs are ASCII. Use a fixed length to hide their lengths.
+        const payload = encoder.encode(JSON.stringify(logos).padEnd(128));
         const ciphertext = new Uint8Array(await crypto.subtle.encrypt({
             name: 'AES-GCM', iv, additionalData: logoAssociatedData(userId, cardId, revision)
-        }, vault.key, encoder.encode(JSON.stringify(logos))));
+        }, vault.key, payload));
         const preview = new Uint8Array(iv.length + ciphertext.length);
         preview.set(iv);
         preview.set(ciphertext, iv.length);
@@ -163,7 +165,7 @@
         $(fields.expires).inputmask('99/9999', maskOptions);
         const listPanel = find('list-panel');
         const list = find('list');
-        const logosButton = find('logos');
+        const unlockButton = find('vault');
         const addButton = find('new');
         const backButton = find('back');
         const closeButton = find('close');
@@ -195,13 +197,13 @@
         let vaultTag;
         let canWrite;
         let hasPasskey;
-        let displayTimer;
+        let unlockedVault = null;
+        let vaultTimer;
         let banks;
         let loadingBanks = false;
         let cards = [];
-        let allLogosShown = false;
         const revealedLogos = new Map();
-        const titles = { list: strings.title, new: strings.new, unlock: strings.view, logos: strings.show_logos, edit: strings.details, delete: strings.delete_title };
+        const titles = { list: strings.title, new: strings.new, unlock: strings.unlock, edit: strings.details, delete: strings.delete_title };
         const cardIconClass = 'fa-regular fa-credit-card';
 
         function setStatus(key, failed = false) {
@@ -288,7 +290,7 @@
             listPanel.hidden = !listing;
             deletePanel.hidden = !deleting;
             form.hidden = listing || deleting;
-            addButton.hidden = !listing || !canWrite || !hasPasskey;
+            addButton.hidden = !listing || !canWrite || !hasPasskey || (vaultTag !== null && unlockedVault === null);
             saveButton.hidden = form.hidden || (view === 'edit' && !canWrite);
             saveButton.disabled = saveButton.hidden;
             deleteConfirm.hidden = !deleting;
@@ -297,7 +299,6 @@
         }
 
         function clearEditor() {
-            clearTimeout(displayTimer);
             form.reset();
             $(fields.number).inputmask('setvalue', '');
             $(fields.expires).inputmask('setvalue', '');
@@ -309,11 +310,18 @@
             showPanel('list');
         }
 
+        function discardVault() {
+            clearTimeout(vaultTimer);
+            const token = unlockedVault?.token;
+            unlockedVault = null;
+            revealedLogos.clear();
+            if (token) request({ type: 'lock', read_token: token }).catch(() => {});
+        }
+
         function resetSensitiveView() {
             generation++;
             busy = false;
-            revealedLogos.clear();
-            allLogosShown = false;
+            discardVault();
             clearEditor();
             renderCards();
             setStatus('');
@@ -325,6 +333,7 @@
                 credentials: 'same-origin',
                 cache: 'no-store',
                 redirect: 'error',
+                keepalive: data.type === 'lock',
                 body: new URLSearchParams({ key: modal.dataset.key, data: JSON.stringify(data) })
             });
             const result = await response.json();
@@ -358,12 +367,13 @@
                 if (active()) {
                     if (error.message === 'unavailable') {
                         cards = [];
-                        revealedLogos.clear();
-                        allLogosShown = false;
+                        discardVault();
                         clearEditor();
                         renderCards();
                         addButton.hidden = true;
                         $('#jstree').jstree(true)?.delete_node(nodeId);
+                    } else if (error.message === 'locked') {
+                        resetSensitiveView();
                     }
                     setStatus(error.message, true);
                 }
@@ -372,16 +382,16 @@
             }
         }
 
-        function showEditor(mode, card, key = null, values = null) {
+        function showEditor(mode, card, values = null) {
             clearEditor();
             const newVault = mode === 'new' && vaultTag === null;
-            const unlocking = mode === 'unlock' || mode === 'logos';
-            current = { mode, card, key, newVault, newId: mode === 'new' ? hex(crypto.getRandomValues(new Uint8Array(16))) : null };
+            const unlocking = mode === 'unlock';
+            current = { mode, card, newVault, newId: mode === 'new' ? hex(crypto.getRandomValues(new Uint8Array(16))) : null };
             showPanel(mode);
             find('setup').hidden = !newVault;
             keySaved.disabled = !newVault;
-            find('key-row').hidden = mode === 'edit' || newVault;
-            keyField.required = !find('key-row').hidden;
+            find('key-row').hidden = !unlocking;
+            keyField.required = unlocking;
             saveButton.textContent = unlocking ? titles[mode] : saveLabel;
             Object.entries(fields).forEach(([name, field]) => {
                 field.disabled = unlocking;
@@ -393,7 +403,6 @@
             bankRow.hidden = unlocking;
             selectBank(values?.bank || '');
             if (newVault) issuedCode.value = recoveryCode(crypto.getRandomValues(new Uint8Array(32)));
-            if (mode === 'edit') displayTimer = setTimeout(resetSensitiveView, 60000);
             (unlocking ? keyField : fields.label).focus();
         }
 
@@ -437,8 +446,8 @@
 
         function renderCards() {
             list.replaceChildren();
-            logosButton.hidden = !hasPasskey || cards.length === 0;
-            logosButton.textContent = allLogosShown ? strings.hide_logos : strings.show_logos;
+            unlockButton.hidden = !hasPasskey || cards.length === 0;
+            unlockButton.textContent = unlockedVault ? strings.lock : strings.unlock;
             cards.forEach(card => {
                 const row = document.createElement('li');
                 row.className = 'list-group-item d-flex flex-wrap justify-content-between align-items-center py-2';
@@ -457,32 +466,36 @@
                 const currentLogos = logos?.revision === card.revision ? logos : null;
                 const network = currentLogos?.network && cardNetworks[currentLogos.network];
                 const bank = currentLogos?.bank && banks?.get(currentLogos.bank);
-                if (bank?.logo) {
-                    const image = document.createElement('img');
-                    image.src = 'data:image/png;base64,' + bank.logo.png;
-                    image.alt = bank.name;
-                    image.title = bank.name;
-                    image.className = 'bg-white rounded p-1 mw-100';
-                    image.style.maxHeight = '1.5rem';
-                    marks.append(image);
-                } else if (bank) {
-                    marks.append(makeIcon('fa-solid fa-building-columns', bank.name));
+                if (currentLogos?.bank) {
+                    const fallback = makeIcon('fa-solid fa-building-columns', bank?.name ?? strings.bank_unknown);
+                    if (bank?.logo) {
+                        const image = document.createElement('img');
+                        image.alt = bank.name;
+                        image.title = bank.name;
+                        image.className = 'bg-white rounded p-1 mw-100';
+                        image.style.maxHeight = '1.5rem';
+                        image.addEventListener('error', () => image.replaceWith(fallback), { once: true });
+                        image.src = 'data:image/png;base64,' + bank.logo.png;
+                        marks.append(image);
+                    } else {
+                        marks.append(fallback);
+                    }
                 }
                 if (network) {
                     const icon = makeIcon('fa-brands ' + network.icon, network.name);
                     icon.style.gridColumn = '2';
                     marks.append(icon);
                 }
-                if (!bank && !network) {
+                if (!currentLogos?.bank && !network) {
                     marks.append(makeIcon(cardIconClass + ' fa-fw'));
                 }
                 label.append(card.label, masked);
                 caption.append(marks, label);
                 const actions = document.createElement('span');
                 actions.className = 'btn-group my-1';
-                if (hasPasskey) {
+                if (hasPasskey && unlockedVault) {
                     actions.append(makeButton(strings.view, 'fa-regular fa-eye', 'default', () => {
-                        if (!busy) showEditor('unlock', card);
+                        run(active => viewCard(card, active));
                     }));
                 }
                 if (hasPasskey && canWrite) {
@@ -505,19 +518,25 @@
             for (const [id, logos] of revealedLogos) {
                 if (revisions.get(id) !== logos.revision) revealedLogos.delete(id);
             }
-            if (revealedLogos.size === 0) allLogosShown = false;
             vaultTag = result.key_tag;
             canWrite = result.can_write;
             const supported = !!crypto?.subtle && window.tpWebauthnLogin?.supported() === true;
             hasPasskey = result.has_passkey && supported;
+            if (unlockedVault && (!hasPasskey || unlockedVault.tag !== vaultTag)) discardVault();
             showPanel('list');
             renderCards();
             setStatus(!result.has_passkey ? 'passkey_required' : (!supported ? 'browser' : (result.cards.length === 0 ? 'empty' : '')));
         }
 
-        async function revealListLogos(vault, active) {
-            const reply = await authenticate({ action: 'logos' }, active);
-            if (!active()) return;
+        async function unlockVault(vault, active) {
+            const reply = await authenticate({ action: 'unlock' }, active);
+            if (!active()) {
+                if (reply) request({ type: 'lock', read_token: reply.read_token }).catch(() => {});
+                return;
+            }
+            unlockedVault = { ...vault, token: reply.read_token };
+            vaultTimer = setTimeout(resetSensitiveView, reply.read_seconds * 1000);
+            keyField.value = '';
             const previews = await Promise.all(reply.logos.map(async record => {
                 try {
                     return { record, logos: await decryptLogoPreview(crypto, vault, userId, record) };
@@ -531,10 +550,22 @@
                 const { record, logos } = preview;
                 rememberLogos(record.card_id, record.revision, logos);
             }
-            allLogosShown = revealedLogos.size > 0;
-            clearEditor();
-            renderCards();
-            if (!allLogosShown) setStatus('logos_empty');
+            // A card may have been updated in another tab since this list was opened.
+            await loadCards(active);
+        }
+
+        async function viewCard(card, active) {
+            const vault = unlockedVault;
+            if (vault === null) throw new Error('locked');
+            const reply = await request({ type: 'read', card_id: card.card_id, revision: card.revision, read_token: vault.token });
+            if (!active()) return;
+            const values = await decryptCard(crypto, vault, userId, card.card_id, card.revision, reply.envelope)
+                .catch(() => { throw new Error('wrong_key'); });
+            if (active()) {
+                rememberLogos(card.card_id, card.revision, cardLogos(values));
+                renderCards();
+                showEditor('edit', card, { ...values, label: reply.envelope.label });
+            }
         }
 
         if ($.fn.select2) {
@@ -549,32 +580,27 @@
             });
         }
         bankControl.on('change', updateBankLogo);
+        bankLogo.addEventListener('error', () => {
+            bankLogo.hidden = true;
+            bankIcon.hidden = !bankSelect.value;
+        });
         $(fields.number).on('input', updateNetwork);
         form.addEventListener('submit', event => {
             event.preventDefault();
             if (!current || saveButton.disabled) return;
             run(async active => {
-                const { mode, card, key, newVault, newId } = current;
+                const { mode, card, newVault, newId } = current;
                 if (newVault && !keySaved.checked) {
                     throw new Error('key_not_saved');
                 }
-                const vault = key || await readKey(crypto, newVault ? issuedCode.value : keyField.value);
+                const vault = mode === 'unlock' || newVault
+                    ? await readKey(crypto, newVault ? issuedCode.value : keyField.value)
+                    : unlockedVault;
+                if (vault === null) throw new Error('locked');
                 if (vaultTag !== null && vault.tag !== vaultTag) throw new Error('wrong_key');
                 if (!active()) return;
-                if (mode === 'logos') {
-                    await revealListLogos(vault, active);
-                    return;
-                }
                 if (mode === 'unlock') {
-                    const reply = await authenticate({ action: 'read', card_id: card.card_id, revision: card.revision }, active);
-                    if (!active()) return;
-                    const values = await decryptCard(crypto, vault, userId, card.card_id, card.revision, reply.envelope)
-                        .catch(() => { throw new Error('wrong_key'); });
-                    if (active()) {
-                        rememberLogos(card.card_id, card.revision, cardLogos(values));
-                        renderCards();
-                        showEditor('edit', card, vault, { ...values, label: reply.envelope.label });
-                    }
+                    await unlockVault(vault, active);
                     return;
                 }
                 const label = fields.label.value.trim();
@@ -588,7 +614,7 @@
                 if (!active()) return;
                 await authenticate({ action: mode === 'new' ? 'create' : 'update', card_id: cardId, revision }, active, envelope);
                 if (active()) {
-                    rememberLogos(cardId, revision + 1, cardLogos(values));
+                    if (unlockedVault) rememberLogos(cardId, revision + 1, cardLogos(values));
                     await loadCards(active);
                 }
             });
@@ -602,14 +628,12 @@
                 if (active()) await loadCards(active);
             });
         });
-        logosButton.addEventListener('click', () => {
+        unlockButton.addEventListener('click', () => {
             if (busy || !hasPasskey || cards.length === 0) return;
-            if (allLogosShown) {
-                revealedLogos.clear();
-                allLogosShown = false;
-                renderCards();
+            if (unlockedVault) {
+                resetSensitiveView();
             } else {
-                showEditor('logos', null);
+                showEditor('unlock', null);
             }
         });
         addButton.addEventListener('click', () => { if (!busy && canWrite && hasPasskey) showEditor('new', null); });
@@ -623,7 +647,7 @@
             resetSensitiveView();
             cards = [];
             list.replaceChildren();
-            logosButton.hidden = true;
+            unlockButton.hidden = true;
             addButton.hidden = true;
         });
         window.addEventListener('pagehide', resetSensitiveView);

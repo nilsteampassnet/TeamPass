@@ -41,12 +41,21 @@ final class PaymentCardsLogicTest extends TestCase
         paymentCardsOperation($input);
     }
 
-    public function testAListLogosChallengeHasItsOwnScope(): void
+    public function testAVaultUnlockChallengeHasItsOwnScope(): void
     {
-        self::assertSame(['action' => 'logos'], paymentCardsOperation(['action' => 'logos']));
+        self::assertSame(['action' => 'unlock'], paymentCardsOperation(['action' => 'unlock']));
 
         $this->expectException(InvalidArgumentException::class);
-        paymentCardsOperation(['action' => 'logos', 'card_id' => str_repeat('a', 32), 'revision' => 1]);
+        paymentCardsOperation(['action' => 'unlock', 'card_id' => str_repeat('a', 32), 'revision' => 1]);
+    }
+
+    public function testVaultAccessSchemaUsesTheInstallerPrefixAndRequiresTheOwner(): void
+    {
+        $sql = paymentCardsAccessSchemaSql('fixture_payment_card_access', 'fixture_users');
+        self::assertStringContainsString('CREATE TABLE IF NOT EXISTS `fixture_payment_card_access`', $sql);
+        self::assertStringContainsString('REFERENCES `fixture_users` (id) ON DELETE CASCADE', $sql);
+        $this->expectException(InvalidArgumentException::class);
+        paymentCardsAccessSchemaSql('fixture-invalid', 'fixture_users');
     }
 
     public function testABrowserCanAttachAnOpaqueLogoPreview(): void

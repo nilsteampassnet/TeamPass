@@ -32,6 +32,28 @@ function paymentCardsSchemaSql(string $cardsTable, string $usersTable): string
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
 }
 
+/** Store the current passkey challenge and read grant independently of PHP session storage. */
+function paymentCardsAccessSchemaSql(string $accessTable, string $usersTable): string
+{
+    foreach ([$accessTable, $usersTable] as $table) {
+        if (preg_match('/\A[A-Za-z0-9_]+\z/', $table) !== 1) {
+            throw new InvalidArgumentException('Invalid payment card access table identifier');
+        }
+    }
+
+    return 'CREATE TABLE IF NOT EXISTS `' . $accessTable . '` (
+        user_id INT NOT NULL,
+        session_tag CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+        created_at INT UNSIGNED DEFAULT NULL,
+        operation VARCHAR(100) CHARACTER SET ascii DEFAULT NULL,
+        request_options MEDIUMTEXT DEFAULT NULL,
+        read_tag CHAR(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+        read_until INT UNSIGNED DEFAULT NULL,
+        PRIMARY KEY (user_id),
+        FOREIGN KEY (user_id) REFERENCES `' . $usersTable . '` (id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+}
+
 /** Add the optional browser-encrypted visual metadata to an existing card store. */
 function paymentCardsEnsureLogoPreviewColumn(mysqli $connection, string $table): bool
 {
@@ -112,8 +134,8 @@ function paymentCardsReadEnvelope(mixed $input): array
 function paymentCardsOperation(array $input): array
 {
     $action = $input['action'] ?? null;
-    if ($action === 'logos' && !array_key_exists('card_id', $input) && !array_key_exists('revision', $input)) {
-        return ['action' => 'logos'];
+    if ($action === 'unlock' && !array_key_exists('card_id', $input) && !array_key_exists('revision', $input)) {
+        return ['action' => 'unlock'];
     }
 
     $cardId = $input['card_id'] ?? null;

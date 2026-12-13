@@ -23,8 +23,8 @@ $session = SessionManager::getSession();
 $settings = (new ConfigManager())->getAllSettings();
 $userId = (int) $session->get('user-id');
 $sessionKey = (string) $session->get('key');
-$pendingKey = 'payment-cards-pending';
 $operation = null;
+$operationFailure = null;
 $auditRefusal = false;
 
 header('Content-Type: application/json; charset=UTF-8');
@@ -47,12 +47,14 @@ try {
         throw new InvalidArgumentException('invalid');
     }
     $input = json_decode($raw, true, 12, JSON_THROW_ON_ERROR);
-    if (!is_array($input) || !in_array($input['type'] ?? null, ['list', 'challenge', 'apply'], true)) {
+    if (!is_array($input) || !in_array($input['type'] ?? null, ['list', 'read', 'lock', 'challenge', 'apply'], true)) {
         throw new InvalidArgumentException('invalid');
     }
-    $operationKeys = ($input['action'] ?? null) === 'logos' ? ['action'] : ['action', 'card_id', 'revision'];
+    $operationKeys = ($input['action'] ?? null) === 'unlock' ? ['action'] : ['action', 'card_id', 'revision'];
     $keys = match ($input['type']) {
         'list' => ['type'],
+        'read' => ['type', 'card_id', 'revision', 'read_token'],
+        'lock' => ['type', 'read_token'],
         'challenge' => ['type', ...$operationKeys],
         'apply' => ['type', ...$operationKeys, 'assertion',
             ...(in_array($input['action'] ?? null, ['create', 'update'], true) ? ['envelope'] : [])],
@@ -60,12 +62,18 @@ try {
     if (count($input) !== count($keys) || array_diff(array_keys($input), $keys) !== []) {
         throw new InvalidArgumentException('invalid');
     }
+    $readToken = $input['read_token'] ?? null;
+    if (in_array($input['type'], ['read', 'lock'], true)
+        && (!is_string($readToken) || preg_match('/\A[0-9a-f]{64}\z/', $readToken) !== 1)
+    ) {
+        throw new InvalidArgumentException('invalid');
+    }
 
     DB::startTransaction();
     try {
+        $result = [];
         $context = paymentCardsContext($userId, $sessionKey, true);
         if ($context === null) {
-            $session->remove($pendingKey);
             throw new PaymentCardsRefusal('unavailable', 403);
         }
 
@@ -79,9 +87,26 @@ try {
                 'can_write' => !$context['read_only'],
                 'has_passkey' => $credentialIds !== [],
             ];
+        } elseif ($input['type'] === 'lock') {
+            paymentCardsLock($userId, $sessionKey, (string) $readToken);
+        } elseif ($input['type'] === 'read') {
+            $operation = paymentCardsOperation(['action' => 'read'] + $input);
+            if ($credentialIds === [] || !paymentCardsCanRead($userId, $sessionKey, (string) $readToken)) {
+                throw new PaymentCardsRefusal('locked', 403);
+            }
+            try {
+                $result = paymentCardsApply($userId, $operation, $input);
+                paymentCardsAudit($userId, $operation, true);
+            } catch (PaymentCardsRefusal $failure) {
+                $operationFailure = $failure;
+                $auditRefusal = true;
+            }
         } else {
             $operation = paymentCardsOperation($input);
-            if ($context['read_only'] && !in_array($operation['action'], ['read', 'logos'], true)) {
+            if ($operation['action'] === 'read') {
+                throw new InvalidArgumentException('invalid');
+            }
+            if ($context['read_only'] && $operation['action'] !== 'unlock') {
                 throw new PaymentCardsRefusal('read_only', 403);
             }
             if ($credentialIds === []) {
@@ -90,41 +115,47 @@ try {
 
             if ($input['type'] === 'challenge') {
                 $options = webauthnLoginSerializeOptions(webauthnLoginRequestOptions($rpId, $credentialIds, true));
-                $session->set($pendingKey, [
-                    'purpose' => 'payment_cards',
-                    'created_at' => time(),
-                    'user_id' => $userId,
-                    'operation' => $operation,
-                    'options' => $options,
-                ]);
+                paymentCardsSaveChallenge($userId, $sessionKey, $operation, $options);
                 $result = ['options' => json_decode($options, true, 12, JSON_THROW_ON_ERROR)];
             } else {
-                $pending = $session->get($pendingKey);
-                $session->remove($pendingKey);
-                if (!webauthnLoginPendingIsUsable($pending, 'payment_cards', time())
-                    || ($pending['user_id'] ?? null) !== $userId || ($pending['operation'] ?? null) !== $operation
+                $pending = paymentCardsTakeChallenge($userId, $sessionKey);
+                if ($pending === null || !webauthnLoginPendingIsUsable($pending, 'payment_cards', time())
+                    || ($pending['operation'] ?? null) !== json_encode($operation, JSON_THROW_ON_ERROR)
                     || !is_array($input['assertion'] ?? null)
                 ) {
-                    throw new PaymentCardsRefusal('passkey_failed', 403);
+                    $operationFailure = new PaymentCardsRefusal('passkey_failed', 403);
+                } else {
+                    // Keep the challenge consumed even when verification, the operation or its audit fails.
+                    DB::query('SAVEPOINT payment_card_apply');
+                    try {
+                        $lang = new Language($session->get('user-language') ?? 'english');
+                        $verification = webauthnLoginVerifyAccountAssertion($userId, $input['assertion'], $pending['options'], $origin, $lang);
+                        if ($verification['state'] !== 'verified') {
+                            throw new PaymentCardsRefusal('passkey_failed', 403);
+                        }
+                        $result = paymentCardsApply($userId, $operation, $input);
+                        if ($operation['action'] === 'unlock') {
+                            $result += paymentCardsUnlock($userId, $sessionKey);
+                        }
+                        paymentCardsAudit($userId, $operation, true);
+                    } catch (Throwable $failure) {
+                        DB::query('ROLLBACK TO SAVEPOINT payment_card_apply');
+                        $operationFailure = $failure;
+                        $auditRefusal = true;
+                    }
                 }
-                $auditRefusal = true;
-                $lang = new Language($session->get('user-language') ?? 'english');
-                $verification = webauthnLoginVerifyAccountAssertion($userId, $input['assertion'], $pending['options'], $origin, $lang);
-                if ($verification['state'] !== 'verified') {
-                    throw new PaymentCardsRefusal('passkey_failed', 403);
-                }
-
-                $result = paymentCardsApply($userId, $operation, $input);
-                paymentCardsAudit($userId, $operation, true);
             }
         }
         DB::commit();
     } catch (Throwable $failure) {
         DB::rollback();
-        if ($auditRefusal && $operation !== null) {
+        throw $failure;
+    }
+    if ($operationFailure !== null) {
+        if ($auditRefusal) {
             paymentCardsAudit($userId, $operation, false);
         }
-        throw $failure;
+        throw $operationFailure;
     }
     echo json_encode(['ok' => true] + $result, JSON_THROW_ON_ERROR);
 } catch (PaymentCardsRefusal $failure) {
