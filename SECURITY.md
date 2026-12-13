@@ -8,8 +8,8 @@ current line, and nowhere else.
 
 | Version                   | Supported          | Notes                                                        |
 | ------------------------- | ------------------ | ------------------------------------------------------------ |
-| 3.2.4.x                   | :white_check_mark: | Current maintenance line. Security fixes are released here.  |
-| 3.2.3.x and earlier 3.2.x | :x:                | End of life — upgrade to the latest release.                 |
+| 3.2.5.x                   | :white_check_mark: | Current maintenance line. Security fixes are released here.  |
+| 3.2.4.x and earlier 3.2.x | :x:                | End of life — upgrade to the latest release.                 |
 | 3.1.x                     | :x:                | End of life — upgrade to the latest release.                 |
 | 3.0.x                     | :x:                | End of life — upgrade to the latest release.                 |
 | 2.x and earlier           | :x:                | End of life — upgrade to the latest release.                 |
@@ -180,3 +180,10 @@ Each entry is fixed in the version listed and in every later release. **Always u
 | _pending_      | [GHSA-9r39-r99w-3494](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-9r39-r99w-3494) | Quick search and folder listing sending the login, URL, email and description of restricted items.                | 3.2.4.7  |
 | _pending_      | [GHSA-4gx4-crgv-x5q8](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-4gx4-crgv-x5q8) | Key migration progress request reading other users' background tasks and sharekey counts.                         | 3.2.4.7  |
 | _pending_      | [GHSA-g5pv-mpf4-9855](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-g5pv-mpf4-9855) | Items-to-treat request returning the sharekey count of any user.                                                  | 3.2.4.7  |
+| _pending_      | [GHSA-qqcv-qjgf-j483](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-qqcv-qjgf-j483) | Attachment upload token used as a session attribute name, letting any user become administrator.                  | 3.2.5.0  |
+| _pending_      | [GHSA-5qwm-6wv4-742v](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-5qwm-6wv4-742v) | LAPR ignoring item restrictions, letting an operator send a restricted item's password to their own host.         | 3.2.5.0  |
+| _pending_      | [GHSA-6cjc-vq4r-59x9](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-6cjc-vq4r-59x9) | Authenticated SQL injection through the folder id list of the Items page.                                         | 3.2.5.0  |
+| _pending_      | [GHSA-4hpx-r6m9-fpq3](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-4hpx-r6m9-fpq3) | Items page returning the subfolder titles of folders the user cannot access.                                      | 3.2.5.0  |
+| _pending_      | [GHSA-xwqw-84jc-7mvr](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-xwqw-84jc-7mvr) | Data classification readable and changeable despite item restrictions and "no edit" folder rights.                | 3.2.5.0  |
+| _pending_      | [GHSA-28mw-m2v3-q64v](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-28mw-m2v3-q64v) | Knowledge base articles listing the labels of restricted items to excluded users.                                 | 3.2.5.0  |
+| _pending_      | [GHSA-pwcw-pj5m-g5wj](https://github.com/nilsteampassnet/TeamPass/security/advisories/GHSA-pwcw-pj5m-g5wj) | Real-time events sending the labels of restricted items to excluded users.                                        | 3.2.5.0  |
