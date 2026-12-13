@@ -50,12 +50,12 @@ try {
     if (!is_array($input) || !in_array($input['type'] ?? null, ['list', 'challenge', 'apply'], true)) {
         throw new InvalidArgumentException('invalid');
     }
+    $operationKeys = ($input['action'] ?? null) === 'logos' ? ['action'] : ['action', 'card_id', 'revision'];
     $keys = match ($input['type']) {
         'list' => ['type'],
-        'challenge' => ['type', 'action', 'card_id', 'revision'],
-        'apply' => in_array($input['action'] ?? null, ['create', 'update'], true)
-            ? ['type', 'action', 'card_id', 'revision', 'assertion', 'envelope']
-            : ['type', 'action', 'card_id', 'revision', 'assertion'],
+        'challenge' => ['type', ...$operationKeys],
+        'apply' => ['type', ...$operationKeys, 'assertion',
+            ...(in_array($input['action'] ?? null, ['create', 'update'], true) ? ['envelope'] : [])],
     };
     if (count($input) !== count($keys) || array_diff(array_keys($input), $keys) !== []) {
         throw new InvalidArgumentException('invalid');
@@ -81,7 +81,7 @@ try {
             ];
         } else {
             $operation = paymentCardsOperation($input);
-            if ($context['read_only'] && $operation['action'] !== 'read') {
+            if ($context['read_only'] && !in_array($operation['action'], ['read', 'logos'], true)) {
                 throw new PaymentCardsRefusal('read_only', 403);
             }
             if ($credentialIds === []) {

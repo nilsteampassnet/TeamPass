@@ -85,9 +85,23 @@ function paymentCardsList(int $userId): array
 function paymentCardsApply(int $userId, array $operation, array $input): array
 {
     $table = prefixTable('payment_cards');
+    $action = $operation['action'];
+    if ($action === 'logos') {
+        $rows = DB::query(
+            'SELECT card_id, revision, logo_preview FROM ' . $table . '
+            WHERE user_id = %i AND logo_preview IS NOT NULL ORDER BY card_id LIMIT %i',
+            $userId,
+            TP_PAYMENT_CARDS_LIMIT
+        );
+        return ['logos' => array_map(static fn (array $row): array => [
+            'card_id' => $row['card_id'],
+            'revision' => (int) $row['revision'],
+            'logo_preview' => base64_encode($row['logo_preview']),
+        ], $rows)];
+    }
+
     $cardId = $operation['card_id'];
     $revision = $operation['revision'];
-    $action = $operation['action'];
     $card = DB::queryFirstRow('SELECT * FROM ' . $table . ' WHERE user_id = %i AND card_id = %s', $userId, $cardId);
     if ($action === 'create' ? $card !== null : ($card === null || (int) $card['revision'] !== $revision)) {
         throw new PaymentCardsRefusal('stale', 409);
@@ -133,6 +147,6 @@ function paymentCardsAudit(int $userId, array $operation, bool $accepted): void
         'date' => time(),
         'label' => 'payment_card_' . $operation['action'] . ($accepted ? '_accepted' : '_refused'),
         'qui' => (string) $userId,
-        'field_1' => $operation['card_id'],
+        'field_1' => $operation['card_id'] ?? '',
     ]);
 }

@@ -7,7 +7,8 @@
 const assert = require('node:assert/strict');
 const { webcrypto } = require('node:crypto');
 const test = require('node:test');
-const { readKey, recoveryCode, encryptCard, decryptCard } = require('../../public/assets/js/payment-cards.js');
+const { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview } = require('../../public/assets/js/payment-cards.js');
+const bankCatalogue = require('../../public/assets/data/payment-card-banks.json');
 
 const cardId = 'c'.repeat(32);
 const label = 'R&D — O\'Brien « carte » <test>';
@@ -48,4 +49,70 @@ test('only the permitted card details are serialized', async () => {
     assert.deepEqual(await decryptCard(webcrypto, vault, 12, cardId, 1, stored), fixture);
     await assert.rejects(encryptCard(webcrypto, vault, 12, cardId, 1, label, { ...fixture, expires: '13/2030' }), /invalid/);
     await assert.rejects(encryptCard(webcrypto, vault, 12, cardId, 1, label, { ...fixture, number: '1' }), /invalid/);
+});
+
+test('network hints use complete supported patterns and accept the display mask', () => {
+    assert.equal(cardNetwork('4000 0000 0000 1234').icon, 'fa-cc-visa');
+    assert.equal(cardNetwork('4000\u00a00000\u202f0000 1234').icon, 'fa-cc-visa');
+    assert.equal(cardNetwork('5100-0000-0000-1234').icon, 'fa-cc-mastercard');
+    assert.equal(cardNetwork('2221000000001234').icon, 'fa-cc-mastercard');
+    assert.equal(cardNetwork('2720990000001234').icon, 'fa-cc-mastercard');
+    assert.equal(cardNetwork('3700 000000 01234').icon, 'fa-cc-amex');
+    assert.equal(cardNetwork('2721000000001234'), null);
+    assert.equal(cardNetwork('0000000000001234'), null);
+    assert.equal(cardNetwork('4000 0000'), null);
+    assert.equal(cardNetwork('**** **** **** 1234'), null);
+});
+
+test('a bank selection is optional and travels only inside the encrypted envelope', async () => {
+    const vault = await newKey();
+    const withBank = { ...fixture, bank: 'nubank' };
+    const stored = await encryptCard(webcrypto, vault, 12, cardId, 1, label, withBank);
+
+    assert.ok(!Object.hasOwn(stored, 'bank'));
+    assert.deepEqual(await decryptCard(webcrypto, vault, 12, cardId, 1, stored), withBank);
+
+    const removed = await encryptCard(webcrypto, vault, 12, cardId, 2, label, { ...withBank, bank: '' });
+    assert.deepEqual(await decryptCard(webcrypto, vault, 12, cardId, 2, removed), fixture);
+    await assert.rejects(encryptCard(webcrypto, vault, 12, cardId, 1, label, { ...fixture, bank: '<unknown>' }), /invalid/);
+});
+
+test('a logo preview decrypts to only the network and bank and is bound to the card revision', async () => {
+    const vault = await newKey();
+    const stored = await encryptCard(webcrypto, vault, 12, cardId, 3, label, {
+        ...fixture, number: '4000000000001234', bank: 'caixa-economica-federal'
+    });
+    const preview = { card_id: cardId, revision: 3, logo_preview: stored.logo_preview };
+
+    assert.deepEqual(await decryptLogoPreview(webcrypto, vault, 12, preview), { network: 'visa', bank: 'caixa-economica-federal' });
+    assert.notEqual(stored.logo_preview, stored.ciphertext);
+    await assert.rejects(decryptLogoPreview(webcrypto, vault, 12, { ...preview, revision: 2 }));
+    await assert.rejects(decryptLogoPreview(webcrypto, vault, 12, { ...preview, card_id: 'b'.repeat(32) }));
+    await assert.rejects(decryptLogoPreview(webcrypto, vault, 13, preview));
+    await assert.rejects(decryptLogoPreview(webcrypto, vault, 12, { ...preview, logo_preview: stored.iv + stored.ciphertext }));
+});
+
+test('the shared bank catalogue has stable identifiers and vetted local artwork', () => {
+    const { banks } = bankCatalogue;
+    assert.equal(bankCatalogue.version, 1);
+    assert.equal(new Set(banks.map(bank => bank.id)).size, banks.length);
+    const countries = new Set(banks.map(bank => bank.country));
+    for (const country of ['AU', 'BR', 'FR', 'IN', 'JP', 'SA', 'US', 'ZA']) assert.ok(countries.has(country));
+
+    for (const bank of banks) {
+        assert.match(bank.id, /^[a-z0-9][a-z0-9-]{0,62}$/);
+        assert.match(bank.country, /^[A-Z]{2}$/);
+        assert.ok(bank.name.trim());
+        if (bank.logo) {
+            assert.match(bank.logo.source, /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
+            assert.ok(bank.logo.license);
+            const png = Buffer.from(bank.logo.png, 'base64');
+            assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+            assert.ok(png.length <= 16384);
+        }
+    }
+
+    for (const id of ['anz', 'nubank', 'societe-generale', 'state-bank-of-india', 'wells-fargo', 'absa']) {
+        assert.ok(banks.find(bank => bank.id === id)?.logo);
+    }
 });

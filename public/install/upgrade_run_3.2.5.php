@@ -88,6 +88,10 @@ if (mysqli_query($db_link, paymentCardsSchemaSql($pre . 'payment_cards', $pre . 
     echo '[{"finish":"1", "msg":"", "error":"Unable to create the personal payment cards table."}]';
     exit();
 }
+if (paymentCardsEnsureLogoPreviewColumn($db_link, $pre . 'payment_cards') === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to add encrypted payment card logos."}]';
+    exit();
+}
 mysqli_query(
     $db_link,
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)

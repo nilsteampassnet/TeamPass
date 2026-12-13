@@ -1,0 +1,730 @@
+{
+  "version": 1,
+  "banks": [
+    {
+      "id": "abn-amro",
+      "country": "NL",
+      "name": "ABN AMRO"
+    },
+    {
+      "id": "absa",
+      "country": "ZA",
+      "name": "Absa Bank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:ABSA_Group_Limited_Logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "access-bank",
+      "country": "NG",
+      "name": "Access Bank"
+    },
+    {
+      "id": "aib",
+      "country": "IE",
+      "name": "Allied Irish Banks (AIB)"
+    },
+    {
+      "id": "al-rajhi-bank",
+      "country": "SA",
+      "name": "Al Rajhi Bank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Al_Rajhi_Bank_Logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "anz",
+      "country": "AU",
+      "name": "ANZ",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:ANZ_Logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "asb-bank",
+      "country": "NZ",
+      "name": "ASB Bank"
+    },
+    {
+      "id": "attijariwafa-bank",
+      "country": "MA",
+      "name": "Attijariwafa bank"
+    },
+    {
+      "id": "axis-bank",
+      "country": "IN",
+      "name": "Axis Bank"
+    },
+    {
+      "id": "banco-de-bogota",
+      "country": "CO",
+      "name": "Banco de Bogotá"
+    },
+    {
+      "id": "banco-de-chile",
+      "country": "CL",
+      "name": "Banco de Chile"
+    },
+    {
+      "id": "banco-de-credito-del-peru",
+      "country": "PE",
+      "name": "Banco de Crédito del Perú (BCP)"
+    },
+    {
+      "id": "banco-de-la-nacion-argentina",
+      "country": "AR",
+      "name": "Banco de la Nación Argentina"
+    },
+    {
+      "id": "banco-do-brasil",
+      "country": "BR",
+      "name": "Banco do Brasil",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Logotipo_do_Banco_do_Brasil_%28s%C3%ADmbolo%29.svg",
+        "license": "PD-textlogo",
+        "png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAMAAAAOusbgAAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6JgAAgIQAAPoAAACA6AAAdTAAAOpgAAA6mAAAF3CculE8AAAAflBMVEUAAABJYf9HX/9GXv9FYv9FXf9GXv9GXv9GX/9LWv9FXv9GXf9GXv9GXf9GXv9GXv9HXf9HX/9HXv9GXv9GXf9GXf9GXv9FXv9GXv9DWf9FXv9HX/9GXv9FX/9AWf9GXv9GXv9HYP9GXv9HX/9FXf9HX/9GXv9GXv9GXv////9NHIzZAAAAKHRSTlMAFaqzGlXq7mYRok3mmUzlXZTrthasq6lXF61W1tUU6VRIqFNKXrXa6SPgWgAAAAFiS0dEKcq3hSQAAAAHdElNRQfqBxoHNyBYqW/WAAADbElEQVRo3u3ab2PSMBAGcIpSN8TpBmMqblRF7ff/hBYL/ZvLPc/lWl9oXifc/Tho0iSLhblly1ev7WPtcVd5Wb65MY+1p1z+aRb07boamMCtG49+uymtga9cC/r2XT0qjcuja64pcJ/Loa9cS+Ahl0HfbUpr4BAXRXe4dOAwF0PfvS+tgWWuju5zucAxroYecJnAGjeGHnGJwDr3gv6AcOHAoZSltsygsdzjBmr5SuVigbHqCuh7octDQnW3DwB69xjs8LgzV7f66+z2CDqQOPCAFatb/28iv/UOep/4dA2lbECnc9U/eBDtwTWgvbgsWudmT9L/72Og96fPMvqpQR++HDy5BHrhVV2+0s5cH7RY3fL5JT4Sq7RlIjoW9klbQWvzrlYta6X1eXcStFxdvVovX5V5MDIWXWaE0NUyIzoPRtDpq6o2IabS3Kqqj25WVTwaq2633bfV/dZJ6DtXaY7bf4YNFpEMmqnu8JE9HotX2pHLoQ85FzY/hKrbQ58a9Db2Kdx6XeH2u2jz3Cr3qK6lC4p25eJvod5cFD0BF0FPw9XRk3Hj6Cm5MfTEXAk9PTeMnoU7Rs/FHaJn5HbR83Jb9OzcC3qlrsjaqRnowjfA4sel3pWdqvuf++9wi6PwofudunRouxTFX+Geu6BbPp7Vrbv47nNla+IbcdznEqsb/kYgdMr6X/4BLLP5uWn7XBQ3/AMw7XNRXKlL/kOa/NfqfonIBbqIz1HRArziQ7sA4UdpigXjhtFzcAPoubjwL9Wd20PPy23RcqI/m1n1dPTjNhlHNtiUudfKvY6NbSnGXibs3GasBZ3K1cd21k9H6jAe2yvn0Nj1A+x0AKz0Rj4asB0rEOjQlI6iw8sBrNKnzH50JK4FIDR8jYhZ/WCVnuR4cCq0vsLFKi2MfU46uzajxXMX9C3GWGlgzp4CncJd/boxoxO4gxsiFDqJm6Mv3mN0Khd+9+6jHbilBe3DpdFuXBLtyYU3lSrVNuFRlauH8UnXI+UmnAEXXhdCucDOqyo0cOiKCYrGt9PQlDE0MREhXBRN7B6OAsdSTr10FQms3ZqKoSnuILCesozmuL3A6iWxCJrldgOjKYfQNLcNjHHDaAO3Ccyl3EdbuJfAfMot2satA1tSvqKN3HNga8pntJlbNXvK2dI+drH4DU3dQK8FK0SMAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTA3LTI2VDA3OjU1OjMyKzAwOjAwQOM5jgAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0wNy0yNlQwNzo1NTozMiswMDowMDG+gTIAAAAASUVORK5CYII="
+      }
+    },
+    {
+      "id": "banco-general",
+      "country": "PA",
+      "name": "Banco General"
+    },
+    {
+      "id": "banco-pichincha",
+      "country": "EC",
+      "name": "Banco Pichincha"
+    },
+    {
+      "id": "banco-sabadell",
+      "country": "ES",
+      "name": "Banco Sabadell"
+    },
+    {
+      "id": "banco-santander",
+      "country": "ES",
+      "name": "Banco Santander",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Banco_Santander_Logotipo.svg",
+        "license": "PD-textlogo",
+        "png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAAVCAMAAAC60NpkAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAKUUExURQAAAPAeHuodJescJuodJP8AAOocJuodJesdJuodJesUJ+McHOsbKOodJeodJP8AQOkeJekdJeodJegfJ+keJusdJOoeJOocI+ceJOsaJ+0kJP8rK+0eJOsdJ+gbJOseI+0aI+odJeodJugcKOsdJeodJeoeJekdJOodJekeJuseJeodJesdJekbJOQbKOodJeodJeodJesdJeoeJeodJeodJeYaGuscJOseJukdJOwcJv8zM+kbJuYhIeodJOodJd8gIOkdJeodJOodJescJOocJeoeJeofJOkeJuoeJOodJOodJOodJescJOoeJukcJeodJeodJuodJuodJewfJ+odJuodJeseJeogIOocJukeJOsdJeodJeocJv8AAOscJukdJuscJukdJP8AAOodJOkcJOodJuodJecYJOodJekdJOocI+odJeodJeocJeodJekdJesdJukcJeoeJewfJekdJeodJeoeJeodJeocJescJescJesdJuoeJuoeJOkeJOseJeodJukcJukeJuodJeodJeseJuoeJu4aIuocJeodJekdJOodJOkdJOkeJ+odJvEcK+kdJOodJeodJesdJekdJeodJuodJeodJeodJesfJeodJesdJOsfKeodJOodJesdJeodJeodJuoVK+odJekeJdskJOodJuodJeodJegdI+kdJegXI+oeJeodJusdJeodJeodJekcJe4iIuYaJugXLukcJewdJukdJeocJeodJe8gIOocJeodJeoeJeoeJekhIekdJeocJeodJeodJOocJukdJekdJuodJesdJuodJeodJeocIuodJeocJekdJeodJekfI+oeJu0bJOoeJOgeJuodJekeJukcJekdJeodJf///4uVE9QAAADadFJOUwARYGTSAodhc+YNCSb+hgSkpvchIk5VSCsnDgYqGjgzHfWqLcjs8kbBgEzCfTkT6v3Nu8/z+grgo2k2BS8fy98I4YXQQJBuMUR3k6igfjx2nqmVe0Jrj4kYbJqW40kBZY6ijQPZXHrbFcBqJN2y1+TJsJnGKe38b+JtWrxYvnhdZ5xRXtHeZl8e6fgjoYw77hJHnZ/U+be66+9L3K8ZYvZZhMwM8UUH566tLNUWrD2X08d1DxQLUzVos8MQq4OStReCtOWUiLFQfHK48CXakaX7OnkcVkM+gVJ0ABxd+wAAAAFiS0dE25kEFhQAAAAHdElNRQfqCRAOGS5rSi53AAADvUlEQVRIx8WV6V9TRxSGD0sUiRdC1BsQsRIEFbDgAgpWoWg0IhQ0EsUlqBhFQcUtFhQFxaVQEXdFVOpG624r1Wrdl1Zb1+7vX9OZO/cGvD+JflHOh8w7Z5Zn7pwzJ0Re8/OnrrGAQEPXgLuhe9eAg9AjuAuwRuopIeTjc0NNRGEw93rT27uPbAn3EfnQiL7v3jqyX5SP0f7SJzQgGtaOvpiB4Bbbq9NVcRj0bvBgDPExGo8EokRgaLvr0yQkDxs+YmRKaqerkt8HnOAT3A+QyTgKo9tdaTCns2bMZ/ThwOljaRwyMknG5xFeZxbGd5gyIWS0yTZxElFf++TsKTm56QI82W7/gomeeflTpzmmZ1Lk0AKnyTQjPlRZNLNwlnX2HAVs9J9ltc118blF8+abFjBRXLgQbrIDi8iwGBgXoGZTAMzeU5QsgTAXOVSVY+BgZoFkmJcsfBaaoI4OK2GrlppFh4FLyxS1LJJoORcriCLKWRtGtBIjo2gVd65eI2Ici7UFRkW6EuAJW+e2CfCXFZUV64ENHDzYak3kuVG1sbJCBQdtqs7xoIZoMztU7pYg/sXFtdi6zRKSAgcHT9nulmnHV5xVV0/1dfiadoo8Fl/akATsympkajewjTV2AS5n0lCLPVqMg+OwlzWpKpjf8irMIdqH2kw1xoOwv16JXgYHF/Ldp4rbWMlLphRzQPQOigtu7HYIONxE5MQRw5tgqkGzBp4L6agOfAzHaQDQoiXXNzjhxyweOKmBT6lBOU3BSWj2iE5ypBrbM9Wt8KTTt/iOdOBsflYBrkYr6cCVMFMDcFYD10AzPw28QnWcC6UZ3tG49mp1fhQusPibfIDTUPY28EWgVANfQnSZsGIN7NRgE9lj0iy/wzty4jJNw5VOwLuZ7IM641vAvXlfBX/Pg6uaCv5hhArbdXWDxl1+no9cbVMq7RVU0Y+QrjF9Wg+OxXWe/nXs1ERtOjBl4Cf+bm8wcLiEIoV60wumxp9V3K3bqrhzVxm4d/y+bZFtIbCJxpzD4XVNjgd68BIk5RUtpYfwPGoqOKEHXwce/7LlgsTf8V5Id3594izf0w5mN/hUef8PflPyqipedeeIY6TkMv37M6Y8z/Xg6dHM/YKMzXzii1Yd2LVA4qXkKQefefhS2S2tI5gVJrfzYO3WjMD1t/3vep2GV6+fm2ZX/CHS+89bjpg2WSZaI//FHZPkBvYb9ST7Hq/lfyf+0+SyyDOpRJb59e6Q/1X+3/Ky3JnX5HCuo1ry/nOPZcIi85z7H39lKO0ea05uAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTA5LTE2VDE0OjI1OjQ2KzAwOjAwcHDBrQAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0wOS0xNlQxNDoyNTo0NiswMDowMAEteREAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMDktMTZUMTQ6MjU6NDYrMDA6MDBWOFjOAAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "id": "bancolombia",
+      "country": "CO",
+      "name": "Bancolombia"
+    },
+    {
+      "id": "bangkok-bank",
+      "country": "TH",
+      "name": "Bangkok Bank"
+    },
+    {
+      "id": "bank-central-asia",
+      "country": "ID",
+      "name": "Bank Central Asia (BCA)"
+    },
+    {
+      "id": "bank-hapoalim",
+      "country": "IL",
+      "name": "Bank Hapoalim"
+    },
+    {
+      "id": "bank-mandiri",
+      "country": "ID",
+      "name": "Bank Mandiri"
+    },
+    {
+      "id": "bank-of-america",
+      "country": "US",
+      "name": "Bank of America",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Bank_of_America_logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "bank-of-china",
+      "country": "CN",
+      "name": "Bank of China (中国银行)"
+    },
+    {
+      "id": "bank-of-ireland",
+      "country": "IE",
+      "name": "Bank of Ireland"
+    },
+    {
+      "id": "bank-of-montreal",
+      "country": "CA",
+      "name": "BMO Bank of Montreal"
+    },
+    {
+      "id": "bank-of-new-zealand",
+      "country": "NZ",
+      "name": "Bank of New Zealand (BNZ)"
+    },
+    {
+      "id": "bank-of-the-philippine-islands",
+      "country": "PH",
+      "name": "Bank of the Philippine Islands (BPI)"
+    },
+    {
+      "id": "bank-rakyat-indonesia",
+      "country": "ID",
+      "name": "Bank Rakyat Indonesia (BRI)"
+    },
+    {
+      "id": "bankinter",
+      "country": "ES",
+      "name": "Bankinter"
+    },
+    {
+      "id": "banorte",
+      "country": "MX",
+      "name": "Banorte"
+    },
+    {
+      "id": "banamex",
+      "country": "MX",
+      "name": "Banamex"
+    },
+    {
+      "id": "banque-populaire",
+      "country": "FR",
+      "name": "Banque Populaire"
+    },
+    {
+      "id": "barclays",
+      "country": "GB",
+      "name": "Barclays"
+    },
+    {
+      "id": "bbva",
+      "country": "ES",
+      "name": "BBVA"
+    },
+    {
+      "id": "bbva-mexico",
+      "country": "MX",
+      "name": "BBVA México"
+    },
+    {
+      "id": "bdo-unibank",
+      "country": "PH",
+      "name": "BDO Unibank"
+    },
+    {
+      "id": "bnp-paribas",
+      "country": "FR",
+      "name": "BNP Paribas"
+    },
+    {
+      "id": "boursobank",
+      "country": "FR",
+      "name": "BoursoBank"
+    },
+    {
+      "id": "bradesco",
+      "country": "BR",
+      "name": "Bradesco"
+    },
+    {
+      "id": "caixa-economica-federal",
+      "country": "BR",
+      "name": "Caixa Econômica Federal"
+    },
+    {
+      "id": "caixabank",
+      "country": "ES",
+      "name": "CaixaBank"
+    },
+    {
+      "id": "caixa-geral-de-depositos",
+      "country": "PT",
+      "name": "Caixa Geral de Depósitos"
+    },
+    {
+      "id": "caisse-depargne",
+      "country": "FR",
+      "name": "Caisse d’Épargne"
+    },
+    {
+      "id": "capitec",
+      "country": "ZA",
+      "name": "Capitec Bank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Capitec_Bank_SA_logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "chase",
+      "country": "US",
+      "name": "Chase",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Chase_logo_2007.svg",
+        "license": "PD-textlogo",
+        "png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAAXCAMAAAD3GHtvAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAKLUExURQAAABCAzxJ5yxF6yhF6yhF5yQBt2xJ6yxF6yxB6yRF6yxWA1SIiIiMfHyIeHiQbGyMcHCEhISIdHQAAAB4eHiMfHyMeHhJ7yhF6yhJ5yhF6yRF3zCAcHCEeHiEeHiMjIyAeHiEfHyEeHiQkJCEeHiEeHh0dHSEeHh8fHyEeHiEfHxB6yhF6yhF6yg2AzB8fHyEeHiIdHSIeHiEeHiAgICEeHiEeHiEdHTMzMxF9zBF6yhF6yxN7xiIeHiIeHiEeHiEeHgAAACAgICEeHiEeHiYaGiEdHSEeHiEeHiEeHh8fHw54zRF6yhF6yg94yyEfHyAeHiEeHiEeHhJ7yhF6yhB3yRJ7ySEeHiIcHCEeHiEdHSIdHSEeHisVFSEeHhF5yhB6yRJ7yxF6yhJ5yCAdHSAeHhoaGiIdHSAeHhJ6yhF5yyAgICEeHiEeHiEeHiAeHiEeHiIeHiEeHiEeHiIdHSIeHiEdHR8fHyEeHiIeHiAeHiIfHyEcHBwcHCEeHiEeHiEcHCEdHSEeHiEeHkAAACEeHiEeHiIeHh8fHyIdHSIfHyAeHiEeHiEeHiAeHiEeHiEeHiEfHyEfHwAAACIfHyAeHhwcHBB5yyAeHiEeHiEfHyEfHwCA/w90wRSAxA94wwBmzBF6yhB7ziAdHSEeHiQeHiEeHh4eHiAgIBsbGyEfHyEeHgAA/xF6yxF6yhN8xyIeHiEeHiAgICEeHiEeHicnJyEeHhF6yRF6yg96zB8fHyIeHiEdHSEdHRF5yRF6yhF6yhF7zCEfHx8fHx8fHyEhISMaGiEeHiEfHyEfHxF7yRF6yhF6yhB6yBF6yRF6yhF6yxF5yRF6yhN7yw94yA58yBF6yiEeHv///1AzTRwAAADWdFJOUwAQVNzdpgdFiI6+DB46RBwkLzQCIkI7OvSPww9I0uwWh9nbDu/4GuAZ2HUw780UUfxheYoo9mbQBS3s1hvkvrubAQjm9BSTs6qiMiTm3iJrfsO0Hd8vVV4t33pq7QzPqKvMwipoXwpyta1nGPCZ8dSaief9rph7ScmIb1IuG/plNseo3QRVRUw5WVN33rG9zszRfANicAmNbrDIfQIhGhEF4h+tXSv+EUATdLkBSeopgPswo/kNoXfwMiGfjEZ2/vU8hSlBJx1NhHNo/fZBWvvRTPk2MyVFaXGxAAAAAWJLR0TYAA1HrgAAAAd0SU1FB+oKBwQwAQMkHOUAAALmSURBVEjHvZbnW9RAEMZX7AoncgqiiCAgHDYUOFEEPBAEC/au2BALoAIKBhvqCQoWrNh7xQrYe+8dzfw7TjbJZhO4hxN97v2Sndl35vdks9mEENeohVvLVlSt2xBXqm279qKiDh21tLuHiakT8TSZPNgUzniyoLPJ5MV1M3fpqtW5y2ZO3prTp5svA4vdeyhZv56gyb8XCQAIZCW9AQLUcVAwQEgfNmUK5eqCwzBjAV7hzNm3n8iBxf4DaHZgBO8eRByDB0uGSDWKiubrrMQIHhKjOocOE3VgMXY4ZmPi0BQanyBrhM0xODFJ6jcyWQlTACJGpcpKC7ApYEuqqtFqizFjRQNYHJdOiDc2SzHzG8EReDxAXCDABCWcCDDJsIUs3IIwTZ4ioXynTuPlQ8h0BM8gToBjZgLMmg0wZ64cZwCkOQOeR+/Rl8XzF6AWLiKZCA5zBrwYIDo5yx9gCbvjpc6AlxnAsTReTsHZRnBOrqoVKti2EmAVIXkA+Yk0kQtQsFo2rSksMivgtYKi4maBdZLB63C0npANGwE20URJAW+KzzLs6oz/Bd4MkCBdtwBstdNMZojR9e/gpG2q8hVwKdrKpMF2HOyQjdnl4RVUhfhK7pTBu9TC0maBG26u3WjbUykJV3ivzbCB9uHz3v+Xm+sAdoxqElyiX/0yQ/ODmDvkAFzlAFyENYebBB/Rg48amh/DU8zsAHz8hKSTpxSdpuAzZ0kQHrkR5yKVl+B84+ALFwHyLimqQPJlnLpiVVWNh6lFfsZXWVI9HK5V8YeleF0C37iJE7f4W6mpbRRcB3CbnTJ3crA/Xu/qFqHC+JHQztN7RvD9B/SrGlnD2SvtjYAfouORtniP0edFnui4dfYGn8VyVvD0mQ78/IX6H2B9KTC9In6CUM1qwgXBj7zG/BsN/BbDdyRTq3lvraUTHwRexVrFx08c+PMXF/76fP3GwN9/uPSny+2nAq6vJ65V+i+q32r8ByzW+P4qan1jAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEwLTA3VDA0OjQ4OjAxKzAwOjAwIzOtFQAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMC0wN1QwNDo0ODowMSswMDowMFJuFakAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTAtMDdUMDQ6NDg6MDErMDA6MDAFezR2AAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "id": "china-construction-bank",
+      "country": "CN",
+      "name": "China Construction Bank (中国建设银行)"
+    },
+    {
+      "id": "cib-egypt",
+      "country": "EG",
+      "name": "Commercial International Bank (CIB)"
+    },
+    {
+      "id": "cibc",
+      "country": "CA",
+      "name": "CIBC"
+    },
+    {
+      "id": "cic",
+      "country": "FR",
+      "name": "CIC"
+    },
+    {
+      "id": "cimb",
+      "country": "MY",
+      "name": "CIMB Bank"
+    },
+    {
+      "id": "citibank",
+      "country": "US",
+      "name": "Citibank"
+    },
+    {
+      "id": "commerzbank",
+      "country": "DE",
+      "name": "Commerzbank"
+    },
+    {
+      "id": "commonwealth-bank",
+      "country": "AU",
+      "name": "Commonwealth Bank"
+    },
+    {
+      "id": "credit-agricole",
+      "country": "FR",
+      "name": "Crédit Agricole",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Logo_Credit_Agricole.png",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "credit-mutuel",
+      "country": "FR",
+      "name": "Crédit Mutuel"
+    },
+    {
+      "id": "danske-bank",
+      "country": "DK",
+      "name": "Danske Bank"
+    },
+    {
+      "id": "davivienda",
+      "country": "CO",
+      "name": "Davivienda"
+    },
+    {
+      "id": "dbs",
+      "country": "SG",
+      "name": "DBS Bank"
+    },
+    {
+      "id": "deutsche-bank",
+      "country": "DE",
+      "name": "Deutsche Bank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Deutsche_Bank_logo.svg",
+        "license": "PD-textlogo",
+        "png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAAZCAMAAADNEhofAAAABGdBTUEAALGPC/xhBQAAACBjSFJNAAB6JgAAgIQAAPoAAACA6AAAdTAAAOpgAAA6mAAAF3CculE8AAACc1BMVEUAAAAAAIcAAIcAAIoAAIgAAIgAAIgAAIgAAIkAAIgAAIgAAIkAAIcAAIcAAIgAAIAAAIYAAIgAAIgAAIsAAIAAAIgAAIgAAIgAAIgAAIgAAIgAAIgAAIkAAIkAAIgAAIgAAIAAAIgAAIgAAIgAAIgAAIgAAIkAAIcAAIcAAIgAAIcAAP8AAIkAAIkAAIcAAIkAAIkAAIcAAIgAAIcAAIgAAIgAAIoAAIgAAIsAAIgAAIkAAIkAAIgAAIgAAIkAAIoAAIgAAIgAAIwAAIgAAIgAAIgAAIcAAIgAAIcAAIgAAIcAAIUAAIcAAIgAAIgAAIgAAIgAAIAAAIgAAIgAAI4AAIgAAIgAAIgAAIsAAIgAAIgAAIgAAI8AAIgAAIgAAIgAAIAAAIcAAIgAAJkAAIkAAIkAAIcAAIgAAIgAAIkAAKoAAIgAAIgAAIcAAIgAAIgAAIkAAIgAAIcAAIgAAIgAAIgAAIkAAJIAAIYAAIgAAIgAAIgAAIgAAIgAAI4AAIsAAIgAAIcAAIUAAIcAAIkAAIgAAIgAAIoAAIgAAIkAAIoAAIkAAIgAAIgAAIgAAIAAAIgAAIcAAIcAAIkAAIcAAIcAAIcAAIgAAIgAAIgAAIcAAIgAAIgAAIkAAIgAAIgAAIgAAIYAAIgAAIgAAIgAAIUAAIYAAIgAAIkAAIgAAIcAAIcAAIkAAIQAAIcAAIgAAIYAAIkAAIYAAIAAAIgAAIwAAIcAAIgAAIYAAIgAAIkAAIcAAIcAAIgAAIkAAIgAAIgAAIcAAIgAAIgAAIgAAIcAAI8AAIgAAIgAAIgAAIcAAIYAAIgAAIkAAIoAAIj///8380lTAAAAz3RSTlMAIjMlq7inoZmScogxZsoGKvXwIQjQWpacS/7aDRzs+AK+bU3MiSnChLZgAXB5gLVh4Eei90kj8i6lqDRvi5c9/OQU2I/ok7oR/UIZRs1ctOkMxS8JlOOyFl7B4RB2y88Es9IFt1Kx3bAaA5qvgudrW9tzvToPmwc7naPDdMcSC3h3F2TE3Ncwv6YyqoX0aQoeNVVUSETRWJh+cdT5UK7m2UrJ76ksN57TgVmgjBvA9hOKJg4tH5HzOe1uUXWf4vHrJO771kAZrN76lRU+OD84iPTBAAAAAWJLR0TQDtbPnAAAAAd0SU1FB+oICAcBFxFIU2kAAAMYSURBVEjH7dbpO1RRHAfwry17MxhMxm7Kvi8jGZRElixNUdSMxtYopQwipGiKMhMJqSgtohKVEBVpX+6/1Lljm+c2z8Mb402/N+fMec45n7m/s9wLrHPo6WsNg/V2YUhpDaP/8HrAm/QYYawj2ITZZqp72Mzc3NxiA2BLsrqbWbqH2VYUZW2j+1RzbMkD223AGtsTl7sBm2uLA0XxHHUPOzlTlIuF7o+TqxtJtLvGOfbg8/lGW7etPoMn84XiRUZ6+/gyWv38tcMBxA301YCDgvX1Q0LDwplORAijQRDJaNgepb/DUhDNaBXGaIVj4yhq5y7Nmysonq7uTuAwJthjuipM94hJXBOcFExRe5PxL5zikIpYtzQjNvbRAxMj0zMy+JkhfF7WfogOHEzIzoHg0OHcqDz4HjkqFkqW4XwuWDG2x0ykKCgsKi45TsOyUqEvAz5BEn0SWmCUnTJwjsXpcsmZs+RXQoW8sjSpSlCNgCzYp4tcz9VAUGuTIvbC+br6hsALajirMSA//SIupUkkTXZovqxIuXKVwLIabxHjiVtaW1vtJVrh3OhrNaRorl6E6VSzrrdJlCpO2A3yAdMOQQfgX4Lym0DnrUW40ZTXBVGDo153D3i3gaBeCEtDszlreTstwJw7d+/1kV3af18DRueDgYePbKiFPSFQAO75UqqXzxenLae60Er5mO/5ZPApeB7AEA/CAusuxhoPJzGidAW2s5IbPyPlc6XfC3LmRioWN9fL0bIcagx49Vq9udzzXUfIHVClWoYjqTflPsA4gcMX4JjUtxNr+QKhYdHQ5BTsipWoH4h4N5mJdqoa45VQWDnCwkW6eRSYTlyEUSQE2gqW4LyZ97IPyXC1NV+BMfVxdi1w3NzcJ/EQIBue756fBqcpOIvb9xkdYXVfvg5yv5mBHR9oGKxYgmfns2v62WrYZW7ue60CPQncghmuBowf83mrwyySc9ZCH9XET7qYdYKKbEsVW4KxXzn0bRf5m/TIk5EcZ5I/qGiRqrs3kJHqmuqPXJoJOamz5BApyYClGem16NQaFn8BQPKMdxFSCM8AAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMDgtMDhUMDc6MDE6MjMrMDA6MDDlo84+AAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTA4LTA4VDA3OjAxOjIzKzAwOjAwlP52ggAAAABJRU5ErkJggg=="
+      }
+    },
+    {
+      "id": "dnb",
+      "country": "NO",
+      "name": "DNB"
+    },
+    {
+      "id": "ecobank",
+      "country": "TG",
+      "name": "Ecobank"
+    },
+    {
+      "id": "emirates-nbd",
+      "country": "AE",
+      "name": "Emirates NBD"
+    },
+    {
+      "id": "equity-bank",
+      "country": "KE",
+      "name": "Equity Bank"
+    },
+    {
+      "id": "erste-bank",
+      "country": "AT",
+      "name": "Erste Bank"
+    },
+    {
+      "id": "fab",
+      "country": "AE",
+      "name": "First Abu Dhabi Bank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:First_Abu_Dhabi_Bank_Logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "fnb",
+      "country": "ZA",
+      "name": "First National Bank (FNB)"
+    },
+    {
+      "id": "garanti-bbva",
+      "country": "TR",
+      "name": "Garanti BBVA"
+    },
+    {
+      "id": "garantibank-romania",
+      "country": "RO",
+      "name": "Garanti BBVA România"
+    },
+    {
+      "id": "hbl",
+      "country": "PK",
+      "name": "Habib Bank Limited (HBL)"
+    },
+    {
+      "id": "hdfc-bank",
+      "country": "IN",
+      "name": "HDFC Bank"
+    },
+    {
+      "id": "hsbc",
+      "country": "GB",
+      "name": "HSBC",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:HSBC_logo_%282018%29.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "icbc",
+      "country": "CN",
+      "name": "ICBC (中国工商银行)"
+    },
+    {
+      "id": "icici-bank",
+      "country": "IN",
+      "name": "ICICI Bank"
+    },
+    {
+      "id": "ing",
+      "country": "NL",
+      "name": "ING"
+    },
+    {
+      "id": "intesa-sanpaolo",
+      "country": "IT",
+      "name": "Intesa Sanpaolo"
+    },
+    {
+      "id": "itau",
+      "country": "BR",
+      "name": "Itaú Unibanco"
+    },
+    {
+      "id": "kakao-bank",
+      "country": "KR",
+      "name": "KakaoBank (카카오뱅크)"
+    },
+    {
+      "id": "kasikornbank",
+      "country": "TH",
+      "name": "Kasikornbank"
+    },
+    {
+      "id": "kb-kookmin-bank",
+      "country": "KR",
+      "name": "KB Kookmin Bank (KB국민은행)"
+    },
+    {
+      "id": "kbc",
+      "country": "BE",
+      "name": "KBC Bank"
+    },
+    {
+      "id": "kcb",
+      "country": "KE",
+      "name": "KCB Bank"
+    },
+    {
+      "id": "la-banque-postale",
+      "country": "FR",
+      "name": "La Banque Postale"
+    },
+    {
+      "id": "lcl",
+      "country": "FR",
+      "name": "LCL"
+    },
+    {
+      "id": "lloyds",
+      "country": "GB",
+      "name": "Lloyds Bank"
+    },
+    {
+      "id": "maybank",
+      "country": "MY",
+      "name": "Maybank"
+    },
+    {
+      "id": "mizuho",
+      "country": "JP",
+      "name": "Mizuho Bank (みずほ銀行)"
+    },
+    {
+      "id": "monzo",
+      "country": "GB",
+      "name": "Monzo"
+    },
+    {
+      "id": "mufg",
+      "country": "JP",
+      "name": "MUFG Bank (三菱UFJ銀行)",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:MUFG.svg",
+        "license": "PD-textlogo",
+        "png": "iVBORw0KGgoAAAANSUhEUgAAAHgAAAB7CAYAAAC/8ER8AAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAABTXSURBVHja7V17eJTllf+d95sJhEDIzAS8gEVwcmNIZpIvgLEV0V3rtbVWs16r1V6s1mr3qdW6WNdb6z4i7irVtt7Feqmw21Zau60Vg9a6SCb3kEkYQQQvSGYSE0gyyfe9Z/9IAjPJJATyvTMJzHkenge+kPdyfu+5vZdzCBOAti8/ceqMfVmFwkQuIAuYKBfAPAAzAUwHkAEgC0AngL0AOgnUKcGfECgAkgFINAopAo6amvbxjCW0dGkmmz35JOFhIF+A8kGYw+DpAGYMjCcTwOcDY9kHxucg2kEsm6WgZhAFum3pDSe8+253snlLyeiUy8u1tu1bT5bMpwvgDAbKAEy1oGlJQI0EXofk112dXX+nYDAy6lg8nrT2aWllbJpnMtGZAHQA2rjnCEQE8C4DG4hog2N61iaqqDCOaIDbiou9kuTVIFwG4NgEdNkF0B9Yyqdc1XVvEiAHmE/ti4uXseRrGfz1AalUTbtB/JIArXFU1lYfMQCzx5MWTte+ARY3AVyUTEsA4BkGGwS6BkBOEsdSD6bVzkjfc9TY2DspAd5ZVpae3tv1bQJ+DOCEBDFuH4BGAPUAthBRQIJbpUFtU9N6wp9rji4AyERHeiQyxSk06RBsZrPU8kDwAFwIwJMgiQaAXQxe2Z2W8YQqe205wAxQW4n3CiY8AOA41QqCgGoJ/JWJ/pLd3feP8UoE67q9XfaWMdGXWeAsMOkJ0HSfMuFWV2XtbwjgCQvwniXeXGHiFwDOVMyQTxhYI016anZNzVaVHYWWFs0lg65g4HsATlQ8r7eJ+AZnZV3DhAKYARHWvSsA/BSAXaE9qZKge10LctbT2rVmwj3/95vPZaI7ACxR2FUfgPucC3J/ZsUcxw3w7qWLjrGZ2gtg/JNKYE3iu7Mr69ZbrcIOh8K67zxm/ncQFiv0jt4wybhy9ubGT5MG8J5S33LB/JLCkKedCD9xVNY+MRjiTBRigMKlRdeCaSUAhyrbLIkum1VZU5FwgEMl3ktAWAMgTdHkXjGFcfN4V7Dy4HbpomNshu0/Ab5MURe9RHy1s7Lu5YQBHNZ9NzB4NQChYEI9YLrJVVXzBCYRhUt8VzDxr9G/rapAYeAWl7/2IeUAt+reOwi4V5GtDZIUFzuqq2sxCSmsFxYyxDoAuYq6uNPlr71XGcCtpd4bibFa0eDfESadP97DguSDrM9kMl8F8zIltp/pxuyqmkctBzhcWnQpM72gSC1vMHuMC2Y3Nu7FEUDsdk9pm5nxMgNfU9C8BONyV1Xtby0DeMBb/osSh4rwP85u4zLVe7IJB1nX7WEYLwAoV2CQI5oQZzk2V28cN8CfFhXNttupBgq2HZl5o6uj66yDHelNcpD/BDU7e7tNYfgOFmWIg6wUYbfTb6BmT7nR1scXHqngAgD5/X2wTb0YQI2C5o+xSduLXF6uHTbAoVLf7SpWHwN7YOOzs+rr23CEk2vTpg42cD6AzxTw8fTQtuZbD0tF71nizSUTdQRMsXpcxHyBs6puPY4iCpUUnQ2i12D9yVQvQ3qz/fWBQ5JgYeKXCsAFQKuONnABwFVV978AHlLQdBoxrT4kFR3WfZcDOEPBYOqdPX0rcJSSs8f4NwAN1ssM/XOoxHvJmADeWVaWzuAHVTiVQsobj7Rw6JBwaGzsFULcCBUnYoQH2e2eclCA0/u6vqUkJCK84KiufwtHOfXHrvSygqbnts3MuGZUgFnX7cS4RUHnXcy2W5PN3J1lZek7y8rSkx4fG/xjAD0KvOpbeflyW/S3mH+E2bgShHnWaw88Ncvv/ySRTAzrhYUg7RzJfCoBCwHMQ2+XBgAh3SsB7AC4iUBvkxR/TuQBR3Zt7Uetuu8ZAl9vcdPzQ3vDlwNYEzdMCuneagA+izvtE1LkOKqrdyiXDF23h9i8gohvPox51IP4YWe3+Xwi/IT2JUXzTZNahgqZBcJU5fTX6sMAHjjqqrNeemmN019zdSLiTCJazYB7nE1tI9BNTn/Nn1SPubXU+zwxrrS8YYFFrs21jTE2mKFdpcZ1xONKpdbtnhLSvQ+D6M8WgAsACxj8x3CJd83Huj5N5dg1Ek8q4Yk8sGhowDiLsO7dAWCuxX3tcPpr56u6KNfm82VJjV8FcKqa1YPNaSzOm1FdvUdN86Cw7t0G66/jfuRckDuP1q41BQCEi4uXKgAXANaoAje0dGkma/ibMnD7l//iXiHfaPP5stQ0D2ZARcg0J/TB1pL9KpqFuVzNBORaJSu/vFyD0bOOwXoCnN5CU8jfDw0/rFPTeEVFu0LyGfsBJlayLfmZw1/foGLw4W0tK6D+9cSBhUp0Wltn+z0q2s6qrK0F0KpA/Z8OAII9njQQnaJg7BUq1HOouHghgDsSvjkBvrVtsc9n+eLpv+/9toIhn8oeT5ponSIKAUyzfuBcoYTTwlwJhc9jRtOmUvIqRc7WmwqandaebvMIjbQ8FYOWQlRa7jUv9vkAOgfJozNCxcVllguDIL8SDCRyBYOVAKz1wfJXf6bk65CktBNRcvwdq5u0S61FURSQJ0BQAfBuq+83c3m5RuByJJsYF7GuW2oiMv3+VoBDCvyGPAFW8ubV8hXZGgwWA+RC8imzjcwlCqStxfomaYFAf6oiy/GwXDMKXoIJQsy81Hppo1YVi1GgP/eT1SunU4W6mSgAqzBrxKTiVccMJQCDuFMBV2dNGHwZsycHz/oBzlAgbV0KmJoxUQBmZuuz8DBUSPB0AcD6lwUsLH/DxMQT5gUEEym4bsNTFQw1ItCf/9HqJT5DAVvbJwrAgtFmfZukgGfoEKQCYFLiuL0/cSQYQQVtqki+1imkCoAVhF7MSh5wHa6Krp0MPCNQpyDwJ9Y3jAVWt2lGjHfQn0Mq2WTaIqaK+90nWd2gJP5YgKnZeocB8+Pdsh8P9b/+59cnQAxcYfWryIG72pbn8ySmZkECzQrYoIUyMxcoYO7TScdX4lmr28yIdOZASWoM2SxMULOahW4WWt2mc37e76Fgn/sQdNOHjohh/RUbsi1S4u1LbhFTRE89FGSRY+LTLOfD2rUmiJP2OpGYVqi4FK+CVwAkGagXme8FQujPr2y1B7dcBZNdlXXrAH4tCbb3DUdV7QtqFo71d+IIVJ1VX98mBryiDQrGXfDZYo+SHJZ9fbgGwMcJhPczaYqrVNwx21NcfLxFF/aHaAW5AYOGncAq7gSRzbR/VQW3j62r+4zYPAdAewLA7YagC2dVVytZUER8oRqF04+pAAAzPVIBoNv6VcRXquK6s6qhjpi/qhjkTpb8Fdfmmn8o0/xCXqGg2S6jW769H+BZ7zR3gvCqgo6+1L6kaL46kOveJshlAFRkfd8mBC3Lrq57Q9X42/VFJ4HpZAX7EL8bzBoooozyGhUL1DRwlUIJg9NfXw/b1NKBR27SEv4wnibYShyba2pUjt3sf/Bn+SVCYv7NAVwHZ7V8uS3c2bYTlif35lBfH+YdW1e3T7Wx3FNcXEqavJMY5x8e4/g1Jro7u7L2PdVj/bSoKMNmp+0EWH2RYbdzhmPuYBGuAxJcUWEQ6BkFQuyy2fGtRLi6s6qrK7Mra7+qwcwB810ANgEwRhUixmYA90gNeS5/3XmJABcA7Gn0XQXggpifjK6wRkNW1Wy7nbbD+pcOO509hjsZGXY+1vVp6WTkmUzzQAPn1BJ7mXiH2YfmRGiWYXrC7Z4SnpkRhPUvOvelSTE/+rnrMDUW1r2PMPAD68MBus1ZWfMAUoRWveh2Av1cQdMPufy1P4oNl4ZQaPGiEyC1IKxPHbwXNi5wbarbdTSDG1paNBcGBWDxXTgGIizFgqHx+rATDNfmhp0gfljB3KbDpAePevE1aBUUXHQURKvibcbEPaKKsP0uAB9Yb3xwSbi06LKjVnpLiy4C8C8KrPqHvb0yrsqPC/Dxfn8XiFUkRAMzPaZy82PCgrt40QlgUpKQhkncNJKzOOIhs6uy7r+ZoCIrbJZp0otWP+CayMS6bgeL3wJwWu68gv+QXVnzhxFV92i/bIvIqwGoSGB2cgjGM5zsp6CJABegMBu/AlOZguZ32WD/9qi2eVRRq69vA/OlUHDZjYArwrr37iMd4LDuvQuEa5W4a0SX9j89PUyAAcBVVfd/BNypaP4/DetF1x+x4Jb4vgtFvCOiFc7KmnfGIEhjHax3NRNuVOIjMN3mrKpZeURtZpT4vk/Ej0DFZTrC467K2uvGFD6NtU3HSbk/BGidisXIxA+06t7/OILU8m1E/AsV4BLTq87pju8fgikcO21ffuLUmZ0z/8zAciVqh/F8D9m+d7zf3zUZgd1ZVpY+rbfrMQDfVBNi8sbOzI6z51d80KMEYGBgozwr40Uwvq6ITwEIXDyYLXWy0GclJW6NzHUAvGrccf6bGTEvPNTyf4esQigYjDinOy4B+DlFvMqHxLuhEu81kyGMYoBaS4uu0sisVAYu+DlnpvOcw6ntSOOZWFup7z5mvh2KgGDmjSxw3azKuuYJKbU+X46m8a+gpkJNvwNKdL+jsuaOw73ROW5gwrrvPIZ8TlUGHAYiYDycRraVB4v5EkWfl3mcZq/9Fgb/K4CpirANEdM3nVW1fxznfsP4aeAI7CUAX1LI130AnjKFcX+yyr7v+WLeDK1n6g0M/ARAlkK9v1mz8SVZ79VtH39EZZ2kibYS37eZeCWATIV87gGwnoV43LW5+g1V+ahjgC0p1IUQ3wXjckDJQ+0Di5joQWd338+tuv1iue3co+vHCZirAE7EseA2ZqwD819dnV1/t6qSKXs8aa3p9lOI+SwCLgKQkwBv7WXJ4kdWX7BX5qWGS31fZPAdYJydIA26D+CNRKIGkPVgbnT0yOaDSQLruj0sjFyY8IBQyICP+uP86Qka91+I6N6xbDtOKIBj1BuJFQAugJry8Af1iQCEwAhB0GtgNgGczyAXgV1KbenIJAm8Xgrxs+zNNZtVdpSwOLPV651DNr4YoG/C+tpMo1EbCGtJmo86qxrqgP7Dd5La5QxcD1hfCGwUagbRyxobz2f5GxKSVCYpGwmti32LSfJXBuLHJbA2wTcDqAXx60zaX11SbCS/P+5xJ5eXa63bWpZpoDOZ5JlgKrFYyxhgvAfCBiasT9Sd66QDHLNZ4PFMt6WLU5lFKYPziZALptwxeuK96H/x3wSgCYxGw25uPGZTw+7DGUuHrmf3Ud9pYPKAsBCMfAbyx1hHuZNALQy0ABwgokqju++tw9l9OqIAHonaCwsdmAoHG7YZrPF0SZSuGUYvbFoHwewgm2zPnDKrI/oWvxLntrxc+zwQyMRUOBhaJptyhtS0KULKHpKik2xGJ9lk+8x3G8NIUYpSlKIUpShFKUpRilKUohSlKEUpSlGKUpSiFKUoRSlKUYpSlKIUHXXk8Ximn+jzZSW6XyUH/rkFBV8DcHm8n8k+7fZgMP59pJz8hbcQxS0jyy1NTZdEf3C73bOE3f5o7Gzo1y1btgzLDpuXl3c8C/FfMeMguj+4ZUt1TP95BfeQQP7YuRe/P13X7Z/v7f4GEc4F+BQA2Yi6lsTADgKqiPBKS1PTK1BQUmGQbEpaZS5gUNxq3aTJDQBGuHDGP2DGF+L9AEAMwKbdPo0YMX0Qy9cBxEv/O4OH/F8BfhZADMAQOJ157K8z4vXnXrjQ07Gvex0R548iVfMAzGPGhTn5BT/UwOcFAoHQ5AF4dK4sA/CrYVKfm7uAERfcZJIxauk/osiQOWSz5NcwfB6vE6MKhDQGzgVi6g8vNSFeANTcH7clgWnL48quEMsmmt1k0KatgS1jlmgm7abh4PI1WwOBZ6PU920d+7r+CODLUf/nrNxcj7elpdHyknmJuoj+QdTfjzvJ44lThEJEl5bZjslIhKuHfHk3GlwA8Pv9fQxeNXyBs5IFnhCAmdBEwP4XgSRlnDpB0bWDuGKyYZubmztnmPQy/hRf8Rtb4jgZx01agEmCJWPj/k4lThviEc8FMD/KCdk42QCWQrjjqPi4tSSCweBHEbvNGf2nKyP9vslugzcOesLDkrhoacujXoGGJVE98SRDmMVsDBk0CR6piCV/aHGBy2TbYAg234yyVSfk5+efGF89o4KEkJNNgiE4c3i0yEkvh5swCW5paQnk5Bd8DOB49Ef2pw06X0RRKptpwqhnAp+Ym1cwYv4uu03c1zhYvoZZ4yH7RkJqMa8u3PkLV9MIidaZ8UawecsrkxbgAXoLwKUDavo0AM8VFBQcZ/CBB9YCZoWETUwQjOcw4baRftjToz0EYG8/QEIMVdGsSTFkwVyLEephENAFwHKAE8xIqhgaFpmIcbhCzc3NDRNso6NtpD+a1iMP7HlIM87vD3201j74u1C4PZk0CdYg3zT3qzFesMDj+QLHhExUkaiJW73RwSwMDPcMY9Tx1kDTnMG/5+QvfB/gBarnkFAJDgQCLQA+2t+5waciVoLHbH9JiPH52aa1fjoJbh8GuhTpSff9kuC6RIHIF4MPnN5okGPe4BCRyDCGSqLp8fVsvO/Uaa20IzTcrso5Rx3ARAdK2RLhAhw4smwNBAJjtr/BYLBzwJZFb6g44poGojjf+yzNZsN9fU1xPKfiow5gI1YNR8UVXIFDy3nFDNoQu3gorr2UzKcM+fRRS0vLNivnFQwG9wAIDvl8vtvtzjyqAN7W1LQVwIdxwoRDjn9J4OFYNcmn5+QVrNCjCn7k5OefT6AfD9Gnv1Skn3495IOLbPYXCwoKYvaZ3e5FJwGcfkQCPKCa3xru81DFobbTsmXL2wA/OGSl3Nexr6stp6BgS05+QStA6xGb82pT977Oh1TMa19G+mPoL4gZTecZjA9z8gu2DowpRDYzCEWHCxMCYAkMBXPP+01Nh5UfemsgcCuYbkZ/PqxBygCjAEB0glQThKfN3shZu3bt6lYxr4/9/q40TZzLjCf7Q/yYcNQ9MKZ4pXV6WEBJ/k01cbCUv2Oy7bdHgumTmE6Zf2+w6IjyjvZE298+u/0Dm9E71gphvLV5yyMej+fpiMEXCPApTDwXoGkAeoixGwLVpqa9+n5Dw87Rhy3vJGjZBzS5ecjZbRsbG8MAvuN2u++G3X46MS9mptlElAWwBiBChDYw7QLx+5LIPzM9vcE/Qqqn8dL/AwkqJmYO0njTAAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTA5LTIyVDE3OjExOjE4KzAwOjAwwscJIgAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0wOS0yMlQxNzoxMToxOCswMDowMLOasZ4AAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMDktMjJUMTc6MTE6MTgrMDA6MDDkj5BBAAAAAElFTkSuQmCC"
+      }
+    },
+    {
+      "id": "n26",
+      "country": "DE",
+      "name": "N26"
+    },
+    {
+      "id": "nab",
+      "country": "AU",
+      "name": "National Australia Bank (NAB)"
+    },
+    {
+      "id": "national-bank-of-egypt",
+      "country": "EG",
+      "name": "National Bank of Egypt"
+    },
+    {
+      "id": "natwest",
+      "country": "GB",
+      "name": "NatWest"
+    },
+    {
+      "id": "nedbank",
+      "country": "ZA",
+      "name": "Nedbank"
+    },
+    {
+      "id": "nordea",
+      "country": "FI",
+      "name": "Nordea"
+    },
+    {
+      "id": "nubank",
+      "country": "BR",
+      "name": "Nubank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Nubank_logo_2021.svg",
+        "license": "PD-textlogo",
+        "png": "iVBORw0KGgoAAAANSUhEUgAAAPoAAACKCAMAAAC0EKfOAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAALfUExURQAAAIAA34IK0oIL0oEK0oML0YIK0YIK0YIK0YIK0YIK0YIK0YIK0YIK0oIL0YMK0IIK0YEJ0oIL0oAA/6oAqoIJ0YIJ0YIK0YIK0YIJ0IIL1IMM04EJ0IIK0YIJ0YEK0YAH1YAAv4EL0YIK0oIK0YIK0IEM0IIK0YIK0YQIzoIK0oIL0oIK0YIK0YMK0IEL0YIJ0oMN0YIL0YEK0YIK0oAL1YML0YIK0JIA24IL0YEK0YAIz4IL0YIK0oMJ0IAJ0YIK0YEJ0f8A/4IK0YEK0oII0YIK0IAKzoEL0IEL0YIK0YIL0YIK0YIK0IML0oEK0oEJ0IIK0IEK0YIL0YIK0YML0IMHz4IK0YIK0YIK0YIK0YQJ0IIL0IIK0YMK0YIK0YMJ0YAH0IMK0YIK0YAL04ML0oMK0YIK0YAMzoIJ0IIJ0YIK0YIK0YIK0IAA1YIK0oAM0YEL0IIJ0YAAzIAO1YIK0IIK0YQJ0IIK0ZkAzIIK0YIJ0YUL04EKz4IK0YIJ0YIL0YMJ0YsA0YMK0YEK0YIK0YIK0YAQz4gRzIMH04IK0YMK0oIJz4IJ0YALz4IJ0YIJ0oIK0oIJ0oIKz4IK0oMK0YEJ0YMK0YEK0YIJ0oIK0YIK0YIJ0YcP0oIK0YMK0IEJ0YIK0YASyIIL0YMK0IIK0oIK0YIJ0YIL0Y4AxoQK04QJ04MM0YAN0oIK0YQJ0IIK0IEK0YUKzIQI0oYMzoEK0YII0oMMz4AI0oEL0YMI0YIK0YMJ0YIK0oEL04IL0IML0IML0YML0YIK0YIK0YIK0YIK0YMK0oIK0YMK0YIK0YIK0YMK0oIK0YIK0YIK0IEL0oEL0IIK0YIL0oEK0YML0YEJ0YMK0YIK0oIJ0oEK0oIL0oAM0YMK0YIK0YMJ0oML0YkU2IAK0YIK0YIJ0IEK0oAA1YEK0IIK0IQJ0YQJ04EK0IEL0IANzIIK0IIK0YMJ0IIK0YIK0IIK0f///8HhQtoAAADzdFJOUwAIM1qCqMjW4e78+N7Vwp56VS0CAze897FyLymI59eAJARfyv66QZvMH65g3MZMwTkn2U25GKp+B17LIJHxUhzoigHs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"
+      }
+    },
+    {
+      "id": "ocbc",
+      "country": "SG",
+      "name": "OCBC Bank"
+    },
+    {
+      "id": "otp-bank",
+      "country": "HU",
+      "name": "OTP Bank"
+    },
+    {
+      "id": "pko-bank-polski",
+      "country": "PL",
+      "name": "PKO Bank Polski"
+    },
+    {
+      "id": "qnb",
+      "country": "QA",
+      "name": "Qatar National Bank (QNB)"
+    },
+    {
+      "id": "rabobank",
+      "country": "NL",
+      "name": "Rabobank"
+    },
+    {
+      "id": "rbc",
+      "country": "CA",
+      "name": "RBC Royal Bank"
+    },
+    {
+      "id": "revolut",
+      "country": "GB",
+      "name": "Revolut"
+    },
+    {
+      "id": "saudi-national-bank",
+      "country": "SA",
+      "name": "Saudi National Bank"
+    },
+    {
+      "id": "scotiabank",
+      "country": "CA",
+      "name": "Scotiabank",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Scotiabank_logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "shinhan-bank",
+      "country": "KR",
+      "name": "Shinhan Bank (신한은행)"
+    },
+    {
+      "id": "siam-commercial-bank",
+      "country": "TH",
+      "name": "Siam Commercial Bank"
+    },
+    {
+      "id": "smbc",
+      "country": "JP",
+      "name": "Sumitomo Mitsui Banking Corporation"
+    },
+    {
+      "id": "societe-generale",
+      "country": "FR",
+      "name": "Société Générale",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Soci%C3%A9t%C3%A9_G%C3%A9n%C3%A9rale.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "standard-bank",
+      "country": "ZA",
+      "name": "Standard Bank"
+    },
+    {
+      "id": "standard-chartered",
+      "country": "GB",
+      "name": "Standard Chartered"
+    },
+    {
+      "id": "state-bank-of-india",
+      "country": "IN",
+      "name": "State Bank of India (SBI)",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:SBI-logo.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "swedbank",
+      "country": "SE",
+      "name": "Swedbank"
+    },
+    {
+      "id": "taishin-bank",
+      "country": "TW",
+      "name": "Taishin Bank (台新銀行)"
+    },
+    {
+      "id": "td",
+      "country": "CA",
+      "name": "TD Canada Trust"
+    },
+    {
+      "id": "t-bank",
+      "country": "RU",
+      "name": "T-Bank (Т-Банк)"
+    },
+    {
+      "id": "ubs",
+      "country": "CH",
+      "name": "UBS"
+    },
+    {
+      "id": "unicredit",
+      "country": "IT",
+      "name": "UniCredit"
+    },
+    {
+      "id": "uob",
+      "country": "SG",
+      "name": "United Overseas Bank (UOB)"
+    },
+    {
+      "id": "us-bank",
+      "country": "US",
+      "name": "U.S. Bank"
+    },
+    {
+      "id": "vietcombank",
+      "country": "VN",
+      "name": "Vietcombank"
+    },
+    {
+      "id": "wells-fargo",
+      "country": "US",
+      "name": "Wells Fargo",
+      "logo": {
+        "source": "https://commons.wikimedia.org/wiki/File:Wells_Fargo_Logo_%282020%29.svg",
+        "license": "PD-textlogo",
+        "png": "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"
+      }
+    },
+    {
+      "id": "westpac",
+      "country": "AU",
+      "name": "Westpac"
+    },
+    {
+      "id": "wise",
+      "country": "GB",
+      "name": "Wise"
+    },
+    {
+      "id": "yapi-kredi",
+      "country": "TR",
+      "name": "Yapı Kredi"
+    },
+    {
+      "id": "zenith-bank",
+      "country": "NG",
+      "name": "Zenith Bank"
+    }
+  ]
+}

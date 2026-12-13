@@ -41,6 +41,24 @@ final class PaymentCardsLogicTest extends TestCase
         paymentCardsOperation($input);
     }
 
+    public function testAListLogosChallengeHasItsOwnScope(): void
+    {
+        self::assertSame(['action' => 'logos'], paymentCardsOperation(['action' => 'logos']));
+
+        $this->expectException(InvalidArgumentException::class);
+        paymentCardsOperation(['action' => 'logos', 'card_id' => str_repeat('a', 32), 'revision' => 1]);
+    }
+
+    public function testABrowserCanAttachAnOpaqueLogoPreview(): void
+    {
+        $preview = str_repeat("\x10", 40);
+        self::assertNull(paymentCardsReadEnvelope($this->envelope())['logo_preview']);
+        self::assertSame($preview, paymentCardsReadEnvelope($this->envelope() + ['logo_preview' => base64_encode($preview)])['logo_preview']);
+
+        $this->expectException(InvalidArgumentException::class);
+        paymentCardsReadEnvelope($this->envelope() + ['logo_preview' => base64_encode(str_repeat("\x10", 257))]);
+    }
+
     private function envelope(): array
     {
         return [

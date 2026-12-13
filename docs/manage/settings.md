@@ -228,6 +228,12 @@ Disabling the setting immediately blocks new requests and hides the entry when t
 
 Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization. The **Payment cards** system log records the actor, card identifier, operation and outcome.
 
+The card form can show an indicative Visa, Mastercard or American Express icon while the full number is in the browser. The browser uses bundled icons and public number patterns. The locked list shows a generic icon. Use **Show logos** with your recovery code and passkey to view the encrypted network and bank previews in the list. The request returns only the encrypted previews. Open and save older cards once to create their previews. Opening an individual card also makes its logos available in the list until the dialog closes. [Card number patterns](https://design.visa.com/patterns/card-input/)
+
+The optional **Bank** selector searches a single local catalogue covering multiple countries. If the chosen bank has a logo in that catalogue, it appears in the card form. The browser stores the selected bank identifier inside the card's encrypted data. It downloads the same catalogue for everyone and does not resolve banks using the card number. Cards saved before the option was added can be opened as usual and assigned a bank when edited.
+
+To update the catalogue, keep existing bank IDs stable and use two-letter country codes for the institution's primary market. Include a small embedded PNG only when its rights and source have been checked. The initial logos come from files documented as simple public-domain logos on Wikimedia Commons. The provenance and rights notes are stored alongside each PNG. Logos are used to identify their institutions and remain subject to applicable trademark rights. [Local bank catalogue](../../public/assets/data/payment-card-banks.json) · [Wikimedia Commons logo licensing](https://commons.wikimedia.org/wiki/Template:PD-textlogo)
+
 ---
 
 ## Collaboration

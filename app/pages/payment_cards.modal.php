@@ -14,7 +14,7 @@ use TeampassClasses\Language\Language;
 function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, string $sessionKey): void
 {
     $cardText = static fn (string $key): string => htmlspecialchars($lang->get($key), ENT_QUOTES, 'UTF-8');
-    $cardMessages = ['title', 'new', 'empty', 'view', 'details', 'delete_title', 'loading', 'unavailable', 'passkey_required',
+    $cardMessages = ['title', 'new', 'empty', 'view', 'details', 'delete_title', 'show_logos', 'hide_logos', 'logos_empty', 'bank_unknown', 'bank_unavailable', 'loading', 'unavailable', 'passkey_required',
         'passkey_failed', 'wrong_key', 'key_not_saved', 'invalid', 'stale', 'limit', 'read_only', 'server', 'browser'];
     $cardStrings = ['delete' => $lang->get('delete')];
     foreach ($cardMessages as $message) {
@@ -24,6 +24,7 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
 <div class="modal fade" id="payment-cards-modal" tabindex="-1" role="dialog" aria-hidden="true" aria-labelledby="payment-cards-title"
     data-root="<?php echo $rootId; ?>"
     data-user="<?php echo $userId; ?>"
+    data-bank-catalog="./assets/data/payment-card-banks.json?v=<?php echo (int) filemtime(__DIR__ . '/../../public/assets/data/payment-card-banks.json'); ?>"
     data-key="<?php echo htmlspecialchars($sessionKey, ENT_QUOTES, 'UTF-8'); ?>"
     data-messages="<?php echo htmlspecialchars(json_encode($cardStrings, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable" role="document">
@@ -39,6 +40,9 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
             <div class="modal-body">
                 <div data-card-status role="status" aria-live="polite" hidden></div>
                 <div data-card-list-panel>
+                    <div class="text-right">
+                        <button type="button" class="btn btn-sm btn-default mb-2" data-card-logos hidden><?php echo $cardText('payment_cards_show_logos'); ?></button>
+                    </div>
                     <ul data-card-list class="list-group"></ul>
                 </div>
                 <form id="payment-card-form" data-card-form autocomplete="off" hidden>
@@ -54,12 +58,33 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
                     <div class="row">
                         <div class="form-group col-sm-8">
                             <label for="payment-card-number"><?php echo $cardText('payment_cards_number'); ?></label>
-                            <input id="payment-card-number" data-card-field="number" class="form-control" inputmode="numeric" placeholder="0000 0000 0000 0000" required>
+                            <div class="input-group">
+                                <input id="payment-card-number" data-card-field="number" class="form-control" inputmode="numeric" placeholder="0000 0000 0000 0000" required>
+                                <span class="input-group-append" data-card-network hidden>
+                                    <span class="input-group-text">
+                                        <i data-card-network-icon class="mr-1" aria-hidden="true"></i>
+                                        <span data-card-network-name class="small"></span>
+                                    </span>
+                                </span>
+                            </div>
                         </div>
                         <div class="form-group col-sm-4">
                             <label for="payment-card-expiry"><?php echo $cardText('payment_cards_expiry'); ?></label>
                             <input id="payment-card-expiry" data-card-field="expires" class="form-control" inputmode="numeric" placeholder="<?php echo $cardText('payment_cards_expiry_format'); ?>" required>
                         </div>
+                    </div>
+                    <div data-card-bank-row class="form-group">
+                        <label for="payment-card-bank"><?php echo $cardText('payment_cards_bank'); ?></label>
+                        <div class="d-flex align-items-center">
+                            <div class="flex-grow-1" style="min-width: 0;">
+                                <select id="payment-card-bank" data-card-bank class="form-control" aria-describedby="payment-card-bank-status" disabled>
+                                    <option value=""><?php echo $cardText('payment_cards_bank_none'); ?></option>
+                                </select>
+                            </div>
+                            <img data-card-bank-logo class="bg-white rounded p-1 ml-2" style="max-width: 6rem; max-height: 2rem;" alt="" hidden>
+                            <i data-card-bank-icon class="fa-solid fa-building-columns text-muted ml-2" aria-hidden="true" hidden></i>
+                        </div>
+                        <small id="payment-card-bank-status" data-card-bank-status class="form-text text-muted" role="status" hidden></small>
                     </div>
                     <div data-card-setup class="callout callout-info" hidden>
                         <label for="payment-card-new-key"><?php echo $cardText('payment_cards_new_key'); ?></label>

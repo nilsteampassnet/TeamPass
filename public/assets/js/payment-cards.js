@@ -14,6 +14,13 @@
     const fromBase64 = encoded => Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
     const recoveryCode = bytes => base64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
     const hex = bytes => Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+    const cardDigits = number => number.replace(/[\s-]/g, '');
+    const isBankId = bank => typeof bank === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(bank);
+    const cardNetworks = {
+        visa: { id: 'visa', name: 'Visa', icon: 'fa-cc-visa' },
+        mastercard: { id: 'mastercard', name: 'Mastercard', icon: 'fa-cc-mastercard' },
+        amex: { id: 'amex', name: 'American Express', icon: 'fa-cc-amex' }
+    };
 
     async function readKey(crypto, code) {
         const value = code.trim();
@@ -38,13 +45,71 @@
         return encoder.encode(JSON.stringify(['TeamPass payment card', 1, userId, cardId, revision, label, lastFour]));
     }
 
-    function cardValues({ holder, number, expires }) {
-        const card = { holder: holder.trim(), number: number.replace(/[ -]/g, ''), expires: expires.trim() };
+    function cardValues({ holder, number, expires, bank }) {
+        const card = { holder: holder.trim(), number: cardDigits(number), expires: expires.trim() };
         if (!card.holder || [...card.holder].length > 100 || !/^[0-9]{8,19}$/.test(card.number)
             || !/^(0[1-9]|1[0-2])\/[0-9]{4}$/.test(card.expires)) {
             throw new Error('invalid');
         }
+        if (bank !== undefined && bank !== '') {
+            if (!isBankId(bank)) throw new Error('invalid');
+            card.bank = bank;
+        }
         return card;
+    }
+
+    // Use public card input patterns as a local visual hint, independent of validation and storage.
+    function cardNetwork(number) {
+        const digits = cardDigits(number);
+        if (!/^[0-9]+$/.test(digits)) return null;
+
+        if ([13, 16, 19].includes(digits.length) && digits.startsWith('4')) {
+            return cardNetworks.visa;
+        }
+        const prefix = Number(digits.slice(0, 4));
+        if (digits.length === 16 && (/^5[1-5]/.test(digits) || (prefix >= 2221 && prefix <= 2720))) {
+            return cardNetworks.mastercard;
+        }
+        if (digits.length === 15 && /^3[47]/.test(digits)) {
+            return cardNetworks.amex;
+        }
+        return null;
+    }
+
+    function cardLogos(card) {
+        return { network: cardNetwork(card.number)?.id || '', bank: card.bank || '' };
+    }
+
+    function logoAssociatedData(userId, cardId, revision) {
+        return encoder.encode(JSON.stringify(['TeamPass payment card logos', 1, userId, cardId, revision]));
+    }
+
+    async function encryptLogoPreview(crypto, vault, userId, cardId, revision, logos) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ciphertext = new Uint8Array(await crypto.subtle.encrypt({
+            name: 'AES-GCM', iv, additionalData: logoAssociatedData(userId, cardId, revision)
+        }, vault.key, encoder.encode(JSON.stringify(logos))));
+        const preview = new Uint8Array(iv.length + ciphertext.length);
+        preview.set(iv);
+        preview.set(ciphertext, iv.length);
+        return base64(preview);
+    }
+
+    async function decryptLogoPreview(crypto, vault, userId, record) {
+        const preview = fromBase64(record.logo_preview);
+        const clear = new Uint8Array(await crypto.subtle.decrypt({
+            name: 'AES-GCM', iv: preview.subarray(0, 12),
+            additionalData: logoAssociatedData(userId, record.card_id, record.revision)
+        }, vault.key, preview.subarray(12)));
+        try {
+            const logos = JSON.parse(decoder.decode(clear));
+            return {
+                network: Object.hasOwn(cardNetworks, logos.network) ? logos.network : '',
+                bank: isBankId(logos.bank) ? logos.bank : ''
+            };
+        } finally {
+            clear.fill(0);
+        }
     }
 
     async function encryptCard(crypto, vault, userId, cardId, revision, label, values) {
@@ -54,7 +119,12 @@
         const ciphertext = await crypto.subtle.encrypt({
             name: 'AES-GCM', iv, additionalData: associatedData(userId, cardId, revision, label, lastFour)
         }, vault.key, encoder.encode(JSON.stringify(card)));
-        return { version: 1, label, last_four: lastFour, key_tag: vault.tag, iv: base64(iv), ciphertext: base64(ciphertext) };
+        const envelope = { version: 1, label, last_four: lastFour, key_tag: vault.tag, iv: base64(iv), ciphertext: base64(ciphertext) };
+        const logos = cardLogos(card);
+        if (logos.bank || logos.network) {
+            envelope.logo_preview = await encryptLogoPreview(crypto, vault, userId, cardId, revision, logos);
+        }
+        return envelope;
     }
 
     async function decryptCard(crypto, vault, userId, cardId, revision, envelope) {
@@ -93,6 +163,7 @@
         $(fields.expires).inputmask('99/9999', maskOptions);
         const listPanel = find('list-panel');
         const list = find('list');
+        const logosButton = find('logos');
         const addButton = find('new');
         const backButton = find('back');
         const closeButton = find('close');
@@ -106,6 +177,15 @@
         const keyField = find('key');
         const issuedCode = find('issued');
         const keySaved = find('key-saved');
+        const networkBadge = find('network');
+        const networkIcon = find('network-icon');
+        const networkName = find('network-name');
+        const bankRow = find('bank-row');
+        const bankSelect = find('bank');
+        const bankControl = $(bankSelect);
+        const bankLogo = find('bank-logo');
+        const bankIcon = find('bank-icon');
+        const bankStatus = find('bank-status');
         const saveButton = find('save');
         const saveLabel = saveButton.textContent;
         const status = find('status');
@@ -116,13 +196,85 @@
         let canWrite;
         let hasPasskey;
         let displayTimer;
-        const titles = { list: strings.title, new: strings.new, unlock: strings.view, edit: strings.details, delete: strings.delete_title };
+        let banks;
+        let loadingBanks = false;
+        let cards = [];
+        let allLogosShown = false;
+        const revealedLogos = new Map();
+        const titles = { list: strings.title, new: strings.new, unlock: strings.view, logos: strings.show_logos, edit: strings.details, delete: strings.delete_title };
         const cardIconClass = 'fa-regular fa-credit-card';
 
         function setStatus(key, failed = false) {
             status.hidden = !key;
             status.className = failed ? 'alert alert-danger' : 'text-muted mb-2';
             status.textContent = key ? (strings[key] || strings.server) : '';
+        }
+
+        function updateNetwork() {
+            const network = cardNetwork(fields.number.value);
+            networkBadge.hidden = network === null;
+            networkBadge.title = network?.name ?? '';
+            networkIcon.className = network ? 'fa-brands ' + network.icon + ' fa-lg mr-1' : '';
+            networkName.textContent = networkBadge.title;
+        }
+
+        function updateBankLogo() {
+            const logo = banks?.get(bankSelect.value)?.logo?.png;
+            bankLogo.hidden = !logo;
+            bankIcon.hidden = !bankSelect.value || !!logo;
+            if (logo) {
+                bankLogo.src = 'data:image/png;base64,' + logo;
+            } else {
+                bankLogo.removeAttribute('src');
+            }
+        }
+
+        function selectBank(id) {
+            bankSelect.querySelector('[data-bank-unknown]')?.remove();
+            if (id && !banks?.has(id)) {
+                const unknown = new Option(strings.bank_unknown, id);
+                unknown.dataset.bankUnknown = '';
+                bankSelect.add(unknown);
+            }
+            bankSelect.value = id;
+            bankSelect.disabled = !banks || (current?.mode !== 'new' && !(current?.mode === 'edit' && canWrite));
+            bankControl.trigger('change');
+        }
+
+        async function loadBanks() {
+            if (banks || loadingBanks) return;
+            loadingBanks = true;
+            try {
+                const response = await fetch(modal.dataset.bankCatalog, { credentials: 'same-origin', redirect: 'error' });
+                if (!response.ok) throw new Error();
+                const catalogue = await response.json();
+                if (catalogue.version !== 1 || !Array.isArray(catalogue.banks)) throw new Error();
+
+                const locale = document.documentElement.lang || undefined;
+                let countryNames;
+                try {
+                    countryNames = new Intl.DisplayNames(locale, { type: 'region' });
+                } catch {
+                    // Country codes remain usable in browsers without localized display names.
+                }
+                const labels = catalogue.banks.map(bank => ({
+                    ...bank, label: bank.name + ' · ' + (countryNames?.of(bank.country) || bank.country)
+                }));
+                labels.sort((first, second) => first.label.localeCompare(second.label));
+
+                const selected = bankSelect.value;
+                banks = new Map(labels.map(bank => [bank.id, bank]));
+                bankSelect.replaceChildren(bankSelect.options[0]);
+                for (const bank of labels) bankSelect.add(new Option(bank.label, bank.id));
+                bankStatus.hidden = true;
+                selectBank(selected);
+                renderCards();
+            } catch {
+                bankStatus.textContent = strings.bank_unavailable;
+                bankStatus.hidden = false;
+            } finally {
+                loadingBanks = false;
+            }
         }
 
         function showPanel(view) {
@@ -149,7 +301,10 @@
             form.reset();
             $(fields.number).inputmask('setvalue', '');
             $(fields.expires).inputmask('setvalue', '');
+            updateNetwork();
             current = null;
+            if (bankControl.hasClass('select2-hidden-accessible')) bankControl.select2('close');
+            selectBank('');
             deleteLabel.textContent = '';
             showPanel('list');
         }
@@ -157,7 +312,10 @@
         function resetSensitiveView() {
             generation++;
             busy = false;
+            revealedLogos.clear();
+            allLogosShown = false;
             clearEditor();
+            renderCards();
             setStatus('');
         }
 
@@ -174,8 +332,7 @@
             return result;
         }
 
-        async function authenticate(action, cardId, revision, active, envelope) {
-            const operation = { action, card_id: cardId, revision };
+        async function authenticate(operation, active, envelope) {
             const challenge = await request({ ...operation, type: 'challenge' });
             if (!active()) return null;
             let assertion;
@@ -200,8 +357,11 @@
             } catch (error) {
                 if (active()) {
                     if (error.message === 'unavailable') {
+                        cards = [];
+                        revealedLogos.clear();
+                        allLogosShown = false;
                         clearEditor();
-                        list.replaceChildren();
+                        renderCards();
                         addButton.hidden = true;
                         $('#jstree').jstree(true)?.delete_node(nodeId);
                     }
@@ -215,28 +375,38 @@
         function showEditor(mode, card, key = null, values = null) {
             clearEditor();
             const newVault = mode === 'new' && vaultTag === null;
+            const unlocking = mode === 'unlock' || mode === 'logos';
             current = { mode, card, key, newVault, newId: mode === 'new' ? hex(crypto.getRandomValues(new Uint8Array(16))) : null };
             showPanel(mode);
             find('setup').hidden = !newVault;
             keySaved.disabled = !newVault;
             find('key-row').hidden = mode === 'edit' || newVault;
             keyField.required = !find('key-row').hidden;
-            saveButton.textContent = mode === 'unlock' ? strings.view : saveLabel;
+            saveButton.textContent = unlocking ? titles[mode] : saveLabel;
             Object.entries(fields).forEach(([name, field]) => {
-                field.disabled = mode === 'unlock';
-                field.closest('.form-group').hidden = mode === 'unlock';
+                field.disabled = unlocking;
+                field.closest('.form-group').hidden = unlocking;
                 field.readOnly = mode === 'edit' && !canWrite;
                 field.value = values?.[name] || '';
             });
+            updateNetwork();
+            bankRow.hidden = unlocking;
+            selectBank(values?.bank || '');
             if (newVault) issuedCode.value = recoveryCode(crypto.getRandomValues(new Uint8Array(32)));
             if (mode === 'edit') displayTimer = setTimeout(resetSensitiveView, 60000);
-            (mode === 'unlock' ? keyField : fields.label).focus();
+            (unlocking ? keyField : fields.label).focus();
         }
 
-        function makeIcon(className) {
+        function makeIcon(className, label = '') {
             const icon = document.createElement('i');
             icon.className = className;
-            icon.setAttribute('aria-hidden', 'true');
+            if (label) {
+                icon.title = label;
+                icon.setAttribute('role', 'img');
+                icon.setAttribute('aria-label', label);
+            } else {
+                icon.setAttribute('aria-hidden', 'true');
+            }
             return icon;
         }
 
@@ -257,25 +427,57 @@
             backButton.focus();
         }
 
-        async function loadCards(active) {
-            const result = await request({ type: 'list' });
-            if (!active()) return;
-            clearEditor();
+        function rememberLogos(cardId, revision, logos) {
+            if (logos.bank || logos.network) {
+                revealedLogos.set(cardId, { revision, ...logos });
+            } else {
+                revealedLogos.delete(cardId);
+            }
+        }
+
+        function renderCards() {
             list.replaceChildren();
-            vaultTag = result.key_tag;
-            canWrite = result.can_write;
-            const supported = !!crypto?.subtle && window.tpWebauthnLogin?.supported() === true;
-            hasPasskey = result.has_passkey && supported;
-            showPanel('list');
-            result.cards.forEach(card => {
+            logosButton.hidden = !hasPasskey || cards.length === 0;
+            logosButton.textContent = allLogosShown ? strings.hide_logos : strings.show_logos;
+            cards.forEach(card => {
                 const row = document.createElement('li');
                 row.className = 'list-group-item d-flex flex-wrap justify-content-between align-items-center py-2';
                 const caption = document.createElement('span');
-                caption.className = 'text-break mr-2 my-1';
+                caption.className = 'd-flex align-items-center text-break mw-100 mr-2 my-1';
+                const marks = document.createElement('span');
+                marks.className = 'flex-shrink-0 text-muted mr-2';
+                marks.style.display = 'inline-grid';
+                marks.style.gridTemplateColumns = '2.25rem 1.5rem';
+                marks.style.placeItems = 'center';
+                const label = document.createElement('span');
                 const masked = document.createElement('span');
                 masked.className = 'text-muted text-nowrap ml-2';
                 masked.textContent = '•••• ' + card.last_four;
-                caption.append(makeIcon(cardIconClass + ' fa-fw text-muted mr-2'), card.label, masked);
+                const logos = revealedLogos.get(card.card_id);
+                const currentLogos = logos?.revision === card.revision ? logos : null;
+                const network = currentLogos?.network && cardNetworks[currentLogos.network];
+                const bank = currentLogos?.bank && banks?.get(currentLogos.bank);
+                if (bank?.logo) {
+                    const image = document.createElement('img');
+                    image.src = 'data:image/png;base64,' + bank.logo.png;
+                    image.alt = bank.name;
+                    image.title = bank.name;
+                    image.className = 'bg-white rounded p-1 mw-100';
+                    image.style.maxHeight = '1.5rem';
+                    marks.append(image);
+                } else if (bank) {
+                    marks.append(makeIcon('fa-solid fa-building-columns', bank.name));
+                }
+                if (network) {
+                    const icon = makeIcon('fa-brands ' + network.icon, network.name);
+                    icon.style.gridColumn = '2';
+                    marks.append(icon);
+                }
+                if (!bank && !network) {
+                    marks.append(makeIcon(cardIconClass + ' fa-fw'));
+                }
+                label.append(card.label, masked);
+                caption.append(marks, label);
                 const actions = document.createElement('span');
                 actions.className = 'btn-group my-1';
                 if (hasPasskey) {
@@ -292,9 +494,62 @@
                 if (actions.childElementCount > 0) row.append(actions);
                 list.append(row);
             });
+        }
+
+        async function loadCards(active) {
+            const result = await request({ type: 'list' });
+            if (!active()) return;
+            clearEditor();
+            cards = result.cards;
+            const revisions = new Map(cards.map(card => [card.card_id, card.revision]));
+            for (const [id, logos] of revealedLogos) {
+                if (revisions.get(id) !== logos.revision) revealedLogos.delete(id);
+            }
+            if (revealedLogos.size === 0) allLogosShown = false;
+            vaultTag = result.key_tag;
+            canWrite = result.can_write;
+            const supported = !!crypto?.subtle && window.tpWebauthnLogin?.supported() === true;
+            hasPasskey = result.has_passkey && supported;
+            showPanel('list');
+            renderCards();
             setStatus(!result.has_passkey ? 'passkey_required' : (!supported ? 'browser' : (result.cards.length === 0 ? 'empty' : '')));
         }
 
+        async function revealListLogos(vault, active) {
+            const reply = await authenticate({ action: 'logos' }, active);
+            if (!active()) return;
+            const previews = await Promise.all(reply.logos.map(async record => {
+                try {
+                    return { record, logos: await decryptLogoPreview(crypto, vault, userId, record) };
+                } catch {
+                    return null;
+                }
+            }));
+            if (!active()) return;
+            for (const preview of previews) {
+                if (!preview) continue;
+                const { record, logos } = preview;
+                rememberLogos(record.card_id, record.revision, logos);
+            }
+            allLogosShown = revealedLogos.size > 0;
+            clearEditor();
+            renderCards();
+            if (!allLogosShown) setStatus('logos_empty');
+        }
+
+        if ($.fn.select2) {
+            bankControl.select2({ theme: 'bootstrap4', width: '100%', dropdownParent: $(modal) });
+            const selection = bankControl.next().find('.select2-selection--single');
+            selection.addClass('d-flex align-items-center');
+            selection.find('.select2-selection__rendered').addClass('my-0').css('line-height', '1.5');
+            bankControl.on('select2:open', () => {
+                window.setTimeout(() => {
+                    modal.querySelector('.select2-container--open .select2-search__field')?.focus();
+                }, 0);
+            });
+        }
+        bankControl.on('change', updateBankLogo);
+        $(fields.number).on('input', updateNetwork);
         form.addEventListener('submit', event => {
             event.preventDefault();
             if (!current || saveButton.disabled) return;
@@ -306,24 +561,36 @@
                 const vault = key || await readKey(crypto, newVault ? issuedCode.value : keyField.value);
                 if (vaultTag !== null && vault.tag !== vaultTag) throw new Error('wrong_key');
                 if (!active()) return;
+                if (mode === 'logos') {
+                    await revealListLogos(vault, active);
+                    return;
+                }
                 if (mode === 'unlock') {
-                    const reply = await authenticate('read', card.card_id, card.revision, active);
+                    const reply = await authenticate({ action: 'read', card_id: card.card_id, revision: card.revision }, active);
                     if (!active()) return;
                     const values = await decryptCard(crypto, vault, userId, card.card_id, card.revision, reply.envelope)
                         .catch(() => { throw new Error('wrong_key'); });
-                    if (active()) showEditor('edit', card, vault, { ...values, label: reply.envelope.label });
+                    if (active()) {
+                        rememberLogos(card.card_id, card.revision, cardLogos(values));
+                        renderCards();
+                        showEditor('edit', card, vault, { ...values, label: reply.envelope.label });
+                    }
                     return;
                 }
                 const label = fields.label.value.trim();
                 if (!label || /[\x00-\x1f\x7f]/.test(label) || /(?:\d[ -]?){8}/.test(label)) throw new Error('invalid');
                 const cardId = card?.card_id || newId;
                 const revision = card?.revision || 0;
-                const envelope = await encryptCard(crypto, vault, userId, cardId, revision + 1, label, {
-                    holder: fields.holder.value, number: fields.number.value, expires: fields.expires.value
-                });
+                const values = {
+                    holder: fields.holder.value, number: fields.number.value, expires: fields.expires.value, bank: bankSelect.value
+                };
+                const envelope = await encryptCard(crypto, vault, userId, cardId, revision + 1, label, values);
                 if (!active()) return;
-                await authenticate(mode === 'new' ? 'create' : 'update', cardId, revision, active, envelope);
-                if (active()) await loadCards(active);
+                await authenticate({ action: mode === 'new' ? 'create' : 'update', card_id: cardId, revision }, active, envelope);
+                if (active()) {
+                    rememberLogos(cardId, revision + 1, cardLogos(values));
+                    await loadCards(active);
+                }
             });
         });
 
@@ -331,9 +598,19 @@
             if (current?.mode !== 'delete') return;
             const { card } = current;
             run(async active => {
-                await authenticate('delete', card.card_id, card.revision, active);
+                await authenticate({ action: 'delete', card_id: card.card_id, revision: card.revision }, active);
                 if (active()) await loadCards(active);
             });
+        });
+        logosButton.addEventListener('click', () => {
+            if (busy || !hasPasskey || cards.length === 0) return;
+            if (allLogosShown) {
+                revealedLogos.clear();
+                allLogosShown = false;
+                renderCards();
+            } else {
+                showEditor('logos', null);
+            }
         });
         addButton.addEventListener('click', () => { if (!busy && canWrite && hasPasskey) showEditor('new', null); });
         backButton.addEventListener('click', () => {
@@ -344,7 +621,9 @@
         });
         $(modal).on('hide.bs.modal', () => {
             resetSensitiveView();
+            cards = [];
             list.replaceChildren();
+            logosButton.hidden = true;
             addButton.hidden = true;
         });
         window.addEventListener('pagehide', resetSensitiveView);
@@ -367,13 +646,14 @@
             },
             open() {
                 $(modal).modal('show');
+                loadBanks();
                 run(loadCards);
             }
         };
     }
 
     if (typeof module !== 'undefined') {
-        module.exports = { readKey, recoveryCode, encryptCard, decryptCard };
+        module.exports = { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview };
     } else {
         window.tpPaymentCards = { attach };
     }
