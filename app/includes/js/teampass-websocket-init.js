@@ -562,7 +562,9 @@
         escapeHtml(message) + ' <button type="button" class="btn btn-sm btn-light">' +
           escapeHtml(L.click_to_reload || 'Reload the page') + '</button>',
         escapeHtml(L.connection_lost),
-        { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, escapeHtml: false }
+        { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, escapeHtml: false,
+          // The global setting makes toastr return nothing while the same notice is still fading out.
+          preventDuplicates: false }
       )
       connectionToast.on('click', 'button.btn-light', function() { window.location.reload() })
     } else {

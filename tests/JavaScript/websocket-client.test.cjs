@@ -306,6 +306,7 @@ test('slow recovery clears its own warning and a terminal refusal replaces it', 
   pageHandlers.get('pagehide')({ persisted: true })
   pageHandlers.get('pageshow')({ persisted: true })
   assert.equal(toasts[2].type, 'error')
+  assert.equal(toasts[2].options.preventDuplicates, false)
   assert.equal(sockets.length, 4)
 })
 
