@@ -599,7 +599,7 @@ class LaprSafetyWiringTest extends TestCase
         $maintenance = $this->functionBody(
             $this->source('app/scripts/background_tasks___handler.php'),
             'cleanLAPRMaintenance',
-            'cleanMultipleItemsEdition'
+            'handleItemTokensExpiration'
         );
 
         self::assertStringContainsString('laprReleaseAccountsOfDeletedEndpoints(TP_USER_ID)', $maintenance);
