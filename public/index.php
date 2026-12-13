@@ -2040,7 +2040,7 @@ if (isset($SETTINGS['cpassman_dir']) === true) {
         <script src="./assets/js/new-badges.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
         <script>
             const newBadges = typeof createNewBadges === 'function' ? createNewBadges(
-                <?php echo json_encode($lang->get('new'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+                <?php echo json_encode($lang->get('new_badge_label'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
                 <?php echo (int) (microtime(true) * 1000); ?>
             ) : { html: () => '', refresh: () => {} };
         </script>
