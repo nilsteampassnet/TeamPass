@@ -3660,6 +3660,7 @@ switch ($inputData['type']) {
                 $inputData['id']
             );
             $arrData['viewed_no'] = intval($dataItem['viewed_no']) + 1;
+            $arrData['item_revision'] = (string) ($dataItem['revision'] ?? 0);
 
             // get fields
             $fieldsTmp = array();
@@ -4027,7 +4028,7 @@ switch ($inputData['type']) {
         );
         break;
 
-    // Load only the current attachment cards without recording a new item view.
+    // Load the attachment cards and revision without recording a new item view.
     case 'refreshItemAttachments':
         $sessionKey = $session->get('key');
         if (!is_string($sessionKey) || $sessionKey === '' || !hash_equals($sessionKey, (string) $inputData['key'])) {
@@ -4039,15 +4040,16 @@ switch ($inputData['type']) {
         DB::startTransaction();
         try {
             $item = DB::queryFirstRow(
-                'SELECT id, id_tree FROM ' . prefixTable('items') . '
+                'SELECT id, id_tree, revision FROM ' . prefixTable('items') . '
                 WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)',
                 (int) $inputData['id']
             );
             $access = $item === null ? ['access' => false] : getCurrentAccessRights(
                 (int) $session->get('user-id'), (int) $item['id'], (int) $item['id_tree'], 'show'
             );
-            $response = ['error' => !$access['access']];
+            $response = ['error' => !$access['access'], 'view_unavailable' => !$access['access']];
             if ($item !== null && $access['access']) {
+                $response['item_revision'] = (string) ($item['revision'] ?? 0);
                 if (!$session->get('user-key_tmp')) {
                     $session->set('user-key_tmp', bin2hex(GenerateCryptKey(16, false, true, true, false, true)));
                 }
