@@ -1229,7 +1229,7 @@ function kbTrashEntry(array $kb, array $associatedItems, SessionInterface $sessi
     );
 }
 
-function kbLoadDeletedEntries(): array
+function kbLoadDeletedEntries(string $dateFormat): array
 {
     $rows = DB::query(
         'SELECT increment_id, valeur
@@ -1266,12 +1266,13 @@ function kbLoadDeletedEntries(): array
     foreach ($rows as $row) {
         $payload = kbMiscDecode((string) ($row['valeur'] ?? ''));
         $deletedBy = $usersById[(int) ($payload['deleted_by'] ?? 0)] ?? null;
+        $deletedAt = kbDateTimestamp($payload['deleted_at'] ?? null);
         $entries[] = [
             'trash_id' => (int) $row['increment_id'],
             'id' => (int) ($payload['original_id'] ?? 0),
             'label' => $asDisplayText((string) ($payload['label'] ?? '')),
             'category' => $asDisplayText((string) ($payload['category'] ?? '')),
-            'date' => !empty($payload['deleted_at']) ? date('Y-m-d H:i:s', (int) $payload['deleted_at']) : '',
+            'date' => $deletedAt === null ? '' : date($dateFormat, $deletedAt),
             'deleted_by' => $deletedBy === null ? '' : $asDisplayText(trim(
                 (string) ($deletedBy['name'] ?? '') . ' [' . (string) ($deletedBy['login'] ?? '') . ']'
             )),
@@ -2111,7 +2112,10 @@ switch ($type) {
             break;
         }
 
-        echo (string) prepareExchangedData(['error' => false, 'entries' => kbLoadDeletedEntries()], 'encode');
+        echo (string) prepareExchangedData([
+            'error' => false,
+            'entries' => kbLoadDeletedEntries((string) ($SETTINGS['date_format'] ?? 'Y-m-d')),
+        ], 'encode');
         break;
 
     case 'restore_deleted_kbs':

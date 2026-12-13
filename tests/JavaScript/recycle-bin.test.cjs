@@ -230,7 +230,7 @@ test('long folder paths, item labels and knowledge-base entries remain complete 
         {id: 11, label: unbrokenName, path, date: '12 December 2026'},
     ], items: [{id: 20, label: itemLabel, folder_path: path, date: '12 December 2026'}]})
     bin.requests[1].resolve({error: false, entries: [
-        {trash_id: 21, label: articleTitle, category, date: '2026-12-12 15:10:05', deleted_by: 'Équipe documentation [documentation]'},
+        {trash_id: 21, label: articleTitle, category, date: '12 December 2026', deleted_by: 'Équipe documentation [documentation]'},
     ]})
     await tick()
 
@@ -247,7 +247,7 @@ test('long folder paths, item labels and knowledge-base entries remain complete 
     assert.equal(article.attributes['aria-label'], articleTitle)
     assert.equal(articleCells[1].textContent, articleTitle)
     assert.equal(articleCells[2].textContent, category)
-    assert.equal(articleCells[3].textContent, '2026-12-12 15:10:05')
+    assert.equal(articleCells[3].textContent, '12 December 2026')
     for (const cell of [deepFolder.closest('tr').children[1], ...item.closest('tr').children.slice(1, 3), ...articleCells.slice(1, 3)]) {
         assert.ok(cell.matches('.text-break'))
     }
