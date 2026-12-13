@@ -26,6 +26,7 @@ final class DB
     public static array $article = [];
     public static array $items = [];
     public static array $trash = [];
+    public static array $users = [];
     public static array $writes = [];
     public static bool $idOccupied = false;
     public static ?int $concurrentEdit = null;
@@ -42,9 +43,18 @@ final class DB
         return self::$idOccupied ? 1 : 0;
     }
 
-    /** Return the deleted article or its associated item ids. */
+    /** Return the deleted article, its associated item ids, or the authors requested by the listing. */
     public static function query(string $sql, mixed ...$args): array
     {
+        if (str_contains($sql, 'fixture_users')) {
+            $users = array_intersect_key(self::$users, array_flip($args[0]));
+            return array_map(
+                static fn (array $user): array => str_contains($sql, 'lastname')
+                    ? $user
+                    : array_diff_key($user, ['lastname' => true]),
+                $users
+            );
+        }
         return str_contains($sql, 'kb_items')
             ? array_map(static fn (int $id): array => ['item_id' => $id], self::$items)
             : [['increment_id' => 10, 'valeur' => json_encode(self::$trash)]];
@@ -183,6 +193,7 @@ final class KbArticleDatePersistenceTest extends TestCase
             'created_at' => 100, 'updated_at' => 200];
         DB::$items = [];
         DB::$trash = [];
+        DB::$users = [];
         DB::$writes = [];
         DB::$idOccupied = false;
         DB::$concurrentEdit = null;
@@ -420,5 +431,23 @@ final class KbArticleDatePersistenceTest extends TestCase
         unset(DB::$trash['deleted_at']);
         $result = $this->action('load_deleted_kbs', [], admin: true);
         self::assertSame('', $result['entries'][0]['date']);
+    }
+
+    /** The recycle bin shows the same full author label as the folders and items. */
+    public function testDeletedEntriesShowTheAuthorsFullName(): void
+    {
+        DB::$trash = ['original_id' => 1, 'deleted_by' => 2];
+        DB::$users = [2 => ['id' => 2, 'name' => 'Ren&eacute;', 'lastname' => 'Bono', 'login' => 'rene']];
+
+        $result = $this->action('load_deleted_kbs', [], admin: true);
+        self::assertSame('René Bono [rene]', $result['entries'][0]['deleted_by']);
+
+        unset(DB::$users[2]['lastname']);
+        $result = $this->action('load_deleted_kbs', [], admin: true);
+        self::assertSame('René [rene]', $result['entries'][0]['deleted_by']);
+
+        DB::$users = [];
+        $result = $this->action('load_deleted_kbs', [], admin: true);
+        self::assertSame('', $result['entries'][0]['deleted_by']);
     }
 }
