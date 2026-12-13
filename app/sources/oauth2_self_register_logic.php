@@ -275,7 +275,7 @@ function oauth2RoleTitleAsGroupName(string $storedTitle): string
  * @param array<int, array{displayName?: string|null}> $groups Directory memberships
  * @param array<int|string, int|string> $titleToIdMap Role IDs keyed by decoded role title
  * @param array<int, int|string> $assignedRoleIds Current TeamPass roles from all sources
- * @return list<array{name: string, id: int|string, insideGroupInTeampass: 0|1}>
+ * @return array<int, array{name: string, id: int|string, insideGroupInTeampass: 0|1}>
  */
 function oauth2DirectoryRolesForUser(array $groups, array $titleToIdMap, array $assignedRoleIds): array
 {
