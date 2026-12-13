@@ -664,6 +664,7 @@ class DatabaseInstaller
             array('admin', 'syslog_host', 'localhost'),
             array('admin', 'syslog_port', '514'),
             array('admin', 'manager_move_item', '0'),
+            array('admin', 'roles_access_resolution', 'restrictive'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
             array('admin', 'secure_send_allow_notes', '0'),
@@ -764,6 +765,7 @@ class DatabaseInstaller
             array('admin', 'oauth2_client_appname', 'Login with Azure'),
             array('admin', 'oauth2_api_enabled', '0'),
             array('admin', 'oauth2_link_existing_accounts', '0'),
+            array('admin', 'oauth2_sync_roles', '0'),
             array('admin', 'extension_token_all_auth_types', '0'),
             array('admin', 'api_enabled_for_new_users', '0'),
             array('admin', 'api_new_users_can_create', '0'),
@@ -1183,6 +1185,7 @@ class DatabaseInstaller
                 `complexity` INT(5) NOT null DEFAULT '0',
                 `creator_id` int(11) NOT null DEFAULT '0',
                 `allow_security_posture_fix` TINYINT(1) NOT NULL DEFAULT '1',
+                `can_create_root_folder` TINYINT(1) NOT NULL DEFAULT '0',
                 PRIMARY KEY (`id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );

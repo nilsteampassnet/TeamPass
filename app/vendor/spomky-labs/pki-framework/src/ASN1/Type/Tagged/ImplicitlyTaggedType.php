@@ -33,7 +33,13 @@ final class ImplicitlyTaggedType extends TaggedTypeWrap implements ImplicitTaggi
 
     public function implicit(int $tag, int $class = Identifier::CLASS_UNIVERSAL): UnspecifiedType
     {
-        $this->element->expectType($tag);
+        if ($this->element->typeClass() === Identifier::CLASS_UNIVERSAL) {
+            $this->element->expectType($tag);
+        } elseif ($this->element->tag() !== $tag) {
+            // a type test only answers for the universal class, the tag of an element of another class is compared
+            // as is
+            throw new UnexpectedValueException(sprintf('Tag %d expected, got %d.', $tag, $this->element->tag()));
+        }
         if ($this->element->typeClass() !== $class) {
             throw new UnexpectedValueException(
                 sprintf(

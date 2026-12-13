@@ -65,9 +65,9 @@ class ReadMeTest extends \PHPUnit\Framework\TestCase
         $generator = new HumanPasswordGenerator();
 
         $generator
-            ->setWordList('/usr/share/dict/words')
+            ->setWordList(__DIR__.'/Generator/Data/WordList/simple.txt')
             ->setMinWordLength(5)
-            ->setMaxWordLength(8)
+            ->setMaxWordLength(11)
             ->setWordCount(3)
             ->setWordSeparator('-');
 
@@ -86,9 +86,9 @@ class ReadMeTest extends \PHPUnit\Framework\TestCase
 
         $generator
             ->setRandomGenerator(new Php5RandomGenerator())
-            ->setWordList('/usr/share/dict/words')
+            ->setWordList(__DIR__.'/Generator/Data/WordList/simple.txt')
             ->setMinWordLength(5)
-            ->setMaxWordLength(8)
+            ->setMaxWordLength(11)
             ->setWordCount(3)
             ->setWordSeparator('-');
 
@@ -99,7 +99,6 @@ class ReadMeTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
-     * @requires PHP 7
      *
      * @throws \Hackzilla\PasswordGenerator\Exception\FileNotFoundException
      */
@@ -109,9 +108,9 @@ class ReadMeTest extends \PHPUnit\Framework\TestCase
 
         $generator
             ->setRandomGenerator(new Php7RandomGenerator())
-            ->setWordList('/usr/share/dict/words')
+            ->setWordList(__DIR__.'/Generator/Data/WordList/simple.txt')
             ->setMinWordLength(5)
-            ->setMaxWordLength(8)
+            ->setMaxWordLength(11)
             ->setWordCount(3)
             ->setWordSeparator('-');
 

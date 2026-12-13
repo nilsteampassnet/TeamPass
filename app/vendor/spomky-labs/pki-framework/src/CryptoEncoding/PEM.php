@@ -51,17 +51,27 @@ final class PEM implements Stringable
      * expanded the payload across the whole remainder: repeated BEGIN lines with no matching END drove cubic
      * backtracking, and a few kilobytes of them cost more than parsing thousands of real certificates.
      *
+     * The payload is read possessively, and the line breaks around it are checked with lookarounds instead of being
+     * consumed by quantifiers of their own. The separator after the header, a lazy payload and the separator before the
+     * trailer all used to accept a line break, so a run of N line breaks could be split between them in O(N^2) ways,
+     * each followed by a scan of the rest of the run: O(N^3) for each BEGIN line. PCRE counts its backtracking per
+     * start position, so blocks of a few hundred line breaks never reached its limit. The payload cannot contain a
+     * dash, so it always ends at the next `-----` and can be read in only one way.
+     *
+     * Group 2 therefore holds the line breaks around the payload, which are whitespace and removed before decoding. A
+     * block still needs a line break after its BEGIN line, one before its END line and a character in between.
+     *
      * @var string
      */
     public const PEM_REGEX = '/' .
         /* line start */
         '(?:^|[\r\n])' .
         /* header, a label on a single line */
-        '-----BEGIN ([A-Za-z0-9][A-Za-z0-9 ]*)-----[\r\n]+' .
-        /* payload, base64 and the whitespace that breaks it into lines */
-        '([A-Za-z0-9+\/=\r\n\t ]+?)' .
+        '-----BEGIN ([A-Za-z0-9][A-Za-z0-9 ]*)-----' .
+        /* payload, base64 and the whitespace that breaks it into lines, between two line breaks */
+        '(?=[\r\n])([A-Za-z0-9+\/=\r\n\t ]{3,}+)(?<=[\r\n])' .
         /* trailer */
-        '[\r\n]+-----END \\1-----' .
+        '-----END \\1-----' .
         '/m';
 
     /**

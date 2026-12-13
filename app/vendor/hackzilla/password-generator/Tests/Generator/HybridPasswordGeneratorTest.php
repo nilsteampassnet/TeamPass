@@ -20,7 +20,7 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
             ->setOptionValue(HybridPasswordGenerator::OPTION_AVOID_SIMILAR, false);
     }
 
-    public function passwordProvider()
+    public static function passwordProvider()
     {
         return array(
             array(3, 4, '-', '/[A-Za-z0-9]{3}\-[A-Za-z0-9]{3}\-[A-Za-z0-9]{3}\-[A-Za-z0-9]{3}/'),
@@ -38,6 +38,7 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $segmentSeparator
      * @param $regExp
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('passwordProvider')]
     public function testGeneratePassword($segmentLength, $segmentCount, $segmentSeparator, $regExp): void
     {
         $this->_object
@@ -58,6 +59,7 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $count
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testSetSegmentCount($count): void
     {
         $this->_object->setSegmentCount($count);
@@ -76,6 +78,7 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testSetSegmentLength($length): void
     {
         $this->_object->setSegmentLength($length);
@@ -93,13 +96,14 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $length
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('lengthProvider')]
     public function testSetLength($length): void
     {
         $this->_object->setLength($length);
         $this->assertSame($this->_object->getLength(), $length);
     }
 
-    public function lengthProvider()
+    public static function lengthProvider()
     {
         return array(
             array(1),
@@ -114,13 +118,14 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      *
      * @param $separator
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('segmentProvider')]
     public function testSetSegmentSeparator($separator): void
     {
         $this->_object->setSegmentSeparator($separator);
         $this->assertSame($this->_object->getSegmentSeparator(), $separator);
     }
 
-    public function segmentProvider()
+    public static function segmentProvider()
     {
         return array(
             array(''),
@@ -140,6 +145,7 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param $option
      * @param $parameter
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('optionsProvider')]
     public function testSetGet($option, $parameter): void
     {
         $this->_object
@@ -156,7 +162,7 @@ class HybridPasswordGeneratorTest extends \PHPUnit\Framework\TestCase
     /**
      * @return array
      */
-    public function optionsProvider()
+    public static function optionsProvider()
     {
         return array(
             array(HybridPasswordGenerator::OPTION_UPPER_CASE, HybridPasswordGenerator::PARAMETER_UPPER_CASE),

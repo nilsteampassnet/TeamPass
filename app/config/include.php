@@ -26,9 +26,9 @@
  * @see       https://www.teampass.net
  */
 
-define('TP_VERSION', '3.2.4');
-define("UPGRADE_MIN_DATE", "1796629400");
-define('TP_VERSION_MINOR', '8');
+define('TP_VERSION', '3.2.5');
+define("UPGRADE_MIN_DATE", "1796911233");
+define('TP_VERSION_MINOR', '0');
 define('TP_TOOL_NAME', 'Teampass');
 define('TP_ONE_DAY_SECONDS', 86400);
 define('TP_ONE_WEEK_SECONDS', 604800);
@@ -116,6 +116,10 @@ define('TP_PW_STRENGTH_5', 60);
 define('TP_PW_COMPLEXITY_UNASSESSABLE', -2);
 define('TP_SECURITY_PASSWORD_MIN_LENGTH', 12);
 define('MIN_PHP_VERSION', '8.2');
+// Announced next minimum PHP version and the month (MM/YYYY) from which releases require it.
+// Shown in the administration, the installer and the upgrade while PHP is older.
+define('NEXT_MIN_PHP_VERSION', '8.3');
+define('NEXT_MIN_PHP_VERSION_FROM', '02/2027');
 define('MIN_MYSQL_VERSION', '8.0.13');
 define('MIN_MARIADB_VERSION', '10.2.1');
 

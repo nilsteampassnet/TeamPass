@@ -72,6 +72,8 @@ abstract class GeneralName implements Stringable
      */
     public static function fromASN1(TaggedType $el): self
     {
+        // the alternatives of the CHOICE are context specific: [PRIVATE 2] is not a dNSName
+        $el->expectTagged();
         return match ($el->tag()) {
             self::TAG_OTHER_NAME => OtherName::fromChosenASN1($el->asImplicit(Element::TYPE_SEQUENCE)),
             self::TAG_RFC822_NAME => RFC822Name::fromChosenASN1($el->asImplicit(Element::TYPE_IA5_STRING)),

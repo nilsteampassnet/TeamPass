@@ -105,8 +105,9 @@ class XliffFileLoader implements LoaderInterface
                 $catalogue->setCatalogueMetadata($prop->attributes()['prop-type'], (string) $prop, $domain);
             }
 
-            foreach ($file->xpath('.//xliff:trans-unit') as $translation) {
-                $attributes = $translation->attributes();
+            foreach ($file->xpath('.//xliff:trans-unit') as $unit) {
+                $attributes = $unit->attributes();
+                $translation = $unit->children($namespace);
 
                 if (!(isset($attributes['resname']) || isset($translation->source))) {
                     continue;
@@ -164,10 +165,13 @@ class XliffFileLoader implements LoaderInterface
             $catalogue->setCatalogueMetadata($meta->attributes()['type'] ?? '', (string) $meta, $domain);
         }
 
-        $xml->registerXPathNamespace('xliff', 'urn:oasis:names:tc:xliff:document:2.0');
+        $namespace = 'urn:oasis:names:tc:xliff:document:2.0';
+        $xml->registerXPathNamespace('xliff', $namespace);
 
         foreach ($xml->xpath('//xliff:unit') as $unit) {
-            foreach ($unit->segment as $segment) {
+            $children = $unit->children($namespace);
+
+            foreach ($children->segment as $segment) {
                 $attributes = $unit->attributes();
                 $source = $attributes['name'] ?? $segment->source;
 
@@ -178,6 +182,13 @@ class XliffFileLoader implements LoaderInterface
                 $catalogue->set((string) $source, $target, $domain);
 
                 $metadata = [];
+                if ($segment->attributes()) {
+                    $metadata['segment-attributes'] = [];
+                    foreach ($segment->attributes() as $key => $value) {
+                        $metadata['segment-attributes'][$key] = (string) $value;
+                    }
+                }
+
                 if (isset($segment->target) && $segment->target->attributes()) {
                     $metadata['target-attributes'] = [];
                     foreach ($segment->target->attributes() as $key => $value) {
@@ -185,9 +196,9 @@ class XliffFileLoader implements LoaderInterface
                     }
                 }
 
-                if (isset($unit->notes)) {
+                if (isset($children->notes)) {
                     $metadata['notes'] = [];
-                    foreach ($unit->notes->note as $noteNode) {
+                    foreach ($children->notes->note as $noteNode) {
                         $note = [];
                         foreach ($noteNode->attributes() as $key => $value) {
                             $note[$key] = (string) $value;
@@ -207,7 +218,7 @@ class XliffFileLoader implements LoaderInterface
      */
     private function utf8ToCharset(string $content, ?string $encoding = null): string
     {
-        if ('UTF-8' !== $encoding && !empty($encoding)) {
+        if ('UTF-8' !== $encoding && $encoding) {
             return mb_convert_encoding($content, $encoding, 'UTF-8');
         }
 

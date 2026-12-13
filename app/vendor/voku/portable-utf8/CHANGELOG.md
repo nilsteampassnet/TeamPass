@@ -1,5 +1,15 @@
 # Changelog
 
+### 6.1.2 (2026-11-29)
+
+- PHP 8.6 compatibility: stop calling the deprecated mbregex functions (`mb_regex_encoding()`, `mb_ereg_*()`, `mb_split()`) on PHP >= 8.6 and use the existing non-mbregex fallbacks (#268, #278)
+- fixed "UTF8::str_split_pattern()" and "UTF8::str_to_lines()" to choose the fallback by mbregex availability instead of mbstring, so they no longer throw `Error: Call to undefined function mb_split()` when mbstring is built without mbregex (#268)
+- fixed the "UTF8::str_split_pattern()" fallback to treat the pattern as a regular expression, like `mb_split()`, instead of as a literal string (#268)
+- removed an unnecessary PHP 8-only fallback branch from "UTF8::html_entity_decode()"
+- corrected multiple UTF8 phpdoc examples and regenerated the README
+- internal: no `false` from `mb_convert_encoding()` is passed on or returned under `strict_types` (#279)
+- CI: run the tests on PHP 8.6 with deprecations treated as failures, add Infection, and fix the PHPStan 2.3 findings (#258, #279)
+
 ### 6.1.1 (2026-04-17)
 
 - fixed "UTF8::html_entity_decode()" for PHP 7.x compatibility

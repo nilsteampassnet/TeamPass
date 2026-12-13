@@ -35,7 +35,6 @@ final class ECPublicKey extends PublicKey
     private readonly string $ecPoint;
 
     /**
-     * @param string $ecPoint ECPoint
      * @param null|string $namedCurve Named curve OID
      */
     private function __construct(
@@ -97,8 +96,13 @@ final class ECPublicKey extends PublicKey
             || ! ($algo instanceof ECPublicKeyAlgorithmIdentifier)) {
             throw new UnexpectedValueException('Not an elliptic curve key.');
         }
-        // ECPoint is directly mapped into public key data
-        return self::create($pki->publicKeyData()->string(), $algo->namedCurve());
+        // ECPoint is directly mapped into public key data. Read from an encoding, a point the constructor refuses
+        // is malformed key data rather than a bad argument.
+        try {
+            return self::create($pki->publicKeyData()->string(), $algo->namedCurve());
+        } catch (InvalidArgumentException $e) {
+            throw new UnexpectedValueException($e->getMessage(), 0, $e);
+        }
     }
 
     /**

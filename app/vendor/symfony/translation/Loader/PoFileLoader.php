@@ -111,6 +111,7 @@ class PoFileLoader extends FileLoader
                 $item['ids']['plural'] = substr($line, 14, -1);
             } elseif (str_starts_with($line, 'msgstr[')) {
                 $size = strpos($line, ']');
+                $item['translated'] = (array) $item['translated'];
                 $item['translated'][(int) substr($line, 7, 1)] = substr($line, $size + 3, -1);
             }
         }
@@ -138,7 +139,7 @@ class PoFileLoader extends FileLoader
      */
     private function addMessage(array &$messages, array $item): void
     {
-        if (!empty($item['ids']['singular'])) {
+        if (isset($item['ids']['singular'][0])) {
             $id = stripcslashes($item['ids']['singular']);
             if (isset($item['ids']['plural'])) {
                 $id .= '|'.stripcslashes($item['ids']['plural']);

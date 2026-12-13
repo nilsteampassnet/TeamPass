@@ -26,8 +26,8 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
     /**
      * @var array<string, list<string|null>>
      */
-    protected $headers = [];
-    protected $cacheControl = [];
+    protected array $headers = [];
+    protected array $cacheControl = [];
 
     public function __construct(array $headers = [])
     {
@@ -86,21 +86,18 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
 
     /**
      * Replaces the current HTTP headers by a new set.
-     *
-     * @return void
      */
-    public function replace(array $headers = [])
+    public function replace(array $headers = []): void
     {
         $this->headers = [];
+        $this->cacheControl = [];
         $this->add($headers);
     }
 
     /**
      * Adds new headers the current HTTP headers set.
-     *
-     * @return void
      */
-    public function add(array $headers)
+    public function add(array $headers): void
     {
         foreach ($headers as $key => $values) {
             $this->set($key, $values);
@@ -122,7 +119,7 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
             return null;
         }
 
-        return (string) $headers[0];
+        return $headers[0];
     }
 
     /**
@@ -130,10 +127,8 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
      *
      * @param string|string[]|null $values  The value or an array of values
      * @param bool                 $replace Whether to replace the actual value or not (true by default)
-     *
-     * @return void
      */
-    public function set(string $key, string|array|null $values, bool $replace = true)
+    public function set(string $key, string|array|null $values, bool $replace = true): void
     {
         $key = strtr($key, self::UPPER, self::LOWER);
 
@@ -171,15 +166,13 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
      */
     public function contains(string $key, string $value): bool
     {
-        return \in_array($value, $this->all($key));
+        return \in_array($value, $this->all($key), true);
     }
 
     /**
      * Removes a header.
-     *
-     * @return void
      */
-    public function remove(string $key)
+    public function remove(string $key): void
     {
         $key = strtr($key, self::UPPER, self::LOWER);
 
@@ -193,17 +186,15 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
     /**
      * Returns the HTTP header value converted to a date.
      *
-     * @return \DateTimeImmutable|null
-     *
      * @throws \RuntimeException When the HTTP header is not parseable
      */
-    public function getDate(string $key, ?\DateTimeInterface $default = null): ?\DateTimeInterface
+    public function getDate(string $key, ?\DateTimeInterface $default = null): ?\DateTimeImmutable
     {
         if (null === $value = $this->get($key)) {
             return null !== $default ? \DateTimeImmutable::createFromInterface($default) : null;
         }
 
-        if (false === $date = \DateTimeImmutable::createFromFormat(\DATE_RFC2822, $value)) {
+        if (null === $date = self::parseHttpDate($value)) {
             throw new \RuntimeException(\sprintf('The "%s" HTTP header is not parseable (%s).', $key, $value));
         }
 
@@ -212,10 +203,8 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
 
     /**
      * Adds a custom Cache-Control directive.
-     *
-     * @return void
      */
-    public function addCacheControlDirective(string $key, bool|string $value = true)
+    public function addCacheControlDirective(string $key, bool|string $value = true): void
     {
         $this->cacheControl[$key] = $value;
 
@@ -240,10 +229,8 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
 
     /**
      * Removes a Cache-Control directive.
-     *
-     * @return void
      */
-    public function removeCacheControlDirective(string $key)
+    public function removeCacheControlDirective(string $key): void
     {
         unset($this->cacheControl[$key]);
 
@@ -268,10 +255,7 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
         return \count($this->headers);
     }
 
-    /**
-     * @return string
-     */
-    protected function getCacheControlHeader()
+    protected function getCacheControlHeader(): string
     {
         ksort($this->cacheControl);
 
@@ -286,5 +270,41 @@ class HeaderBag implements \IteratorAggregate, \Countable, \Stringable
         $parts = HeaderUtils::split($header, ',=');
 
         return HeaderUtils::combine($parts);
+    }
+
+    /**
+     * Parses a date in one of the three formats of RFC 9110 Section 5.6.7, in any letter case.
+     *
+     * As with \DATE_RFC2822, IMF-fixdate also accepts one-digit days and hours, zone abbreviations and numeric offsets.
+     */
+    private static function parseHttpDate(string $value): ?\DateTimeImmutable
+    {
+        $value = trim($value);
+
+        if (preg_match('/^([a-z]{3}), (\d{1,2}) ([a-z]{3}) (\d{4}) (\d{1,2}:\d\d:\d\d) ([a-z]+|[+-]\d{4})$/i', $value, $m)) {
+            [, $weekday, $day, $month, $year, $time, $zone] = $m;
+        } elseif (preg_match('/^([a-z]{6,9}), (\d\d)-([a-z]{3})-(\d\d) (\d\d:\d\d:\d\d) ([a-z]+|[+-]\d{4})$/i', $value, $m)) {
+            [, $weekday, $day, $month, $year, $time, $zone] = $m;
+
+            // a two-digit year that is more than 50 years in the future is in the past century
+            $year = (int) $year + 100 * intdiv($currentYear = (int) (new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y'), 100);
+            $year -= $year > $currentYear + 50 ? 100 : 0;
+        } elseif (preg_match('/^([a-z]{3}) ([a-z]{3}) ([ \d]\d) (\d\d:\d\d:\d\d) (\d{4})$/i', $value, $m)) {
+            [, $weekday, $month, $day, $time, $year] = $m;
+            $zone = 'GMT';
+        } else {
+            return null;
+        }
+
+        if (false === $date = \DateTimeImmutable::createFromFormat('!j M Y H:i:s O', \sprintf('%d %s %d %s %s', $day, $month, $year, $time, $zone))) {
+            return null;
+        }
+
+        // reject out of range days or times, which PHP reports as warnings, and weekday names that don't match the date
+        if (false !== \DateTimeImmutable::getLastErrors() || 0 !== strcasecmp($weekday, $date->format(3 < \strlen($weekday) ? 'l' : 'D'))) {
+            return null;
+        }
+
+        return $date;
     }
 }

@@ -13,7 +13,7 @@ class NoRandomGeneratorTest extends \PHPUnit\Framework\TestCase
         $this->_object = new NoRandomGenerator();
     }
 
-    public function rangeProvider()
+    public static function rangeProvider()
     {
         return array(
             array(1, 100),
@@ -29,6 +29,7 @@ class NoRandomGeneratorTest extends \PHPUnit\Framework\TestCase
      * @param int $min
      * @param int $max
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('rangeProvider')]
     public function testRandomGenerator($min, $max)
     {
         $randomInteger = $this->_object->randomInteger($min, $max);

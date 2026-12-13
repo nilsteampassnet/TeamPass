@@ -100,6 +100,7 @@
     debug: window.TeamPassWebSocketDebug || false,
     url: wsUrl,
     token: window.TeamPassWebSocketToken,
+    restoreSubscriptions: false,
   })
 
   // Store reference globally
@@ -112,6 +113,15 @@
   var attachmentRefreshSequence = 0
   var activeKbView = null
   var kbSubscriptionRequested = false
+  var folderSubscription = null
+  var kbSubscription = null
+  var hasConnected = false
+  var connectionGeneration = 0
+  var pageSuspended = false
+  var waitingForNetwork = false
+  var connectionFailure = null
+  var connectionNoticeTimer = null
+  var connectionToast = null
 
   // item_id -> time its creation was announced. An API client (the browser extension saving a
   // passkey) creates an item then updates it at once: that update refreshes without a 2nd toast.
@@ -125,13 +135,19 @@
     tpWs
       .onOpen(function() {
         tpWsDebug('[TeamPass WS] Connected to server', 'log')
+        connectionFailure = null
+        clearConnectionNotice()
 
-        // Subscribe to current folder if any
+        var restoring = hasConnected
+        hasConnected = true
         if (currentFolderId) {
-          subscribeToFolder(currentFolderId)
+          subscribeToFolder(currentFolderId, restoring)
         }
         if (kbSubscriptionRequested) {
-          subscribeToKb()
+          subscribeToKb(restoring)
+        }
+        if (restoring && $) {
+          $(document).trigger('teampass:realtime:restored')
         }
 
         // Show subtle connection indicator
@@ -139,27 +155,88 @@
       })
       .onClose(function(event) {
         tpWsDebug('[TeamPass WS] Disconnected - ' + event.code, 'log')
+        connectionGeneration++
         updateConnectionStatus(false)
+        folderSubscription = null
+        kbSubscription = null
+        attachmentRefreshSequence++
+        if (attachmentRefreshTimer !== null) {
+          clearTimeout(attachmentRefreshTimer)
+          attachmentRefreshTimer = null
+        }
+        if (activeItemView) activeItemView.registration = null
+        if (activeKbView) activeKbView.registration = null
 
-        // Show notification only if not intentional
-        if (event.code !== 1000) {
-          showNotification('warning', L.realtime_connection_lost, L.reconnecting)
+        if (!event.intentional && !pageSuspended && !connectionFailure) {
+          scheduleConnectionNotice()
         }
       })
       .onReconnecting(function(attempt, delay) {
         tpWsDebug('[TeamPass WS] Reconnecting, attempt' + attempt, 'log')
       })
-      .onError(function(error) {
-        tpWsDebug('[TeamPass WS] Error' + error, 'error')
+      .onError(function() {
+        tpWsDebug('[TeamPass WS] Transport error', 'error')
       })
 
     // Set up event handlers
     setupEventHandlers()
 
-    // Connect
-    tpWs.connect().catch(function(err) {
-      tpWsDebug('[TeamPass WS] Initial connection failed' + err, 'error')
+    window.addEventListener('pagehide', function() {
+      pageSuspended = true
+      clearConnectionNotice()
+      tpWs.disconnect()
     })
+    window.addEventListener('pageshow', function(event) {
+      if (!event.persisted) return
+      pageSuspended = false
+      if (connectionFailure) {
+        showConnectionFailure()
+      } else {
+        connectWhenAvailable()
+      }
+    })
+    window.addEventListener('online', function() {
+      if (!pageSuspended && (!connectionFailure || connectionFailure.reason !== 'auth_failed') &&
+          (waitingForNetwork || !tpWs.isConnectedNow())) {
+        connectionFailure = null
+        clearConnectionNotice()
+        connectWhenAvailable(true)
+      }
+    })
+
+    connectWhenAvailable()
+  }
+
+  function connectWhenAvailable(networkRestored) {
+    waitingForNetwork = Boolean(window.navigator && window.navigator.onLine === false)
+    if (waitingForNetwork) {
+      updateConnectionStatus(false)
+      scheduleConnectionNotice()
+      return
+    }
+    var pending = networkRestored ? tpWs.resumeAfterNetworkChange() : tpWs.connect()
+    pending.catch(function() {
+      tpWsDebug('[TeamPass WS] Initial connection failed', 'error')
+    })
+  }
+
+  function scheduleConnectionNotice() {
+    if (connectionNoticeTimer !== null || connectionToast) return
+    connectionNoticeTimer = setTimeout(function() {
+      connectionNoticeTimer = null
+      if (!pageSuspended && !tpWs.isConnectedNow() && !connectionFailure) {
+        connectionToast = showNotification('warning', L.realtime_connection_lost, L.reconnecting)
+      }
+    }, 5000)
+  }
+
+  function clearConnectionNotice() {
+    if (connectionNoticeTimer !== null) {
+      clearTimeout(connectionNoticeTimer)
+      connectionNoticeTimer = null
+    }
+    if (connectionToast && typeof toastr !== 'undefined') toastr.clear(connectionToast)
+    connectionToast = null
   }
 
   /**
@@ -177,9 +254,6 @@
     tpWs.on('connected', function(data) {
       if (data && data.user_id) {
         window.TeamPassCurrentUserId = parseInt(data.user_id, 10)
-      }
-      if (activeKbView) {
-        sendStartKbView(activeKbView.kbId)
       }
     })
 
@@ -471,35 +545,64 @@
       showNotification('warning', L.maintenance, escapeHtml(data.message))
     })
 
-    // Reconnection failed: offer the user a way to restore the connection
-    // without requiring a full page reload (clicking the notification reloads).
-    tpWs.on('reconnect_failed', function() {
-      if (typeof toastr !== 'undefined') {
-        toastr.error(
-          (L.unable_to_reconnect || 'Unable to reconnect') +
-          ' — <a href="javascript:window.location.reload()" style="color:#fff;text-decoration:underline">' +
-          (L.click_to_reload || 'Click to reload') + '</a>',
-          L.connection_lost || 'Connection lost',
-          { timeOut: 0, closeButton: true, allowHtml: true }
-        )
-      } else {
-        showNotification('error', L.connection_lost, L.unable_to_reconnect)
-      }
+    tpWs.on('reconnect_failed', function(failure) {
+      connectionFailure = failure
+      if (!pageSuspended) showConnectionFailure()
     })
 
-    // Debug: log all events
-    if (window.TeamPassWebSocketDebug) {
-      tpWs.on('*', function(eventName, data) {
-        tpWsDebug('[TeamPass WS Event] ' + eventName + " - " + data, 'log')
+  }
+
+  function showConnectionFailure() {
+    clearConnectionNotice()
+    var message = L.unable_to_reconnect
+    if (connectionFailure.reason === 'auth_failed') message = L.connection_auth_failed || message
+    if (connectionFailure.reason === 'max_connections') message = L.connection_limit_reached || message
+    if (typeof toastr !== 'undefined') {
+      connectionToast = toastr.error(
+        escapeHtml(message) + ' <button type="button" class="btn btn-sm btn-light">' +
+          escapeHtml(L.click_to_reload || 'Reload the page') + '</button>',
+        escapeHtml(L.connection_lost),
+        { timeOut: 0, extendedTimeOut: 0, closeButton: true, tapToDismiss: false, escapeHtml: false,
+          // The global setting makes toastr return nothing while the same notice is still fading out.
+          preventDuplicates: false }
+      )
+      connectionToast.on('click', 'button.btn-light', function() { window.location.reload() })
+    } else {
+      showNotification('error', L.connection_lost, message)
+    }
+  }
+
+  // Retry only idempotent requests refused because the server could not check authorization.
+  function retryAuthorization(send, isCurrent, maxRetries = Infinity) {
+    var generation = connectionGeneration
+    var attempts = 0
+    var delay = 1000
+    function current() {
+      return generation === connectionGeneration && tpWs.isConnectedNow() && isCurrent()
+    }
+    function attempt() {
+      return send().catch(function(error) {
+        if (!error || error.error_code !== 'auth_unavailable' || !current() || attempts >= maxRetries) {
+          throw error
+        }
+        attempts++
+        return new Promise(function(resolve) { setTimeout(resolve, delay) })
+          .then(function() {
+            if (!current()) throw error
+            delay = Math.min(30000, delay * 2)
+            return attempt()
+          })
       })
     }
+    return attempt()
   }
 
   /**
    * Subscribe to a folder for real-time updates
    */
-  function subscribeToFolder(folderId) {
-    if (!folderId || !tpWs.isConnectedNow()) return
+  function subscribeToFolder(folderId, restoring) {
+    folderId = Number(folderId)
+    if (!Number.isInteger(folderId) || folderId <= 0) return
 
     if (activeItemView && parseInt(activeItemView.folderId) !== parseInt(folderId)) {
       stopItemView()
@@ -507,10 +610,17 @@
 
     // Unsubscribe from previous folder and clear its lock indicators
     if (currentFolderId && currentFolderId !== folderId) {
-      tpWs.unsubscribeFromFolder(currentFolderId).catch(function() {})
+      folderSubscription = null
+      var previousFolderId = currentFolderId
+      retryAuthorization(function() {
+        return tpWs.unsubscribeFromFolder(previousFolderId)
+      }, function() {
+        return currentFolderId !== previousFolderId
+      }, 10).catch(function() {})
       if (window.tpLockedItems) {
         Object.keys(window.tpLockedItems).forEach(function(itemId) {
           removeEditionLockIndicator(itemId)
+          removeEditionLockFromDetailView(itemId)
         })
         window.tpLockedItems = {}
       }
@@ -524,9 +634,18 @@
     }
 
     currentFolderId = folderId
+    if (!tpWs.isConnectedNow() || (folderSubscription && folderSubscription.pending)) return
+    var subscription = { pending: true }
+    folderSubscription = subscription
 
-    tpWs.subscribeToFolder(folderId)
+    retryAuthorization(function() {
+      return tpWs.subscribeToFolder(folderId)
+    }, function() {
+      return folderSubscription === subscription
+    })
       .then(function(response) {
+        if (folderSubscription !== subscription) return
+        subscription.pending = false
         tpWsDebug('[TeamPass WS] Subscribed to folder ' + folderId, 'log')
         // Sync initial lock state: show badges for items already locked in this folder
         if (response && Array.isArray(response.locked_items)) {
@@ -554,24 +673,42 @@
             setItemViewers(itemView.item_id, itemView.viewers || [])
           })
         }
-        if (activeItemView && parseInt(activeItemView.folderId) === parseInt(folderId)) {
-          sendStartItemView(activeItemView.itemId, activeItemView.folderId)
+        var viewedItem = activeItemView && activeItemView.folderId === folderId ? activeItemView : null
+        if (viewedItem) sendStartItemView(viewedItem)
+        // Check the open card before recording another item detail view.
+        if (restoring && (!$ || !$('.form-item:not(.hidden)').length)) {
+          refreshItemsList()
+          if (viewedItem && typeof window.refreshViewedItemAttachments === 'function') {
+            window.refreshViewedItemAttachments(viewedItem.itemId, function() {
+              return activeItemView === viewedItem && currentFolderId === folderId &&
+                folderSubscription === subscription && (!$ || !$('.form-item:not(.hidden)').length)
+            }, true)
+          }
         }
       })
-      .catch(function(err) {
-        tpWsDebug('[TeamPass WS] Failed to subscribe to folder ' + folderId + " - " + err, 'error')
+      .catch(function() {
+        if (folderSubscription !== subscription) return
+        folderSubscription = null
+        tpWsDebug('[TeamPass WS] Failed to subscribe to folder', 'error')
       })
   }
 
   /**
    * Subscribe to the global knowledge base channel for real-time updates.
    */
-  function subscribeToKb() {
+  function subscribeToKb(restoring) {
     kbSubscriptionRequested = true
-    if (!tpWs.isConnectedNow() || typeof tpWs.subscribeToKb !== 'function') return
+    if (!tpWs.isConnectedNow() || kbSubscription || typeof tpWs.subscribeToKb !== 'function') return
+    var subscription = {}
+    kbSubscription = subscription
 
-    tpWs.subscribeToKb()
+    retryAuthorization(function() {
+      return tpWs.subscribeToKb()
+    }, function() {
+      return kbSubscription === subscription
+    })
       .then(function(response) {
+        if (kbSubscription !== subscription) return
         tpWsDebug('[TeamPass WS] Subscribed to knowledge base channel', 'log')
 
         if (response && Array.isArray(response.locked_kbs)) {
@@ -603,11 +740,19 @@
         }
 
         if (activeKbView) {
-          sendStartKbView(activeKbView.kbId)
+          sendStartKbView(activeKbView)
+        }
+        if (restoring && $ && !$('#kb-editor-card:not(.hidden)').length) {
+          $(document).trigger('teampass:kb:refresh')
+          if (activeKbView) {
+            $(document).trigger('teampass:kb:updated', [{ kb_id: activeKbView.kbId }])
+          }
         }
       })
-      .catch(function(err) {
-        tpWsDebug('[TeamPass WS] Failed to subscribe to knowledge base channel - ' + err, 'error')
+      .catch(function() {
+        if (kbSubscription !== subscription) return
+        kbSubscription = null
+        tpWsDebug('[TeamPass WS] Failed to subscribe to knowledge base channel', 'error')
       })
   }
 
@@ -635,11 +780,11 @@
    */
   function showNotification(type, title, message, timeOut = 10000) {
     if (typeof toastr !== 'undefined') {
-      toastr[type](message, title, { timeOut: timeOut, extendedTimeOut: 3000, progressBar: true })
+      return toastr[type](message, title, { timeOut: timeOut, extendedTimeOut: 3000, progressBar: true })
     } else if (typeof alertify !== 'undefined') {
       alertify[type === 'error' ? 'error' : type === 'warning' ? 'warning' : 'success'](title + ': ' + message)
     } else {
-      tpWsDebug('[TeamPass WS Notification] ' + type +" - " + title + " - " + message, 'log')
+      tpWsDebug('[TeamPass WS] Notification UI is unavailable', 'log')
     }
   }
 
@@ -891,16 +1036,22 @@
     updateItemViewersInDetailView(itemId, normalizedViewers)
   }
 
-  function sendStartItemView(itemId, folderId) {
-    if (!tpWs.isConnectedNow()) return
-    tpWs.send({
-      action: 'start_item_view',
-      data: {
-        item_id: parseInt(itemId, 10),
-        folder_id: parseInt(folderId, 10)
+  function sendStartItemView(view) {
+    if (!tpWs.isConnectedNow() || activeItemView !== view || view.registration) return
+    var registration = {}
+    view.registration = registration
+    retryAuthorization(function() {
+      return tpWs.send({
+        action: 'start_item_view',
+        data: { item_id: view.itemId, folder_id: view.folderId }
+      })
+    }, function() {
+      return activeItemView === view && view.registration === registration
+    }).catch(function() {
+      if (view.registration === registration) {
+        view.registration = null
+        tpWsDebug('[TeamPass WS] Failed to start item view presence', 'warn')
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to start item view presence - ' + err, 'warn')
     })
   }
 
@@ -912,14 +1063,16 @@
     if (activeItemView &&
         parseInt(activeItemView.itemId) === itemId &&
         parseInt(activeItemView.folderId) === folderId) {
+      sendStartItemView(activeItemView)
       return
     }
 
     var previousItemView = activeItemView
-    activeItemView = { itemId: itemId, folderId: folderId }
+    var view = { itemId: itemId, folderId: folderId, registration: null }
+    activeItemView = view
 
     var start = function() {
-      sendStartItemView(itemId, folderId)
+      sendStartItemView(view)
     }
 
     if (previousItemView && tpWs.isConnectedNow()) {
@@ -929,7 +1082,7 @@
           item_id: parseInt(previousItemView.itemId, 10),
           folder_id: parseInt(previousItemView.folderId, 10)
         }
-      }).then(start).catch(start)
+      }).then(start, start)
     } else {
       start()
     }
@@ -950,8 +1103,8 @@
         item_id: parseInt(previousItemView.itemId, 10),
         folder_id: parseInt(previousItemView.folderId, 10)
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to stop item view presence - ' + err, 'warn')
+    }).catch(function() {
+      tpWsDebug('[TeamPass WS] Failed to stop item view presence', 'warn')
     })
   }
 
@@ -1173,15 +1326,19 @@
     $viewer.find('.kb-view-detail-badge').remove()
   }
 
-  function sendStartKbView(kbId) {
-    if (!tpWs.isConnectedNow()) return
-    tpWs.send({
-      action: 'start_kb_view',
-      data: {
-        kb_id: parseInt(kbId, 10)
+  function sendStartKbView(view) {
+    if (!tpWs.isConnectedNow() || activeKbView !== view || view.registration) return
+    var registration = {}
+    view.registration = registration
+    retryAuthorization(function() {
+      return tpWs.send({ action: 'start_kb_view', data: { kb_id: view.kbId } })
+    }, function() {
+      return activeKbView === view && view.registration === registration
+    }).catch(function() {
+      if (view.registration === registration) {
+        view.registration = null
+        tpWsDebug('[TeamPass WS] Failed to start KB view presence', 'warn')
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to start KB view presence - ' + err, 'warn')
     })
   }
 
@@ -1190,14 +1347,16 @@
     if (!kbId) return
 
     if (activeKbView && parseInt(activeKbView.kbId) === kbId) {
+      sendStartKbView(activeKbView)
       return
     }
 
     var previousKbView = activeKbView
-    activeKbView = { kbId: kbId }
+    var view = { kbId: kbId, registration: null }
+    activeKbView = view
 
     var start = function() {
-      sendStartKbView(kbId)
+      sendStartKbView(view)
     }
 
     if (previousKbView && tpWs.isConnectedNow()) {
@@ -1206,7 +1365,7 @@
         data: {
           kb_id: parseInt(previousKbView.kbId, 10)
         }
-      }).then(start).catch(start)
+      }).then(start, start)
     } else {
       start()
     }
@@ -1226,8 +1385,8 @@
       data: {
         kb_id: parseInt(previousKbView.kbId, 10)
       }
-    }).catch(function(err) {
-      tpWsDebug('[TeamPass WS] Failed to stop KB view presence - ' + err, 'warn')
+    }).catch(function() {
+      tpWsDebug('[TeamPass WS] Failed to stop KB view presence', 'warn')
     })
   }
 

@@ -59,7 +59,9 @@ final class Oauth2SelfRegisterWiringTest extends TestCase
     public function testGroupsAreMatchedAgainstTheRoleTitlesAsTheyAreStored(): void
     {
         // Role titles are stored entity-encoded: a raw lookup missed "Équipe", "R&D", "O'Neil"
-        $create = $this->functionBody($this->source('app/sources/identify.php'), 'externalAdCreateUser');
+        $identify = $this->source('app/sources/identify.php');
+        $this->assertStringContainsString('oauth2MatchRoleIds($userGroups)', $this->functionBody($identify, 'externalAdCreateUser'));
+        $create = $this->functionBody($identify, 'oauth2MatchRoleIds');
         $this->assertStringContainsString('oauth2RoleTitleCandidates(', $create);
         $this->assertStringContainsString('WHERE title IN %ls', $create);
         $this->assertStringNotContainsString('$group["displayName"]', $create);

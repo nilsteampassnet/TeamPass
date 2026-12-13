@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webauthn\AttestationStatement;
 
+use function array_is_list;
 use function array_key_exists;
 use function array_merge;
 use CBOR\Decoder;
@@ -12,8 +13,8 @@ use Cose\Algorithms;
 use Cose\Key\Ec2Key;
 use Cose\Key\Key;
 use Cose\Key\RsaKey;
-use function count;
 use function in_array;
+use function is_array;
 use function openssl_verify;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
@@ -33,6 +34,7 @@ use Webauthn\Exception\InvalidAttestationStatementException;
 use Webauthn\MetadataService\CertificateChain\CertificateToolbox;
 use Webauthn\StringStream;
 use Webauthn\TrustPath\CertificateTrustPath;
+use Webauthn\Util\CoseAlgorithmIdentifier;
 
 final class AndroidKeyAttestationStatementSupport implements AttestationStatementSupport, CanDispatchEvents
 {
@@ -92,11 +94,15 @@ final class AndroidKeyAttestationStatementSupport implements AttestationStatemen
                 sprintf('The attestation statement value "%s" is missing.', $key)
             );
         }
+        CoseAlgorithmIdentifier::isValid($attStmt['alg']) || throw AttestationStatementLoadingException::create(
+            $attestation,
+            'The attestation statement value "alg" must be an integer.'
+        );
         /** @var array<string> $certificates */
         $certificates = $attStmt['x5c'];
-        (is_countable($certificates) ? count(
+        (is_array($certificates) && $certificates !== [] && array_is_list(
             $certificates
-        ) : 0) > 0 || throw AttestationStatementLoadingException::create(
+        )) || throw AttestationStatementLoadingException::create(
             $attestation,
             'The attestation statement value "x5c" must be a list with at least one certificate.'
         );
@@ -129,7 +135,7 @@ final class AndroidKeyAttestationStatementSupport implements AttestationStatemen
 
         // Decode leaf attestation certificate
         $leaf = $certificates[0];
-        $this->checkCertificate($leaf, $clientDataJSONHash, $authenticatorData);
+        $certificate = $this->checkCertificate($leaf, $clientDataJSONHash, $authenticatorData);
 
         $signedData = $authenticatorData->authData . $clientDataJSONHash;
         /** @var int|string $algRaw */
@@ -138,17 +144,28 @@ final class AndroidKeyAttestationStatementSupport implements AttestationStatemen
         /** @var string $sig */
         $sig = $attestationStatement->get('sig');
 
-        return openssl_verify($signedData, $sig, $leaf, Algorithms::getOpensslAlgorithmFor($alg)) === 1;
+        return openssl_verify(
+            $signedData,
+            $sig,
+            $certificate->tbsCertificate()
+                ->subjectPublicKeyInfo()
+                ->toPEM()
+                ->string(),
+            Algorithms::getOpensslAlgorithmFor($alg)
+        ) === 1;
     }
 
     /**
+     * Returns the certificate that has been checked, so that the signature is verified with its public key and never
+     * with the text of the trust path itself.
+     *
      * @see https://www.w3.org/TR/webauthn-3/#sctn-android-key-attestation
      */
     private function checkCertificate(
         string $certificate,
         string $clientDataHash,
         AuthenticatorData $authenticatorData
-    ): void {
+    ): Certificate {
         // Check that authData publicKey matches the public key in the attestation certificate
         $attestedCredentialData = $authenticatorData->attestedCredentialData;
         $attestedCredentialData !== null || throw AttestationStatementVerificationException::create(
@@ -238,6 +255,8 @@ final class AndroidKeyAttestationStatementSupport implements AttestationStatemen
         $this->checkAbsenceOfAllApplicationsTag($teeEnforcedFlags);
 
         $this->checkKeyOriginAndPurpose($softwareEnforcedFlags, $teeEnforcedFlags);
+
+        return $cert;
     }
 
     /**

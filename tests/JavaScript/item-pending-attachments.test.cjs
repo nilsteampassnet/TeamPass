@@ -69,6 +69,52 @@ function openForm(fileIds, post) {
   return { state, requests, notices, fileIds: () => cards.map(card => card.id) }
 }
 
+test('Related writes advance the open item revision only without an intervening change', () => {
+  const start = source.indexOf('window.advanceItemEditionRevision = function')
+  const end = source.indexOf("uploader_attachments.bind('FileUploaded'", start)
+  assert.ok(start >= 0 && end > start)
+  const item = { id: 42, edition_revision: '10' }
+  const context = vm.createContext({ window: {}, store: {
+    get: () => item,
+    update: (key, update) => update(item)
+  } })
+  vm.runInContext(source.slice(start, end), context)
+  const advance = context.window.advanceItemEditionRevision
+  advance(42, { previous_edition_revision: '10', edition_revision: '12' })
+  advance(42, { previous_edition_revision: '12', edition_revision: '15' })
+  advance(42, { previous_edition_revision: '16', edition_revision: '17' })
+  advance(43, { previous_edition_revision: '15', edition_revision: '18' })
+  assert.equal(item.edition_revision, '15')
+})
+
+test('Page exit releases the current item lease and a restored draft is warned', async () => {
+  const start = source.indexOf('let cachedEditionItemId = 0')
+  const end = source.indexOf('// Manage memory', start)
+  assert.ok(start >= 0 && end > start)
+  const handlers = new Map()
+  const calls = []
+  const lost = []
+  const context = vm.createContext({
+    window: { addEventListener: (event, handler) => handlers.set(event, handler) },
+    URLSearchParams, editionLockItemId: 42, editionLeaseId: 17,
+    stopEditionLockHeartbeat() { context.editionLockItemId = 0; context.editionLeaseId = 0 },
+    stopConsultationPresence() {},
+    CSRFP: { CSRFP_TOKEN: 'csrf-header', _getAuthKey: () => 'test-csrf' },
+    prepareExchangedData: value => value,
+    fetch: async (url, options) => calls.push({ url, options }),
+    markEditionLockLost: itemId => lost.push(itemId)
+  })
+  vm.runInContext(source.slice(start, end).replace(/<\?php.*?\?>/g, 'test-key'), context)
+  handlers.get('pagehide')({ persisted: true })
+  handlers.get('pageshow')({ persisted: true })
+  handlers.get('pagehide')({ persisted: false })
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].options.keepalive, true)
+  assert.equal(calls[0].options.headers['csrf-header'], 'test-csrf')
+  assert.deepEqual(JSON.parse(calls[0].options.body.get('data')), { item_id: 42, action: 'release_lock', edition_lease_id: 17 })
+  assert.deepEqual(lost, [42])
+})
+
 test('A pending removal blocks save and keeps the remaining files and field changes', async () => {
   let finish
   const form = openForm([101, 102], () => new Promise(resolve => { finish = resolve }))

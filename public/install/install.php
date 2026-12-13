@@ -333,7 +333,11 @@ $csrf_token = $installCompleted === true ? '' : installIssueCsrfToken();
 									<li>PHP extension <code>curl</code> is loaded&nbsp;<span id="check15"></span></li>
 									<li>PHP extension <code>posix</code> is loaded&nbsp;<span id="check20"></span> <span class="text-muted small">(optional — required for WebSocket)</span></li>
 									<li>PHP extension <code>pcntl</code> is loaded&nbsp;<span id="check19"></span> <span class="text-muted small">(optional — required for WebSocket)</span></li>
-									<li>PHP version is greater or equal to <code><?php echo MIN_PHP_VERSION;?></code>&nbsp;<span id="check17"></span></li>
+									<li>PHP version is greater or equal to <code><?php echo MIN_PHP_VERSION;?></code>&nbsp;<span id="check17"></span><?php
+									if (version_compare(PHP_VERSION, NEXT_MIN_PHP_VERSION, '<')) {
+										echo '<div class="text-warning small"><i class="fas fa-exclamation-triangle mr-1"></i>TeamPass releases published from ' . NEXT_MIN_PHP_VERSION_FROM . ' will require PHP <code>' . NEXT_MIN_PHP_VERSION . '</code> or later; this server runs <code>' . PHP_VERSION . '</code>.</div>';
+									}
+									?></li>
 									<li>Execution time limit is at least <code>30s</code>&nbsp;<span id="check18"></span></li>
 									<li>PHP extension <code>Zend OPcache</code> is enabled&nbsp;<span id="check21"></span> <span class="text-muted small">(optional — strongly recommended)</span></li>
 									<li>PHP-FPM is the active SAPI&nbsp;<span id="check22"></span> <span class="text-muted small">(optional — recommended for high-load)</span></li>

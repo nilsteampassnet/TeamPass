@@ -52,6 +52,7 @@ function initialize(lang = {}) {
   }
   const window = {
     location: { protocol: 'https:', host: 'dev.invalid' },
+    addEventListener() {},
     TeamPassWebSocketEnabled: true,
     TeamPassWebSocketToken: 'test-token',
     TeamPassWsLang: {

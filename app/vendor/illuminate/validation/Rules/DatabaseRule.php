@@ -2,10 +2,12 @@
 
 namespace Illuminate\Validation\Rules;
 
-use BackedEnum;
 use Closure;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+
+use function Illuminate\Support\enum_value;
 
 trait DatabaseRule
 {
@@ -42,7 +44,6 @@ trait DatabaseRule
      *
      * @param  string  $table
      * @param  string  $column
-     * @return void
      */
     public function __construct($table, $column = 'NULL')
     {
@@ -82,7 +83,7 @@ trait DatabaseRule
      * Set a "where" constraint on the query.
      *
      * @param  \Closure|string  $column
-     * @param  \Illuminate\Contracts\Support\Arrayable|\BackedEnum|\Closure|array|string|int|bool|null  $value
+     * @param  \Illuminate\Contracts\Support\Arrayable|\UnitEnum|\Closure|array|string|int|bool|null  $value
      * @return $this
      */
     public function where($column, $value = null)
@@ -99,11 +100,9 @@ trait DatabaseRule
             return $this->whereNull($column);
         }
 
-        if ($value instanceof BackedEnum) {
-            $value = $value->value;
-        }
+        $value = enum_value($value);
 
-        $this->wheres[] = compact('column', 'value');
+        $this->wheres[] = ['column' => $column, 'operator' => '=', 'value' => (string) $value];
 
         return $this;
     }
@@ -112,7 +111,7 @@ trait DatabaseRule
      * Set a "where not" constraint on the query.
      *
      * @param  string  $column
-     * @param  \Illuminate\Contracts\Support\Arrayable|\BackedEnum|array|string  $value
+     * @param  \Illuminate\Contracts\Support\Arrayable|\UnitEnum|array|string|int  $value
      * @return $this
      */
     public function whereNot($column, $value)
@@ -121,11 +120,11 @@ trait DatabaseRule
             return $this->whereNotIn($column, $value);
         }
 
-        if ($value instanceof BackedEnum) {
-            $value = $value->value;
-        }
+        $value = enum_value($value);
 
-        return $this->where($column, '!'.$value);
+        $this->wheres[] = ['column' => $column, 'operator' => '!=', 'value' => (string) $value];
+
+        return $this;
     }
 
     /**
@@ -136,7 +135,9 @@ trait DatabaseRule
      */
     public function whereNull($column)
     {
-        return $this->where($column, 'NULL');
+        $this->wheres[] = ['column' => $column, 'operator' => 'NULL', 'value' => null];
+
+        return $this;
     }
 
     /**
@@ -147,7 +148,9 @@ trait DatabaseRule
      */
     public function whereNotNull($column)
     {
-        return $this->where($column, 'NOT_NULL');
+        $this->wheres[] = ['column' => $column, 'operator' => 'NOT_NULL', 'value' => null];
+
+        return $this;
     }
 
     /**
@@ -228,14 +231,56 @@ trait DatabaseRule
     }
 
     /**
+     * Get the extra conditions for the presence verifier.
+     *
+     * @return array
+     */
+    public function queryConditions()
+    {
+        $conditions = [];
+
+        foreach ($this->wheres as ['column' => $column, 'operator' => $operator, 'value' => $value]) {
+            if ($operator === '=' && ($value === 'NULL' || $value === 'NOT_NULL' || str_starts_with($value, '!'))) {
+                $conditions[] = fn ($query) => $query->where($column, '=', $value);
+            } elseif (array_key_exists($column, $conditions)) {
+                $conditions[] = fn ($query) => match ($operator) {
+                    'NULL' => $query->whereNull($column),
+                    'NOT_NULL' => $query->whereNotNull($column),
+                    default => $query->where($column, $operator, $value),
+                };
+            } else {
+                $conditions[$column] = $this->formatWhereValue($operator, $value);
+            }
+        }
+
+        return array_merge($conditions, $this->using);
+    }
+
+    /**
+     * Format a "where" clause value as the presence verifier reads it.
+     *
+     * @param  string  $operator
+     * @param  string|null  $value
+     * @return string
+     */
+    protected function formatWhereValue($operator, $value)
+    {
+        return match ($operator) {
+            '=' => $value,
+            '!=' => '!'.$value,
+            default => $operator,
+        };
+    }
+
+    /**
      * Format the where clauses.
      *
      * @return string
      */
     protected function formatWheres()
     {
-        return collect($this->wheres)->map(function ($where) {
-            return $where['column'].','.'"'.str_replace('"', '""', $where['value']).'"';
-        })->implode(',');
+        return (new Collection($this->wheres))
+            ->map(fn ($where) => $where['column'].','.'"'.str_replace('"', '""', $this->formatWhereValue($where['operator'], $where['value'])).'"')
+            ->implode(',');
     }
 }

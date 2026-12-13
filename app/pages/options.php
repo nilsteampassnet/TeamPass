@@ -1711,6 +1711,21 @@ if (isset($SETTINGS['show_description']) === true && (int) $SETTINGS['show_descr
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="role roles several multiple conflict right permission restrictive permissive read write">
+                            <div class='col-8'>
+                                <?php echo $lang->get('roles_access_resolution'); ?>
+                                <small class='form-text text-muted'>
+                                    <?php echo $lang->get('roles_access_resolution_tip'); ?>
+                                </small>
+                            </div>
+                            <div class='col-4'>
+                                <select class='form-control form-control-sm' id='roles_access_resolution'>
+                                    <option value='restrictive'<?php echo ($SETTINGS['roles_access_resolution'] ?? '') === 'permissive' ? '' : ' selected'; ?>><?php echo $lang->get('roles_access_resolution_restrictive'); ?></option>
+                                    <option value='permissive'<?php echo ($SETTINGS['roles_access_resolution'] ?? '') === 'permissive' ? ' selected' : ''; ?>><?php echo $lang->get('roles_access_resolution_permissive'); ?></option>
+                                </select>
+                            </div>
+                        </div>
+
                         <div class='row mb-2 option' data-keywords="folder creation">
                             <div class='col-10'>
                                 <?php echo $lang->get('subfolder_rights_as_parent'); ?>

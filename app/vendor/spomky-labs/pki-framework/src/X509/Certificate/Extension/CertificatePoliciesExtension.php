@@ -13,6 +13,7 @@ use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\X509\Certificate\Extension\CertificatePolicy\PolicyInformation;
+use function sprintf;
 use UnexpectedValueException;
 
 /**
@@ -109,6 +110,18 @@ final class CertificatePoliciesExtension extends Extension implements Countable,
         );
         if (count($policies) === 0) {
             throw new UnexpectedValueException('certificatePolicies must contain at least one PolicyInformation.');
+        }
+        // RFC 5280 section 4.2.1.4: a policy OID MUST NOT appear more than once. Policies are held in a map keyed by
+        // OID, so a second copy would silently replace the qualifiers of the first.
+        $seen = [];
+        foreach ($policies as $policy) {
+            if (isset($seen[$policy->oid()])) {
+                throw new UnexpectedValueException(sprintf(
+                    'Policy %s occurs more than once in certificatePolicies.',
+                    $policy->oid()
+                ));
+            }
+            $seen[$policy->oid()] = true;
         }
         return self::create($critical, ...$policies);
     }

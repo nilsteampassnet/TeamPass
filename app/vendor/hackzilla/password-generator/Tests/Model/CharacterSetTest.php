@@ -12,6 +12,7 @@ class CharacterSetTest extends \PHPUnit\Framework\TestCase
      * @param $characters
      * @param $result
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('characterProvider')]
     public function testConstruct($characters, $result): void
     {
         $characterSet = new CharacterSet($characters);
@@ -19,7 +20,7 @@ class CharacterSetTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($result, $characterSet->getCharacters());
     }
 
-    public function characterProvider()
+    public static function characterProvider()
     {
         return array(
             array('ABC', 'ABC'),
@@ -33,6 +34,7 @@ class CharacterSetTest extends \PHPUnit\Framework\TestCase
      * @param $characters
      * @param $result
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('castCharacterProvider')]
     public function testConstructCast($characters, $result): void
     {
         $characterSet = new CharacterSet($characters);
@@ -41,7 +43,7 @@ class CharacterSetTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($result, (string) $characterSet);
     }
 
-    public function castCharacterProvider()
+    public static function castCharacterProvider()
     {
         return array(
             array('ABC', 'ABC'),

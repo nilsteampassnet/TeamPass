@@ -1,6 +1,21 @@
 Changelog
 =========
 
+## Unreleased
+
+## 2.6.0
+
+### Added
+
+- Added `isListOf` assertion.
+- Added `isNonEmptyListOf` assertion.
+
+## 2.5.1
+
+### Fixed
+
+- Reject trailing newlines on `unicodeLetters`.
+
 ## 2.5.0
 
 ### Added

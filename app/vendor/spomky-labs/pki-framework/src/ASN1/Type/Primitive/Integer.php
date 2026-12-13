@@ -13,6 +13,7 @@ use function is_scalar;
 use function is_string;
 use function mb_strlen;
 use function ord;
+use const PHP_INT_SIZE;
 use SpomkyLabs\Pki\ASN1\Component\Identifier;
 use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Element;
@@ -32,9 +33,13 @@ class Integer extends Element
     use PrimitiveType;
 
     /**
-     * The number.
+     * The number, as the minimal two's complement octets of its encoding.
+     *
+     * brick/math keeps numbers in base 10, so converting octets costs more than linear time in their count: without
+     * gmp or bcmath, a kilobyte takes seconds. A decoded number is therefore kept as it was received, re-encoded as
+     * is, and only converted when its value is read.
      */
-    private readonly BigInt $_number;
+    private string $_octets;
 
     /**
      * @param BigInteger|int|string $number Base 10 integer
@@ -46,7 +51,7 @@ class Integer extends Element
             $var = is_scalar($number) ? (string) $number : gettype($number);
             throw new InvalidArgumentException("'{$var}' is not a valid number.");
         }
-        $this->_number = BigInt::create($number);
+        $this->_octets = BigInt::create($number)->signedOctets();
     }
 
     public static function create(BigInteger|int|string $number): static
@@ -61,12 +66,12 @@ class Integer extends Element
      */
     public function number(): string
     {
-        return $this->_number->base10();
+        return BigInt::fromSignedOctets($this->_octets)->base10();
     }
 
     public function getValue(): BigInteger
     {
-        return $this->_number->getValue();
+        return BigInt::fromSignedOctets($this->_octets)->getValue();
     }
 
     /**
@@ -74,19 +79,24 @@ class Integer extends Element
      */
     public function intNumber(): int
     {
+        // an arbitrary length integer is decoded happily, but a caller asking for an int is reading a field that has
+        // to fit in one. The octets are minimal, so a number of more octets than an int does not fit, and is refused
+        // before it is converted. Letting brick/math's overflow exception escape would break the decoding contract
+        // of Element::fromDER() for every structure that reads a field this way.
+        $length = mb_strlen($this->_octets, '8bit');
+        if ($length > PHP_INT_SIZE) {
+            throw new DecodeException(sprintf('Integer of %d octets is too large.', $length));
+        }
         try {
-            return $this->_number->toInt();
+            return BigInt::fromSignedOctets($this->_octets)->toInt();
         } catch (MathException $e) {
-            // an arbitrary length integer is decoded happily, but a caller asking for an int is reading a field
-            // that has to fit in one. Letting brick/math's overflow exception escape would break the decoding
-            // contract of Element::fromDER() for every structure that reads a field this way.
-            throw new DecodeException(sprintf('Integer %s is too large.', $this->_number->base10()), 0, $e);
+            throw new DecodeException('Integer is too large.', 0, $e);
         }
     }
 
     protected function encodedAsDER(): string
     {
-        return $this->_number->signedOctets();
+        return $this->_octets;
     }
 
     protected static function decodeFromDER(Identifier $identifier, string $data, int &$offset): ElementBase
@@ -99,10 +109,11 @@ class Integer extends Element
         $bytes = mb_substr($data, $idx, $length, '8bit');
         self::checkMinimalEncoding($bytes);
         $idx += $length;
-        $num = BigInt::fromSignedOctets($bytes)->getValue();
         $offset = $idx;
         // late static binding since enumerated extends integer type
-        return static::create($num);
+        $obj = static::create(0);
+        $obj->_octets = $bytes;
+        return $obj;
     }
 
     /**

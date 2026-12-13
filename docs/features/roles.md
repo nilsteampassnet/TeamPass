@@ -37,12 +37,19 @@ Click **New role** to open the definition form.
 | **Password complexity** | Minimum password complexity required for items managed by users in this role. Teampass takes the highest complexity requirement across all of a user's roles |
 | **Can edit any visible item** | See below |
 | **Show the Security posture Fix shortcuts** | Checked by default, administrators only. Unchecked, members of this role no longer get the *Fix* shortcuts of the [security posture page](security-posture.md#fix-shortcuts). It changes no editing right |
+| **Can create a folder at root level** | Unchecked by default, administrators only. Members of this role get the same right as the per-user option of the [user form](users.md): create folders at the root of the tree, and rename, move or delete the shared folders they can access. See below |
 
 ### "Can edit any visible item"
 
 When this option is checked, users of this role can modify any item they can open, even if another role they hold would normally restrict editing.
 
 > 🔔 This option is a broad privilege override. Use it only for roles explicitly designed for power users. Checking it effectively ignores `NE` and `NDNE` restrictions for the users of this role.
+
+### "Can create a folder at root level"
+
+A user has this right when their own account **or any of their roles** grants it. Roles mapped from LDAP or Active Directory groups count as well, so the right can follow a directory group without editing each account.
+
+The right is recomputed from the user's current roles whenever the folder tree is loaded, and at each sign-in. When a user loses the role, the right goes with it, unless another role or the per-user option still grants it. The per-user option stays available for individual exceptions. Only an administrator can assign a role holding this option to a user: managers do not see it in the role lists of the user form, and a role a user already holds is kept when a manager saves the form. An API token keeps the value it was issued with until it expires.
 
 ---
 

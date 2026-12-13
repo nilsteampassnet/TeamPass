@@ -266,6 +266,10 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
                     // Inform user; the handler answers nothing on success
                     toastr.remove();
+                    if (typeof data === 'string' && data.indexOf('"lock_busy"') !== -1) {
+                        toastr.warning(<?php echo json_encode($lang->get('edition_lock_busy'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
+                        return;
+                    }
                     if (typeof data === 'string' && data.indexOf('"error"') !== -1) {
                         toastr.error('<?php echo addslashes($lang->get('error_not_allowed_to')); ?>');
                         return;

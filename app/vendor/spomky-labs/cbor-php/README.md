@@ -1,4 +1,9 @@
-# CBOR for PHP
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Spomky-Labs/brand/main/4-Web/svg/marques-de-projet/marque-cbor-php-inverse.svg">
+  <img alt="CBOR PHP" width="217" height="48" src="https://raw.githubusercontent.com/Spomky-Labs/brand/main/4-Web/svg/marques-de-projet/marque-cbor-php-couleur.svg">
+</picture>
+
+CBOR encoding and decoding.
 
 [![CI](https://github.com/Spomky-Labs/cbor-php/actions/workflows/ci.yml/badge.svg)](https://github.com/Spomky-Labs/cbor-php/actions/workflows/ci.yml)
 [![Latest Stable Version](https://poser.pugx.org/spomky-labs/cbor-php/v)](https://packagist.org/packages/spomky-labs/cbor-php)
@@ -15,6 +20,7 @@ A comprehensive PHP library for encoding and decoding **CBOR** (Concise Binary O
 - ✅ Type-safe API with modern PHP 8.0+ features
 - ✅ Comprehensive support for indefinite-length objects
 - ✅ Built-in normalization to PHP native types
+- ✅ Diagnostic notation (RFC 8949 section 8), annotated with the CDDL of a schema
 
 ## Installation
 
@@ -61,14 +67,15 @@ $data = $decoded->normalize();
 
 ## Documentation
 
-📖 **[Complete Documentation](doc/index.md)** - Full API reference and guides
+📖 **[docs.spomky-labs.com/cbor](https://docs.spomky-labs.com/cbor/latest/)** - the full documentation: the API, the tags, the guides and the Symfony bundle
 
 ### Quick Links
 
-- **[Tags Reference](doc/tags.md)** - Complete guide to the 70+ supported CBOR tags
-- **[Creating Custom Tags](doc/custom-tags.md)** - Implement your own tags for domain-specific needs
-- **[API Reference](doc/index.md#api-reference)** - Encoding and decoding API
-- **[Examples](doc/index.md#integration-examples)** - WebAuthn, COSE, IoT, and more
+- **[Tags Reference](https://docs.spomky-labs.com/cbor/latest/tags/built-in/)** - Complete guide to the 70+ supported CBOR tags
+- **[Creating Custom Tags](https://docs.spomky-labs.com/cbor/latest/tags/writing-a-tag/)** - Implement your own tags for domain-specific needs
+- **Diagnostic Notation** - Print an item as RFC 8949 writes it, `[_ 1, [2, 3]]`, annotated with the CDDL of your schema
+- **[API Reference](https://docs.spomky-labs.com/cbor/latest/guide/encoding/)** - Encoding and decoding API
+- **[Examples](https://docs.spomky-labs.com/cbor/latest/examples/webauthn/)** - WebAuthn, COSE, IoT, and more
 
 ### Major Types Overview
 
@@ -82,7 +89,7 @@ This library supports all CBOR major types defined in RFC 8949:
 | 3 | Text String | `TextStringObject`, `IndefiniteLengthTextStringObject` |
 | 4 | Array | `ListObject`, `IndefiniteLengthListObject` |
 | 5 | Map | `MapObject`, `IndefiniteLengthMapObject` |
-| 6 | Tag | `Tag` and subclasses - [See Tags Reference](doc/tags.md) |
+| 6 | Tag | `Tag` and subclasses - [See Tags Reference](https://docs.spomky-labs.com/cbor/latest/tags/built-in/) |
 | 7 | Other | `TrueObject`, `FalseObject`, `NullObject`, etc. |
 
 **Common API:**
@@ -92,7 +99,7 @@ This library supports all CBOR major types defined in RFC 8949:
 
 ### Basic Usage Examples
 
-For complete documentation with all examples, see the [**Documentation**](doc/index.md).
+For complete documentation with all examples, see the [**Documentation**](https://docs.spomky-labs.com/cbor/latest/).
 
 #### Working with Basic Types
 
@@ -121,7 +128,7 @@ $map = MapObject::create()
 
 #### Working with Tags
 
-**📖 For complete tags documentation, see [Tags Reference](doc/tags.md)**
+**📖 For complete tags documentation, see [Tags Reference](https://docs.spomky-labs.com/cbor/latest/tags/built-in/)**
 
 ```php
 use CBOR\Tag\TimestampTag;
@@ -142,12 +149,12 @@ echo $decimal->normalize(); // "3.14159"
 - Big Numbers (Tags 2, 3), Decimal/Binary Fractions (Tags 4, 5) and Rationals (Tag 30)
 - Encoding hints (Tags 21, 22, 23), embedded CBOR (Tags 24, 63)
 - URIs, MIME and UUIDs (Tags 32, 36, 37, 257)
-- COSE structures and CBOR Web Tokens (Tags 16, 17, 18, 61, 96, 97, 98)
+- COSE structures, countersignatures and CBOR Web Tokens (Tags 16, 17, 18, 19, 61, 96, 97, 98)
 - Typed and multi-dimensional arrays (Tags 40, 41, 64-87, 1040)
 - IP and network addresses (Tags 52, 54, 260, 261)
-- [And more...](doc/tags.md)
+- [And more...](https://docs.spomky-labs.com/cbor/latest/tags/built-in/)
 
-**Create your own:** See [Creating Custom Tags](doc/custom-tags.md) guide.
+**Create your own:** See [Creating Custom Tags](https://docs.spomky-labs.com/cbor/latest/tags/writing-a-tag/) guide.
 
 ### Complete Example
 
@@ -191,7 +198,7 @@ $decoded = $decoder->decode(StringStream::create($encoded));
 $phpData = $decoded->normalize();
 ```
 
-For more examples including WebAuthn, COSE, IoT scenarios, and advanced usage, see the [complete documentation](doc/index.md#integration-examples).
+For more examples including WebAuthn, COSE, IoT scenarios, and advanced usage, see the [complete documentation](https://docs.spomky-labs.com/cbor/latest/examples/webauthn/).
 
 ## Contributing
 

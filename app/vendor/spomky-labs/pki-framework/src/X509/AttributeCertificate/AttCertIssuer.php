@@ -60,7 +60,7 @@ abstract class AttCertIssuer
         if (! $el->isTagged()) {
             throw new UnexpectedValueException('v1Form issuer not supported.');
         }
-        $tagged = $el->asTagged();
+        $tagged = $el->expectTagged();
         return match ($tagged->tag()) {
             0 => V2Form::fromV2ASN1($tagged->asImplicit(Element::TYPE_SEQUENCE)->asSequence()),
             default => throw new UnexpectedValueException('Unsupported issuer type.'),

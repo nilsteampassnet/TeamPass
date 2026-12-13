@@ -47,6 +47,7 @@ abstract class Target
      */
     public static function fromASN1(TaggedType $el): self
     {
+        $el->expectTagged();
         return match ($el->tag()) {
             self::TYPE_NAME => TargetName::fromChosenASN1($el->asExplicit()->asTagged()),
             self::TYPE_GROUP => TargetGroup::fromChosenASN1($el->asExplicit()->asTagged()),

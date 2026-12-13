@@ -20,7 +20,6 @@ use Symfony\Component\Console\Exception\InvalidArgumentException;
  */
 class ChoiceQuestion extends Question
 {
-    private array $choices;
     private bool $multiselect = false;
     private string $prompt = ' > ';
     private string $errorMessage = 'Value "%s" is invalid';
@@ -30,15 +29,17 @@ class ChoiceQuestion extends Question
      * @param array<string|bool|int|float|\Stringable> $choices  The list of available choices
      * @param string|bool|int|float|null               $default  The default answer to return
      */
-    public function __construct(string $question, array $choices, string|bool|int|float|null $default = null)
-    {
+    public function __construct(
+        string $question,
+        private array $choices,
+        string|bool|int|float|null $default = null,
+    ) {
         if (!$choices) {
             throw new \LogicException('Choice question must have at least 1 choice available.');
         }
 
         parent::__construct($question, $default);
 
-        $this->choices = $choices;
         $this->setValidator($this->getDefaultValidator());
         $this->setAutocompleterValues($choices);
     }
@@ -149,13 +150,7 @@ class ChoiceQuestion extends Question
 
                 $result = array_search($value, $choices);
 
-                if (!$isAssoc) {
-                    if (false !== $result) {
-                        $result = $choices[$result];
-                    } elseif (isset($choices[$value])) {
-                        $result = $choices[$value];
-                    }
-                } elseif (false === $result && isset($choices[$value])) {
+                if (false === $result && isset($choices[$value])) {
                     $result = $value;
                 }
 
@@ -164,7 +159,7 @@ class ChoiceQuestion extends Question
                 }
 
                 // For associative choices, consistently return the key as string:
-                $multiselectChoices[] = $isAssoc ? (string) $result : $result;
+                $multiselectChoices[] = $isAssoc ? (string) $result : $choices[$result];
             }
 
             if ($multiselect) {

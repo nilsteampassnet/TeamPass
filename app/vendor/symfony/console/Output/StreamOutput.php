@@ -63,16 +63,29 @@ class StreamOutput extends Output
         return $this->stream;
     }
 
-    /**
-     * @return void
-     */
-    protected function doWrite(string $message, bool $newline)
+    protected function doWrite(string $message, bool $newline): void
     {
         if ($newline) {
             $message .= \PHP_EOL;
         }
 
-        @fwrite($this->stream, $message);
+        $written = @fwrite($this->stream, $message);
+
+        // A non-blocking stream accepts only what fits in its buffer, so wait until it can accept the rest
+        while (false !== $written && \strlen($message) > $written) {
+            $message = substr($message, $written);
+            $read = $except = null;
+            $write = [$this->stream];
+
+            try {
+                @stream_select($read, $write, $except, null);
+            } catch (\ValueError) {
+                // The stream has no file descriptor to wait for
+                break;
+            }
+
+            $written = @fwrite($this->stream, $message);
+        }
 
         fflush($this->stream);
     }
@@ -95,6 +108,11 @@ class StreamOutput extends Output
         // Follow https://no-color.org/
         if ('' !== (($_SERVER['NO_COLOR'] ?? getenv('NO_COLOR'))[0] ?? '')) {
             return false;
+        }
+
+        // Follow https://force-color.org/
+        if ('' !== (($_SERVER['FORCE_COLOR'] ?? getenv('FORCE_COLOR'))[0] ?? '')) {
+            return true;
         }
 
         // Detect msysgit/mingw and assume this is a tty because detection

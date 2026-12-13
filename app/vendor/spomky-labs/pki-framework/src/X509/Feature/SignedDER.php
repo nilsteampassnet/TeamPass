@@ -56,6 +56,28 @@ trait SignedDER
         if (count($parts) === 0) {
             throw new DecodeException(sprintf('%s must not be empty.', $name));
         }
+        self::assertSignedFields($seq, $name);
         return [$seq, $parts[0]];
+    }
+
+    /**
+     * Refuse the fields the signature does not cover in any form but the one the signer produced.
+     *
+     * Only the first element is signed. An element after the signature value, or unused bits declared in it, are
+     * never read, so each of them gives the same signed object another encoding without changing what is decoded.
+     *
+     * @param Sequence $seq The signed structure
+     * @param string $name Name of the type, used in error messages
+     */
+    private static function assertSignedFields(Sequence $seq, string $name): void
+    {
+        $count = count($seq);
+        if ($count !== 3) {
+            throw new DecodeException(sprintf('%s must have 3 elements, got %d.', $name, $count));
+        }
+        // every signature algorithm produces whole octets
+        if ($seq->at(2)->asBitString()->unusedBits() !== 0) {
+            throw new DecodeException(sprintf('%s signature must not have unused bits.', $name));
+        }
     }
 }

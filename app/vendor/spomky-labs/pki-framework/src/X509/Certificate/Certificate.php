@@ -27,16 +27,15 @@ final class Certificate implements Stringable
 
     /**
      * @param TBSCertificate $tbsCertificate "To be signed" certificate information.
-     * @param SignatureAlgorithmIdentifier $signatureAlgorithm Signature algorithm.
-     * @param Signature $signatureValue Signature value.
-     * @param null|string $tbsCertificateDER Encoding of the tbsCertificate as it was received, when decoded from
-     * DER.
+     * @param null|string $tbsCertificateDER Encoding of the tbsCertificate as it was received, when decoded.
+     * @param null|string $der Encoding of the certificate as it was received, when decoded.
      */
     private function __construct(
         private readonly TBSCertificate $tbsCertificate,
         private readonly SignatureAlgorithmIdentifier $signatureAlgorithm,
         private readonly Signature $signatureValue,
-        private readonly ?string $tbsCertificateDER = null
+        private readonly ?string $tbsCertificateDER = null,
+        private readonly ?string $der = null
     ) {
     }
 
@@ -62,22 +61,11 @@ final class Certificate implements Stringable
      */
     public static function fromASN1(Sequence $seq): self
     {
-        $tbsCert = TBSCertificate::fromASN1($seq->at(0)->asSequence());
-        $algo = AlgorithmIdentifier::fromASN1($seq->at(1)->asSequence());
-        if (! $algo instanceof SignatureAlgorithmIdentifier) {
-            throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
-        }
-        // RFC 5280 section 4.1.1.2: signatureAlgorithm sits outside the signed part, so anyone can change it. It
-        // must repeat the algorithm of the tbsCertificate, which is signed.
-        if ($algo->oid() !== $tbsCert->signature()->oid()) {
-            throw new UnexpectedValueException(
-                'Signature algorithm ' . $algo->oid() . ' does not match the algorithm ' .
-                $tbsCert->signature()
-                    ->oid() . ' of the tbsCertificate.'
-            );
-        }
-        $signature = Signature::fromSignatureData($seq->at(2)->asBitString()->string(), $algo);
-        return self::create($tbsCert, $algo, $signature);
+        self::assertSignedFields($seq, 'Certificate');
+        // The elements given are the certificate: verify() checks the signature over their encoding rather than
+        // over a re-encoding of what the parser made of them, which would also accept a tbsCertificate the issuer
+        // never signed as long as it parses to the same values.
+        return self::decode($seq, $seq->toDER(), $seq->at(0)->asElement()->toDER());
     }
 
     /**
@@ -86,10 +74,9 @@ final class Certificate implements Stringable
     public static function fromDER(string $data): self
     {
         [$seq, $tbsCertificateDER] = self::decodeSignedDER($data, 'Certificate');
-        $cert = self::fromASN1($seq);
-        // Keep the tbsCertificate exactly as it arrived, so that verify() checks the signature over the bytes the
-        // issuer signed rather than over what the parser produced.
-        return new self($cert->tbsCertificate, $cert->signatureAlgorithm, $cert->signatureValue, $tbsCertificateDER);
+        // Keep the certificate exactly as it arrived, so that verify() checks the signature over the bytes the
+        // issuer signed rather than over what the parser produced, and toDER() and equals() work on those bytes.
+        return self::decode($seq, $data, $tbsCertificateDER);
     }
 
     /**
@@ -172,6 +159,9 @@ final class Certificate implements Stringable
      */
     public function toASN1(): Sequence
     {
+        if ($this->der !== null) {
+            return Sequence::fromDER($this->der);
+        }
         return Sequence::create(
             $this->tbsCertificate->toASN1(),
             $this->signatureAlgorithm->toASN1(),
@@ -181,10 +171,13 @@ final class Certificate implements Stringable
 
     /**
      * Get certificate as a DER.
+     *
+     * A decoded certificate is returned exactly as it was received. Re-encoding it from the parsed values would
+     * give other bytes for a tbsCertificate the issuer encoded differently, and the signature does not cover them.
      */
     public function toDER(): string
     {
-        return $this->toASN1()
+        return $this->der ?? $this->toASN1()
             ->toDER();
     }
 
@@ -220,6 +213,40 @@ final class Certificate implements Stringable
         } catch (RuntimeException|UnexpectedValueException) {
             return false;
         }
+    }
+
+    private static function decode(Sequence $seq, string $der, string $tbsCertificateDER): self
+    {
+        $tbsSeq = $seq->at(0)
+            ->asSequence();
+        $tbsCert = TBSCertificate::fromASN1($tbsSeq);
+        $algoSeq = $seq->at(1)
+            ->asSequence();
+        $algo = AlgorithmIdentifier::fromASN1($algoSeq);
+        if (! $algo instanceof SignatureAlgorithmIdentifier) {
+            throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
+        }
+        // RFC 5280 section 4.1.1.2: signatureAlgorithm sits outside the signed part, so anyone can change it. It
+        // must repeat the algorithm of the tbsCertificate, which is signed.
+        if ($algo->oid() !== $tbsCert->signature()->oid()) {
+            throw new UnexpectedValueException(
+                'Signature algorithm ' . $algo->oid() . ' does not match the algorithm ' .
+                $tbsCert->signature()
+                    ->oid() . ' of the tbsCertificate.'
+            );
+        }
+        // The parameters are outside the signed part too: comparing the OID alone let them take any form the
+        // algorithm accepts, each one another encoding of the same certificate.
+        $signed = $tbsSeq->at($tbsSeq->hasTagged(0) ? 2 : 1)
+            ->asElement()
+            ->toDER();
+        if ($algoSeq->toDER() !== $signed) {
+            throw new UnexpectedValueException(
+                'Signature algorithm ' . $algo->oid() . ' is not encoded as in the tbsCertificate.'
+            );
+        }
+        $signature = Signature::fromSignatureData($seq->at(2)->asBitString()->string(), $algo);
+        return new self($tbsCert, $algo, $signature, $tbsCertificateDER, $der);
     }
 
     /**

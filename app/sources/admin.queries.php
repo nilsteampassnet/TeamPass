@@ -1532,6 +1532,10 @@ switch ($post_type) {
         if ($post_field === 'webauthn_login_mode') {
             $post_value = (string) min(2, max(0, (int) $post_value));
         }
+        // Rights of users holding several roles: anything but 'permissive' is the restrictive default
+        if ($post_field === 'roles_access_resolution') {
+            $post_value = roleAccessNormalizeMode($post_value);
+        }
         // Relying party ID: the host of the TeamPass URL or a parent domain of it. Any other value
         // would be ignored until the URL changes, then suddenly orphan every sign-in passkey.
         if ($post_field === 'webauthn_rp_id') {
@@ -1917,6 +1921,22 @@ switch ($post_type) {
 
         // Invalidate APCu settings cache so the next request re-reads from DB
         ConfigManager::invalidateCache();
+
+        // The cached trees carry the read-only flags, which depend on the multi-role rule. Drop them
+        // after the settings cache, or a tree rebuilt in between would keep the former rule.
+        if ($post_field === 'roles_access_resolution') {
+            invalidateUserFolderCache(DB::queryFirstColumn('SELECT user_id FROM ' . prefixTable('cache_tree')));
+            DB::update(
+                prefixTable('misc'),
+                array(
+                    'valeur' => time(),
+                    'updated_at' => time(),
+                ),
+                'type = %s AND intitule = %s',
+                'timestamp',
+                'last_folder_change'
+            );
+        }
 
         // Encrypt data to return
         echo prepareExchangedData(

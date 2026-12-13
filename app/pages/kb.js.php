@@ -81,6 +81,7 @@ if (
 <script type="text/javascript">
     const kbSessionKey = <?php echo json_encode((string) $session->get('key')); ?>;
     const kbTranslations = {
+        edition_lock_lost: <?php echo json_encode($lang->get('edition_lock_lost'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
         server_answer_error: <?php echo json_encode($lang->get('server_answer_error')); ?>,
         kb_saved: <?php echo json_encode($lang->get('kb_saved')); ?>,
         kb_deleted: <?php echo json_encode($lang->get('kb_deleted')); ?>,
@@ -173,6 +174,11 @@ if (
     let kbLoadedDirectId = false;
     let kbEditionLockInterval = null;
     let kbActiveEditionLockId = 0;
+    let kbActiveEditionLeaseId = 0;
+    let kbEditionLockLostId = 0;
+    let kbEditionVersion = null;
+    let kbEditorRequest = 0;
+    let cachedKbEditionId = 0;
     let kbRestoreViewerAfterEditionId = 0;
 
     function kbEncodePayload(payload) {
@@ -795,6 +801,7 @@ if (
     }
 
     function kbResetForm() {
+        kbEditionVersion = null;
         $('#kb-id').val('0');
         $('#kb-label').val('');
         $('#kb-category').val('');
@@ -849,7 +856,7 @@ if (
         }
     }
 
-    function kbRenewEditionLock(kbId) {
+    function kbRenewEditionLock(kbId, timer) {
         kbId = parseInt(kbId, 10) || 0;
         if (!kbId) {
             return;
@@ -859,50 +866,72 @@ if (
             'sources/kb.queries.php',
             {
                 type: 'handle_kb_edition_lock',
-                data: kbEncodePayload({kb_id: kbId, action: 'renew_lock'}),
+                data: kbEncodePayload({kb_id: kbId, action: 'renew_lock', edition_lease_id: kbActiveEditionLeaseId}),
                 key: kbSessionKey
             },
             function(response) {
+                if (kbEditionLockInterval !== timer) return;
                 const data = kbDecodeResponse(response, 'handle_kb_edition_lock');
-                if (data.error === true && data.edition_locked === true) {
-                    kbToastEditionLocked(data);
-                    kbStopEditionLockHeartbeat();
-                    kbActiveEditionLockId = 0;
-                }
+                if (data?.edition_lock_lost === true) kbMarkEditionLockLost(kbId);
             }
         );
     }
 
-    function kbStartEditionLockHeartbeat(kbId) {
+    function kbStartEditionLockHeartbeat(kbId, leaseId) {
         kbId = parseInt(kbId, 10) || 0;
         kbStopEditionLockHeartbeat();
         if (!kbId) {
             kbActiveEditionLockId = 0;
+            kbActiveEditionLeaseId = 0;
             return;
         }
 
         kbActiveEditionLockId = kbId;
-        kbEditionLockInterval = setInterval(function() {
-            kbRenewEditionLock(kbId);
+        kbActiveEditionLeaseId = Number(leaseId) || 0;
+        kbEditionLockLostId = 0;
+        const timer = setInterval(function() {
+            kbRenewEditionLock(kbId, timer);
         }, 10000);
+        kbEditionLockInterval = timer;
     }
 
-    function kbReleaseEditionLock(kbId) {
-        kbId = parseInt(kbId, 10) || 0;
+    function kbMarkEditionLockLost(kbId) {
+        if (kbEditionLockLostId === kbId) return;
+        kbEditionLockLostId = kbId;
         kbStopEditionLockHeartbeat();
         kbActiveEditionLockId = 0;
-        if (!kbId) {
+        kbActiveEditionLeaseId = 0;
+        kbToastError(kbTranslations.edition_lock_lost);
+    }
+
+    function kbSendEditionLockRelease(kbId, leaseId, keepalive) {
+        const request = {
+            type: 'handle_kb_edition_lock',
+            data: kbEncodePayload({kb_id: kbId, action: 'release_lock', edition_lease_id: leaseId}),
+            key: kbSessionKey
+        };
+        if (!keepalive) {
+            $.post('sources/kb.queries.php', request);
             return;
         }
+        const headers = {};
+        if (typeof CSRFP !== 'undefined') {
+            headers[CSRFP.CSRFP_TOKEN] = CSRFP._getAuthKey();
+        }
+        fetch('sources/kb.queries.php', {method: 'POST', headers: headers, body: new URLSearchParams(request), keepalive: true})
+            .catch(function() {});
+    }
 
-        $.post(
-            'sources/kb.queries.php',
-            {
-                type: 'handle_kb_edition_lock',
-                data: kbEncodePayload({kb_id: kbId, action: 'release_lock'}),
-                key: kbSessionKey
-            }
-        );
+    function kbReleaseEditionLock(kbId, keepalive = false) {
+        kbId = parseInt(kbId, 10) || 0;
+        if (!kbId || kbId !== kbActiveEditionLockId) {
+            return;
+        }
+        const leaseId = kbActiveEditionLeaseId;
+        kbStopEditionLockHeartbeat();
+        kbActiveEditionLockId = 0;
+        kbActiveEditionLeaseId = 0;
+        kbSendEditionLockRelease(kbId, leaseId, keepalive);
         kbClearLocalEditionLock(kbId);
     }
 
@@ -913,6 +942,7 @@ if (
     }
 
     function kbHideEditor(releaseLock) {
+        kbEditorRequest++;
         const shouldReleaseLock = releaseLock !== false;
         const currentKbId = parseInt($('#kb-id').val(), 10) || kbActiveEditionLockId || 0;
 
@@ -922,6 +952,7 @@ if (
             kbStopEditionLockHeartbeat();
             if (kbActiveEditionLockId === currentKbId) {
                 kbActiveEditionLockId = 0;
+                kbActiveEditionLeaseId = 0;
             }
             kbClearLocalEditionLock(currentKbId);
         }
@@ -1229,6 +1260,7 @@ if (
 
     function kbFillEditor(entry) {
         kbResetForm();
+        kbEditionVersion = entry.edition_version || null;
         $('#kb-id').val(String(entry.id || 0));
         $('#kb-label').val(kbDecodeHtmlEntities(entry.label));
         $('#kb-category').val(kbDecodeHtmlEntities(entry.category));
@@ -1249,6 +1281,7 @@ if (
 
     function kbOpenEditor(id) {
         id = parseInt(id, 10) || 0;
+        const editorRequest = ++kbEditorRequest;
         if (kbActiveEditionLockId > 0 && kbActiveEditionLockId !== id) {
             kbReleaseEditionLock(kbActiveEditionLockId);
         }
@@ -1270,11 +1303,21 @@ if (
             'sources/kb.queries.php',
             {
                 type: 'get_kb',
-                data: kbEncodePayload({id: id, log_view: 0, lock_for_edit: 1}),
+                data: kbEncodePayload({
+                    id: id, log_view: 0, lock_for_edit: 1,
+                    edition_lease_id: id === kbActiveEditionLockId ? kbActiveEditionLeaseId : 0
+                }),
                 key: kbSessionKey
             },
             function(response) {
                 const data = kbDecodeResponse(response, 'get_kb');
+                const leaseId = Number(data.entry?.edition_lease_id) || 0;
+                if (editorRequest !== kbEditorRequest) {
+                    if (leaseId > 0 && leaseId !== kbActiveEditionLeaseId) {
+                        kbSendEditionLockRelease(id, leaseId, true);
+                    }
+                    return;
+                }
                 if (data.error === true) {
                     kbToastError(data.message);
                     kbRestoreViewerAfterEdition();
@@ -1289,11 +1332,12 @@ if (
                 }
 
                 kbFillEditor(data.entry || {});
-                kbStartEditionLockHeartbeat(id);
+                kbStartEditionLockHeartbeat(id, leaseId);
                 kbClearLocalEditionLock(id);
                 $('#kb-editor-card').removeClass('hidden');
             }
         ).fail(function() {
+            if (editorRequest !== kbEditorRequest) return;
             kbToastError(kbTranslations.server_answer_error);
             kbRestoreViewerAfterEdition();
         });
@@ -1356,6 +1400,7 @@ if (
         const formData = new FormData();
         formData.append('type', 'upload_attachment');
         formData.append('kb_id', kbId);
+        formData.append('edition_lease_id', kbActiveEditionLeaseId);
         formData.append('key', kbSessionKey);
         files.forEach(function(file) {
             formData.append('attachments[]', file, file.name);
@@ -1403,6 +1448,11 @@ if (
     }
 
     function kbSaveEntry() {
+        const kbId = parseInt($('#kb-id').val(), 10) || 0;
+        if (kbId > 0 && kbEditionLockLostId === kbId) {
+            kbToastError(kbTranslations.edition_lock_lost);
+            return false;
+        }
         const label = ($('#kb-label').val() || '').toString().trim();
         const category = ($('#kb-category').val() || '').toString().trim();
         const description = kbGetEditorContent();
@@ -1423,7 +1473,9 @@ if (
         });
 
         const payload = {
-            id: parseInt($('#kb-id').val(), 10) || 0,
+            id: kbId,
+            edition_version: kbEditionVersion,
+            edition_lease_id: kbActiveEditionLeaseId,
             label: DOMPurify.sanitize(label, {USE_PROFILES: {html: false}}),
             category: DOMPurify.sanitize(category, {USE_PROFILES: {html: false}}),
             description: description,
@@ -1433,6 +1485,7 @@ if (
             keep_lock_after_save: kbHasPendingAttachments() === true ? 1 : 0
         };
 
+        const submittedEditionTimer = kbEditionLockInterval;
         $.post(
             'sources/kb.queries.php',
             {
@@ -1443,7 +1496,10 @@ if (
             function(response) {
                 const data = kbDecodeResponse(response, 'save_kb');
                 if (data.error === true) {
-                    if (data.edition_locked === true) {
+                    if (data.edition_lock_lost === true && submittedEditionTimer === kbEditionLockInterval &&
+                        payload.id === (parseInt($('#kb-id').val(), 10) || 0)) {
+                        kbMarkEditionLockLost(payload.id);
+                    } else if (data.edition_locked === true) {
                         window.tpBlockedEditKbId = payload.id;
                         kbToastEditionLocked(data);
                     } else {
@@ -1468,7 +1524,8 @@ if (
 
                 if (entryId > 0 && kbHasPendingAttachments() === true) {
                     $('#kb-id').val(entryId);
-                    kbStartEditionLockHeartbeat(entryId);
+                    kbEditionVersion = data.entry?.edition_version || null;
+                    kbStartEditionLockHeartbeat(entryId, data.entry?.edition_lease_id);
                     kbUploadAttachments(entryId, function() {
                         finalizeSave(kbTranslations.kb_attachment_uploaded, true);
                     });
@@ -1851,11 +1908,17 @@ if (
             }
         });
 
-        $(window).on('beforeunload.kb', function() {
-            if (kbActiveEditionLockId > 0) {
-                kbReleaseEditionLock(kbActiveEditionLockId);
+        window.addEventListener('pagehide', function(event) {
+            kbEditorRequest++;
+            cachedKbEditionId = event.persisted ? kbActiveEditionLockId : 0;
+            kbReleaseEditionLock(kbActiveEditionLockId, true);
+            if (!event.persisted) kbStopConsultationPresence();
+        });
+        window.addEventListener('pageshow', function(event) {
+            if (event.persisted && cachedKbEditionId) {
+                kbMarkEditionLockLost(cachedKbEditionId);
+                cachedKbEditionId = 0;
             }
-            kbStopConsultationPresence();
         });
     });
 
@@ -1872,7 +1935,7 @@ if (
                     'sources/kb.queries.php',
                     {
                         type: 'delete_attachment',
-                        data: kbEncodePayload({attachment_id: attachmentId, kb_id: kbId}),
+                        data: kbEncodePayload({attachment_id: attachmentId, kb_id: kbId, edition_lease_id: kbActiveEditionLeaseId}),
                         key: kbSessionKey
                     },
                     function(response) {

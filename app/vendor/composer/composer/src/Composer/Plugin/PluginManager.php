@@ -12,6 +12,7 @@
 
 namespace Composer\Plugin;
 
+use Composer\Autoload\ClassLoader;
 use Composer\Composer;
 use Composer\EventDispatcher\EventSubscriberInterface;
 use Composer\Installer\InstallerInterface;
@@ -27,6 +28,7 @@ use Composer\Pcre\Preg;
 use Composer\Repository\RepositoryInterface;
 use Composer\Repository\InstalledRepository;
 use Composer\Repository\RepositoryUtils;
+use Composer\Repository\FilesystemRepository;
 use Composer\Repository\RootPackageRepository;
 use Composer\Package\PackageInterface;
 use Composer\Package\Link;
@@ -73,6 +75,9 @@ class PluginManager
 
     /** @var array<string, true> */
     private $autoloadedPackages = [];
+
+    /** @var array<string, array{PackageInterface, bool}> packages not found at their install path yet, with whether they are global */
+    private $missingAutoloadPackages = [];
 
     /** @var int */
     private static $classCounter = 0;
@@ -247,7 +252,6 @@ class PluginManager
         $autoloadPackages = [$package->getName() => $package];
         $autoloadPackages = $this->collectDependencies($installedRepo, $autoloadPackages, $package);
 
-        $generator = $this->composer->getAutoloadGenerator();
         $autoloads = [];
         if ($this->shouldAutoloadPackage($rootPackage, '')) {
             $autoloads[] = [$rootPackage, ''];
@@ -257,7 +261,14 @@ class PluginManager
                 continue;
             }
 
-            $installPath = $this->getInstallPath($autoloadPackage, $globalRepo && $globalRepo->hasPackage($autoloadPackage));
+            $isGlobalPackage = $globalRepo && $globalRepo->hasPackage($autoloadPackage);
+            // the installer deciding where a dependency lives may not be registered yet (it can even be
+            // provided by the plugin being loaded here), so skip what it does not see as installed
+            if ($autoloadPackage !== $package && !$this->isPackageInstalled($autoloadPackage, $isGlobalPackage)) {
+                $this->missingAutoloadPackages[$autoloadPackage->getName()] = [$autoloadPackage, $isGlobalPackage];
+                continue;
+            }
+            $installPath = $this->getInstallPath($autoloadPackage, $isGlobalPackage);
             if ($installPath === null) {
                 continue;
             }
@@ -271,8 +282,84 @@ class PluginManager
             throw new \LogicException('At least the plugin package should always be autoloaded for the code below to work');
         }
 
+        try {
+            $classLoader = $this->registerAutoloads($autoloads, $rootPackage);
+
+            foreach ($classes as $class) {
+                if (class_exists($class, false)) {
+                    $class = trim($class, '\\');
+                    $path = $classLoader->findFile($class);
+                    $code = file_get_contents($path);
+                    $separatorPos = strrpos($class, '\\');
+                    $className = $class;
+                    if ($separatorPos) {
+                        $className = substr($class, $separatorPos + 1);
+                    }
+                    $code = Preg::replace('{^((?:(?:final|readonly)\s+)*(?:\s*))class\s+('.preg_quote($className).')}mi', '$1class $2_composer_tmp'.self::$classCounter, $code, 1);
+                    $code = strtr($code, [
+                        '__FILE__' => var_export($path, true),
+                        '__DIR__' => var_export(dirname($path), true),
+                        '__CLASS__' => var_export($class, true),
+                    ]);
+                    $code = Preg::replace('/^\s*<\?(php)?/i', '', $code, 1);
+                    eval($code);
+                    $class .= '_composer_tmp'.self::$classCounter;
+                    self::$classCounter++;
+                }
+
+                if ($oldInstallerPlugin) {
+                    if (!is_a($class, 'Composer\Installer\InstallerInterface', true)) {
+                        throw new \RuntimeException('Could not activate plugin "'.$package->getName().'" as "'.$class.'" does not implement Composer\Installer\InstallerInterface');
+                    }
+                    $this->io->writeError('<warning>Loading "'.$package->getName() . '" '.($isGlobalPlugin || $this->runningInGlobalDir ? '(installed globally) ' : '').'which is a legacy composer-installer built for Composer 1.x, it is likely to cause issues as you are running Composer 2.x.</warning>');
+                    $installer = new $class($this->io, $this->composer);
+                    $this->composer->getInstallationManager()->addInstaller($installer);
+                    $this->registeredPlugins[$package->getName()][] = $installer;
+                } elseif (class_exists($class)) {
+                    if (!is_a($class, 'Composer\Plugin\PluginInterface', true)) {
+                        throw new \RuntimeException('Could not activate plugin "'.$package->getName().'" as "'.$class.'" does not implement Composer\Plugin\PluginInterface');
+                    }
+                    $plugin = new $class();
+                    $this->addPlugin($plugin, $isGlobalPlugin, $package);
+                    $this->registeredPlugins[$package->getName()][] = $plugin;
+                } elseif ($failOnMissingClasses) {
+                    throw new \UnexpectedValueException('Plugin '.$package->getName().' could not be initialized, class not found: '.$class);
+                }
+            }
+        } catch (\Error $e) {
+            // name the culprit as a raw ParseError/TypeError does not say a plugin is involved
+            throw new \RuntimeException('The "'.$package->getName().'" plugin '.($isGlobalPlugin || $this->runningInGlobalDir ? '(installed globally) ' : '').'failed to load: '.$e->getMessage().' in '.$e->getFile().':'.$e->getLine().PHP_EOL.'You can run Composer with the "--no-plugins" option to bypass it, for example to update or remove it.', 0, $e);
+        }
+
+        // retry the packages missing so far (for any plugin) as the plugin may have registered the installer which knows where they are
+        $autoloads = [];
+        foreach ($this->missingAutoloadPackages as $name => [$missingPackage, $isGlobalPackage]) {
+            if (!$this->isPackageInstalled($missingPackage, $isGlobalPackage)) {
+                continue;
+            }
+            unset($this->missingAutoloadPackages[$name]);
+            $installPath = $this->getInstallPath($missingPackage, $isGlobalPackage);
+            if ($installPath !== null) {
+                if ($this->shouldAutoloadPackage($missingPackage, $installPath)) {
+                    $autoloads[] = [$missingPackage, $installPath];
+                }
+            }
+        }
+        if (\count($autoloads) > 0) {
+            $this->registerAutoloads($autoloads, $rootPackage);
+        }
+    }
+
+    /**
+     * @param non-empty-array<int, array{PackageInterface, string}> $autoloads
+     */
+    private function registerAutoloads(array $autoloads, RootPackageInterface $rootPackage): ClassLoader
+    {
+        $generator = $this->composer->getAutoloadGenerator();
         $map = $generator->parseAutoloads($autoloads, $rootPackage);
-        $classLoader = $generator->createLoader($map, $this->composer->getConfig()->get('vendor-dir'));
+        $vendorDir = $this->composer->getConfig()->get('vendor-dir');
+        FilesystemRepository::primeInstalledVersionsForVendorDir($vendorDir);
+        $classLoader = $generator->createLoader($map, $vendorDir);
         $classLoader->register(false);
 
         foreach ($map['files'] as $fileIdentifier => $file) {
@@ -285,47 +372,7 @@ class PluginManager
             \Composer\Autoload\composerRequire($fileIdentifier, $file);
         }
 
-        foreach ($classes as $class) {
-            if (class_exists($class, false)) {
-                $class = trim($class, '\\');
-                $path = $classLoader->findFile($class);
-                $code = file_get_contents($path);
-                $separatorPos = strrpos($class, '\\');
-                $className = $class;
-                if ($separatorPos) {
-                    $className = substr($class, $separatorPos + 1);
-                }
-                $code = Preg::replace('{^((?:(?:final|readonly)\s+)*(?:\s*))class\s+('.preg_quote($className).')}mi', '$1class $2_composer_tmp'.self::$classCounter, $code, 1);
-                $code = strtr($code, [
-                    '__FILE__' => var_export($path, true),
-                    '__DIR__' => var_export(dirname($path), true),
-                    '__CLASS__' => var_export($class, true),
-                ]);
-                $code = Preg::replace('/^\s*<\?(php)?/i', '', $code, 1);
-                eval($code);
-                $class .= '_composer_tmp'.self::$classCounter;
-                self::$classCounter++;
-            }
-
-            if ($oldInstallerPlugin) {
-                if (!is_a($class, 'Composer\Installer\InstallerInterface', true)) {
-                    throw new \RuntimeException('Could not activate plugin "'.$package->getName().'" as "'.$class.'" does not implement Composer\Installer\InstallerInterface');
-                }
-                $this->io->writeError('<warning>Loading "'.$package->getName() . '" '.($isGlobalPlugin || $this->runningInGlobalDir ? '(installed globally) ' : '').'which is a legacy composer-installer built for Composer 1.x, it is likely to cause issues as you are running Composer 2.x.</warning>');
-                $installer = new $class($this->io, $this->composer);
-                $this->composer->getInstallationManager()->addInstaller($installer);
-                $this->registeredPlugins[$package->getName()][] = $installer;
-            } elseif (class_exists($class)) {
-                if (!is_a($class, 'Composer\Plugin\PluginInterface', true)) {
-                    throw new \RuntimeException('Could not activate plugin "'.$package->getName().'" as "'.$class.'" does not implement Composer\Plugin\PluginInterface');
-                }
-                $plugin = new $class();
-                $this->addPlugin($plugin, $isGlobalPlugin, $package);
-                $this->registeredPlugins[$package->getName()][] = $plugin;
-            } elseif ($failOnMissingClasses) {
-                throw new \UnexpectedValueException('Plugin '.$package->getName().' could not be initialized, class not found: '.$class);
-            }
-        }
+        return $classLoader;
     }
 
     private function shouldAutoloadPackage(PackageInterface $package, string $path): bool
@@ -584,6 +631,18 @@ class PluginManager
         }
 
         return $collected;
+    }
+
+    /**
+     * Checked before getInstallPath as some installers only know install paths once isInstalled was called
+     */
+    private function isPackageInstalled(PackageInterface $package, bool $global): bool
+    {
+        $composer = $global ? $this->globalComposer : $this->composer;
+        assert(null !== $composer);
+        $repo = $composer->getRepositoryManager()->getLocalRepository();
+
+        return $composer->getInstallationManager()->isPackageInstalled($repo, $package);
     }
 
     /**

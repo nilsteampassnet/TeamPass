@@ -108,7 +108,7 @@ if ((int) $session->get('user-admin') === 1) {
 
 // Roles the caller may assign to the new user. Shared definition, so this form, the user
 // edit form and the write paths cannot drift apart.
-$grantableRoleIds = callerGrantableRoleIds();
+$grantableRoleIds = callerAssignableRoleIds();
 
 $rows = DB::query(
     'SELECT id, title, creator_id

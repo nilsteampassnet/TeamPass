@@ -1223,7 +1223,7 @@ Rows are sorted by `position` (the folder tree's own order, siblings included), 
 
 > ⚠️ `is_readonly: 0` does **not** mean full write access. A folder granted as `ND`, `NE` or `NDNE` is writable but restricts deletion and/or edition — rely on `can_edit` / `can_delete` rather than on `is_readonly` alone, otherwise a legitimate call will come back as `403`.
 >
-> When several roles grant different levels on the same folder, the **least permissive wins** (`R` > `NDNE` > `NE` = `ND` > `W`), exactly like the web interface. See [Rights management](../features/rights.md).
+> When several roles grant different levels on the same folder, they are combined with the rule selected in **Settings → Users → Permissions** (most restrictive by default: `R` > `NDNE` > `NE` = `ND` > `W`), exactly like the web interface. See [Rights management](../features/rights.md).
 
 #### Item rights vs folder capabilities {#item-rights-vs-folder-capabilities}
 

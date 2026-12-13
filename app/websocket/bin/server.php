@@ -50,14 +50,12 @@ if (!file_exists($configFile)) {
 $config = require $configFile;
 
 // Import classes
-use Ratchet\Http\HttpServer;
-use Ratchet\Server\IoServer;
-use Ratchet\WebSocket\WsServer;
 use React\EventLoop\Loop;
 use React\Socket\SocketServer;
 use TeampassWebSocket\AuthValidator;
 use TeampassWebSocket\ConnectionManager;
 use TeampassWebSocket\EventBroadcaster;
+use TeampassWebSocket\HandshakeServer;
 use TeampassWebSocket\Logger;
 use TeampassWebSocket\MessageHandler;
 use TeampassWebSocket\RateLimiter;
@@ -77,16 +75,20 @@ $logger->info('Configuration loaded', [
     'log_level' => $config['log_level'] ?? 'info',
 ]);
 
+// Long-running daemon
+set_time_limit(0);
+gc_enable();
+
 // Create event loop
 $loop = Loop::get();
 
 // Initialize components
-$connectionManager = new ConnectionManager();
+$authValidator = new AuthValidator($rootPath);
+$connectionManager = new ConnectionManager($authValidator);
 $rateLimiter = new RateLimiter(
     $config['rate_limit_messages'] ?? 10,
     $config['rate_limit_window_ms'] ?? 1000
 );
-$authValidator = new AuthValidator($rootPath);
 $messageHandler = new MessageHandler(
     $connectionManager,
     $rateLimiter,
@@ -117,7 +119,7 @@ $eventBroadcaster->start();
 $pingInterval = $config['ping_interval_sec'] ?? 30;
 $pongTimeout = $config['pong_timeout_sec'] ?? 60;
 
-$loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pongTimeout, $logger) {
+$loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pongTimeout, $logger, $wsServer) {
     $now = time();
     $stats = $connectionManager->getStats();
 
@@ -126,7 +128,10 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
         'users' => $stats['unique_users'],
     ]);
 
-    foreach ($connectionManager->getAllConnections() as $conn) {
+    foreach (iterator_to_array($connectionManager->getAllConnections(), false) as $conn) {
+        if ($wsServer->recheckConnection($conn) === false) {
+            continue;
+        }
         $lastPong = $conn->lastPong ?? $conn->connectedAt ?? $now;
 
         // Check if connection is dead (no pong received within timeout)
@@ -137,6 +142,7 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
                 'last_pong_ago' => $now - $lastPong,
             ]);
 
+            $conn->closeCause = 'heartbeat_timeout';
             $conn->close();
             continue;
         }
@@ -146,6 +152,19 @@ $loop->addPeriodicTimer($pingInterval, function () use ($connectionManager, $pon
             'type' => 'ping',
             'timestamp' => $now,
         ]));
+    }
+});
+
+// Measure stalls on the same loop that handles pings and database polling.
+$lastLoopTick = hrtime(true);
+$lastLoopWarning = 0;
+$loop->addPeriodicTimer(1.0, function () use (&$lastLoopTick, &$lastLoopWarning, $logger) {
+    $now = hrtime(true);
+    $delayMs = (int) (($now - $lastLoopTick) / 1000000) - 1000;
+    $lastLoopTick = $now;
+    if ($delayMs >= 500 && ($lastLoopWarning === 0 || $now - $lastLoopWarning >= 60000000000)) {
+        $lastLoopWarning = $now;
+        $logger->warning('WebSocket event loop delayed', ['delay_ms' => $delayMs]);
     }
 });
 
@@ -168,14 +187,11 @@ try {
     die("Error: Failed to bind to {$bindAddress}: {$e->getMessage()}\n");
 }
 
-// Create HTTP/WebSocket server stack
-$server = new IoServer(
-    new HttpServer(
-        new WsServer($wsServer)
-    ),
-    $socket,
-    $loop
-);
+// HTTP upgrade + WebSocket framing (ratchet/rfc6455 over react/socket).
+// The protocol cap sits well above max_message_size so that WebSocketServer
+// can still answer oversized messages with a JSON error instead of a close.
+$maxMessageBytes = max(4 * (int) ($config['max_message_size'] ?? 65536), 1048576);
+new HandshakeServer($socket, $wsServer, $maxMessageBytes, $loop);
 
 $logger->info('WebSocket server started', [
     'bind_address' => $bindAddress,

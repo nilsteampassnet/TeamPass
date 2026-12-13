@@ -128,7 +128,7 @@ class EmailService
     // Fonction pour configurer PHPMailer avec les paramètres de l'application
     public function configureMailer(EmailSettings $emailSettings, $silent, $cron)
     {
-        $this->mailer->setLanguage('en', $emailSettings->dir . '/vendor/phpmailer/phpmailer/language/');
+        PHPMailer::setLanguage('en', $emailSettings->dir . '/vendor/phpmailer/phpmailer/language/');
         $this->mailer->SMTPDebug = ($cron || $silent) ? 0 : (int) $emailSettings->debugLevel;
         // Keep protocol stages, numeric replies and local connection errors. Raw debug output can
         // include AUTH credentials, message bodies and provider-echoed secrets.

@@ -1599,8 +1599,6 @@ class BackgroundTasksHandler {
      * This method cleans up old items, expired tokens, and finished tasks.
      */
     private function performMaintenanceTasks(): void {
-        $this->cleanMultipleItemsEdition();
-        $this->cleanMultipleKbEdition();
         $this->handleItemTokensExpiration();
         $this->handleKbTokensExpiration();
         $this->cleanOldFinishedTasks();
@@ -1663,40 +1661,10 @@ class BackgroundTasksHandler {
     }
 
     /**
-     * Clean up multiple items edition.
-     * This method removes duplicate entries in the items_edition table.
-     */
-    private function cleanMultipleItemsEdition(): void {
-        DB::query(
-            'DELETE i1 FROM ' . prefixTable('items_edition') . ' i1
-            JOIN (
-                SELECT user_id, item_id, MIN(timestamp) AS oldest_timestamp
-                FROM ' . prefixTable('items_edition') . '
-                GROUP BY user_id, item_id
-            ) i2 ON i1.user_id = i2.user_id AND i1.item_id = i2.item_id
-            WHERE i1.timestamp > i2.oldest_timestamp'
-        );
-    }
-
-    /**
-     * Clean up multiple KB edition locks.
-     * This method removes duplicate entries in the kb_edition table.
-     */
-    private function cleanMultipleKbEdition(): void {
-        DB::query(
-            'DELETE k1 FROM ' . prefixTable('kb_edition') . ' k1
-            JOIN (
-                SELECT user_id, kb_id, MIN(timestamp) AS oldest_timestamp
-                FROM ' . prefixTable('kb_edition') . '
-                GROUP BY user_id, kb_id
-            ) k2 ON k1.user_id = k2.user_id AND k1.kb_id = k2.kb_id
-            WHERE k1.timestamp > k2.oldest_timestamp'
-        );
-    }
-
-    /**
      * Handle item tokens expiration.
      * This method emits edition_stopped events for stale locks, then removes them.
+     * One account can hold several leases on an item (one per open editor): an item
+     * that still has an active lease stays locked, so no event is emitted for it.
      */
     private function handleItemTokensExpiration(): void {
         // Use heartbeat timeout: locks not renewed within the timeout are considered stale
@@ -1713,7 +1681,12 @@ class BackgroundTasksHandler {
              FROM ' . prefixTable('items_edition') . ' ie
              JOIN ' . prefixTable('items') . ' i ON ie.item_id = i.id
              JOIN ' . prefixTable('users') . ' u ON ie.user_id = u.id
-             WHERE ie.timestamp < %i',
+             WHERE ie.timestamp < %i
+             AND NOT EXISTS (
+                 SELECT 1 FROM ' . prefixTable('items_edition') . ' active
+                 WHERE active.item_id = ie.item_id AND active.timestamp >= %i
+             )',
+            $cutoff,
             $cutoff
         );
 
@@ -1737,6 +1710,7 @@ class BackgroundTasksHandler {
     /**
      * Handle KB edition lock expiration.
      * This method emits kb_edition_stopped events for stale locks, then removes them.
+     * As for items, an article that still has an active lease emits no event.
      */
     private function handleKbTokensExpiration(): void {
         $heartbeatTimeout = defined('EDITION_LOCK_HEARTBEAT_TIMEOUT')
@@ -1749,7 +1723,12 @@ class BackgroundTasksHandler {
             'SELECT ke.kb_id, ke.user_id, u.login
              FROM ' . prefixTable('kb_edition') . ' ke
              LEFT JOIN ' . prefixTable('users') . ' u ON ke.user_id = u.id
-             WHERE ke.timestamp < %i',
+             WHERE ke.timestamp < %i
+             AND NOT EXISTS (
+                 SELECT 1 FROM ' . prefixTable('kb_edition') . ' active
+                 WHERE active.kb_id = ke.kb_id AND active.timestamp >= %i
+             )',
+            $cutoff,
             $cutoff
         );
 

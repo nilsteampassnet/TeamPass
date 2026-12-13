@@ -395,7 +395,7 @@ function laprEndpointTargetExists(string $hostname, int $port, int $excludeEndpo
  *
  * A credential is usable while its item exists, is active, not deleted and not
  * personal: only then can TP_USER read it to authenticate. "Readable" adds the
- * caller's read access to the credential folder, the same scope that decides
+ * caller's read access to the credential item, the same scope that decides
  * whether the caller sees the endpoint at all.
  *
  * @param string                $hostname Hostname or IP to look for
@@ -412,7 +412,7 @@ function laprFindEndpointTargets(string $hostname, int $port, ?SessionInterface 
     }
 
     $rows = DB::query(
-        'SELECT e.id, e.hostname, i.id_tree,
+        'SELECT e.id, e.hostname, i.id AS credential_item_id, i.id_tree,
                 (i.id IS NOT NULL AND i.perso = 0 AND i.inactif = 0 AND i.deleted_at IS NULL) AS credential_usable
          FROM ' . prefixTable('lapr_endpoints') . ' AS e
          LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = e.ssh_credential_source
@@ -432,7 +432,7 @@ function laprFindEndpointTargets(string $hostname, int $port, ?SessionInterface 
             'credential_usable' => $usable,
             'credential_readable' => $usable === true
                 && $session !== null
-                && laprUserCanReadFolder((int) $row['id_tree'], $session),
+                && laprUserCanReadItem((int) $row['credential_item_id'], (int) $row['id_tree'], $session),
         ];
     }
 
@@ -1217,12 +1217,83 @@ function laprUserCanReadFolder(int $folderId, SessionInterface $session): bool
 }
 
 /**
- * Endpoint ids whose SSH credential item sits in a folder the user can read.
+ * SQL predicate for the items' own user and role restrictions.
  *
- * Endpoint enrollment requires read access to the credential item's folder
+ * LAPR reads and writes items as TP_USER, which no restriction applies to: the
+ * caller's restrictions must be checked before a task is queued. Folder access is
+ * not enough, an item can be restricted to some of the folder's users or roles.
+ *
+ * @param SessionInterface $session Current session
+ *
+ * @return string Parenthesized predicate on the items alias "i"
+ */
+function laprItemRestrictionSql(SessionInterface $session): string
+{
+    $userId = (int) $session->get('user-id');
+
+    return itemRestrictionSqlPredicate(
+        $userId,
+        $userId > 0 ? securityPostureUserRoleIds($userId) : [],
+        'i',
+        prefixTable('restriction_to_roles')
+    );
+}
+
+/**
+ * Whether the item's own restrictions let the user through. Says nothing about the
+ * folder nor the item state, which every caller checks.
+ *
+ * @param int              $itemId  Item id
+ * @param SessionInterface $session Current session
+ *
+ * @return bool
+ */
+function laprItemRestrictionAllows(int $itemId, SessionInterface $session): bool
+{
+    return DB::queryFirstField(
+        'SELECT i.id FROM ' . prefixTable('items') . ' AS i
+         WHERE i.id = %i AND ' . laprItemRestrictionSql($session),
+        $itemId
+    ) !== null;
+}
+
+/**
+ * Whether the user can read an item: its folder and the item's own restrictions.
+ *
+ * @param int              $itemId   Item id
+ * @param int              $folderId Folder holding the item
+ * @param SessionInterface $session  Current session
+ *
+ * @return bool
+ */
+function laprUserCanReadItem(int $itemId, int $folderId, SessionInterface $session): bool
+{
+    return laprUserCanReadFolder($folderId, $session)
+        && laprItemRestrictionAllows($itemId, $session);
+}
+
+/**
+ * Whether the user can write an item: its folder and the item's own restrictions.
+ *
+ * @param int              $itemId   Item id
+ * @param int              $folderId Folder holding the item
+ * @param SessionInterface $session  Current session
+ *
+ * @return bool
+ */
+function laprUserCanWriteItem(int $itemId, int $folderId, SessionInterface $session): bool
+{
+    return laprUserCanWriteFolder($folderId, $session)
+        && laprItemRestrictionAllows($itemId, $session);
+}
+
+/**
+ * Endpoint ids whose SSH credential item the user can read (folder and item restrictions).
+ *
+ * Endpoint enrollment requires read access to the credential item
  * (laprStartTest / laprAddEndpoint), but nothing re-established that link
  * afterwards: every operation driven by an endpoint reads its SSH credential
- * as TP_USER, which bypasses per-user folder ACLs by design. Scoping the
+ * as TP_USER, which bypasses per-user ACLs by design. Scoping the
  * endpoint itself is what keeps that server-side key chain from becoming a
  * way to reach hosts the caller was never authorized to touch.
  *
@@ -1255,7 +1326,8 @@ function laprGetUserAccessibleEndpointIds(SessionInterface $session): array
            AND i.perso = 0
            AND i.inactif = 0
            AND i.deleted_at IS NULL
-           AND i.id_tree IN %li',
+           AND i.id_tree IN %li
+           AND ' . laprItemRestrictionSql($session),
         'deleted',
         $accessible
     );
@@ -1305,8 +1377,8 @@ function laprUserCanUseEndpoint(int $endpointId, SessionInterface $session): boo
         return false;
     }
 
-    $credentialFolderId = DB::queryFirstField(
-        'SELECT i.id_tree
+    $credential = DB::queryFirstRow(
+        'SELECT i.id, i.id_tree
          FROM ' . prefixTable('lapr_endpoints') . ' AS e
          INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = e.ssh_credential_source
          WHERE e.id = %i AND e.status != %s AND i.perso = 0
@@ -1314,17 +1386,17 @@ function laprUserCanUseEndpoint(int $endpointId, SessionInterface $session): boo
         $endpointId,
         'deleted'
     );
-    if ($credentialFolderId === null) {
+    if ($credential === null) {
         return false;
     }
 
-    return laprUserCanReadFolder((int) $credentialFolderId, $session);
+    return laprUserCanReadItem((int) $credential['id'], (int) $credential['id_tree'], $session);
 }
 
 /**
  * Endpoint ids whose SSH credential item is no longer usable (deleted,
  * inactive, or moved into a personal folder) but still sits in a folder the
- * user can read.
+ * user can read, its own restrictions included.
  *
  * laprGetUserAccessibleEndpointIds() fails closed on such an endpoint, which
  * is right for every operation: it cannot authenticate any more. Hiding it
@@ -1357,7 +1429,8 @@ function laprGetUserEndpointIdsWithUnusableCredential(SessionInterface $session)
          INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = e.ssh_credential_source
          WHERE e.status != %s
            AND (i.perso != 0 OR i.inactif != 0 OR i.deleted_at IS NOT NULL)
-           AND i.id_tree IN %li',
+           AND i.id_tree IN %li
+           AND ' . laprItemRestrictionSql($session),
         'deleted',
         $accessible
     );

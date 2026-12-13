@@ -46,7 +46,6 @@ class Table
     private array $rows = [];
     private array $effectiveColumnWidths = [];
     private int $numberOfColumns;
-    private OutputInterface $output;
     private TableStyle $style;
     private array $columnStyles = [];
     private array $columnWidths = [];
@@ -59,10 +58,9 @@ class Table
 
     private static array $styles;
 
-    public function __construct(OutputInterface $output)
-    {
-        $this->output = $output;
-
+    public function __construct(
+        private OutputInterface $output,
+    ) {
         self::$styles ??= self::initStyles();
 
         $this->setStyle('default');
@@ -70,10 +68,8 @@ class Table
 
     /**
      * Sets a style definition.
-     *
-     * @return void
      */
-    public static function setStyleDefinition(string $name, TableStyle $style)
+    public static function setStyleDefinition(string $name, TableStyle $style): void
     {
         self::$styles ??= self::initStyles();
 
@@ -200,7 +196,7 @@ class Table
     /**
      * @return $this
      */
-    public function setRows(array $rows)
+    public function setRows(array $rows): static
     {
         $this->rows = [];
 
@@ -342,10 +338,8 @@ class Table
      *     | 9971-5-0210-0 | A Tale of Two Cities  | Charles Dickens  |
      *     | 960-425-059-0 | The Lord of the Rings | J. R. R. Tolkien |
      *     +---------------+-----------------------+------------------+
-     *
-     * @return void
      */
-    public function render()
+    public function render(): void
     {
         if ($this->output instanceof ConsoleSectionOutput && $this->output->isDecorated()) {
             // remember the lines on screen, so that appendRow() can rewrite only the ones that change
@@ -438,9 +432,13 @@ class Table
         $rowGroups = $this->buildTableRows($rows);
         $this->calculateColumnsWidth($rowGroups);
 
+        $isMarkdown = self::$styles['markdown'] === $this->style;
+        // a markdown table must start with a header row, so one is added when the table has none
+        $needsMarkdownHeader = $isMarkdown && ($horizontal || $vertical || !array_filter($this->headers));
         $isHeader = !$horizontal;
         $isFirstRow = $horizontal;
-        $hasTitle = (bool) $this->headerTitle;
+        // a title would break the delimiter row of a markdown table
+        $hasTitle = (bool) $this->headerTitle && !$isMarkdown;
         $previousRow = null;
         $pendingSeparators = 0;
 
@@ -450,7 +448,8 @@ class Table
             foreach ($rowGroup as $row) {
                 if ($divider === $row) {
                     $isHeader = false;
-                    $isFirstRow = true;
+                    // the delimiter row of a markdown table is written after its first header row
+                    $isFirstRow = !$isMarkdown;
 
                     continue;
                 }
@@ -466,11 +465,18 @@ class Table
                     continue;
                 }
 
+                if ($needsMarkdownHeader) {
+                    $this->renderRow(array_fill(0, $this->numberOfColumns, ''), $this->style->getCellHeaderFormat());
+                    $this->renderRowSeparator(self::SEPARATOR_TOP_BOTTOM);
+                    $needsMarkdownHeader = false;
+                    $isFirstRow = false;
+                }
+
                 for (; $pendingSeparators > 0; --$pendingSeparators) {
                     $this->renderRowSeparator(self::SEPARATOR_MID, null, null, $previousRow, $row);
                 }
 
-                if ($isHeader && !$isHeaderSeparatorRendered) {
+                if ($isHeader && !$isHeaderSeparatorRendered && $this->style->displayOutsideBorder()) {
                     $this->renderRowSeparator(
                         self::SEPARATOR_TOP,
                         $hasTitle ? $this->headerTitle : null,
@@ -505,6 +511,12 @@ class Table
                     $this->renderRow($row, $isHeader ? $this->style->getCellHeaderFormat() : $this->style->getCellRowFormat());
                 }
 
+                if ($isMarkdown && $isHeader) {
+                    // a markdown table has a single header row, so the next header rows are rendered as body rows
+                    $this->renderRowSeparator(self::SEPARATOR_TOP_BOTTOM);
+                    $isHeader = false;
+                }
+
                 $previousRow = $row;
             }
         }
@@ -513,7 +525,9 @@ class Table
             $this->renderRowSeparator(self::SEPARATOR_MID, null, null, $previousRow);
         }
 
-        $this->renderRowSeparator(self::SEPARATOR_BOTTOM, $this->footerTitle, $this->style->getFooterTitleFormat(), $previousRow);
+        if ($this->getStyle()->displayOutsideBorder()) {
+            $this->renderRowSeparator(self::SEPARATOR_BOTTOM, $this->footerTitle, $this->style->getFooterTitleFormat(), $previousRow);
+        }
 
         $this->cleanup();
     }
@@ -580,9 +594,9 @@ class Table
             $titleLength = Helper::width(Helper::removeDecoration($formatter = $this->output->getFormatter(), $formattedTitle = \sprintf($titleFormat, $title)));
             $markupLength = Helper::width($markup);
             if ($titleLength > $limit = $markupLength - 4) {
-                $titleLength = $limit;
                 $formatLength = Helper::width(Helper::removeDecoration($formatter, \sprintf($titleFormat, '')));
-                $formattedTitle = \sprintf($titleFormat, Helper::substr($title, 0, $limit - $formatLength - 3).'...');
+                $formattedTitle = \sprintf($titleFormat, Helper::substrToWidth($title, $limit - $formatLength - 3).'...');
+                $titleLength = Helper::width(Helper::removeDecoration($formatter, $formattedTitle));
             }
 
             $titleStart = intdiv($markupLength - $titleLength, 2);
@@ -692,6 +706,7 @@ class Table
     {
         /** @var WrappableOutputFormatterInterface $formatter */
         $formatter = $this->output->getFormatter();
+        $isMarkdown = self::$styles['markdown'] === $this->style;
         $unmergedRows = [];
         for ($rowKey = 0; $rowKey < \count($rows); ++$rowKey) {
             $rows = $this->fillNextRows($rows, $rowKey);
@@ -750,6 +765,13 @@ class Table
                         // a width set through setColumnWidth() is a minimum, unlike one computed for an earlier row
                         $this->columnWidths[$i] = max($this->configuredColumnWidths[$i] ?? 0, $cellWidth + $lengthColumnBorder);
                     }
+                }
+                if ($isMarkdown && !$cell instanceof TableSeparator) {
+                    // double the backslashes before a <br> so that markdown does not escape it, and add one that the output formatter removes
+                    $escaped = preg_replace(['/\\\\++(?=[\r\n])/', '/\r\n?|\n/'], ['$0$0\\\\', '<br>'], str_replace('|', '\|', $cell ?? ''));
+                    $rows[$rowKey][$column] = $cell instanceof TableCell || $colspan > 1 ? new TableCell($escaped, ['colspan' => $colspan, 'style' => $cell instanceof TableCell ? $cell->getStyle() : null]) : $escaped;
+
+                    continue;
                 }
                 if (!$wrapped && !str_contains($cell ?? '', "\n")) {
                     continue;
@@ -825,7 +847,7 @@ class Table
 
         foreach ($unmergedRows as $unmergedRowKey => $unmergedRow) {
             // we need to know if $unmergedRow will be merged or inserted into $rows
-            if (isset($rows[$unmergedRowKey]) && \is_array($rows[$unmergedRowKey]) && ($this->getNumberOfColumns($rows[$unmergedRowKey]) + $this->getNumberOfColumns($unmergedRows[$unmergedRowKey]) <= $this->numberOfColumns)) {
+            if (isset($rows[$unmergedRowKey]) && \is_array($rows[$unmergedRowKey]) && ($this->getNumberOfColumns($rows[$unmergedRowKey]) + $this->getNumberOfColumns($unmergedRow) <= $this->numberOfColumns)) {
                 foreach ($unmergedRow as $column => $cell) {
                     // insert cell into row at column position
                     array_splice($rows[$unmergedRowKey], $this->getCellPosition($rows[$unmergedRowKey], $column), 0, [$cell]);
@@ -852,6 +874,10 @@ class Table
         foreach ($row as $column => $cell) {
             $newRow[] = $cell;
             if ($cell instanceof TableCell && $cell->getColspan() > 1) {
+                if (self::$styles['markdown'] === $this->style) {
+                    // markdown has no colspan and needs one cell per column, so the cell only fills the first column it spans
+                    $newRow[array_key_last($newRow)] = new TableCell((string) $cell, ['style' => $cell->getStyle()]);
+                }
                 foreach (range($column + 1, $column + $cell->getColspan() - 1) as $position) {
                     // insert empty value at column position
                     $newRow[] = '';
@@ -891,13 +917,9 @@ class Table
         $openTags = [[]];
         foreach ($lines as $i => $line) {
             $tags = $openTags[$i];
-            preg_match_all('#<(?:[a-z](?:[^\\\\<>]*+|\\\\.)*|/(?:[a-z][^<>]*+)?)>#i', $line, $matches, \PREG_OFFSET_CAPTURE);
+            preg_match_all('#(?<!\\\\)<(?:[a-z](?:[^\\\\<>]++|\\\\.)*+|/(?:[a-z][^<>]*+)?)>#i', $line, $matches);
 
-            foreach ($matches[0] as [$tag, $offset]) {
-                if ($offset && '\\' === $line[$offset - 1]) {
-                    continue;
-                }
-
+            foreach ($matches[0] as $tag) {
                 if ('</>' !== $tag) {
                     // the formatter pushes the style of a style tag, and prints any other tag as is
                     $name = ltrim(substr($tag, 1), '/');
@@ -1022,7 +1044,7 @@ class Table
                 }
             }
 
-            $this->effectiveColumnWidths[$column] = max($lengths) + Helper::width($this->style->getCellRowContentFormat()) - 2;
+            $this->effectiveColumnWidths[$column] = max($lengths) + Helper::width($this->getColumnStyle($column)->getCellRowContentFormat()) - 2;
         }
     }
 
@@ -1043,7 +1065,7 @@ class Table
         $columnWidth = $this->columnWidths[$column] ?? 0;
         $cellWidth = max($cellWidth, $columnWidth);
 
-        return isset($this->columnMaxWidths[$column]) ? min($this->columnMaxWidths[$column], $cellWidth) : $cellWidth;
+        return isset($this->columnMaxWidths[$column]) && self::$styles['markdown'] !== $this->style ? min($this->columnMaxWidths[$column], $cellWidth) : $cellWidth;
     }
 
     /**
@@ -1062,6 +1084,12 @@ class Table
      */
     private static function initStyles(): array
     {
+        $markdown = new TableStyle();
+        $markdown
+            ->setDefaultCrossingChar('|')
+            ->setDisplayOutsideBorder(false)
+        ;
+
         $borderless = new TableStyle();
         $borderless
             ->setHorizontalBorderChars('=')
@@ -1099,6 +1127,7 @@ class Table
 
         return [
             'default' => new TableStyle(),
+            'markdown' => $markdown,
             'borderless' => $borderless,
             'compact' => $compact,
             'symfony-style-guide' => $styleGuide,

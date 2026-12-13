@@ -25,7 +25,7 @@ class IntegerOption extends Option
      */
     public function setValue($value)
     {
-        if (!is_integer($value)) {
+        if (!is_int($value)) {
             throw new InvalidArgumentException('Integer required');
         }
 
