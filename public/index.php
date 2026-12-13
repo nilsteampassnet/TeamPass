@@ -2035,6 +2035,17 @@ if (isset($SETTINGS['cpassman_dir']) === true) {
     ) {
         include_once TEAMPASS_APP . '/core/item-classification.js.php';
     }
+    if ($menuAdmin === false && in_array($get['page'] ?? '', ['items', 'search', 'kb'], true)) {
+        ?>
+        <script src="./assets/js/new-badges.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
+        <script>
+            const newBadges = typeof createNewBadges === 'function' ? createNewBadges(
+                <?php echo json_encode($lang->get('new_badge_label'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+                <?php echo (int) (microtime(true) * 1000); ?>
+            ) : { html: () => '', refresh: () => {} };
+        </script>
+        <?php
+    }
     if ($menuAdmin === true && $session_user_admin !== 1 && $get['page'] === 'reviews') {
         // Delegated manager on the Recertification page: load only its own JS.
         // admin.js.php must NOT be included here — its userAccessPage('admin')

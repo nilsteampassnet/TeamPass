@@ -1557,6 +1557,7 @@ if (
 
     /** Restore collaboration indicators after paging, search, navigation, or live refresh. */
     function kbRestoreListIndicators() {
+        newBadges.refresh();
         if (window.tpLockedKbs && typeof window.tpWsShowKbEditionLock === 'function') {
             Object.keys(window.tpLockedKbs).forEach(function(kbId) {
                 window.tpWsShowKbEditionLock(parseInt(kbId, 10), window.tpLockedKbs[kbId]);
@@ -1592,6 +1593,7 @@ if (
         return {
             display: '<div class="tp-kb-list-entry" data-kb-id="' + entry.id + '">' +
                 '<a href="#" class="kb-action-view tp-kb-list-entry-title" data-id="' + entry.id + '">' + kbEscapeHtml(label) + '</a>' +
+                newBadges.html(entry.new_badge_expires_at) +
                 (excerpt !== '' ? '<div class="small tp-kb-list-entry-excerpt">' + kbEscapeHtml(excerpt) + '</div>' : '') +
                 (metaBadges.length > 0 ? '<div class="tp-kb-list-entry-meta">' + metaBadges.join('') + '</div>' : '') +
                 '</div>',
@@ -1699,7 +1701,7 @@ if (
     }
 
     $(document).ready(function() {
-        kbTable = $('#table-kb-list').DataTable({
+        kbTable = $('#table-kb-list').on('responsive-display.dt', newBadges.refresh).DataTable({
             paging: true,
             pageLength: 25,
             searching: true,

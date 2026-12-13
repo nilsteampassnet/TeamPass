@@ -6938,6 +6938,7 @@ require __DIR__ . '/icon.picker.js.php';
                     // Show item fa_icon if set
                     (value.fa_icon !== '' ? '<i class="'+htmlEncode(value.fa_icon)+' mr-1 user-fa-icon"></i>' : '') +
                     '<span class="list-item-row-description d-inline-block' + (value.rights === 10 ? ' font-weight-light' : '') + '"><i class="item-favorite-star fa-solid' + ((store.get('teampassApplication').highlightFavorites === 1 && value.is_favourited === 1) ? ' fa-star mr-1' : '') + '"></i>' + htmlEncode(value.label) + '</span>' +
+                    newBadges.html(value.new_badge_expires_at) +
                     (value.rights === 10 ? '' : description) +
                     '<span class="list-item-row-description-extend"></span>' +
                     '</span>' +
@@ -6957,6 +6958,7 @@ require __DIR__ . '/icon.picker.js.php';
         });
 
         insertItemListRows(document.getElementById('teampass_items_list'), $newRows[0].rows);
+        newBadges.refresh();
 
         // Show tooltips
         $('.infotip').tooltip();

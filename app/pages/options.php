@@ -1471,6 +1471,18 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="new recent badge display knowledge base">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_show_new_badge'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_show_new_badge_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='show_new_badge' data-toggle-on='<?php echo $showNewBadge ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='show_new_badge_input' value='<?php echo (int) $showNewBadge; ?>' />
+                            </div>
+                        </div>
+
                         <div class='row mb-2 option' data-keywords="display tree counter">
                             <div class='col-10'>
                                 <?php echo $lang->get('show_item_data'); ?>
