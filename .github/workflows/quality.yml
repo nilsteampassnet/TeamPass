@@ -195,6 +195,11 @@ jobs:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/kb_dates_database.php
+      - name: Verify that WebSocket closure preserves editing leases
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/websocket_edition_locks_database.php
       - name: Repair admin settings stored with named entities
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send

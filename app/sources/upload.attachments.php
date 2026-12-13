@@ -363,14 +363,24 @@ $isNewItem = (int) $post_isNewItem === 1;
 $itemId = (int) ($isNewItem ? $post_randomId : $post_itemId);
 $personal = (int) $post_isPersonal === 1;
 $commitAttempted = false;
+$previousRevision = null;
+$newRevision = null;
 
 try {
+    if (!$isNewItem) {
+        require_once __DIR__ . '/edition_lock.functions.php';
+        $editionGuard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+        if ($editionGuard === null) {
+            @unlink($targetDir . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . base64_decode($newFile['fileHash'], true));
+            handleAttachmentError('Another operation on this item is in progress. Try again.', 409, 409);
+        }
+    }
     DB::startTransaction();
     if (!$isNewItem) {
         // Use the same parent lock as REST uploads and personal moves. Recheck
         // access and take the key scope from the item, never from the form.
         $item = DB::queryFirstRow(
-            'SELECT id_tree, perso FROM ' . prefixTable('items') . '
+            'SELECT id_tree, perso, revision FROM ' . prefixTable('items') . '
             WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0) FOR UPDATE',
             $itemId
         );
@@ -382,6 +392,7 @@ try {
             throw new DomainException('The item folder is unavailable.');
         }
         $personal = $folder['personal_folder'] === 1;
+        $previousRevision = (string) $item['revision'];
     }
 
     DB::insert(prefixTable('files'), [
@@ -411,9 +422,11 @@ try {
             'action' => 'at_modification',
             'raison' => 'at_add_file : ' . $storedName . ':' . $newID,
         ]);
-        if (bumpItemRevision($itemId, 'updated', $userId) <= 0) {
+        $revision = bumpItemRevision($itemId, 'updated', $userId);
+        if ($revision <= 0) {
             throw new ItemAttachmentStorageException('Could not allocate the item revision.');
         }
+        $newRevision = (string) $revision;
     }
     $commitAttempted = true;
     DB::commit();
@@ -436,7 +449,13 @@ $session->set('user-pending_attachments', attachmentPendingRecord(
 ));
 
 // Return JSON-RPC response
-die('{"jsonrpc" : "2.0", "result" : null, "id" : "' . $newID . '"}');
+die(json_encode([
+    'jsonrpc' => '2.0',
+    'result' => null,
+    'id' => (string) $newID,
+    'previous_edition_revision' => $previousRevision,
+    'edition_revision' => $newRevision,
+], JSON_THROW_ON_ERROR));
 
 /**
  * Handle errors and kill script.

@@ -67,7 +67,7 @@ class AttachmentAuthorizationTest extends TestCase
         $block = $this->block(
             'items.queries.php',
             '// Commit the attachment changes together before releasing the editor',
-            '// Remove the edition lock'
+            'releaseEditorLease('
         );
         self::assertStringContainsString('saveItemAttachments(', $block);
         self::assertStringContainsString("\$dataReceived['attachment_file_ids']", $block);
@@ -83,7 +83,7 @@ class AttachmentAuthorizationTest extends TestCase
 
     public function testTheItemSaveRequiresEditionRightsBeforeCommittingAttachmentChanges(): void
     {
-        $save = $this->block('items.queries.php', "case 'update_item':", '// Remove the edition lock after a successful save');
+        $save = $this->block('items.queries.php', "case 'update_item':", 'releaseEditorLease(');
         self::assertMatchesRegularExpression(
             '/if \(\$checkRights\[\'error\'\] \|\| !\$checkRights\[\'edit\'\]\).*?break;'
             . '.*?if \(\$editionLockForSave\[\'allowed\'\] !== true\).*?break;'
@@ -99,7 +99,7 @@ class AttachmentAuthorizationTest extends TestCase
         $save = $this->block('items.queries.php', '// Commit the attachment changes together', '// return data');
         self::assertMatchesRegularExpression('/\$attachmentSaveFailed = true;\s*}\s*}/', $save);
         self::assertMatchesRegularExpression(
-            '/\/\/ Remove the edition lock.*?notifyChangesToSubscribers\('
+            '/releaseEditorLease\(.*?\$editionLockForSave\[\'lease_id\'\].*?notifyChangesToSubscribers\('
             . '.*?emitItemEvent\(.*?teampassCorruptedItemsClearItemState\(.*?refreshItemHealthAfterSave\('
             . '.*?\'error\' => \$attachmentSaveFailed.*?\'item_saved\' => true/s',
             $save

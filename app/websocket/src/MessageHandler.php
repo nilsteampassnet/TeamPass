@@ -151,7 +151,7 @@ class MessageHandler
                     ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT
                     : 300;
                 $rows = \DB::query(
-                    'SELECT ie.item_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
+                    'SELECT DISTINCT ie.item_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
                      FROM %l ie
                      JOIN %l i ON ie.item_id = i.id
                      JOIN %l u ON ie.user_id = u.id
@@ -216,7 +216,7 @@ class MessageHandler
                     ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT
                     : 300;
                 $rows = \DB::query(
-                    'SELECT ke.kb_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
+                    'SELECT DISTINCT ke.kb_id, u.login AS user_login, u.name AS user_name, u.lastname AS user_lastname
                      FROM %l ke
                      JOIN %l k ON ke.kb_id = k.id
                      JOIN %l u ON ke.user_id = u.id
@@ -412,21 +412,13 @@ class MessageHandler
             return $this->error('invalid_request', 'item_id is required', $requestId);
         }
 
-        $tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
-
         try {
-            // Only update if the lock belongs to the requesting user
-            \DB::query(
-                'UPDATE %l SET timestamp = %i WHERE item_id = %i AND user_id = %i',
-                $tablePrefix . 'items_edition',
-                time(),
-                $itemId,
-                (int) $userId
-            );
+            $renewed = \renewEditionLock('items_edition', 'item_id', $itemId, (int) $userId);
+            if ($renewed === null) {
+                return $this->error('lock_busy', 'The item lock is busy', $requestId);
+            }
 
-            $affected = \DB::affectedRows();
-
-            if ($affected === 0) {
+            if (!$renewed) {
                 $this->logger->debug('Lock renewal ignored: no matching lock', [
                     'user_id' => $userId,
                     'item_id' => $itemId,
@@ -564,18 +556,13 @@ class MessageHandler
             return $this->error('invalid_request', 'kb_id is required', $requestId);
         }
 
-        $tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
-
         try {
-            \DB::query(
-                'UPDATE %l SET timestamp = %i WHERE kb_id = %i AND user_id = %i',
-                $tablePrefix . 'kb_edition',
-                time(),
-                $kbId,
-                (int) $userId
-            );
+            $renewed = \renewEditionLock('kb_edition', 'kb_id', $kbId, (int) $userId);
+            if ($renewed === null) {
+                return $this->error('lock_busy', 'The knowledge base lock is busy', $requestId);
+            }
 
-            if (\DB::affectedRows() === 0) {
+            if (!$renewed) {
                 return $this->error('no_lock', 'No active lock found for this KB article', $requestId);
             }
 

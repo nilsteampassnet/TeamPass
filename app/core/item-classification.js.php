@@ -140,6 +140,9 @@ $lang = new Language($session->get('user-language') ?? 'english');
                     toastr.error(data && data.message ? data.message : '', '', { timeOut: 4000 })
                     return
                 }
+                if (typeof window.advanceItemEditionRevision === 'function') {
+                    window.advanceItemEditionRevision(itemId, data)
+                }
                 renderBadge(itemId, level)
                 toastr.remove()
                 toastr.success('<?php echo $lang->get('done'); ?>', '', { timeOut: 1000 })

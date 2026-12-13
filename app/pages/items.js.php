@@ -347,6 +347,9 @@ require __DIR__ . '/icon.picker.js.php';
         previousSelectedFolder = -1,
         intervalId = false,
         editionLockInterval = null,
+        editionLockItemId = 0,
+        editionLeaseId = 0,
+        editionLockLostItemId = 0,
         debugJavascript = false,
         websocketEnabledForItems = <?php echo isset($SETTINGS['websocket_enabled']) === true ? (int) $SETTINGS['websocket_enabled'] : 0; ?>,
         itemDetailsFallbackDelay = 2500,
@@ -842,16 +845,26 @@ require __DIR__ . '/icon.picker.js.php';
 
     /**
      * Start edition lock heartbeat via AJAX.
-     * Sends a renew_lock request every 60 seconds to keep the lock alive.
+     * Sends a renew_lock request every thirty seconds while the editor is open.
      */
-    function startEditionLockHeartbeat(itemId) {
+    function startEditionLockHeartbeat(itemId, leaseId) {
+        if (editionLockItemId === Number(itemId) && editionLeaseId === leaseId && editionLockInterval !== null) {
+            return;
+        }
+        if (editionLockItemId !== Number(itemId) || editionLeaseId !== leaseId) {
+            releaseOpenItemEditor(editionLockItemId);
+        }
         stopEditionLockHeartbeat()
         if (!itemId) return
+        editionLockLostItemId = 0
+        editionLockItemId = Number(itemId)
+        editionLeaseId = leaseId
 
-        editionLockInterval = setInterval(function() {
+        const timer = setInterval(function() {
             var data = {
                 'item_id': parseInt(itemId),
                 'action': 'renew_lock',
+                'edition_lease_id': leaseId,
             }
             $.post(
                 'sources/items.queries.php', {
@@ -859,17 +872,37 @@ require __DIR__ . '/icon.picker.js.php';
                     data: prepareExchangedData(JSON.stringify(data), 'encode', '<?php echo $session->get('key'); ?>'),
                     key: '<?php echo $session->get('key'); ?>'
                 }
-            )
+            ).done(function(response) {
+                if (editionLockInterval !== timer) return
+                const data = decodeQueryReturn(response, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'handle_item_edition_lock')
+                if (data?.edition_lock_lost === true) markEditionLockLost(itemId)
+            })
             if (debugJavascript === true) console.log('Lock heartbeat sent for item ' + itemId)
-        }, 10000)
+        }, 30000)
+        editionLockInterval = timer
 
         if (debugJavascript === true) console.log('Edition lock heartbeat started for item ' + itemId)
+    }
+
+    function showEditionLockLost() {
+        toastr.warning(<?php echo json_encode($lang->get('edition_lock_lost'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>, '', {
+            timeOut: 0, closeButton: true
+        })
+    }
+
+    function markEditionLockLost(itemId) {
+        if (editionLockLostItemId === Number(itemId)) return
+        editionLockLostItemId = Number(itemId)
+        stopEditionLockHeartbeat()
+        showEditionLockLost()
     }
 
     /**
      * Stop edition lock heartbeat
      */
     function stopEditionLockHeartbeat() {
+        editionLockItemId = 0
+        editionLeaseId = 0
         if (editionLockInterval !== null) {
             clearInterval(editionLockInterval)
             editionLockInterval = null
@@ -919,10 +952,44 @@ require __DIR__ . '/icon.picker.js.php';
         window.tpWsStartItemView(itemId, folderId)
     }
 
-    // Clean up edition lock on page unload (tab close, navigation away)
-    $(window).on('beforeunload', function() {
+    let cachedEditionItemId = 0
+    function sendItemEditionRelease(itemId, leaseId, keepalive) {
+        const key = '<?php echo $session->get('key'); ?>'
+        const request = {
+            type: 'handle_item_edition_lock',
+            data: prepareExchangedData(JSON.stringify({item_id: itemId, action: 'release_lock', edition_lease_id: leaseId}), 'encode', key),
+            key: key
+        }
+        if (!keepalive) {
+            $.post('sources/items.queries.php', request, reportBackgroundQueryError)
+            return
+        }
+        const headers = {}
+        if (typeof CSRFP !== 'undefined') {
+            headers[CSRFP.CSRFP_TOKEN] = CSRFP._getAuthKey()
+        }
+        fetch('sources/items.queries.php', {method: 'POST', headers: headers, body: new URLSearchParams(request), keepalive: true})
+            .catch(function() {}) // A failed request leaves the normal lease expiry in effect.
+    }
+
+    function releaseOpenItemEditor(itemId, keepalive = false) {
+        if (!itemId || Number(itemId) !== editionLockItemId) return
+        const leaseId = editionLeaseId
         stopEditionLockHeartbeat()
-        stopConsultationPresence()
+        sendItemEditionRelease(itemId, leaseId, keepalive)
+    }
+
+    window.addEventListener('pagehide', function(event) {
+        const itemId = editionLockItemId
+        cachedEditionItemId = event.persisted ? itemId : 0
+        releaseOpenItemEditor(itemId, true)
+        if (!event.persisted) stopConsultationPresence()
+    })
+    window.addEventListener('pageshow', function(event) {
+        if (event.persisted && cachedEditionItemId) {
+            markEditionLockLost(cachedEditionItemId)
+            cachedEditionItemId = 0
+        }
     })
 
     // Manage memory
@@ -1753,19 +1820,7 @@ require __DIR__ . '/icon.picker.js.php';
             const previousItemId = store.get('teampassItem').id;
             if (previousItemId && parseInt(previousItemId) > 0) {
                 stopConsultationPresence(previousItemId);
-                stopEditionLockHeartbeat();
-                $.post(
-                    'sources/items.queries.php', {
-                        type: 'handle_item_edition_lock',
-                        data: prepareExchangedData(
-                            JSON.stringify({'item_id': previousItemId, 'action': 'release_lock'}),
-                            'encode',
-                            '<?php echo $session->get('key'); ?>'
-                        ),
-                        key: '<?php echo $session->get('key'); ?>'
-                    },
-                    reportBackgroundQueryError
-                );
+                releaseOpenItemEditor(previousItemId);
             }
 
             // Reset item ID to 0 so getPrivilegesOnItem doesn't create a spurious
@@ -2387,22 +2442,7 @@ require __DIR__ . '/icon.picker.js.php';
             // Is this form the edition one?
             if (cancelItemForm && $('#form-item-button-save').data('action') === 'update_item') {
                 itemIdToResumeConsultation = parseInt(store.get('teampassItem').id, 10) || 0;
-                // Stop edition lock heartbeat
-                stopEditionLockHeartbeat();
-
-                // release existing edition lock
-                data = {
-                    'item_id': store.get('teampassItem').id,
-                    'action': 'release_lock',
-                }
-                $.post(
-                    'sources/items.queries.php', {
-                        type: 'handle_item_edition_lock',
-                        data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-                        key: '<?php echo $session->get('key'); ?>'
-                    },
-                    reportBackgroundQueryError
-                );
+                releaseOpenItemEditor(itemIdToResumeConsultation);
 
             }
 
@@ -3321,15 +3361,7 @@ require __DIR__ . '/icon.picker.js.php';
 
                 if (typeof data !== 'undefined' && data.error !== true) {
                     // Release any edition lock held on the source item
-                    stopEditionLockHeartbeat();
-                    $.post('sources/items.queries.php', {
-                        type: 'handle_item_edition_lock',
-                        data: prepareExchangedData(JSON.stringify({
-                            'item_id': sourceItemId,
-                            'action': 'release_lock',
-                        }), 'encode', '<?php echo $session->get('key'); ?>'),
-                        key: '<?php echo $session->get('key'); ?>'
-                    }, reportBackgroundQueryError);
+                    releaseOpenItemEditor(sourceItemId);
 
                     // Warn user
                     toastrUpdate(loadingToast, 'success',
@@ -4923,6 +4955,18 @@ require __DIR__ . '/icon.picker.js.php';
         refreshItemFormUnsavedBadge();
     }
 
+    // Adopt only a mutation that immediately followed the revision in this editor.
+    window.advanceItemEditionRevision = function(itemId, response) {
+        const item = store.get('teampassItem')
+        if (!item || Number(item.id) !== Number(itemId) || typeof item.edition_revision !== 'string' ||
+            response.previous_edition_revision !== item.edition_revision || typeof response.edition_revision !== 'string') {
+            return
+        }
+        store.update('teampassItem', function(current) {
+            current.edition_revision = response.edition_revision
+        })
+    }
+
     uploader_attachments.bind('FileUploaded', function(up, file, result) {
         const uploadedCard = $('#upload-file_' + file.id);
         if (!attachmentUploadBatch || !uploadedCard.length) {
@@ -4949,6 +4993,9 @@ require __DIR__ . '/icon.picker.js.php';
             return;
         }
 
+        if (!attachmentUploadBatch.isNewItem) {
+            window.advanceItemEditionRevision(attachmentUploadBatch.itemId, response);
+        }
         // Uploaded: the row leaves the upload list and joins the item's files, above the drop zone
         uploadedCard.data('pending-file-id', pendingFileId).addClass('is-pending').find('.tp-item-file-progress').remove();
         $('#filePercent_' + file.id).text(<?php echo json_encode($lang->get('item_attachments_uploaded_pending_save'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
@@ -5103,6 +5150,10 @@ require __DIR__ . '/icon.picker.js.php';
      */
     $('#form-item-button-save').click(function() {
         if (itemAttachmentOperationInProgress() || itemDetailsState?.loading) {
+            return false;
+        }
+        if (editionLockLostItemId > 0 && editionLockLostItemId === Number(store.get('teampassItem')?.id)) {
+            showEditionLockLost();
             return false;
         }
         // A tag still being typed (Ctrl+S keeps the focus in the entry) belongs to the save
@@ -5382,6 +5433,13 @@ require __DIR__ . '/icon.picker.js.php';
 
                 // Purify now
                 data = purifyData(data, true, false, false);
+                const editionRevision = store.get('teampassItem')?.edition_revision;
+                if ($('#form-item-button-save').data('action') === 'update_item' && typeof editionRevision === 'string') {
+                    data.edition_revision = editionRevision;
+                }
+                if (Number(data.id) === editionLockItemId && editionLeaseId > 0) {
+                    data.edition_lease_id = editionLeaseId;
+                }
                 if ((data.attachment_file_ids.length > 0 && !itemAttachmentStagingId && itemAttachmentTargetId !== Number(data.id))
                     || (data.removed_attachment_ids.length > 0 && Number($('#items-details-container').data('id')) !== Number(data.id))) {
                     toastrUpdate(loadingToast, 'error',
@@ -5392,6 +5450,7 @@ require __DIR__ . '/icon.picker.js.php';
                 }
 
                 //Send query
+                const submittedEditionTimer = editionLockInterval;
                 itemFormSaving = true;
                 $.post(
                     "sources/items.queries.php", {
@@ -5428,6 +5487,11 @@ require __DIR__ . '/icon.picker.js.php';
                             console.log(data);
                         }
                         if (data.error === true && data.item_saved !== true) {
+                            if (data.edition_lock_lost === true && data.id &&
+                                submittedEditionTimer === editionLockInterval &&
+                                Number(data.id) === Number(store.get('teampassItem')?.id)) {
+                                markEditionLockLost(data.id);
+                            }
                             toastrUpdate(loadingToast, 'error',
                                 data.message,
                                 { timeOut: 5000 }
@@ -7206,13 +7270,16 @@ require __DIR__ . '/icon.picker.js.php';
 
     const itemDetailsServerError = <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>;
 
-    function checkAccess(itemId, treeId, userId, actionType) {
+    function checkAccess(itemId, treeId, userId, actionType, requestedLeaseId) {
         var data = {
             'itemId': parseInt(itemId),
             'treeId': parseInt(treeId),
             'userId': parseInt(userId),
             'action': actionType,
         };
+        if (requestedLeaseId !== undefined) {
+            data.edition_lease_id = requestedLeaseId;
+        }
         if (debugJavascript === true) {
             console.log(data);
         }
@@ -7309,6 +7376,7 @@ require __DIR__ . '/icon.picker.js.php';
 
         function failItemDetailsLoad(message) {
             if (otpRequest !== itemDetailsState) return;
+            if (actionType === 'edit') releaseOpenItemEditor(itemId);
             closeItemDetailsCard();
             toastr.remove();
             toastr.error(message || itemDetailsServerError, '', {
@@ -7318,11 +7386,18 @@ require __DIR__ . '/icon.picker.js.php';
             });
         }
 
-        // check if user still has access
+        // Check the editor's lease before loading item details.
+        const requestedLeaseId = actionType === 'edit'
+            ? (Number(itemId) === editionLockItemId ? editionLeaseId : 0)
+            : undefined;
         $.when(
-            checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType)
+            checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType, requestedLeaseId)
         ).then(function(retData) {
-            if (otpRequest !== itemDetailsState) return;
+            const leaseId = Number(retData.edition_lease_id) || 0;
+            if (otpRequest !== itemDetailsState) {
+                if (leaseId > 0 && leaseId !== editionLeaseId) sendItemEditionRelease(itemId, leaseId, true);
+                return;
+            }
             // is there an error?
             if (retData.error === true) {
                 failItemDetailsLoad(retData.message);
@@ -7357,6 +7432,7 @@ require __DIR__ . '/icon.picker.js.php';
             // the show_details_item response.
             const canEdit = retData.edit === true
             const canDelete = retData.delete === true
+            if (actionType === 'edit') startEditionLockHeartbeat(itemId, leaseId);
 
             if (actionType === 'show') {
 
@@ -7390,6 +7466,7 @@ require __DIR__ . '/icon.picker.js.php';
 
             // Don't show details
             if (itemDisplay === 'no_display') {
+                if (actionType === 'edit') releaseOpenItemEditor(itemId);
                 // Inform user
                 toastr.remove();
                 toastr.warning(
@@ -7566,7 +7643,6 @@ require __DIR__ . '/icon.picker.js.php';
 
                     if (actionType === 'edit') {
                         stopConsultationPresence(itemId);
-                        startEditionLockHeartbeat(itemId);
                     }
 
                     otpRequest.revision = data.item_revision;
@@ -7635,6 +7711,7 @@ require __DIR__ . '/icon.picker.js.php';
                         'teampassItem',
                         function(teampassItem) {
                             teampassItem.id = parseInt(data.id),
+                            teampassItem.edition_revision = data.edition_revision,
                             teampassItem.tree_id = parseInt(data.folder),
                             teampassItem.folderId = parseInt(data.folder),
                             teampassItem.timestamp = data.timestamp,
@@ -8710,6 +8787,10 @@ require __DIR__ . '/icon.picker.js.php';
                         return;
                     }
 
+                    if (Number(data.item_id) !== Number(store.get('teampassItem')?.id)) {
+                        return;
+                    }
+                    window.advanceItemEditionRevision(data.item_id, data);
                     const remaining = $('#card-item-webauthn-list .delete-webauthn-credential').filter(function() {
                         return parseInt($(this).data('credential-id'), 10) !== credentialId;
                     }).length;
@@ -9590,10 +9671,18 @@ require __DIR__ . '/icon.picker.js.php';
                 return false;
             }
 
+            const itemId = Number(store.get('teampassItem').id) || 0;
+            const requestedLeaseId = edit === 1 && itemId > 0
+                ? (itemId === editionLockItemId ? editionLeaseId : 0)
+                : undefined;
             $.when(
-                checkAccess(store.get('teampassItem').id, val, <?php echo $session->get('user-id'); ?>, 'edit')
+                checkAccess(itemId, val, <?php echo $session->get('user-id'); ?>, 'edit', requestedLeaseId)
             ).then(function(retData) {
+                const leaseId = Number(retData.edition_lease_id) || 0;
                 if (itemRequest !== itemDetailsState) {
+                    if (leaseId > 0 && leaseId !== editionLeaseId) {
+                        sendItemEditionRelease(itemId, leaseId, true);
+                    }
                     resolve({error: true});
                     return;
                 }
@@ -9648,6 +9737,9 @@ require __DIR__ . '/icon.picker.js.php';
                     resolve({ error: true, message: '<?php echo $lang->get('error_not_allowed_to'); ?>' });
                     return;
                 }
+                if (edit === 1 && itemId > 0) {
+                    startEditionLockHeartbeat(itemId, leaseId);
+                }
                 $.post(
                     "sources/items.queries.php", {
                         type: "get_complixity_level",
@@ -9663,6 +9755,11 @@ require __DIR__ . '/icon.picker.js.php';
                         }
                         //decrypt data
                         data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'get_complixity_level');
+                        if (!data || data.error === true) {
+                            if (edit === 1 && leaseId === editionLeaseId) releaseOpenItemEditor(itemId);
+                            resolve({error: true, message: data?.message || itemDetailsServerError});
+                            return;
+                        }
 
                         if (debugJavascript === true) {
                             console.info('GET COMPLEXITY LEVEL');
@@ -9763,7 +9860,12 @@ require __DIR__ . '/icon.picker.js.php';
                             "folderId": data.folderId === undefined ? val : parseInt(data.folderId, 10),
                         });
                     }
-                );
+                ).fail(function() {
+                    if (itemRequest === itemDetailsState && edit === 1 && leaseId === editionLeaseId) {
+                        releaseOpenItemEditor(itemId);
+                    }
+                    resolve({error: true, message: itemDetailsServerError});
+                });
             });
         });
     }

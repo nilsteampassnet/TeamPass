@@ -100,9 +100,9 @@ Real-time synchronization layer built on **`ratchet/rfc6455`** (protocol only: h
 | Event | Triggered by | Key payload fields |
 |---|---|---|
 | `item_edition_started` | User opens item for edit | `item_id`, `folder_id`, `user_login`, `user_id` |
-| `item_edition_stopped` | Lock released or disconnects | `item_id`, `folder_id`, `user_login`, `reason` |
+| `item_edition_stopped` | Lock released or expires | `item_id`, `folder_id`, `user_login`, `reason` |
 
-Locks stored in `teampass_items_edition` (`user_id`, `item_id`, `timestamp`). Released automatically on WebSocket disconnect.
+Each HTTP editor renews and releases its own row in `items_edition` or `kb_edition` using the row's `increment_id`. Other accounts are blocked until the last active lease ends. The WebSocket disconnect hook clears consultation presence for that connection.
 
 **Folder events** (target: `broadcast`): `folder_created`, `folder_updated`, `folder_deleted`, `folder_permission_changed`
 

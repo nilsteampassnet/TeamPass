@@ -27,12 +27,34 @@ final class DB
             : ['id' => 42, 'label' => 'Restricted', 'id_tree' => 10];
     }
 
+    /** Answer the stored level. */
+    public static function queryFirstField(string $query, mixed ...$args): int { return 3; }
+
+    /** Record the transaction boundaries. */
+    public static function startTransaction(): void { self::$writes[] = 'start'; }
+
+    /** Record the transaction boundaries. */
+    public static function commit(): void { self::$writes[] = 'commit'; }
+
+    /** Record the transaction boundaries. */
+    public static function rollback(): void { self::$writes[] = 'rollback'; }
+
     /** Record a deletion. */
     public static function delete(mixed ...$args): void { self::$writes[] = 'delete'; }
 
     /** Record an upsert. */
     public static function insertUpdate(mixed ...$args): void { self::$writes[] = 'upsert'; }
 }
+
+/** Grant the item mutex without a database. */
+final class EditionLockGuard
+{
+    /** Always available in this fixture. */
+    public static function acquire(string $table, int $objectId, int $waitSeconds = 0): self { return new self(); }
+}
+
+/** Advance the item revision once the history entry is written. */
+function lockItemEditionRevision(int $itemId): string { return in_array('log', DB::$writes, true) ? '8' : '7'; }
 
 /** Rights answered by the stubs below. */
 final class Access
@@ -170,7 +192,10 @@ final class ClassificationAuthorizationTest extends TestCase
     public function testEditorClassifies(): void
     {
         self::assertSame(3, $this->runHandler('get_item_classification')['level']);
-        self::assertSame(['error' => false, 'level' => 1], $this->runHandler('set_item_classification'));
-        self::assertSame(['upsert', 'log'], DB::$writes);
+        self::assertSame(
+            ['error' => false, 'level' => 1, 'previous_edition_revision' => '7', 'edition_revision' => '8'],
+            $this->runHandler('set_item_classification')
+        );
+        self::assertSame(['start', 'upsert', 'log', 'commit'], DB::$writes);
     }
 }
