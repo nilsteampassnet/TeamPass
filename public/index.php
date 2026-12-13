@@ -1782,6 +1782,12 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
     <?php if ((int) ($SETTINGS['webauthn_login_mode'] ?? 0) !== 0) { ?>
     <script type="text/javascript" src="./assets/js/webauthn-login.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
     <?php } ?>
+    <?php if (($get['page'] ?? '') === 'items' && (int) ($SETTINGS['enable_payment_cards'] ?? 0) === 1) { ?>
+        <?php if (!$menuAdmin) { ?>
+    <script src="./plugins/inputmask/jquery.inputmask.min.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
+        <?php } ?>
+    <script type="text/javascript" src="./assets/js/payment-cards.js?v=<?php echo (int) filemtime(__DIR__ . '/assets/js/payment-cards.js'); ?>"></script>
+    <?php } ?>
     <input type="hidden" id="encryptClientServerStatus" value="<?php echo $SETTINGS['encryptClientServer'] ?? 1; ?>" />
 
     <!-- WebSocket real-time notifications -->

@@ -214,6 +214,19 @@ User account and permission behaviour.
 | **Disable tree load strategy preference** | Removes the user's ability to choose between lazy and full folder tree loading |
 | **Disable drag-and-drop** | Prevents reordering items or folders via drag-and-drop |
 | **Enable personal folders** | Each user gets a private folder visible only to them (see [Folders](../features/folders.md#personal-folders)) |
+| **Allow storage of payment cards** | Disabled by default. Adds a **Payment cards** entry to an eligible user's personal folder. Saving, revealing, updating and deleting a card require HTTPS and a registered TeamPass passkey. |
+
+### Personal payment cards
+
+Run the normal TeamPass upgrade to install the card store on an existing instance. Enable personal folders and the TeamPass passkey feature before turning on payment cards. Users register their passkey in their web profile.
+
+The browser generates a recovery code when the owner creates their first card. Save it independently of TeamPass and confirm with **I have saved my recovery code**. Use that same code to add or open cards later. The browser uses it to encrypt and decrypt cardholder names, card numbers and expiry dates. TeamPass stores the encrypted data, the labels and the last four digits. Keep card numbers and other sensitive values out of the label. The card form has no fields for security codes or PINs.
+
+Only the owner can request the encrypted card data. The owner's recovery code also works on another compatible browser after sign-in and passkey verification. Password resets and ordinary item-key recovery do not recover the code. If it is lost, the owner can delete the cards with their passkey, then create a new vault by adding a card with a new recovery code.
+
+Disabling the setting immediately blocks new requests and hides the entry when the item page is loaded. It retains the encrypted cards for later reactivation. Soft-deleted accounts lose access and final account deletion purges their cards from the live database. Review database-backup retention and the effect of restoring a backup before enabling cards in production. Review [PCI DSS scope and encrypted data](https://www.pcisecuritystandards.org/faqs/1086/) for the intended deployment.
+
+Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization. The **Payment cards** system log records the actor, card identifier, operation and outcome.
 
 ---
 

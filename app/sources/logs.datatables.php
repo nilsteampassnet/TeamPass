@@ -513,6 +513,11 @@ if (isset($params['action']) && $params['action'] === 'logs') {
                 $display = normalizeLogDisplayValue((string) $lang->get($label));
             } elseif ($typeKey === 'admin') {
                 $display = normalizeLogDisplayValue(formatAdminLogLabel($label, $lang));
+            } elseif ($typeKey === 'payment_cards') {
+                $display = normalizeLogDisplayValue($lang->get($label));
+                if ($user === '') {
+                    $user = normalizeLogDisplayValue((string) ($record['who'] ?? ''));
+                }
             } else {
                 $display = normalizeLogDisplayValue(str_replace([chr(10), chr(13)], [' ', ' '], stripslashes($label)));
                 // Signed in with a passkey alone: say so, and which one while it still exists
@@ -529,7 +534,9 @@ if (isset($params['action']) && $params['action'] === 'logs') {
             }
 
             $target = '';
-            if ($typeKey === 'admin' && $field1 !== '') {
+            if ($typeKey === 'payment_cards') {
+                $target = normalizeLogDisplayValue($field1);
+            } elseif ($typeKey === 'admin' && $field1 !== '') {
                 // Only user management names its target by id. Administration rows carry free
                 // text there (a backup file name, a recipient address), and resolving those as an
                 // id labelled every one of them "Removed user (...)".

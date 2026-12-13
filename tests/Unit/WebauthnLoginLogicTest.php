@@ -407,6 +407,14 @@ final class WebauthnLoginLogicTest extends TestCase
         $this->assert($record, $pair['pem'], random_bytes(32), 1);
     }
 
+    public function testAssertionWithoutUserVerificationIsRejectedWhenRequired(): void
+    {
+        [$record, $pair, $credentialId] = $this->register();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->assert($record, $pair['pem'], $credentialId, 1, self::ORIGIN, false);
+    }
+
     public function testRegistrationWithoutUserVerificationIsRejectedForPasswordless(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -471,8 +479,14 @@ final class WebauthnLoginLogicTest extends TestCase
         ];
     }
 
-    private function assert(CredentialRecord $record, string $pem, string $credentialId, int $counter, string $origin = self::ORIGIN): CredentialRecord
-    {
+    private function assert(
+        CredentialRecord $record,
+        string $pem,
+        string $credentialId,
+        int $counter,
+        string $origin = self::ORIGIN,
+        bool $userVerified = true
+    ): CredentialRecord {
         $options = webauthnLoginRequestOptions(self::RP_ID, [$record->publicKeyCredentialId], true);
         $clientData = (string) json_encode([
             'type' => 'webauthn.get',
@@ -480,7 +494,7 @@ final class WebauthnLoginLogicTest extends TestCase
             'origin' => $origin,
             'crossOrigin' => false,
         ]);
-        $authData = webauthnBuildAuthenticatorData(self::RP_ID, webauthnBuildFlags(true), $counter);
+        $authData = webauthnBuildAuthenticatorData(self::RP_ID, webauthnBuildFlags($userVerified), $counter);
 
         return webauthnLoginVerifyAssertion(
             $record,
