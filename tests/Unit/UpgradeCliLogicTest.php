@@ -325,4 +325,59 @@ final class UpgradeCliLogicTest extends TestCase
         $this->assertSame(250 * 1024 * 1024, tpUpgradeCliRequiredFreeBytes(100 * 1024 * 1024));
         $this->assertSame(10 * 1024 * 1024, tpUpgradeCliRequiredFreeBytes(0));
     }
+
+    public function testEveryFileLoadedByTheUpgradeScriptsIsCheckedBeforeTheRun(): void
+    {
+        $installDir = dirname(__DIR__, 2) . '/public/install';
+        $loaded = [];
+        foreach (array_unique(array_column(self::manifest(), 0)) as $script) {
+            $version = tpUpgradeCliScriptVersion($script);
+            if ($version !== null && tpUpgradeCliCompareVersions($version, TP_UPGRADE_CLI_FLOOR) < 0) {
+                continue;
+            }
+            preg_match_all(
+                "~(?:require|include)(?:_once)?\\s*\\(?\\s*(?:__DIR__\\s*\\.\\s*)?'/?+([^'.][^']*\\.php)'~",
+                (string) file_get_contents($installDir . '/' . $script),
+                $matches
+            );
+            $loaded = array_merge($loaded, $matches[1]);
+        }
+
+        $this->assertContains('libs/aesctr.php', $loaded);
+        $this->assertSame([], array_values(array_diff(array_unique($loaded), TP_UPGRADE_CLI_INSTALL_FILES)));
+        $this->assertSame([], tpUpgradeCliUnavailableInstallFiles([], $installDir));
+    }
+
+    public function testPartiallyRestoredInstallDirectoryIsReported(): void
+    {
+        $installDir = sys_get_temp_dir() . '/tp_install_' . bin2hex(random_bytes(6));
+        mkdir($installDir);
+        touch($installDir . '/upgrade_run_3.2.4.php');
+        touch($installDir . '/tp.functions.php');
+        $step = static fn (string $file): array => ['kind' => 'script', 'file' => $file, 'name' => $file, 'version' => '3.2.4'];
+
+        try {
+            $missing = tpUpgradeCliUnavailableInstallFiles([$step('upgrade_run_3.2.4.php'), $step('upgrade_run_3.2.5.php')], $installDir);
+        } finally {
+            unlink($installDir . '/upgrade_run_3.2.4.php');
+            unlink($installDir . '/tp.functions.php');
+            rmdir($installDir);
+        }
+
+        $this->assertContains('upgrade_run_3.2.5.php', $missing);
+        $this->assertContains('libs/aesctr.php', $missing);
+        $this->assertNotContains('upgrade_run_3.2.4.php', $missing);
+        $this->assertNotContains('tp.functions.php', $missing);
+    }
+
+    public function testIncompleteInstallDirectoryMessageNamesTheRestoreCommand(): void
+    {
+        $git = tpUpgradeCliInstallFilesMessage(['libs/aesctr.php'], '3.2.5.1', true);
+        $archive = tpUpgradeCliInstallFilesMessage(['libs/aesctr.php'], '3.2.5.1', false);
+
+        $this->assertStringContainsString('libs/aesctr.php', $git);
+        $this->assertStringContainsString('git checkout HEAD -- public/install', $git);
+        $this->assertStringNotContainsString('git checkout', $archive);
+        $this->assertStringContainsString('redeploy the 3.2.5.1 archive', $archive);
+    }
 }

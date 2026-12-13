@@ -253,9 +253,17 @@ function upgradeCliEvaluate(array $SETTINGS): array
             return $report;
     }
 
+    $manifest = dirname(__DIR__, 2) . '/public/install/upgrade_manifest.php';
+    if (is_readable($manifest) === false) {
+        $report['status'] = 'blocked';
+        $report['exit_code'] = TP_UPGRADE_CLI_EXIT_BLOCKED;
+        $report['message'] = tpUpgradeCliInstallFilesMessage(['upgrade_manifest.php'], (string) $report['to']['version_full'], is_dir(dirname(__DIR__, 2) . '/.git'));
+        return $report;
+    }
+
     try {
         $report['plan'] = tpUpgradeCliBuildPlan(
-            require dirname(__DIR__, 2) . '/public/install/upgrade_manifest.php',
+            require $manifest,
             $db['db_version'],
             (string) TP_VERSION
         );
@@ -707,7 +715,7 @@ function upgradeCliMigrate(array &$journal, array $options, array &$SETTINGS, Tp
     if ((int) ($SETTINGS['websocket_enabled'] ?? 0) === 1) {
         $nextAction[] = 'Restart the WebSocket daemon.';
     }
-    $nextAction[] = 'Make sure HTTP access to public/install/ is blocked (docs/install/upgrade.md, Step 5b).';
+    $nextAction[] = 'Remove public/install: administrators cannot sign in while it exists (docs/install/upgrade.md, Step 5b).';
     upgradeCliReport('completed', $journal, $SETTINGS, $logger, $options, $message, $nextAction);
 
     return TP_UPGRADE_CLI_EXIT_OK;

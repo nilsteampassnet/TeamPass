@@ -74,6 +74,15 @@ const TP_UPGRADE_CLI_LEGACY_SCHEMA_LEVELS = [
     '3.2.3.3' => '1792993330',
 ];
 
+/** Files of public/install loaded by the upgrade scripts or by the final verification. */
+const TP_UPGRADE_CLI_INSTALL_FILES = [
+    'tp.functions.php',
+    'libs/aesctr.php',
+    'kb_dates_migration.php',
+    'setting_entities_migration.php',
+    'install-steps/run.step5.php',
+];
+
 /** Upper bound of calls to an operation answering "call again" (finish 0). */
 const TP_UPGRADE_CLI_MAX_OPERATION_LOOPS = 10000;
 
@@ -454,6 +463,43 @@ function tpUpgradeCliExitCodeForStatus(string $status): int
         'revert_failed' => TP_UPGRADE_CLI_EXIT_REVERT_FAILED,
         'aborted' => TP_UPGRADE_CLI_EXIT_BACKUP_FAILED,
     ][$status] ?? TP_UPGRADE_CLI_EXIT_LOCKED;
+}
+
+/**
+ * Files of public/install a run needs but cannot read.
+ *
+ * The directory is removed after each upgrade, and a git update only writes back the files that
+ * changed between the two releases: the upgrade scripts can be there without what they load.
+ *
+ * @param list<array{kind: string, file: string, name: string, version: string}> $plan       Steps to run
+ * @param string                                                                 $installDir Path of public/install
+ *
+ * @return list<string> Paths relative to public/install
+ */
+function tpUpgradeCliUnavailableInstallFiles(array $plan, string $installDir): array
+{
+    $files = array_unique(array_merge(array_column($plan, 'file'), TP_UPGRADE_CLI_INSTALL_FILES));
+
+    return array_values(array_filter(
+        $files,
+        static fn (string $file): bool => is_file($installDir . '/' . $file) === false || is_readable($installDir . '/' . $file) === false
+    ));
+}
+
+/**
+ * Error shown when public/install is incomplete, with the way to restore it.
+ *
+ * @param list<string> $files       Paths relative to public/install
+ * @param string       $release     Release of the deployed files
+ * @param bool         $gitCheckout Whether the installation is a git working copy
+ *
+ * @return string
+ */
+function tpUpgradeCliInstallFilesMessage(array $files, string $release, bool $gitCheckout): string
+{
+    return 'Missing or unreadable in public/install: ' . implode(', ', $files) . '. Restore the whole directory ('
+        . ($gitCheckout === true ? 'git checkout HEAD -- public/install' : 'redeploy the ' . $release . ' archive')
+        . ') and make sure this account can read it';
 }
 
 /**

@@ -9,6 +9,7 @@ The 3.2.0 directory layout (`app/` / `public/` / `storage/` / `secrets/`) is alr
 1. [**Step 1 — Back up your instance**](#step-1--back-up-your-instance)
 2. [**Step 2 — Get the new code**](#step-2--get-the-new-code)
 3. [**Step 4a — Run the web-based upgrade wizard**](#step-4a--run-the-web-based-upgrade-wizard), or its shell equivalent [**Step 4c — Command-line upgrade**](#step-4c--command-line-upgrade) — followed by [Step 4b](#step-4b--restart-websocket-daemon-if-websocket-is-enabled) only if the WebSocket feature is enabled.
+4. [**Step 5b — Remove the install directory**](#step-5b--remove-the-install-directory)
 
 There is **nothing else to do.** The following 3.2.0-only steps must be **skipped** because your installation has already been migrated:
 
@@ -16,7 +17,6 @@ There is **nothing else to do.** The following 3.2.0-only steps must be **skippe
 |---|---|
 | [Step 3 — Filesystem migration (`migrate_3.2.x.php`)](#step-3--run-the-filesystem-migration-script-320-only) | The `app/` / `storage/` layout is already in place |
 | [Step 5 — Apache / Nginx `DocumentRoot` change](#step-5--update-apache--nginx-configuration-320-only) | Your `DocumentRoot` already points to `public/` |
-| [Step 5b — Lock down the install directory](#step-5b--lock-down-the-install-directory) | Already done during your first 3.2.0 upgrade |
 
 > The web-based wizard only applies the database schema deltas between your current patch release and the new one — no file moves, no permission changes, no web server reconfiguration.
 
@@ -91,7 +91,10 @@ sudo -u www-data test -r teampass/app/config/settings.php && echo "settings.php:
 ```bash
 cd /path/to/teampass
 git pull
+git checkout HEAD -- public/install
 ```
+
+> :warning: **Do not skip `git checkout HEAD -- public/install`.** `public/install` is removed at the end of each installation or upgrade, and `git pull` (or `git checkout <release>`) only writes back the files that changed between the two releases. The directory then looks present but is incomplete, and the upgrade fails with an error such as `Failed opening required 'libs/aesctr.php'`. `git status --short public/install` must print nothing before you start the upgrade. Once the upgrade is finished, remove `public/install` again: administrators cannot sign in while it exists.
 
 > **Important:** `git pull` will delete files that were removed from the repository. Your user data is safe only if all data directories (`files/`, `upload/`, `backups/`, `includes/config/`, `includes/avatars/`) are listed in `.gitignore`. If you have any doubt, use Option A instead.
 
@@ -187,7 +190,7 @@ sudo -u www-data php app/scripts/upgrade-cli.php run      # asks for confirmatio
 
 `run` performs, in this order:
 
-1. the checks of `check` (PHP version and extensions, database engine and charset, upgrade scripts present, disk space, backup key...);
+1. the checks of `check` (PHP version and extensions, database engine and charset, upgrade scripts and the files they load present, disk space, backup key...);
 2. maintenance mode on, a 60-second pause so the web server sees it, then every web and API session closed;
 3. an encrypted backup of the database (`storage/onthefly/pre-upgrade-*.sql`), decrypted once to prove it can be restored. It is listed under *Administration > Backups*, in the **On the fly** tab, and is kept until an administrator deletes it;
 4. the upgrade scripts, one by one;
@@ -351,14 +354,27 @@ Reload your web server after making the change.
 
 ---
 
-### Step 5b — Lock down the install directory
+### Step 5b — Remove the install directory
 
-After the upgrade wizard completes, block HTTP access to `public/install/`.
+After **every** upgrade, from the wizard or the command line, remove `public/install`. Administrators cannot sign in while it exists, and its scripts must not stay on a running instance.
 
-**Apache** — uncomment the deny directive in `public/install/.htaccess`:
+```bash
+cd /path/to/teampass
+sudo rm -rf public/install
+```
+
+The wizard displays this command with the actual path once the permission review is approved. With the official Docker image, restart the container instead: its entrypoint removes the directory.
+
+The next upgrade needs the directory again: a release archive contains it, and git deployments restore it as described in [Step 2, Option B](#option-b--git-existing-git-based-deployments).
+
+As an additional protection while the directory is present, HTTP access to it can be denied in the web server configuration; allow it again before running the web wizard. This does not replace the removal.
+
+**Apache** — in the virtual host:
 
 ```apache
-Require all denied
+<Directory /path/to/teampass/public/install>
+    Require all denied
+</Directory>
 ```
 
 **Nginx** — add a location block before the catch-all:
@@ -369,8 +385,6 @@ location /install/ {
     return 403;
 }
 ```
-
-> :warning: Leaving the install directory accessible on a running instance exposes upgrade scripts to unauthenticated users.
 
 ---
 
@@ -411,7 +425,7 @@ location /install/ {
 
 7. Browse to `https://<your_teampass_instance>/install/upgrade.php` and run all steps
 
-8. After the wizard completes, lock down the install directory (see [Step 5b](#step-5b--lock-down-the-install-directory) above).
+8. After the wizard completes, remove the install directory (see [Step 5b](#step-5b--remove-the-install-directory) above).
 
 #### How it works
 
