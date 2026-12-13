@@ -346,6 +346,10 @@ PHP);
         BEGIN IF OLD.intitule = 'email_from_name' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Wizard cosmetic fixture'; END IF; END");
     try {
         $categories = $apply($result['checkpoint'])['checkpoint'];
+        // The scripts of the later lines follow 3.2.4 in the manifest.
+        while ($categories['phase'] === 'manifest') {
+            $categories = $apply($categories)['checkpoint'];
+        }
         wizardTest($categories['phase'] === 'categories', 'A cosmetic migration failure blocked the upgrade');
         wizardTest(str_contains($server->getErrorOutput(), 'sanitizeLegacySettingEntities failed: '), 'The cosmetic failure was not logged');
     } finally {
