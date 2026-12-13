@@ -32,6 +32,7 @@ class ConstraintError extends Enum
     public const FORMAT_JSON_POINTER = 'jsonPointerFormat';
     public const FORMAT_PHONE = 'phoneFormat';
     public const FORMAT_REGEX= 'regexFormat';
+    public const FORMAT_RELATIVE_JSON_POINTER = 'relativeJsonPointerFormat';
     public const FORMAT_STYLE = 'styleFormat';
     public const FORMAT_TIME = 'timeFormat';
     public const FORMAT_URI_TEMPLATE = 'uriTemplateFormat';
@@ -62,6 +63,7 @@ class ConstraintError extends Enum
     public const PROPERTY_NAMES = 'propertyNames';
     public const TYPE = 'type';
     public const UNIQUE_ITEMS = 'uniqueItems';
+    public const UNEVALUATED_ITEMS = 'unevaluatedItems';
     public const UNEVALUATED_PROPERTIES = 'unevaluatedProperties';
     public const CONTENT_MEDIA_TYPE = 'contentMediaType';
     public const CONTENT_ENCODING = 'contentEncoding';
@@ -97,6 +99,7 @@ class ConstraintError extends Enum
             self::FORMAT_JSON_POINTER => 'Invalid JSON pointer',
             self::FORMAT_PHONE => 'Invalid phone number',
             self::FORMAT_REGEX=> 'Invalid regex format %s',
+            self::FORMAT_RELATIVE_JSON_POINTER => 'Invalid relative JSON pointer',
             self::FORMAT_STYLE => 'Invalid style',
             self::FORMAT_TIME => 'Invalid time %s, expected format hh:mm:ss',
             self::FORMAT_URI_TEMPLATE => 'Invalid URI template format',
@@ -127,6 +130,7 @@ class ConstraintError extends Enum
             self::PROPERTY_NAMES => 'Property name %s is invalid',
             self::TYPE => '%s value found, but %s is required',
             self::UNIQUE_ITEMS => 'There are no duplicates allowed in the array',
+            self::UNEVALUATED_ITEMS => 'The item at index %d is not evaluated and the definition does not allow unevaluated items',
             self::UNEVALUATED_PROPERTIES => 'The property %s is not evaluated and the definition does not allow unevaluated properties',
             self::CONTENT_MEDIA_TYPE => 'Value is not valid with content media type',
             self::CONTENT_ENCODING => 'Value is not valid with content encoding',

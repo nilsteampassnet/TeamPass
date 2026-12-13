@@ -85,9 +85,7 @@ final class BigInt implements Stringable
      */
     public function base10(): string
     {
-        if ($this->number === null) {
-            $this->number = $this->value->toBase(10);
-        }
+        $this->number ??= $this->value->toBase(10);
         return $this->number;
     }
 
@@ -96,9 +94,7 @@ final class BigInt implements Stringable
      */
     public function toInt(): int
     {
-        if (! isset($this->_intNum)) {
-            $this->_intNum = $this->value->toInt();
-        }
+        $this->_intNum ??= $this->value->toInt();
         return $this->_intNum;
     }
 

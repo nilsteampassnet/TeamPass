@@ -5,7 +5,22 @@
     "type": "library",
     "keywords": [
         "COSE",
-        "RFC8152"
+        "CBOR",
+        "RFC9052",
+        "RFC9053",
+        "RFC8230",
+        "RFC8812",
+        "RFC9864",
+        "RFC9596",
+        "RFC9597",
+        "RFC9054",
+        "RFC9679",
+        "RFC9360",
+        "RFC9995",
+        "RFC9338",
+        "RFC9964",
+        "RFC9942",
+        "RFC9921"
     ],
     "authors": [
         {
@@ -23,10 +38,12 @@
         "ext-json": "*",
         "ext-openssl": "*",
         "brick/math": "^0.9 || ^0.10 || ^0.11 || ^0.12 || ^0.13 || ^0.14 || ^0.15 || ^0.16 || ^0.17 || ^0.18 || ^0.19 || ^0.20 || ^1.0",
-        "spomky-labs/pki-framework": "^1.0"
+        "spomky-labs/aes-key-wrap": "^7.0",
+        "spomky-labs/pki-framework": "^1.6.2"
     },
     "require-dev": {
-        "spomky-labs/cbor-php": "^3.4"
+        "spomky-labs/cbor-php": "^3.4",
+        "symfony/var-dumper": "^6.4 || ^7.0 || ^8.0"
     },
     "conflict": {
         "spomky-labs/cbor-php": "<3.4.0"
@@ -34,7 +51,7 @@
     "suggest": {
         "ext-bcmath": "Recommended: without GMP or BCMath, signing with RSASSA-PSS (PS256/PS384/PS512) blinds its private exponentiation in pure PHP",
         "ext-gmp": "Recommended: without GMP or BCMath, signing with RSASSA-PSS (PS256/PS384/PS512) blinds its private exponentiation in pure PHP",
-        "ext-sodium": "Required by the EdDSA/Ed25519 signature algorithms (-8, -19, -260, -261) and to recompute an OKP public key from its private key",
+        "ext-sodium": "Required by the EdDSA/Ed25519 signature algorithms (-8, -19, -260, -261) and to recompute an OKP public key from its private key; used by ChaCha20/Poly1305 (24) when present, OpenSSL otherwise",
         "spomky-labs/cbor-php": "Required by the RFC 9052 header reader and cryptographic structures. 3.4.0 or later: it ships the six COSE message classes (CBOR\\Tag\\CoseSign1Tag and its siblings) that replace the deprecated Cose\\...Tag classes, and its decoder is what enforces the RFC 9052 label uniqueness and nesting bounds this library relies on"
     },
     "autoload": {

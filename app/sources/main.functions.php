@@ -58,9 +58,11 @@ require_once __DIR__ . '/security_posture_logic.php';
 require_once __DIR__ . '/operational_statistics_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
 require_once __DIR__ . '/item_revisions_logic.php';
+require_once __DIR__ . '/edition_lock.functions.php';
 require_once __DIR__ . '/upgrade_requirement_logic.php';
 require_once __DIR__ . '/folder_cache_logic.php';
 require_once __DIR__ . '/api_auth_logic.php';
+require_once __DIR__ . '/websocket_auth.functions.php';
 require_once __DIR__ . '/ldap_config_logic.php';
 require_once __DIR__ . '/branding_logic.php';
 require_once __DIR__ . '/user_keys_task_logic.php';
@@ -73,6 +75,7 @@ require_once __DIR__ . '/network_acl_guard.php';
 require_once __DIR__ . '/attachment_pending_logic.php';
 require_once __DIR__ . '/item_attachment_storage.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/role_access_logic.php';
 // Directory access shared by the login and by the LDAP settings page test.
 require_once __DIR__ . '/ldap.functions.php';
 require_once __DIR__ . '/password_strength.functions.php';
@@ -601,7 +604,7 @@ function refreshUserFolderPermissionScope(array $SETTINGS): bool
         LEFT JOIN (
             SELECT user_id,
                 GROUP_CONCAT(DISTINCT CASE WHEN source = "manual" THEN role_id END ORDER BY role_id SEPARATOR ";") AS fonction_id,
-                GROUP_CONCAT(DISTINCT CASE WHEN source = "ad" THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
+                GROUP_CONCAT(DISTINCT CASE WHEN source IN ("ad", "oauth2") THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
             FROM ' . prefixTable('users_roles') . '
             GROUP BY user_id
         ) agg_roles ON agg_roles.user_id = u.id
@@ -633,7 +636,8 @@ function refreshUserFolderPermissionScope(array $SETTINGS): bool
     // `=== 1` checks of the item/folder handlers and lock read-only accounts
     // out of their own personal folder.
     $session->set('user-read_only', $userData['read_only']);
-    $session->set('user-can_create_root_folder', (int) $userData['can_create_root_folder']);
+    // Recomputed from the current roles, so losing a role also withdraws the right (#5513).
+    $session->set('user-can_create_root_folder', getEffectiveRootFolderRight($userData['can_create_root_folder'], $roles));
     $session->set('user-allowed_folders_by_definition', []);
     identifyUserRights(
         $userData['groupes_interdits'] ?? [],
@@ -645,6 +649,34 @@ function refreshUserFolderPermissionScope(array $SETTINGS): bool
         SessionManager::addRemoveFromSessionArray('user-accessible_folders', [0], 'add');
     }
     return $refreshed = true;
+}
+
+/**
+ * Effective "create a folder at root level" right: the user's own flag, or the flag of any
+ * role the user holds, set manually or mapped from an LDAP/AD group (#5513).
+ *
+ * @param mixed $userFlag users.can_create_root_folder
+ * @param array $roleIds  Role ids held by the user
+ *
+ * @return int 1 when granted, 0 otherwise
+ */
+function getEffectiveRootFolderRight($userFlag, array $roleIds): int
+{
+    if ((int) $userFlag === 1) {
+        return 1;
+    }
+    $roleIds = array_values(array_unique(array_filter(
+        array_map('intval', $roleIds),
+        static fn (int $roleId): bool => $roleId > 0
+    )));
+    if ($roleIds === []) {
+        return 0;
+    }
+
+    return (int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM ' . prefixTable('roles_title') . ' WHERE id IN %li AND can_create_root_folder = 1',
+        $roleIds
+    ) > 0 ? 1 : 0;
 }
 
 /**
@@ -838,35 +870,69 @@ function identUser(
 }
 
 /**
- * Resolve the effective access level when a user has multiple roles on the same folder.
- * The least permissive type wins (R > NDNE > {ND, NE} > W).
- * Special case: ND + NE combine into NDNE (both restrictions apply).
+ * Multi-role rule chosen by the administrator (Settings > Users > Permissions), read once per request.
+ * A missing or unexpected value means 'restrictive'.
  *
- * @param string $new_val      New permission type to evaluate
- * @param string $existing_val Current resolved permission type
- * @return string              Resolved permission type
+ * @return string 'restrictive' or 'permissive'
  */
-function evaluateFolderAccesLevel(string $new_val, string $existing_val): string
+function roleAccessResolutionMode(): string
 {
-    $levels = [
-        'W'    => 10,
-        'ND'   => 20,
-        'NE'   => 20,
-        'NDNE' => 30,
-        'R'    => 40,
-    ];
-
-    // ND + NE together means no edit AND no delete
-    if (($new_val === 'ND' && $existing_val === 'NE')
-        || ($new_val === 'NE' && $existing_val === 'ND')
-    ) {
-        return 'NDNE';
+    static $mode = null;
+    if ($mode === null) {
+        $mode = roleAccessNormalizeMode((new ConfigManager())->getSetting('roles_access_resolution'));
     }
 
-    $current_points = empty($existing_val) ? 0 : ($levels[$existing_val] ?? 0);
-    $new_points     = empty($new_val)      ? 0 : ($levels[$new_val] ?? 0);
+    return $mode;
+}
 
-    return $current_points >= $new_points ? $existing_val : $new_val;
+/**
+ * Resolve the effective access type of a user on a folder from every type their roles define on it,
+ * with the multi-role rule chosen by the administrator.
+ * Always pass the whole set of types, see roleAccessResolveTypes().
+ *
+ * @param array<int, mixed> $types Types from roles_values for one folder
+ *
+ * @return string Resolved type, '' when no known type
+ */
+function resolveFolderAccessTypes(array $types): string
+{
+    return roleAccessResolveTypes($types, roleAccessResolutionMode());
+}
+
+/**
+ * Resolve the effective access type of a user on several folders in one query,
+ * see resolveFolderAccessTypes(). A folder no role and no grant covers is absent from the result.
+ *
+ * @param array $folderIds          Folders to resolve
+ * @param array $roleIds            Every role of the user, whatever its source
+ * @param array $directGrantFolders Folders granted to the user directly: always W, whatever the roles say
+ * @param string|null $mode        Multi-role rule, null for the one read once per request
+ *
+ * @return array<int, string> Folder id => resolved type
+ */
+function resolveFolderAccessTypesByFolder(array $folderIds, array $roleIds, array $directGrantFolders = [], ?string $mode = null): array
+{
+    $mode ??= roleAccessResolutionMode();
+    $folderIds = folderCacheNormalizeIds($folderIds);
+    $roleIds = folderCacheNormalizeIds($roleIds);
+    $typesByFolder = [];
+    if ($folderIds !== [] && $roleIds !== []) {
+        $accessRows = DB::query(
+            'SELECT DISTINCT folder_id, type FROM ' . prefixTable('roles_values') . '
+            WHERE role_id IN %li AND folder_id IN %li',
+            $roleIds,
+            $folderIds
+        );
+        foreach ($accessRows as $accessRow) {
+            $typesByFolder[(int) $accessRow['folder_id']][] = (string) $accessRow['type'];
+        }
+    }
+    $grantedFolders = array_intersect($folderIds, array_map('intval', $directGrantFolders));
+
+    return array_fill_keys($grantedFolders, 'W') + array_map(
+        static fn (array $types): string => roleAccessResolveTypes($types, $mode),
+        $typesByFolder
+    );
 }
 
 /**
@@ -905,12 +971,13 @@ function identUserGetFoldersFromRoles(array $userRoles, array $allowedFoldersByR
     $allowedFoldersByRoles = array_unique($allowedFoldersByRoles);
     $readOnlyFolders = array_unique($readOnlyFolders);
     
-    // Clean arrays — least permissive wins: R overrides W/ND/NE/NDNE on the same folder
-    foreach ($readOnlyFolders as $value) {
-        $key = array_search($value, $allowedFoldersByRoles);
-        if ($key !== false) {
-            unset($allowedFoldersByRoles[$key]);
-        }
+    // Same multi-role rule as resolveFolderAccessTypes(), on folders with R and another type
+    if (roleAccessResolutionMode() === 'permissive') {
+        // Any other type overrides R
+        $readOnlyFolders = array_diff($readOnlyFolders, $allowedFoldersByRoles);
+    } else {
+        // R overrides W/ND/NE/NDNE
+        $allowedFoldersByRoles = array_diff($allowedFoldersByRoles, $readOnlyFolders);
     }
     return [
         'readOnlyFolders' => $readOnlyFolders,
@@ -1754,13 +1821,14 @@ function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = 
  * Memoized per user.
  *
  * @param int $userId User whose edit scope is resolved.
+ * @param array|null $liveSettings Settings for an uncached authorization check.
  *
  * @return int[] Editable folder ids, unique and sorted ascending.
  */
-function securityPostureEditableFolderIds(int $userId): array
+function securityPostureEditableFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if (array_key_exists($userId, $cache) === true) {
+    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
         return $cache[$userId];
     }
 
@@ -1770,10 +1838,12 @@ function securityPostureEditableFolderIds(int $userId): array
         'SELECT admin, read_only FROM ' . prefixTable('users') . ' WHERE id = %i',
         $userId
     );
-    $authorizedFolders = securityPostureAuthorizedFolderIds($userId);
+    $authorizedFolders = securityPostureAuthorizedFolderIds($userId, $liveSettings);
     if (is_array($account) === false || count($authorizedFolders) === 0) {
-        $cache[$userId] = [];
-        return $cache[$userId];
+        if ($liveSettings === null) {
+            $cache[$userId] = [];
+        }
+        return [];
     }
 
     $directGrantFolders = array_map(
@@ -1784,24 +1854,10 @@ function securityPostureEditableFolderIds(int $userId): array
         )
     );
 
-    // Access type per folder, least permissive wins across roles — as getRoleBasedAccess().
-    $roleAccessByFolder = [];
-    $userRoleIds = securityPostureUserRoleIds($userId);
-    if (count($userRoleIds) > 0) {
-        $rows = DB::query(
-            'SELECT folder_id, type FROM ' . prefixTable('roles_values') . '
-            WHERE role_id IN %li AND folder_id IN %li',
-            $userRoleIds,
-            $authorizedFolders
-        );
-        foreach ($rows as $row) {
-            $folderId = (int) $row['folder_id'];
-            $roleAccessByFolder[$folderId] = evaluateFolderAccesLevel(
-                (string) $row['type'],
-                $roleAccessByFolder[$folderId] ?? ''
-            );
-        }
-    }
+    // Access type per folder, same multi-role rule as getRoleBasedAccess().
+    $mode = $liveSettings === null ? null : roleAccessNormalizeMode($liveSettings['roles_access_resolution'] ?? null);
+    $userRoleIds = securityPostureUserRoleIds($userId, $liveSettings !== null);
+    $roleAccessByFolder = resolveFolderAccessTypesByFolder($authorizedFolders, $userRoleIds, [], $mode);
 
     // The read scope only holds the user's own personal tree, never another owner's.
     $ownPersonalFolders = array_values(array_intersect(
@@ -1809,7 +1865,7 @@ function securityPostureEditableFolderIds(int $userId): array
         getPersonalFolderIdsWithDescendants()
     ));
 
-    $cache[$userId] = securityPostureResolveEditableFolders(
+    $editableFolders = securityPostureResolveEditableFolders(
         $authorizedFolders,
         $directGrantFolders,
         $roleAccessByFolder,
@@ -1818,7 +1874,10 @@ function securityPostureEditableFolderIds(int $userId): array
         (int) $account['read_only'] === 1
     );
 
-    return $cache[$userId];
+    if ($liveSettings === null) {
+        $cache[$userId] = $editableFolders;
+    }
+    return $editableFolders;
 }
 
 /**
@@ -9304,10 +9363,10 @@ function getUsersWithRoles(
         // loop on users and check if user has this role
         $rows = DB::query(
             'SELECT u.id,
-            GROUP_CONCAT(ur.role_id ORDER BY ur.role_id SEPARATOR ";") AS fonction_id
+            GROUP_CONCAT(DISTINCT ur.role_id ORDER BY ur.role_id SEPARATOR ";") AS fonction_id
             FROM ' . prefixTable('users') . ' AS u
             INNER JOIN ' . prefixTable('users_roles') . ' AS ur 
-                ON ur.user_id = u.id AND ur.source = "manual"
+                ON ur.user_id = u.id
             WHERE u.id != %i AND u.admin = 0
             GROUP BY u.id',
             $session->get('user-id')
@@ -11728,7 +11787,7 @@ function getUserCompleteData($login = null, $userId = null)
         LEFT JOIN (
             SELECT user_id,
                 GROUP_CONCAT(DISTINCT CASE WHEN source = "manual" THEN role_id END ORDER BY role_id SEPARATOR ";") AS fonction_id,
-                GROUP_CONCAT(DISTINCT CASE WHEN source = "ad" THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
+                GROUP_CONCAT(DISTINCT CASE WHEN source IN ("ad", "oauth2") THEN role_id END ORDER BY role_id SEPARATOR ";") AS roles_from_ad_groups
             FROM ' . prefixTable('users_roles') . '
             GROUP BY user_id
         ) agg_roles ON agg_roles.user_id = u.id
@@ -13172,133 +13231,35 @@ function emitTaskProgress(
     return emitWebSocketEvent($eventType, 'user', $userId, $payload);
 }
 
-/**
- * Generate a temporary WebSocket authentication token for a user
- *
- * This token is used to authenticate WebSocket connections since
- * the WebSocket server cannot read encrypted PHP sessions.
- *
- * @param int $userId User ID
- * @param int $validitySeconds Token validity duration in seconds (default: 1 hour)
- * @return string|null The generated token, or null on failure
- */
+/** Generate a WebSocket bootstrap credential for the current authenticated HTTP login. */
 function generateWebSocketToken(int $userId, int $validitySeconds = 60): ?string
 {
-    // Check if WebSocket is enabled
     try {
-        $wsEnabled = DB::queryFirstField(
-            'SELECT valeur FROM %l WHERE intitule = %s',
-            prefixTable('misc'),
-            'websocket_enabled'
-        );
-
-        if ($wsEnabled !== '1') {
+        $session = SessionManager::getSession();
+        $key = $session->get('key');
+        if ((int) $session->get('user-id') !== $userId || !is_string($key) || $key === '') {
             return null;
         }
-    } catch (Exception $e) {
-        return null;
-    }
+        $user = webSocketActiveHttpUser($userId);
+        if ($user === null || !hash_equals((string) $user['key_tempo'], $key)) {
+            return null;
+        }
+        if ((int) DB::queryFirstField('SELECT valeur FROM %l WHERE intitule = %s', prefixTable('misc'), 'websocket_enabled') !== 1) {
+            return null;
+        }
 
-    // Generate a secure random token
-    $token = bin2hex(random_bytes(32)); // 64 characters
-
-    try {
-        // Remove expired or used tokens for this user, but keep valid reconnect tokens
-        // so that other open tabs are not invalidated by a new page load.
         DB::query(
             'DELETE FROM %l WHERE user_id = %i AND (used = 1 OR expires_at < NOW())',
             prefixTable('websocket_tokens'),
             $userId
         );
-
-        // Insert new token with expiration calculated by MySQL to avoid timezone issues
-        DB::query(
-            'INSERT INTO %l (user_id, token, expires_at, used) VALUES (%i, %s, DATE_ADD(NOW(), INTERVAL %i SECOND), 0)',
-            prefixTable('websocket_tokens'),
-            $userId,
-            $token,
-            $validitySeconds
-        );
-
-        return $token;
-
-    } catch (Exception $e) {
-        error_log("generateWebSocketToken: Failed - " . $e->getMessage());
+        return issueWebSocketSessionToken($user, $validitySeconds);
+    } catch (Exception $exception) {
+        error_log('TeamPass could not issue a WebSocket bootstrap credential.');
         return null;
     }
 }
 
-/**
- * Validate a WebSocket authentication token
- *
- * @param string $token The token to validate
- * @return array|null User data if valid, null otherwise
- */
-function validateWebSocketToken(string $token): ?array
-{
-    try {
-        // Find the token with user info
-        $tokenData = DB::queryFirstRow(
-            'SELECT wt.*, u.login, u.name, u.lastname, u.admin
-             FROM %l wt
-             JOIN %l u ON wt.user_id = u.id
-             WHERE wt.token = %s AND wt.expires_at > NOW() AND u.disabled = 0',
-            prefixTable('websocket_tokens'),
-            prefixTable('users'),
-            $token
-        );
-
-        if (!$tokenData) {
-            return null;
-        }
-
-        $userId = (int) $tokenData['user_id'];
-
-        // Get user's accessible folders from users_groups table
-        $userGroups = DB::queryFirstColumn(
-            'SELECT group_id FROM %l WHERE user_id = %i',
-            prefixTable('users_groups'),
-            $userId
-        );
-        $accessibleFolders = array_map('intval', $userGroups ?: []);
-
-        // Get user's roles from users_roles table
-        $userRoles = DB::queryFirstColumn(
-            'SELECT role_id FROM %l WHERE user_id = %i',
-            prefixTable('users_roles'),
-            $userId
-        );
-
-        // Get folders accessible via roles
-        if (!empty($userRoles)) {
-            $roleFolders = DB::queryFirstColumn(
-                'SELECT DISTINCT folder_id FROM %l WHERE role_id IN %ls',
-                prefixTable('roles_values'),
-                $userRoles
-            );
-            $accessibleFolders = array_unique(array_merge($accessibleFolders, array_map('intval', $roleFolders ?: [])));
-        }
-
-        $userLogin = (string) $tokenData['login'];
-
-        return [
-            'user_id' => $userId,
-            'user_login' => $userLogin,
-            'user_display_name' => teampassBuildUserDisplayName(
-                (string) ($tokenData['name'] ?? ''),
-                (string) ($tokenData['lastname'] ?? ''),
-                $userLogin
-            ),
-            'accessible_folders' => $accessibleFolders,
-            'is_admin' => $tokenData['admin'] === '1',
-            'auth_method' => 'ws_token',
-        ];
-
-    } catch (Exception $e) {
-        error_log("validateWebSocketToken: Failed - " . $e->getMessage());
-        return null;
-    }
-}
 /**
  * Load the DataTables translation catalog shipped for a TeamPass language.
  *
@@ -14147,6 +14108,31 @@ function callerGrantableRoleIds(): array
 }
 
 /**
+ * Returns the ids of the roles the caller may assign to a user.
+ *
+ * Same scope as callerGrantableRoleIds(), except that a non-administrator cannot assign a
+ * role granting root-level folder creation: like the per-user flag, only an administrator
+ * may hand out that right (#5513). Such a role already held by a user is preserved.
+ *
+ * @return array<int> Role ids the caller may assign, empty when none.
+ */
+function callerAssignableRoleIds(): array
+{
+    $session = SessionManager::getSession();
+    $grantableRoleIds = callerGrantableRoleIds();
+    if ((int) $session->get('user-admin') === 1 || $grantableRoleIds === []) {
+        return $grantableRoleIds;
+    }
+
+    $rootFolderRoleIds = array_map('intval', DB::queryFirstColumn(
+        'SELECT id FROM ' . prefixTable('roles_title') . ' WHERE id IN %li AND can_create_root_folder = 1',
+        $grantableRoleIds
+    ));
+
+    return array_values(array_diff($grantableRoleIds, $rootFolderRoleIds));
+}
+
+/**
  * Merges a submitted role set with the roles the caller is not entitled to touch.
  *
  * The user edit form replaces the whole manual role set while a manager only ever sees a
@@ -14165,7 +14151,7 @@ function reconcileManualUserRoles(int $targetUserId, array $submittedRoleIds): a
     return mergeGrantableRoleSets(
         getUserRoles($targetUserId, 'manual'),
         $submittedRoleIds,
-        callerGrantableRoleIds()
+        callerAssignableRoleIds()
     );
 }
 

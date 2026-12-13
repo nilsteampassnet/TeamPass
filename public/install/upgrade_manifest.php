@@ -65,4 +65,5 @@ return [
     ['upgrade_operations.php', 'sanitize_imported_folder_titles'],
     ['upgrade_run_3.2.4.php', 'user_id'],
     ['upgrade_operations.php', 'sanitize_legacy_setting_entities'],
+    ['upgrade_run_3.2.5.php', 'user_id'],
 ];

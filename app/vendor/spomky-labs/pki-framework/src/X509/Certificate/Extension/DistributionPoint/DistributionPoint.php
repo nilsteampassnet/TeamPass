@@ -38,6 +38,7 @@ final class DistributionPoint
      */
     public static function fromASN1(Sequence $seq): self
     {
+        $seq->assertTaggedFields('DistributionPoint', 0, 0, 1, 2);
         $name = null;
         $reasons = null;
         $issuer = null;

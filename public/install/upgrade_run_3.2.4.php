@@ -289,6 +289,20 @@ try {
 }
 ConfigManager::invalidateCache();
 
+// Roles may grant root-level folder creation, like the per-user flag (#5513). Off by default:
+// no existing user gains the right.
+$roleRootFolderColumn = mysqli_query($db_link, "SHOW COLUMNS FROM `" . $pre . "roles_title` LIKE 'can_create_root_folder'");
+if ($roleRootFolderColumn === false
+    || (mysqli_num_rows($roleRootFolderColumn) === 0 && mysqli_query($db_link,
+        "ALTER TABLE `" . $pre . "roles_title` ADD COLUMN `can_create_root_folder` TINYINT(1) NOT NULL DEFAULT '0'"
+    ) === false)
+) {
+    $emailUpgradeFailure('Unable to add the root folder creation right to roles.');
+}
+if ($roleRootFolderColumn !== false) {
+    mysqli_free_result($roleRootFolderColumn);
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

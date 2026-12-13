@@ -112,7 +112,7 @@ Saving the user form never turns a role inherited from an AD group into a manual
 
 ### OAuth2 / Azure Entra accounts
 
-Users authenticated through Azure Entra are created automatically on first login. Their AD group memberships (if mapped) are applied the same way as LDAP users. See [Authentication](authentication.md) for the full OAuth2 setup.
+Users authenticated through Azure Entra are created automatically on first login. They receive the roles named after their groups at that time. Later group changes are only applied when [the role synchronization](authentication.md#synchronize-the-roles-at-each-sign-in) is enabled; those roles then follow the groups, and the user form never turns them into manual ones. See [Authentication](authentication.md) for the full OAuth2 setup.
 
 ---
 
@@ -144,7 +144,7 @@ The modal has three columns:
 
 The **filter bar** at the top of the modal allows narrowing the list to one or more permission types (W, ND, NE, NDNE, R). This is useful for quickly finding all folders where a user has full write access, or all read-only folders.
 
-> 💡 When a user has unexpectedly high access to a folder, the Roles column immediately reveals which role is responsible. See [Rights — least permissive wins](rights.md#multiple-roles--the-least-permissive-wins-rule) for the underlying logic.
+> 💡 When a user has unexpectedly high access to a folder, the Roles column immediately reveals which role is responsible. See [Rights — multiple roles](rights.md#multiple-roles--the-resolution-rule) for the underlying logic.
 
 ---
 

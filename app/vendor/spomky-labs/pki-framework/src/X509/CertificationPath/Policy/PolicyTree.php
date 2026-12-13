@@ -28,9 +28,30 @@ final class PolicyTree
     private const MAX_NODES = 5000;
 
     /**
+     * Maximum number of steps the policy processing of a certification path may take.
+     *
+     * A step is a node visited while walking down the tree, an expected policy read or handed out by a policy
+     * mapping, or a policy or a mapping of a certificate. MAX_NODES bounds what the tree holds, not the work done on
+     * it: a level of a few thousand nodes was walked again for every policy of the next certificate, a long path of
+     * self-issued certificates walked every level from the root again for every certificate, and a mapping gave each
+     * of thousands of nodes its own copy of thousands of expected policies. A chain of a few tens of kilobytes, every
+     * signature of which verifies, took seconds to minutes, or more memory than PHP allows by default.
+     *
+     * Each step now takes constant time, and the bound is a fraction of a second. Real paths take a few hundred steps;
+     * a tree of the largest width MAX_NODES allows, walked by a certificate with a few hundred policies, takes about a
+     * tenth of the bound.
+     */
+    private const MAX_STEPS = 262144;
+
+    /**
      * Number of nodes currently in the tree.
      */
     private int $nodeCount;
+
+    /**
+     * Number of steps the policy processing of the path has taken so far.
+     */
+    private int $steps = 0;
 
     /**
      * @param PolicyNode $root Initial root node
@@ -38,7 +59,7 @@ final class PolicyTree
     private function __construct(
         private ?PolicyNode $root
     ) {
-        $this->nodeCount = $root === null ? 0 : $root->nodeCount();
+        $this->nodeCount = $root?->nodeCount() ?? 0;
     }
 
     public static function create(?PolicyNode $root): self
@@ -57,13 +78,19 @@ final class PolicyTree
             ->extensions()
             ->certificatePolicies();
         $tree = clone $this;
+        // the nodes of depth i-1 stay the same while the policies of the certificate are processed, so they are
+        // gathered and indexed once rather than once per policy
+        $parents = $tree->walkNodesAtDepth($state->index() - 1);
+        $expecting = $tree->indexByExpectedPolicy($parents);
+        $anyPolicyParents = array_values(array_filter($parents, static fn (PolicyNode $node) => $node->isAnyPolicy()));
         // (d.1) for each policy P not equal to anyPolicy
         foreach ($policies as $policy) {
             /** @var PolicyInformation $policy */
+            $tree->step(1);
             if ($policy->isAnyPolicy()) {
-                $tree->processAnyPolicy($policy, $cert, $state);
+                $tree->processAnyPolicy($policy, $cert, $state, $parents);
             } else {
-                $tree->processPolicy($policy, $state);
+                $tree->processPolicy($policy, $expecting, $anyPolicyParents);
             }
         }
         // if whole tree is pruned
@@ -121,7 +148,7 @@ final class PolicyTree
         // 3. If the valid_policy_tree includes a node of depth n with
         // the valid_policy anyPolicy and the user-initial-policy-set
         // is not any-policy
-        foreach ($tree->nodesAtDepth($state->index()) as $node) {
+        foreach ($tree->walkNodesAtDepth($state->index()) as $node) {
             if ($node->hasParent() && $node->isAnyPolicy()) {
                 // a. Set P-Q to the qualifier_set in the node of depth n
                 // with valid_policy anyPolicy.
@@ -131,13 +158,13 @@ final class PolicyTree
                 // create a child node whose parent is the node of depth n-1
                 // with the valid_policy anyPolicy.
                 $poids = array_diff($policies, $valid_policy_set);
-                foreach ($tree->nodesAtDepth($state->index() - 1) as $parent) {
+                foreach ($tree->walkNodesAtDepth($state->index() - 1) as $parent) {
                     if ($parent->isAnyPolicy()) {
                         // Set the values in the child node as follows:
                         // set the valid_policy to P-OID, set the qualifier_set
                         // to P-Q, and set the expected_policy_set to {P-OID}.
                         foreach ($poids as $poid) {
-                            $this->addNode($parent, PolicyNode::create($poid, $pq, [$poid]));
+                            $tree->addNode($parent, PolicyNode::create($poid, $pq, [$poid]));
                         }
                         break;
                     }
@@ -174,37 +201,40 @@ final class PolicyTree
 
     /**
      * Process single policy information.
+     *
+     * @param array<string, array<int, PolicyNode>> $expecting The nodes of depth i-1 by expected policy
+     * @param PolicyNode[] $anyPolicyParents The nodes of depth i-1 with the valid_policy anyPolicy
      */
-    private function processPolicy(PolicyInformation $policy, ValidatorState $state): void
+    private function processPolicy(PolicyInformation $policy, array $expecting, array $anyPolicyParents): void
     {
         $p_oid = $policy->oid();
-        $i = $state->index();
-        $match_count = 0;
-        // (d.1.i) for each node of depth i-1 in the valid_policy_tree...
-        foreach ($this->nodesAtDepth($i - 1) as $node) {
-            // ...where P-OID is in the expected_policy_set
-            if ($node->hasExpectedPolicy($p_oid)) {
-                $this->addNode($node, PolicyNode::create($p_oid, $policy->qualifiers(), [$p_oid]));
-                ++$match_count;
-            }
+        // (d.1.i) for each node of depth i-1 in the valid_policy_tree
+        // where P-OID is in the expected_policy_set
+        $matches = $expecting[$p_oid] ?? [];
+        foreach ($matches as $node) {
+            $this->addNode($node, PolicyNode::create($p_oid, $policy->qualifiers(), [$p_oid]));
         }
         // (d.1.ii) if there was no match in step (i)...
-        if ($match_count === 0) {
+        if (count($matches) === 0) {
             // ...and the valid_policy_tree includes a node of depth i-1 with
             // the valid_policy anyPolicy
-            foreach ($this->nodesAtDepth($i - 1) as $node) {
-                if ($node->isAnyPolicy()) {
-                    $this->addNode($node, PolicyNode::create($p_oid, $policy->qualifiers(), [$p_oid]));
-                }
+            foreach ($anyPolicyParents as $node) {
+                $this->addNode($node, PolicyNode::create($p_oid, $policy->qualifiers(), [$p_oid]));
             }
         }
     }
 
     /**
      * Process anyPolicy policy information.
+     *
+     * @param PolicyNode[] $parents The nodes of depth i-1
      */
-    private function processAnyPolicy(PolicyInformation $policy, Certificate $cert, ValidatorState $state): void
-    {
+    private function processAnyPolicy(
+        PolicyInformation $policy,
+        Certificate $cert,
+        ValidatorState $state,
+        array $parents
+    ): void {
         $i = $state->index();
         // if (a) inhibit_anyPolicy is greater than 0 or
         // (b) i<n and the certificate is self-issued
@@ -213,12 +243,20 @@ final class PolicyTree
             return;
         }
         // for each node in the valid_policy_tree of depth i-1
-        foreach ($this->nodesAtDepth($i - 1) as $node) {
+        foreach ($parents as $node) {
+            // the valid policies of its children, read once rather than once per expected policy
+            $children = [];
+            foreach ($node->children() as $child) {
+                $children[$child->validPolicy()] = true;
+            }
+            $expected = $node->expectedPolicies();
+            $this->step(count($node) + count($expected));
             // for each value in the expected_policy_set
-            foreach ($node->expectedPolicies() as $p_oid) {
+            foreach ($expected as $p_oid) {
                 // that does not appear in a child node
-                if (! $node->hasChildWithValidPolicy($p_oid)) {
+                if (! isset($children[$p_oid])) {
                     $this->addNode($node, PolicyNode::create($p_oid, $policy->qualifiers(), [$p_oid]));
+                    $children[$p_oid] = true;
                 }
             }
         }
@@ -232,23 +270,37 @@ final class PolicyTree
         $policy_mappings = $cert->tbsCertificate()
             ->extensions()
             ->policyMappings();
+        $i = $state->index();
+        // the nodes of depth i and i-1 stay the same while the mappings are applied, except for the nodes that
+        // (b.1) adds, so they are gathered and indexed once rather than once per mapping
+        $levels = $this->walkLevels($i);
+        $nodes = $levels[$i] ?? [];
+        $byValidPolicy = [];
+        foreach ($nodes as $node) {
+            $byValidPolicy[$node->validPolicy()][] = $node;
+        }
+        // (6.1.4. b.1.) a mapping that matches no node maps the node of depth i-1 with the valid_policy anyPolicy,
+        // if there is a node of depth i with the valid_policy anyPolicy
+        $anyPolicyParent = null;
+        if (self::firstAnyPolicyNode($nodes) !== null) {
+            $anyPolicyParent = self::firstAnyPolicyNode($levels[$i - 1] ?? []);
+        }
         // (6.1.4. b.1.) for each node in the valid_policy_tree of depth i...
         foreach ($policy_mappings->flattenedMappings() as $idp => $sdps) {
-            $match_count = 0;
-            foreach ($this->nodesAtDepth($state->index()) as $node) {
-                // ...where ID-P is the valid_policy
-                if ($node->validPolicy() === $idp) {
-                    // set expected_policy_set to the set of subjectDomainPolicy
-                    // values that are specified as equivalent to ID-P by
-                    // the policy mappings extension
-                    $node->setExpectedPolicies(...$sdps);
-                    ++$match_count;
-                }
+            $this->step(1);
+            // ...where ID-P is the valid_policy
+            $matches = $byValidPolicy[$idp] ?? [];
+            foreach ($matches as $node) {
+                // set expected_policy_set to the set of subjectDomainPolicy
+                // values that are specified as equivalent to ID-P by
+                // the policy mappings extension
+                $this->step(count($sdps));
+                $node->setExpectedPolicies(...$sdps);
             }
             // if no node of depth i in the valid_policy_tree has
             // a valid_policy of ID-P...
-            if ($match_count === 0) {
-                $this->_applyAnyPolicyMapping($cert, $state, $idp, $sdps);
+            if (count($matches) === 0 && $anyPolicyParent !== null) {
+                $this->_applyAnyPolicyMapping($cert, $anyPolicyParent, $idp, $sdps);
             }
         }
     }
@@ -256,43 +308,27 @@ final class PolicyTree
     /**
      * Apply anyPolicy mapping to the policy tree as specified in 6.1.4 (b)(1).
      *
+     * @param PolicyNode $parent The node of depth i-1 with the valid_policy anyPolicy
      * @param string $idp OID of the issuer domain policy
      * @param array<string> $sdps Array of subject domain policy OIDs
      */
-    private function _applyAnyPolicyMapping(
-        Certificate $cert,
-        ValidatorState $state,
-        string $idp,
-        array $sdps
-    ): void {
-        // (6.1.4. b.1.) ...but there is a node of depth i with
-        // a valid_policy of anyPolicy
-        foreach ($this->nodesAtDepth($state->index()) as $node) {
-            if ($node->isAnyPolicy()) {
-                // then generate a child node of the node of depth i-1
-                // that has a valid_policy of anyPolicy as follows...
-                foreach ($this->nodesAtDepth($state->index() - 1) as $subnode) {
-                    if ($subnode->isAnyPolicy()) {
-                        // try to fetch qualifiers of anyPolicy certificate policy
-                        try {
-                            $qualifiers = $cert->tbsCertificate()
-                                ->extensions()
-                                ->certificatePolicies()
-                                ->anyPolicy()
-                                ->qualifiers();
-                        } catch (LogicException) {
-                            // if there's no policies or no qualifiers
-                            $qualifiers = [];
-                        }
-                        $this->addNode($subnode, PolicyNode::create($idp, $qualifiers, $sdps));
-                        // bail after first anyPolicy has been processed
-                        break;
-                    }
-                }
-                // bail after first anyPolicy has been processed
-                break;
-            }
+    private function _applyAnyPolicyMapping(Certificate $cert, PolicyNode $parent, string $idp, array $sdps): void
+    {
+        // try to fetch qualifiers of anyPolicy certificate policy
+        try {
+            $qualifiers = $cert->tbsCertificate()
+                ->extensions()
+                ->certificatePolicies()
+                ->anyPolicy()
+                ->qualifiers();
+        } catch (LogicException) {
+            // if there's no policies or no qualifiers
+            $qualifiers = [];
         }
+        // then generate a child node of the node of depth i-1
+        // that has a valid_policy of anyPolicy
+        $this->step(count($sdps));
+        $this->addNode($parent, PolicyNode::create($idp, $qualifiers, $sdps));
     }
 
     /**
@@ -300,14 +336,17 @@ final class PolicyTree
      */
     private function _deleteMappings(Certificate $cert, ValidatorState $state): void
     {
-        $idps = $cert->tbsCertificate()
-            ->extensions()
-            ->policyMappings()
-            ->issuerDomainPolicies();
+        $idps = array_flip(
+            $cert->tbsCertificate()
+                ->extensions()
+                ->policyMappings()
+                ->issuerDomainPolicies()
+        );
+        $this->step(count($idps));
         // delete each node of depth i in the valid_policy_tree
         // where ID-P is the valid_policy
-        foreach ($this->nodesAtDepth($state->index()) as $node) {
-            if (in_array($node->validPolicy(), $idps, true)) {
+        foreach ($this->walkNodesAtDepth($state->index()) as $node) {
+            if (isset($idps[$node->validPolicy()])) {
                 $node->remove();
             }
         }
@@ -324,8 +363,11 @@ final class PolicyTree
         if ($this->root === null) {
             return 0;
         }
+        // the levels are gathered in one walk, then the nodes without children are removed from the deepest level
+        // up, so that a node whose children have all been removed is removed in turn
+        $levels = $this->walkLevels($depth);
         for ($i = $depth; $i > 0; --$i) {
-            foreach ($this->nodesAtDepth($i) as $node) {
+            foreach ($levels[$i] ?? [] as $node) {
                 if (count($node) === 0) {
                     $node->remove();
                 }
@@ -353,25 +395,91 @@ final class PolicyTree
     }
 
     /**
+     * Count steps of the policy processing, refusing to let the path take more than the bound.
+     *
+     * @throws PathValidationException If the path has taken more than MAX_STEPS steps.
+     */
+    private function step(int $count): void
+    {
+        $this->steps += $count;
+        if ($this->steps > self::MAX_STEPS) {
+            throw new PathValidationException('Processing the certificate policies of the path takes too many steps.');
+        }
+    }
+
+    /**
      * Get all nodes at given depth.
      *
-     * @return PolicyNode[]
+     * @return list<PolicyNode>
      */
     private function nodesAtDepth(int $i): array
+    {
+        return $this->levels($i)[max(0, $i)] ?? [];
+    }
+
+    /**
+     * Get all nodes at given depth, counting the nodes visited on the way as steps.
+     *
+     * @return list<PolicyNode>
+     */
+    private function walkNodesAtDepth(int $i): array
+    {
+        return $this->walkLevels($i)[max(0, $i)] ?? [];
+    }
+
+    /**
+     * Get the nodes of each depth from the root down to the given one, counting them as steps.
+     *
+     * @return list<list<PolicyNode>>
+     */
+    private function walkLevels(int $depth): array
+    {
+        $levels = $this->levels($depth);
+        foreach ($levels as $nodes) {
+            $this->step(count($nodes));
+        }
+        return $levels;
+    }
+
+    /**
+     * Get the nodes of each depth from the root down to the given one, in a single walk down the tree.
+     *
+     * @return list<list<PolicyNode>> The nodes of depth 0 to $depth, fewer when the tree is not as deep
+     */
+    private function levels(int $depth): array
     {
         if ($this->root === null) {
             return [];
         }
-        $depth = 0;
-        $nodes = [$this->root];
-        while ($depth < $i) {
-            $nodes = self::gatherChildren(...$nodes);
+        $levels = [[$this->root]];
+        for ($i = 1; $i <= $depth; ++$i) {
+            $nodes = self::gatherChildren($levels[$i - 1]);
             if (count($nodes) === 0) {
                 break;
             }
-            ++$depth;
+            $levels[] = $nodes;
         }
-        return $nodes;
+        return $levels;
+    }
+
+    /**
+     * Index nodes by the policies they expect, each node once under each of its expected policies, in order.
+     *
+     * @param list<PolicyNode> $nodes
+     *
+     * @return array<string, array<int, PolicyNode>>
+     */
+    private function indexByExpectedPolicy(array $nodes): array
+    {
+        $index = [];
+        foreach ($nodes as $position => $node) {
+            $expected = $node->expectedPolicies();
+            $this->step(count($expected));
+            foreach ($expected as $oid) {
+                $index[$oid][$position] = $node;
+            }
+        }
+        return $index;
     }
 
     /**
@@ -387,35 +495,52 @@ final class PolicyTree
         if ($this->root === null) {
             return $set;
         }
-        // for each node in a tree
-        $this->root->walkNodes(
-            function (PolicyNode $node) use (&$set) {
-                $parents = $node->parents();
-                // node has parents
-                if (count($parents) !== 0) {
-                    // check that each ancestor is an anyPolicy node
-                    foreach ($parents as $ancestor) {
-                        if (! $ancestor->isAnyPolicy()) {
-                            return;
-                        }
-                    }
-                    $set[] = $node;
+        // walk down from the root through the nodes whose ancestors all have
+        // the valid_policy anyPolicy: their children make up the set
+        $nodes = $this->root->isAnyPolicy() ? [$this->root] : [];
+        while (count($nodes) !== 0) {
+            $children = self::gatherChildren($nodes);
+            $this->step(count($children));
+            $nodes = [];
+            foreach ($children as $child) {
+                $set[] = $child;
+                if ($child->isAnyPolicy()) {
+                    $nodes[] = $child;
                 }
             }
-        );
+        }
         return $set;
+    }
+
+    /**
+     * Get the first node with the valid_policy anyPolicy.
+     *
+     * @param PolicyNode[] $nodes
+     */
+    private static function firstAnyPolicyNode(array $nodes): ?PolicyNode
+    {
+        foreach ($nodes as $node) {
+            if ($node->isAnyPolicy()) {
+                return $node;
+            }
+        }
+        return null;
     }
 
     /**
      * Gather all children of given nodes to a flattened array.
      *
-     * @return PolicyNode[]
+     * @param PolicyNode[] $nodes
+     *
+     * @return list<PolicyNode>
      */
-    private static function gatherChildren(PolicyNode ...$nodes): array
+    private static function gatherChildren(array $nodes): array
     {
         $children = [];
         foreach ($nodes as $node) {
-            $children = array_merge($children, $node->children());
+            foreach ($node->children() as $child) {
+                $children[] = $child;
+            }
         }
         return $children;
     }

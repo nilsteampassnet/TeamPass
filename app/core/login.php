@@ -80,7 +80,7 @@ if (isset($_GET['code']) === true && isset($_GET['state']) === true && $get['pos
 
     if ($userInfo['error'] === false) {
         // Store the user information in the session
-        $session->set('userOauth2Info', $userInfo['userOauth2Info']);
+        $session->set('userOauth2Info', $userInfo['userOauth2Info'] + ['receivedAt' => time()]);
 
         // Back to the login page, which completes the sign-in
         header('Location: index.php');

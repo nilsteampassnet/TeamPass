@@ -45,7 +45,7 @@ Authors cannot edit articles created by other users unless **Anyone can modify**
    - **Description**: the article body, with rich text formatting and pasted inline images.
    - **Anyone can modify**: allows other regular users to edit the article.
    - **Allow comments**: lets readers comment on the article.
-   - **Associated items**: optional links to password items the current user can access.
+   - **Associated items**: optional links to password items the current user can access. A reader only sees the linked items they can access themselves: an item restricted to other users or roles is left out.
 4. Attach files if needed.
 5. Save the article.
 

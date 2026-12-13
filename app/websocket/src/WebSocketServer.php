@@ -3,9 +3,7 @@ declare(strict_types=1);
 
 namespace TeampassWebSocket;
 
-use Ratchet\MessageComponentInterface;
-use Ratchet\ConnectionInterface;
-use Exception;
+use Throwable;
 
 /**
  * Main WebSocket server implementation
@@ -14,7 +12,7 @@ use Exception;
  * and coordinates between authentication, connection management,
  * and message handling components.
  */
-class WebSocketServer implements MessageComponentInterface
+class WebSocketServer
 {
     private ConnectionManager $connections;
     private AuthValidator $authValidator;
@@ -25,6 +23,7 @@ class WebSocketServer implements MessageComponentInterface
 
     /** @var array<string, list<int>> Failed auth timestamps indexed by IP */
     private array $failedAuthByIp = [];
+    private int $lastFailedAuthCleanup = 0;
 
     /** Maximum failed auth attempts per IP within the window before blocking */
     private const MAX_FAILED_AUTH = 10;
@@ -62,11 +61,16 @@ class WebSocketServer implements MessageComponentInterface
         // Extract query parameters from WebSocket handshake
         $queryString = $conn->httpRequest->getUri()->getQuery();
         parse_str($queryString, $params);
+        $token = isset($params['token']) && is_string($params['token']) ? $params['token'] : '';
 
         // Reject IPs that have exceeded the failed-auth rate limit
         $remoteIp = $conn->remoteAddress ?? '';
         if ($this->isAuthRateLimited($remoteIp)) {
-            $this->logger->warning('Auth rate limit exceeded by IP', ['ip' => $remoteIp]);
+            $this->logger->warning('Auth rate limit exceeded by IP', [
+                'resourceId' => $conn->resourceId,
+                'ip' => filter_var($remoteIp, FILTER_VALIDATE_IP) ?: null,
+            ]);
+            $conn->closeCause = 'rate_limited';
             $conn->send(json_encode([
                 'type' => 'error',
                 'error_code' => 'rate_limited',
@@ -79,43 +83,25 @@ class WebSocketServer implements MessageComponentInterface
         // Extract cookies from HTTP headers
         $cookies = $this->extractCookies($conn);
 
-        // Attempt authentication
-        $userData = null;
-
-        // Try WebSocket token authentication first (for web clients)
-        if (!empty($params['token'])) {
-            // First try as WebSocket token (64 hex chars)
-            $userData = $this->authValidator->validateFromToken($params['token']);
-            if ($userData) {
-                $this->logger->debug('WebSocket token authentication successful', [
-                    'resourceId' => $conn->resourceId,
-                    'user_id' => $userData['user_id'],
-                ]);
-            } else {
-                // Fall back to JWT authentication (for API clients)
-                $userData = $this->authValidator->validateFromJwt($params['token']);
-                if ($userData) {
-                    $this->logger->debug('JWT authentication successful', [
-                        'resourceId' => $conn->resourceId,
-                        'user_id' => $userData['user_id'],
-                    ]);
-                }
+        try {
+            $userData = $token === '' ? null : $this->authValidator->validateFromToken($token);
+            if ($userData === null && $token !== '') {
+                $userData = $this->authValidator->validateFromJwt($token);
             }
-        }
-
-        // Fall back to session authentication (legacy, may not work with encrypted sessions)
-        if ($userData === null && !empty($cookies['PHPSESSID'])) {
-            $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
-            if ($userData) {
-                $this->logger->debug('Session authentication successful', [
-                    'resourceId' => $conn->resourceId,
-                    'user_id' => $userData['user_id'],
-                ]);
+            if ($userData === null && !empty($cookies['PHPSESSID'])) {
+                $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
             }
+        } catch (\Throwable $exception) {
+            $this->logger->exception('WebSocket authentication unavailable', $exception, ['resourceId' => $conn->resourceId]);
+            $conn->closeCause = 'auth_unavailable';
+            $this->sendAuthorizationUnavailable($conn);
+            $conn->close();
+            return;
         }
 
         // Reject unauthenticated connections
         if ($userData === null) {
+            $conn->closeCause = 'auth_failed';
             $this->logger->warning('Authentication failed', [
                 'resourceId' => $conn->resourceId,
                 'has_token' => !empty($params['token']),
@@ -140,6 +126,7 @@ class WebSocketServer implements MessageComponentInterface
         $maxConnections = $this->config['max_connections_per_user'] ?? 5;
 
         if (count($existingConnections) >= $maxConnections) {
+            $conn->closeCause = 'max_connections';
             $this->logger->warning('Connection limit exceeded', [
                 'resourceId' => $conn->resourceId,
                 'user_id' => $userData['user_id'],
@@ -174,9 +161,7 @@ class WebSocketServer implements MessageComponentInterface
             'total_connections' => $this->connections->getConnectionCount(),
         ]);
 
-        // Send connection confirmation.
-        // If authenticated via a single-use WS token, include a reconnect_token
-        // so the client can reconnect without a new page-load token.
+        // Send a credential for reconnecting without reloading the page.
         $connectedMsg = [
             'type' => 'connected',
             'user_id' => $userData['user_id'],
@@ -199,8 +184,11 @@ class WebSocketServer implements MessageComponentInterface
      * @param ConnectionInterface $conn The connection that sent the message
      * @param string $msg The message content
      */
-    public function onMessage(ConnectionInterface $conn, $msg): void
+    public function onMessage(ConnectionInterface $conn, string $msg): void
     {
+        if (!$this->connections->getAllConnections()->contains($conn)) {
+            return;
+        }
         // Check message size
         $maxSize = $this->config['max_message_size'] ?? 65536;
         if (strlen($msg) > $maxSize) {
@@ -236,19 +224,76 @@ class WebSocketServer implements MessageComponentInterface
             return;
         }
 
-        $this->logger->debug('Message received', [
-            'resourceId' => $conn->resourceId,
-            'action' => $message['action'] ?? 'unknown',
-            'user_id' => $conn->userData['user_id'] ?? null,
-        ]);
-
-        // Process the message
-        $response = $this->messageHandler->handle($conn, $message);
-
-        // Send response if any
-        if ($response !== null) {
-            $conn->send(json_encode($response));
+        if (!is_array($message)) {
+            $conn->send(json_encode([
+                'type' => 'error', 'error_code' => 'invalid_request', 'message' => 'An action object is required.',
+            ]));
+            return;
         }
+        if (!in_array($message['action'] ?? null, ['ping', 'pong'], true)) {
+            $authorized = $this->recheckConnection($conn);
+            if ($authorized === null) {
+                $this->sendAuthorizationUnavailable($conn, $message);
+            }
+            if ($authorized !== true) {
+                return;
+            }
+        }
+
+        try {
+            $response = $this->messageHandler->handle($conn, $message);
+            if ($response !== null) {
+                $conn->send(json_encode($response, JSON_THROW_ON_ERROR));
+            }
+        } catch (\MeekroDBException | \mysqli_sql_exception $exception) {
+            $this->logger->exception('WebSocket database request failed', $exception, ['resourceId' => $conn->resourceId]);
+            $this->sendAuthorizationUnavailable($conn, $message);
+        } catch (\Throwable $exception) {
+            $this->logger->exception('WebSocket message processing failed', $exception, ['resourceId' => $conn->resourceId]);
+            $conn->closeCause = 'message_processing_error';
+            $conn->close();
+        }
+    }
+
+    /** Recheck a socket, returning null when authorization cannot currently be verified. */
+    public function recheckConnection(ConnectionInterface $conn): ?bool
+    {
+        try {
+            $httpUser = null;
+            if ($this->authValidator->isConnectionAuthorized($conn->userData ?? [], $httpUser)) {
+                if ($httpUser !== null && ($conn->userData['auth_method'] ?? null) === 'ws_token' &&
+                    (int) $httpUser['session_end'] > (int) $conn->userData['reconnect_session_end']) {
+                    $newToken = \issueWebSocketSessionToken($httpUser, (int) $httpUser['session_end'] - time());
+                    if ($newToken !== null) {
+                        $conn->send(json_encode(['type' => 'connected', 'reconnect_token' => $newToken], JSON_THROW_ON_ERROR));
+                        $conn->userData['reconnect_session_end'] = (int) $httpUser['session_end'];
+                    }
+                }
+                return true;
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->exception('WebSocket session check unavailable', $exception, ['resourceId' => $conn->resourceId]);
+            return null;
+        }
+        $conn->closeCause = 'session_invalid';
+        $conn->send(json_encode([
+            'type' => 'error', 'error_code' => 'auth_failed', 'message' => 'The session is no longer active.',
+        ]));
+        $conn->close();
+        return false;
+    }
+
+    private function sendAuthorizationUnavailable(ConnectionInterface $conn, array $request = []): void
+    {
+        $response = [
+            'type' => 'error',
+            'error_code' => 'auth_unavailable',
+            'message' => 'Authorization is temporarily unavailable. Try again.',
+        ];
+        if (is_string($request['request_id'] ?? null) && strlen($request['request_id']) <= 128) {
+            $response['request_id'] = $request['request_id'];
+        }
+        $conn->send(json_encode($response, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -260,219 +305,50 @@ class WebSocketServer implements MessageComponentInterface
     {
         $userId = $conn->userData['user_id'] ?? null;
         $userLogin = $conn->userData['user_login'] ?? 'unknown';
-        $userDisplayName = $conn->userData['user_display_name'] ?? $userLogin;
         $connectedAt = $conn->connectedAt ?? null;
         $duration = $connectedAt ? time() - $connectedAt : 0;
 
-        // Release edition locks if this user has no other active connections
-        if ($userId !== null) {
-            $remainingUserConns = $this->connections->getUserConnections((int) $userId);
-            // Exclude the current closing connection from the count
-            $otherConns = array_filter(
-                $remainingUserConns,
-                fn($c) => $c->resourceId !== $conn->resourceId
-            );
-
-            if (empty($otherConns)) {
-                $this->releaseEditionLocks((int) $userId, $userLogin, $userDisplayName);
-                $this->releaseKbEditionLocks((int) $userId, $userLogin, $userDisplayName);
-            }
-        }
-
-        // Clear volatile consultation presence held by this browser tab.
+        // HTTP editing leases expire independently of this socket. Only the
+        // consultation presence belongs to the transport being closed.
         $affectedViews = $this->connections->clearItemViewsForConnection($conn);
-        foreach ($affectedViews as $target) {
-            $this->connections->broadcastItemViewersChanged($target['folder_id'], $target['item_id']);
-        }
         $affectedKbViews = $this->connections->clearKbViewsForConnection($conn);
-        foreach ($affectedKbViews as $target) {
-            $this->connections->broadcastKbViewersChanged($target['kb_id']);
-        }
-
-        // Clean up
         $this->connections->removeConnection($conn);
         $this->rateLimiter->cleanup($conn);
+        try {
+            foreach ($affectedViews as $target) {
+                $this->connections->broadcastItemViewersChanged($target['folder_id'], $target['item_id']);
+            }
+            foreach ($affectedKbViews as $target) {
+                $this->connections->broadcastKbViewersChanged($target['kb_id']);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->exception('Could not send updated consultation presence', $exception);
+        }
 
         $this->logger->info('Connection closed', [
             'resourceId' => $conn->resourceId,
             'user_id' => $userId ?? 'unknown',
             'user_login' => $userLogin,
             'duration_seconds' => $duration,
+            'cause' => $conn->closeCause ?? 'transport_closed',
             'remaining_connections' => $this->connections->getConnectionCount(),
         ]);
-    }
-
-    /**
-     * Release all edition locks held by a disconnected user
-     * and emit WebSocket events to notify other users.
-     *
-     * @param int $userId The user ID whose locks should be released
-     * @param string $userLogin The user login for notification payload
-     * @param string $userDisplayName The friendly user display name for notification payload
-     */
-    private function releaseEditionLocks(int $userId, string $userLogin, string $userDisplayName): void
-    {
-        $tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
-
-        try {
-            // Find all edition locks held by this user, with folder info
-            $locks = \DB::query(
-                'SELECT ie.item_id, i.id_tree AS folder_id
-                 FROM %l ie
-                 JOIN %l i ON ie.item_id = i.id
-                 WHERE ie.user_id = %i',
-                $tablePrefix . 'items_edition',
-                $tablePrefix . 'items',
-                $userId
-            );
-
-            if (empty($locks)) {
-                return;
-            }
-
-            // Delete all edition locks for this user
-            \DB::delete(
-                $tablePrefix . 'items_edition',
-                'user_id = %i',
-                $userId
-            );
-
-            // Check if WebSocket events table is available
-            $wsEnabled = \DB::queryFirstField(
-                'SELECT valeur FROM %l WHERE intitule = %s',
-                $tablePrefix . 'misc',
-                'websocket_enabled'
-            );
-
-            if ($wsEnabled !== '1') {
-                return;
-            }
-
-            // Emit item_edition_stopped event for each released lock
-            foreach ($locks as $lock) {
-                \DB::insert(
-                    $tablePrefix . 'websocket_events',
-                    [
-                        'event_type' => 'item_edition_stopped',
-                        'target_type' => 'folder',
-                        'target_id' => (int) $lock['folder_id'],
-                        'payload' => json_encode([
-                            'item_id' => (int) $lock['item_id'],
-                            'folder_id' => (int) $lock['folder_id'],
-                            'user_login' => $userLogin,
-                            'user_display_name' => $userDisplayName,
-                            'user_id' => $userId,
-                            'reason' => 'disconnected',
-                            'server_timestamp' => time(),
-                        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    ]
-                );
-            }
-
-            $this->logger->info('Released edition locks on disconnect', [
-                'user_id' => $userId,
-                'user_login' => $userLogin,
-                'locks_released' => count($locks),
-            ]);
-
-        } catch (\Exception $e) {
-            $this->logger->error('Failed to release edition locks on disconnect', [
-                'user_id' => $userId,
-                'error' => $e->getMessage(),
-            ]);
-        }
-    }
-
-    /**
-     * Release all KB edition locks held by a disconnected user
-     * and emit WebSocket events to notify other users.
-     *
-     * @param int $userId The user ID whose locks should be released
-     * @param string $userLogin The user login for notification payload
-     * @param string $userDisplayName The friendly user display name for notification payload
-     */
-    private function releaseKbEditionLocks(int $userId, string $userLogin, string $userDisplayName): void
-    {
-        $tablePrefix = defined('DB_PREFIX') ? DB_PREFIX : 'teampass_';
-
-        try {
-            $locks = \DB::query(
-                'SELECT kb_id
-                 FROM %l
-                 WHERE user_id = %i',
-                $tablePrefix . 'kb_edition',
-                $userId
-            );
-
-            if (empty($locks)) {
-                return;
-            }
-
-            \DB::delete(
-                $tablePrefix . 'kb_edition',
-                'user_id = %i',
-                $userId
-            );
-
-            $wsEnabled = \DB::queryFirstField(
-                'SELECT valeur FROM %l WHERE intitule = %s',
-                $tablePrefix . 'misc',
-                'websocket_enabled'
-            );
-
-            if ($wsEnabled !== '1') {
-                return;
-            }
-
-            foreach ($locks as $lock) {
-                \DB::insert(
-                    $tablePrefix . 'websocket_events',
-                    [
-                        'event_type' => 'kb_edition_stopped',
-                        'target_type' => 'kb',
-                        'target_id' => null,
-                        'payload' => json_encode([
-                            'kb_id' => (int) $lock['kb_id'],
-                            'user_login' => $userLogin,
-                            'user_display_name' => $userDisplayName,
-                            'user_id' => $userId,
-                            'reason' => 'disconnected',
-                            'server_timestamp' => time(),
-                        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                    ]
-                );
-            }
-
-            $this->logger->info('Released KB edition locks on disconnect', [
-                'user_id' => $userId,
-                'user_login' => $userLogin,
-                'locks_released' => count($locks),
-            ]);
-
-        } catch (\Exception $e) {
-            $this->logger->error('Failed to release KB edition locks on disconnect', [
-                'user_id' => $userId,
-                'error' => $e->getMessage(),
-            ]);
-        }
     }
 
     /**
      * Called when an error occurs on a connection
      *
      * @param ConnectionInterface $conn The connection with the error
-     * @param Exception $e The exception that occurred
+     * @param Throwable $e The exception or error that occurred
      */
-    public function onError(ConnectionInterface $conn, Exception $e): void
+    public function onError(ConnectionInterface $conn, Throwable $e): void
     {
-        $this->logger->error('Connection error', [
+        $this->logger->exception('Connection error', $e, [
             'resourceId' => $conn->resourceId,
             'user_id' => $conn->userData['user_id'] ?? null,
-            'error' => $e->getMessage(),
-            'file' => $e->getFile(),
-            'line' => $e->getLine(),
         ]);
 
+        $conn->closeCause = 'connection_error';
         $conn->close();
     }
 
@@ -488,7 +364,7 @@ class WebSocketServer implements MessageComponentInterface
 
         $cookieHeader = $conn->httpRequest->getHeader('Cookie');
         if (!empty($cookieHeader)) {
-            $cookieString = is_array($cookieHeader) ? $cookieHeader[0] : $cookieHeader;
+            $cookieString = $cookieHeader[0];
 
             foreach (explode(';', $cookieString) as $cookie) {
                 $parts = explode('=', trim($cookie), 2);
@@ -508,12 +384,20 @@ class WebSocketServer implements MessageComponentInterface
     {
         // Connections from localhost are always from the reverse proxy —
         // rate limiting by IP would block all users at once.
-        if ($ip === '' || $ip === '127.0.0.1' || $ip === '::1') {
+        if ($this->isProxyLoopback($ip)) {
             return false;
         }
 
         $now = time();
         $windowStart = $now - self::FAILED_AUTH_WINDOW_SEC;
+        if ($this->lastFailedAuthCleanup <= $windowStart) {
+            foreach ($this->failedAuthByIp as $address => $failures) {
+                if (end($failures) <= $windowStart) {
+                    unset($this->failedAuthByIp[$address]);
+                }
+            }
+            $this->lastFailedAuthCleanup = $now;
+        }
 
         if (!isset($this->failedAuthByIp[$ip])) {
             return false;
@@ -532,11 +416,16 @@ class WebSocketServer implements MessageComponentInterface
      */
     private function recordFailedAuth(string $ip): void
     {
-        if ($ip === '') {
+        if ($this->isProxyLoopback($ip)) {
             return;
         }
 
         $this->failedAuthByIp[$ip][] = time();
+    }
+
+    private function isProxyLoopback(string $ip): bool
+    {
+        return $ip === '' || $ip === '127.0.0.1' || $ip === '::1' || $ip === '::ffff:127.0.0.1';
     }
 
     /**

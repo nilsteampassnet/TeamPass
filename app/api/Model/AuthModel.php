@@ -403,7 +403,8 @@ class AuthModel
             (string) $keyTempo,
             (int) $userInfo['admin'],
             (int) $userInfo['gestionnaire'],
-            (int) $userInfo['can_create_root_folder'],
+            // The user's own flag or one granted by a role (#5513)
+            getEffectiveRootFolderRight($userInfo['can_create_root_folder'], explode(';', $userRolesForJwt)),
             (int) $userInfo['can_manage_all_users'],
             $userRolesForJwt,
             (string) $userInfo['api_allowed_folders'],

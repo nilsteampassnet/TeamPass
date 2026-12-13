@@ -29,13 +29,43 @@ class Key
 
     public const TYPE_OCT = 4;
 
+    /**
+     * The Algorithm Key Pair type of RFC 9964, section 3: a public and a private byte string whose format the "alg"
+     * of the key decides. ML-DSA keys are of this type.
+     */
+    public const TYPE_AKP = 7;
+
     public const TYPE_NAME_OKP = 'OKP';
 
+    /**
+     * The JOSE spelling of the EC2 key type, which a key converted from a JWK carries. RFC 9053 section 7.1 registers
+     * the type under the name of TYPE_NAME_EC2_IANA; both are accepted.
+     */
     public const TYPE_NAME_EC2 = 'EC';
 
     public const TYPE_NAME_RSA = 'RSA';
 
+    /**
+     * The JOSE spelling of the symmetric key type, which a key converted from a JWK carries. RFC 9053 section 7.3
+     * registers the type under the name of TYPE_NAME_OCT_IANA; both are accepted.
+     */
     public const TYPE_NAME_OCT = 'oct';
+
+    /**
+     * The name of key type 2 in the IANA "COSE Key Types" registry (RFC 9053, section 7.1, table 19).
+     */
+    public const TYPE_NAME_EC2_IANA = 'EC2';
+
+    /**
+     * The name of key type 4 in the IANA "COSE Key Types" registry (RFC 9053, section 7.3, table 21).
+     */
+    public const TYPE_NAME_OCT_IANA = 'Symmetric';
+
+    /**
+     * The name of key type 7 in the IANA "COSE Key Types" registry (RFC 9964, section 8.1.2.1), which is also its
+     * JOSE spelling.
+     */
+    public const TYPE_NAME_AKP = 'AKP';
 
     public const KID = 2;
 
@@ -88,6 +118,20 @@ class Key
     ];
 
     /**
+     * The names each registered key type may be given under (RFC 9052 section 7.1 types "kty" as "tstr / int"):
+     * the IANA name, and the JOSE spelling where the two differ.
+     *
+     * @var array<int, list<string>>
+     */
+    private const TYPE_NAMES = [
+        self::TYPE_OKP => [self::TYPE_NAME_OKP],
+        self::TYPE_EC2 => [self::TYPE_NAME_EC2_IANA, self::TYPE_NAME_EC2],
+        self::TYPE_RSA => [self::TYPE_NAME_RSA],
+        self::TYPE_OCT => [self::TYPE_NAME_OCT_IANA, self::TYPE_NAME_OCT],
+        self::TYPE_AKP => [self::TYPE_NAME_AKP],
+    ];
+
+    /**
      * @var array<int|string, mixed>
      */
     private readonly array $data;
@@ -132,16 +176,39 @@ class Key
 
         return match ($data[self::TYPE]) {
             self::TYPE_OKP, '1', self::TYPE_NAME_OKP => new OkpKey($data),
-            self::TYPE_EC2, '2', self::TYPE_NAME_EC2 => new Ec2Key($data),
+            self::TYPE_EC2, '2', self::TYPE_NAME_EC2, self::TYPE_NAME_EC2_IANA => new Ec2Key($data),
             self::TYPE_RSA, '3', self::TYPE_NAME_RSA => new RsaKey($data),
-            self::TYPE_OCT, '4', self::TYPE_NAME_OCT => new SymmetricKey($data),
+            self::TYPE_OCT, '4', self::TYPE_NAME_OCT, self::TYPE_NAME_OCT_IANA => new SymmetricKey($data),
+            self::TYPE_AKP, '7', self::TYPE_NAME_AKP => new AkpKey($data),
             default => self::create($data),
         };
     }
 
+    /**
+     * The key type as the key carries it: the value of the IANA "COSE Key Types" registry, or one of its names.
+     */
     public function type(): int|string
     {
-        return $this->data[self::TYPE];
+        $type = $this->data[self::TYPE];
+        if (! is_int($type) && ! is_string($type)) {
+            throw new InvalidArgumentException('Invalid key: the type is neither an integer nor a text string');
+        }
+
+        return $type;
+    }
+
+    /**
+     * Whether the key is of the given registry type, whichever of the forms of TYPE_NAMES it carries it under.
+     *
+     * @param int $type one of the TYPE_* constants
+     */
+    public function typeIs(int $type): bool
+    {
+        // Read raw rather than through type(): the value comes from the wire, and a "kty" that is neither an
+        // integer nor a string has to be answered with false, not with the exception type() raises.
+        $actual = $this->data[self::TYPE];
+
+        return $actual === $type || in_array($actual, self::TYPE_NAMES[$type] ?? [], true);
     }
 
     /**
@@ -231,6 +298,24 @@ class Key
      */
     public function assertUsableWith(int $algorithmIdentifier, int $operation): void
     {
+        $this->assertUsableWithAny($algorithmIdentifier, $operation);
+    }
+
+    /**
+     * As assertUsableWith(), for an operation a key may be allowed under more than one name.
+     *
+     * RFC 9053 sections 4.1, 4.2 and 4.3 let a content encryption key carry either "encrypt" or "wrap key" to
+     * encrypt - "If the 'key_ops' field is present, it MUST include 'encrypt' or 'wrap key' when encrypting" - and
+     * either "decrypt" or "unwrap key" to decrypt, because the same algorithms encrypt content and wrap keys. The
+     * check passes as soon as the key lists one of the operations; it fails naming all of them.
+     *
+     * @param int $operation the Key::OP_* constant of the operation, and the one an error names first
+     * @param int ...$alternatives the Key::OP_* constants of the other names the key may carry it under
+     *
+     * @throws InvalidArgumentException when the key forbids the combination
+     */
+    public function assertUsableWithAny(int $algorithmIdentifier, int $operation, int ...$alternatives): void
+    {
         if ($this->has(self::ALG) && $this->alg() !== $algorithmIdentifier) {
             throw new InvalidArgumentException(sprintf(
                 'The key is restricted to the algorithm %d and cannot be used with the algorithm %d',
@@ -243,14 +328,24 @@ class Key
         if ($keyOps === null) {
             return;
         }
-        $name = self::OP_NAMES[$operation] ?? throw new InvalidArgumentException(sprintf(
-            'Unknown key operation %d. Expected one of: %s',
-            $operation,
-            implode(', ', self::OP_NAMES)
-        ));
-        if (! in_array($operation, $keyOps, true) && ! in_array($name, $keyOps, true)) {
-            throw new InvalidArgumentException(sprintf('The key does not allow the "%s" operation', $name));
+        $names = [];
+        foreach ([$operation, ...$alternatives] as $candidate) {
+            $name = self::OP_NAMES[$candidate] ?? throw new InvalidArgumentException(sprintf(
+                'Unknown key operation %d. Expected one of: %s',
+                $candidate,
+                implode(', ', self::OP_NAMES)
+            ));
+            if (in_array($candidate, $keyOps, true) || in_array($name, $keyOps, true)) {
+                return;
+            }
+            $names[] = $name;
         }
+
+        throw new InvalidArgumentException(
+            $alternatives === []
+                ? sprintf('The key does not allow the "%s" operation', $names[0])
+                : sprintf('The key does not allow the "%s" operation', implode('" nor the "', $names))
+        );
     }
 
     /**
@@ -269,7 +364,7 @@ class Key
     public function get(int|string $key): mixed
     {
         if (! array_key_exists($key, $this->data)) {
-            throw new InvalidArgumentException(sprintf('The key has no data at index %d', $key));
+            throw new InvalidArgumentException(sprintf('The key has no data at index %s', $key));
         }
 
         return $this->data[$key];

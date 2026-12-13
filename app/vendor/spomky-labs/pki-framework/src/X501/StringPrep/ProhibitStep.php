@@ -24,10 +24,13 @@ final class ProhibitStep implements PrepareStep
      * conversion leaves behind. Surrogates cannot appear here at all, because the string types that could carry
      * them refuse them when they are decoded.
      *
+     * Every code point with no character behind it is refused, as RFC 4518 asks: the unassigned code points and
+     * all the non-characters (\p{Cn}), and the private use code points (\p{Co}). Refusing only part of them let a
+     * name carrying an invisible unassigned code point compare as a different name.
+     *
      * @var string
      */
-    private const PROHIBITED = '/[\x{E000}-\x{F8FF}\x{FDD0}-\x{FDEF}\x{FFFD}-\x{FFFF}'
-        . '\x{F0000}-\x{FFFFD}\x{100000}-\x{10FFFD}]/u';
+    private const PROHIBITED = '/[\p{Cn}\p{Co}\x{FFFD}]/u';
 
     /**
      * @param string $string UTF-8 encoded string

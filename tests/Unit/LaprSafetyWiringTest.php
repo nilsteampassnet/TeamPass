@@ -61,7 +61,7 @@ class LaprSafetyWiringTest extends TestCase
 
         $credentialStateGuard = strpos($body, 'if ($lockedCredential === null');
         $credentialStateMessage = strpos($body, "get('lapr_endpoint_credential_unavailable')");
-        $permissionGuard = strpos($body, 'if (laprUserCanReadFolder(');
+        $permissionGuard = strpos($body, 'if (laprUserCanReadItem(');
         $permissionMessage = strpos($body, "get('error_not_allowed_to')", (int) $permissionGuard);
         self::assertIsInt($credentialStateGuard);
         self::assertIsInt($credentialStateMessage);
@@ -199,7 +199,7 @@ class LaprSafetyWiringTest extends TestCase
         self::assertGreaterThanOrEqual(2, substr_count($endpoints, 'laprEndpointTargetExists('));
         self::assertGreaterThanOrEqual(2, substr_count($endpoints, 'laprEndpointCredentialConflict('));
         self::assertStringContainsString('laprAddEndpoint($dataReceived, $session,', $endpoints);
-        self::assertStringContainsString('laprUserCanReadFolder((int) $credentialItem', $endpoints);
+        self::assertStringContainsString('laprUserCanReadItem((int) $credentialItem', $endpoints);
         self::assertStringContainsString('laprRemoteAccountAlreadyManaged(', $accounts);
         self::assertStringContainsString('laprManagedItemCredentialConflict(', $accounts);
         self::assertStringContainsString('laprManagedItemCredentialConflict(', $rotation);
@@ -599,7 +599,7 @@ class LaprSafetyWiringTest extends TestCase
         $maintenance = $this->functionBody(
             $this->source('app/scripts/background_tasks___handler.php'),
             'cleanLAPRMaintenance',
-            'cleanMultipleItemsEdition'
+            'handleItemTokensExpiration'
         );
 
         self::assertStringContainsString('laprReleaseAccountsOfDeletedEndpoints(TP_USER_ID)', $maintenance);

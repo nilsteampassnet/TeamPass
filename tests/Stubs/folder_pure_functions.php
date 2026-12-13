@@ -20,6 +20,8 @@ declare(strict_types=1);
  * changes, update this file and its tests (FolderLogicTest) accordingly.
  */
 
+require_once __DIR__ . '/../../app/sources/role_access_logic.php';
+
 /**
  * Global folder create/update/delete permission gate.
  *
@@ -260,47 +262,16 @@ function folderDeleteShouldSkipNode(int $parentId, int $personalFolder): bool
 }
 
 /**
- * Least-permissive-wins resolution of several role types on the same folder.
+ * Effective access level of several role types on the same folder, default multi-role rule.
  *
- * Verbatim replica of evaluateFolderAccesLevel() in app/sources/main.functions.php,
- * the single implementation shared by the web (getRoleBasedAccess) and the API
+ * Runs the production resolver shared by the web (getRoleBasedAccess) and the API
  * (FolderAccessModel::getFolderAccessLevelForUser).
- *
- * Priority: R > NDNE > {ND, NE} > W. Special case: ND + NE combine into NDNE.
- */
-function folderEvaluateAccessLevel(string $newVal, string $existingVal): string
-{
-    $levels = [
-        'W'    => 10,
-        'ND'   => 20,
-        'NE'   => 20,
-        'NDNE' => 30,
-        'R'    => 40,
-    ];
-
-    if (($newVal === 'ND' && $existingVal === 'NE')
-        || ($newVal === 'NE' && $existingVal === 'ND')
-    ) {
-        return 'NDNE';
-    }
-
-    $currentPoints = empty($existingVal) ? 0 : ($levels[$existingVal] ?? 0);
-    $newPoints     = empty($newVal)      ? 0 : ($levels[$newVal] ?? 0);
-
-    return $currentPoints >= $newPoints ? $existingVal : $newVal;
-}
-
-/**
- * Fold a set of role types into the effective access level for a folder.
  *
  * @param array<int, string> $accessTypes Role types defined on the folder
  */
 function folderResolveAccessType(array $accessTypes): string
 {
-    $resolved = '';
-    foreach ($accessTypes as $type) {
-        $resolved = folderEvaluateAccessLevel((string) $type, $resolved);
-    }
+    $resolved = roleAccessResolveTypes($accessTypes, 'restrictive');
     return $resolved === '' ? 'W' : $resolved;
 }
 

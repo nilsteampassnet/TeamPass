@@ -116,9 +116,9 @@ class MfaRolesFromAdGroupsTest extends TestCase
             . 'which merges the manual and the AD roles.'
         );
         self::assertSame(
-            3,
+            4,
             substr_count($identify, "\$userInfo['mfa_auth_requested_roles'] = userMfaRequestedByRoles(\$SETTINGS, \$userInfo);"),
-            'The initial checks, the post-LDAP reload and the passwordless passkey sign-in must all '
+            'The initial checks, the post-LDAP reload, the OAuth2 role synchronization and the passwordless passkey sign-in must all '
             . 'precompute the flag from both role sources.'
         );
     }

@@ -9,13 +9,16 @@ use function in_array;
 use function mb_strlen;
 use function mb_strtolower;
 use function preg_match;
+use function sort;
+use const SORT_STRING;
+use SpomkyLabs\Pki\X501\ASN1\RDN;
 use SpomkyLabs\Pki\X509\Certificate\Extension\NameConstraints\GeneralSubtree;
 use SpomkyLabs\Pki\X509\CertificationPath\Exception\PathValidationException;
 use SpomkyLabs\Pki\X509\GeneralName\DirectoryName;
 use SpomkyLabs\Pki\X509\GeneralName\GeneralName;
 use SpomkyLabs\Pki\X509\GeneralName\IPAddress;
-use function strcspn;
 use function strpos;
+use WeakMap;
 
 /**
  * Matches general names against the subtrees of a 'Name Constraints' certificate extension.
@@ -40,6 +43,17 @@ final class NameConstraintsMatcher
         GeneralName::TAG_URI,
         GeneralName::TAG_IP_ADDRESS,
     ];
+
+    /**
+     * The comparison key of each RDN compared so far, or false for an RDN whose attributes do not all have one.
+     *
+     * A directoryName is compared with every directoryName subtree in force, and comparing two RDNs prepares the
+     * strings of both. Keeping the key of each RDN prepares an attribute once, rather than once per comparison. The
+     * map lets go of an RDN as soon as nothing else holds it.
+     *
+     * @var null|WeakMap<RDN, false|string>
+     */
+    private static ?WeakMap $rdnKeys = null;
 
     /**
      * Assert that every subtree of the set can be evaluated.
@@ -87,6 +101,27 @@ final class NameConstraintsMatcher
     }
 
     /**
+     * Whether some name that the given name stands for falls within the subtree.
+     *
+     * This is what an excluded subtree asks, where matches() answers for a permitted one. The two differ for a dNSName
+     * holding a wildcard, which a TLS client accepts for every host its pattern covers: "*.example.com" is not within
+     * "bank.example.com", yet it stands for bank.example.com, so an exclusion of that host has to catch it.
+     *
+     * @throws PathValidationException If the name cannot be evaluated against the constraint.
+     */
+    public static function intersects(GeneralSubtree $subtree, GeneralName $name): bool
+    {
+        $base = $subtree->base();
+        if ($base->tag() !== GeneralName::TAG_DNS_NAME || $name->tag() !== GeneralName::TAG_DNS_NAME
+            || ! str_contains($name->string(), '*')) {
+            return self::matches($subtree, $name);
+        }
+        self::assertSupported($subtree);
+
+        return self::intersectsDNS($base->string(), $name->string());
+    }
+
+    /**
      * A host name that this matcher is able to compare byte for byte.
      *
      * Letters, digits, hyphen, underscore and the wildcard label, in non-empty labels, with no trailing dot. Anything
@@ -115,6 +150,57 @@ final class NameConstraintsMatcher
             return str_ends_with($name, $base);
         }
         return $name === $base || str_ends_with($name, '.' . $base);
+    }
+
+    /**
+     * Whether a dNSName holding a wildcard covers a host within a dNSName constraint.
+     *
+     * A "*" stands for any run of characters inside its label, never for a dot: RFC 6125 section 6.4.3 lets a client
+     * match "*.example.com" with foo.example.com but not with bar.foo.example.com, and match "b*z" with buzz, which
+     * OpenSSL and PHP's stream wrapper both do. The name covers a host within the constraint when each label of the
+     * constraint, from the right, is covered by the label of the name in the same place.
+     */
+    private static function intersectsDNS(string $base, string $name): bool
+    {
+        if ($base === '') {
+            return true;
+        }
+        $base = self::assertBaseHost($base, 'dNSName constraint');
+        $name = self::assertHost($name, 'dNSName');
+        $below = str_starts_with($base, '.');
+        $baseLabels = array_reverse(explode('.', $below ? substr($base, 1) : $base));
+        $nameLabels = array_reverse(explode('.', $name));
+        // a constraint starting with a dot covers the hosts below it, so the name needs one label more
+        if (count($nameLabels) < count($baseLabels) + ($below ? 1 : 0)) {
+            return false;
+        }
+        foreach ($baseLabels as $i => $label) {
+            if (! self::labelCovers($nameLabels[$i], $label)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether a label, a "*" in it standing for any run of characters, covers another label.
+     *
+     * Only what comes before the first "*" and after the last one is checked. That can only make the pattern cover
+     * more labels, never fewer, and it takes no backtracking.
+     */
+    private static function labelCovers(string $pattern, string $label): bool
+    {
+        $first = strpos($pattern, '*');
+        if ($first === false) {
+            return $pattern === $label;
+        }
+        $prefix = substr($pattern, 0, $first);
+        $suffix = substr($pattern, (int) strrpos($pattern, '*') + 1);
+
+        return mb_strlen($label, '8bit') >= mb_strlen($prefix, '8bit') + mb_strlen($suffix, '8bit')
+            && str_starts_with($label, $prefix)
+            && str_ends_with($label, $suffix);
     }
 
     /**
@@ -169,41 +255,72 @@ final class NameConstraintsMatcher
     }
 
     /**
+     * The start of a URI that has an authority: a scheme, "://", then the authority, which ends at the first "/", "?"
+     * or "#" (RFC 3986 sections 3.1 and 3.2).
+     *
+     * @var string
+     */
+    private const URI_AUTHORITY = '/^[A-Za-z][A-Za-z0-9+.\-]*:\/\/([^\/?#]*)/';
+
+    /**
+     * The host and the optional port of an authority, the port being digits only (RFC 3986 section 3.2.3).
+     *
+     * @var string
+     */
+    private const URI_HOST_PORT = '/^([^:]*)(?::[0-9]*)?$/';
+
+    /**
+     * A host that a URL parser reads as an IPv4 address: the WHATWG URL standard does so whenever the last label is a
+     * number, decimal or hexadecimal, as in "10.1.2.3", "127.1", "0x7f.1" or "2130706433".
+     *
+     * @var string
+     */
+    private const IPV4_HOST = '/(?:^|\.)(?:[0-9]+|0[xX][0-9A-Fa-f]*)$/';
+
+    /**
      * Extract the host of a URI's authority component.
      *
      * parse_url() is not used. It follows neither RFC 3986 nor the WHATWG URL standard that consumers of these names
-     * implement, and the two disagree on inputs an attacker chooses: for the special schemes the standard ends the
-     * authority at a backslash, while parse_url() runs past it and takes the host after the last "@". A name matched
-     * on one host and resolved on another defeats the constraint entirely.
+     * implement, and a name matched on one host and resolved on another defeats the constraint entirely. A URI is
+     * therefore read the way RFC 3986 writes it, and refused wherever the parsers part ways:
      *
-     * The authority therefore ends at the first of "/", "\", "?" or "#", userinfo is removed at the first "@", and a
-     * port is removed after it.
+     * - the scheme starts the string and "//" follows its colon. WHATWG needs no "//" after a special scheme, so it
+     *   reads "https:evil.example.com://good.tld/" as a URI on evil.example.com;
+     * - a backslash is refused anywhere. RFC 3986 has none, WHATWG reads it as a "/" for the special schemes only, and
+     *   parse_url() never ends the authority at it, so no reading agrees with every parser;
+     * - the userinfo holds no "@", and the port is digits only;
+     * - RFC 5280 section 4.2.1.10 rejects a URI whose host is an IP address. A bracketed literal is one, and so is,
+     *   to a WHATWG parser, any host whose last label is a number.
      *
-     * @throws PathValidationException If the URI carries no authority.
+     * @throws PathValidationException If the URI has no host that every parser reads alike.
      */
     private static function uriHost(string $uri): string
     {
-        $schemeEnd = strpos($uri, '://');
-        if ($schemeEnd === false) {
+        if (preg_match(self::URI_AUTHORITY, $uri, $match) !== 1) {
             throw new PathValidationException(
                 "URI '{$uri}' has no authority and cannot be matched against a name constraint."
             );
         }
-        $authority = substr($uri, $schemeEnd + 3);
-        $end = strcspn($authority, '/\\?#');
-        $authority = substr($authority, 0, $end);
-        // userinfo ends at the first "@"; anything after it is the host, so a later "@" belongs to neither
-        $at = strpos($authority, '@');
-        if ($at !== false) {
-            $authority = substr($authority, $at + 1);
+        $userinfo = explode('@', $match[1]);
+        $hostPort = $userinfo[count($userinfo) - 1];
+        if (str_starts_with($hostPort, '[')) {
+            throw new PathValidationException(
+                "URI '{$uri}' names its host by an IP address and cannot be matched against a name constraint."
+            );
         }
-        // a port follows the host, and a bracketed IPv6 literal is not a name this matcher compares
-        $colon = strpos($authority, ':');
-        if ($colon !== false) {
-            $authority = substr($authority, 0, $colon);
+        if (str_contains($uri, '\\') || count($userinfo) > 2
+            || preg_match(self::URI_HOST_PORT, $hostPort, $host) !== 1) {
+            throw new PathValidationException(
+                "URI '{$uri}' is not read alike by every URL parser and cannot be matched against a name constraint."
+            );
+        }
+        if (preg_match(self::IPV4_HOST, $host[1]) === 1) {
+            throw new PathValidationException(
+                "URI '{$uri}' names its host by an IP address and cannot be matched against a name constraint."
+            );
         }
 
-        return $authority;
+        return $host[1];
     }
 
     /**
@@ -213,7 +330,9 @@ final class NameConstraintsMatcher
      */
     private static function assertHost(string $host, string $what): string
     {
-        if ($host === '' || preg_match(self::HOST_SYNTAX, $host) !== 1) {
+        // no DNS name is longer, and a host is compared once per subtree: its length must not multiply that cost
+        if ($host === '' || mb_strlen($host, '8bit') > GeneralName::MAX_DNS_NAME_LENGTH
+            || preg_match(self::HOST_SYNTAX, $host) !== 1) {
             throw new PathValidationException(
                 "{$what} '{$host}' is not a host name that can be matched against a name constraint."
             );
@@ -254,11 +373,58 @@ final class NameConstraintsMatcher
             return false;
         }
         foreach ($baseRDNs as $i => $rdn) {
-            if (! $rdn->equals($nameRDNs[$i])) {
+            if (! self::rdnEquals($rdn, $nameRDNs[$i])) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Whether two RDNs are equal, as RDN::equals() tells, from keys prepared once per RDN.
+     */
+    private static function rdnEquals(RDN $base, RDN $name): bool
+    {
+        if (count($base) !== count($name)) {
+            return false;
+        }
+        $baseKey = self::rdnKey($base);
+        $nameKey = self::rdnKey($name);
+        if ($baseKey === false || $nameKey === false) {
+            return $base->equals($name);
+        }
+
+        return $baseKey === $nameKey;
+    }
+
+    /**
+     * Get a key that two RDNs share exactly when they are equal, or false if an attribute has no key.
+     *
+     * Two attributes are equal exactly when their comparison keys are identical. An RDN is a set, so the keys of its
+     * attributes are sorted before they are joined, each behind its length so that two sets never join into the same
+     * string.
+     */
+    private static function rdnKey(RDN $rdn): false|string
+    {
+        self::$rdnKeys ??= new WeakMap();
+        if (! isset(self::$rdnKeys[$rdn])) {
+            $keys = [];
+            foreach ($rdn->all() as $attribute) {
+                $key = $attribute->comparisonKey();
+                if ($key === null) {
+                    return self::$rdnKeys[$rdn] = false;
+                }
+                $keys[] = $key;
+            }
+            sort($keys, SORT_STRING);
+            $joined = '';
+            foreach ($keys as $key) {
+                $joined .= mb_strlen($key, '8bit') . ':' . $key;
+            }
+            self::$rdnKeys[$rdn] = $joined;
+        }
+
+        return self::$rdnKeys[$rdn];
     }
 
     /**

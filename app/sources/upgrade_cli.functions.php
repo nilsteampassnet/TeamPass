@@ -285,6 +285,9 @@ function tpUpgradeCliPreflight(array $plan, array $SETTINGS, string $schemaLevel
         version_compare(PHP_VERSION, MIN_PHP_VERSION, '>=') ? 'ok' : 'error',
         'PHP ' . PHP_VERSION . ' (minimum ' . MIN_PHP_VERSION . ')'
     );
+    if (defined('NEXT_MIN_PHP_VERSION') && version_compare(PHP_VERSION, NEXT_MIN_PHP_VERSION, '<')) {
+        $add('php_next_minimum', 'warning', 'TeamPass releases published from ' . NEXT_MIN_PHP_VERSION_FROM . ' will require PHP ' . NEXT_MIN_PHP_VERSION . ' or later');
+    }
     $missing = array_values(array_filter(
         ['openssl', 'mbstring', 'bcmath', 'xml', 'curl', 'mysqli'],
         static fn (string $extension): bool => extension_loaded($extension) === false

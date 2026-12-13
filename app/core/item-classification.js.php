@@ -96,6 +96,12 @@ $lang = new Language($session->get('user-language') ?? 'english');
             if (!item || !item.id || parseInt(item.id) <= 0) return
             var itemId = parseInt(item.id)
 
+            // Never keep the badge of another item: the server may refuse this one,
+            // and a click on a stale badge would reclassify the previous item.
+            if (parseInt($('#tp-classification-badge').data('item-id')) !== itemId) {
+                $('#tp-classification-badge, #tp-classification-menu').remove()
+            }
+
             $.post('sources/classification.queries.php', {
                 type: 'get_item_classification',
                 item_id: itemId,
@@ -133,6 +139,9 @@ $lang = new Language($session->get('user-language') ?? 'english');
                     toastr.remove()
                     toastr.error(data && data.message ? data.message : '', '', { timeOut: 4000 })
                     return
+                }
+                if (typeof window.advanceItemEditionRevision === 'function') {
+                    window.advanceItemEditionRevision(itemId, data)
                 }
                 renderBadge(itemId, level)
                 toastr.remove()

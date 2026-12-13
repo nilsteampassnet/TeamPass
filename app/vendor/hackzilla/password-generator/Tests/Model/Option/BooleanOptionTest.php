@@ -26,6 +26,7 @@ class BooleanOptionTest extends \PHPUnit\Framework\TestCase
      *
      * @param mixed $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('validValueProvider')]
     public function testValidValue($value)
     {
         $option = new BooleanOption();
@@ -34,7 +35,7 @@ class BooleanOptionTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($option->getValue(), $value);
     }
 
-    public function validValueProvider()
+    public static function validValueProvider()
     {
         return array(
             array(true),
@@ -47,6 +48,7 @@ class BooleanOptionTest extends \PHPUnit\Framework\TestCase
      *
      * @param mixed $value
      */
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidValueProvider')]
     public function testInvalidValue($value)
     {
         $this->expectException(\InvalidArgumentException::class);
@@ -55,7 +57,7 @@ class BooleanOptionTest extends \PHPUnit\Framework\TestCase
         $option->setValue($value);
     }
 
-    public function invalidValueProvider()
+    public static function invalidValueProvider()
     {
         return array(
             array(1),

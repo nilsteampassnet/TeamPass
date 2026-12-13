@@ -69,6 +69,8 @@ final class PolicyConstraintsExtension extends Extension
     protected static function fromDER(string $data, bool $critical): static
     {
         $seq = UnspecifiedType::fromDER($data)->asSequence();
+        // a second requireExplicitPolicy would otherwise replace the first, whatever its class
+        $seq->assertTaggedFields('PolicyConstraints', 0, 0, 1);
         $require_explicit_policy = null;
         $inhibit_policy_mapping = null;
         if ($seq->hasTagged(0)) {

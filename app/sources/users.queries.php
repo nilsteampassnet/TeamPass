@@ -874,7 +874,7 @@ if (null !== $post_type) {
 
             // The role ids are client-supplied: keep only the ones the caller is entitled to
             // grant. A new account has no prior role, so nothing can be preserved here.
-            $groups = mergeGrantableRoleSets([], (array) $groups, callerGrantableRoleIds());
+            $groups = mergeGrantableRoleSets([], (array) $groups, callerAssignableRoleIds());
             $post_root_level = filter_var($dataReceived['form-create-root-folder'], FILTER_SANITIZE_NUMBER_INT);
             $mfa_enabled = filter_var($dataReceived['mfa_enabled'], FILTER_SANITIZE_NUMBER_INT);
 
@@ -1497,12 +1497,15 @@ if (null !== $post_type) {
                 // returned, flagged as locked, so the form neither hides it nor lets the
                 // caller drop it. Roles outside the scope and not held are not returned.
                 $grantableRoleIds = callerGrantableRoleIds();
+                // Roles to assign exclude, for a non-administrator, those granting root-level
+                // folder creation (#5513); the administrating role keeps the grant scope.
+                $assignableRoleIds = callerAssignableRoleIds();
                 $rows = DB::query(
                     'SELECT id,title,creator_id FROM ' . prefixTable('roles_title') . ' ORDER BY title ASC'
                 );
                 foreach ($rows as $record) {
                     $roleIsHeld = in_array($record['id'], $users_functions);
-                    $roleIsGrantable = in_array((int) $record['id'], $grantableRoleIds, true);
+                    $roleIsGrantable = in_array((int) $record['id'], $assignableRoleIds, true);
 
                     if ($roleIsGrantable === false && $roleIsHeld === false) {
                         continue;
@@ -1795,13 +1798,13 @@ if (null !== $post_type) {
             $post_action_to_perform = filter_var(htmlspecialchars_decode($dataReceived['action_on_user']), FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $action_to_perform_after = '';
             
-            // Exclude roles from AD - PR #3635
+            // Exclude roles from AD - PR #3635 - and from the OAuth2 groups (#5518)
             $adRolesResult = DB::query(
                 'SELECT role_id
                 FROM ' . prefixTable('users_roles') . '
-                WHERE user_id = %i AND source = %s',
+                WHERE user_id = %i AND source IN %ls',
                 $post_id,
-                'ad'
+                ['ad', 'oauth2']
             );
             // Applied even when every submitted role comes from AD: falling back to the
             // submission then turned the AD roles into permanent manual roles.
@@ -2184,7 +2187,8 @@ if (null !== $post_type) {
             $foldersData = [];
             $html = '';
 
-            if (isset($SETTINGS['ldap_mode']) === true && (int) $SETTINGS['ldap_mode'] === 1 && isset($SETTINGS['enable_ad_users_with_ad_groups']) === true && (int) $SETTINGS['enable_ad_users_with_ad_groups'] === 1) {
+            // Directory roles apply until a sign-in removes them, whatever the current settings
+            if (empty($rowUser['roles_from_ad_groups']) === false) {
                 $rowUser['fonction_id'] = empty($rowUser['fonction_id'])  === true ? $rowUser['roles_from_ad_groups'] : $rowUser['fonction_id']. ';' . $rowUser['roles_from_ad_groups'];
             }
             $arrData['functions'] = array_filter(explode(';', $rowUser['fonction_id']));
@@ -2208,10 +2212,10 @@ if (null !== $post_type) {
                     $x = 0;
                     foreach ($arrFolders as $fld) {
                         if ($fld['id'] === $record['folder_id']) {
-                            // Resolve effective permission (least permissive wins)
-                            $arrFolders[$x]['type'] = evaluateFolderAccesLevel($record['type'], $arrFolders[$x]['type']);
                             // Accumulate all roles contributing to this folder
                             $arrFolders[$x]['roles'][] = ['title' => $record['role_title'], 'type' => $record['type']];
+                            // Effective permission, same multi-role rule as getRoleBasedAccess()
+                            $arrFolders[$x]['type'] = resolveFolderAccessTypes(array_column($arrFolders[$x]['roles'], 'type'));
                             $bFound = true;
                             break;
                         }
@@ -2992,7 +2996,7 @@ if (null !== $post_type) {
                 // Only an administrator or an in-scope manager may assign a role to this user,
                 // and only a role that is within their own grant scope.
                 if ($callerMayManageTargetUser((int) $post_user_id) === false
-                    || in_array((int) $post_new_value, callerGrantableRoleIds(), true) === false
+                    || in_array((int) $post_new_value, callerAssignableRoleIds(), true) === false
                 ) {
                     echo prepareExchangedData(
                         array(
@@ -3131,6 +3135,7 @@ if (null !== $post_type) {
             // the next OAuth2 sign-in binds it again
             if ($post_field === 'auth_type') {
                 usersResetOauth2Identity((int) $post_user_id, $SETTINGS);
+                usersDropOauth2Roles((int) $post_user_id, (string) $post_new_value);
             }
 
             // special case
@@ -3585,7 +3590,7 @@ if (null !== $post_type) {
             );
             // Same grant scope as the other creation paths: a caller can only attach the roles
             // they are entitled to grant to the account they import from the directory.
-            $post_roles = mergeGrantableRoleSets([], (array) $post_roles, callerGrantableRoleIds());
+            $post_roles = mergeGrantableRoleSets([], (array) $post_roles, callerAssignableRoleIds());
             $post_authType = filter_var($dataReceived['authType'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
             $oauth2Import = $post_authType === 'oauth2';
             if ($oauth2Import && (int) ($SETTINGS['oauth2_enabled'] ?? 0) !== 1) {
@@ -3841,6 +3846,7 @@ if (null !== $post_type) {
                 );
                 // ... and release the account from its OAuth2 identity (see save_user_change)
                 usersResetOauth2Identity((int) $post_id, $SETTINGS);
+                usersDropOauth2Roles((int) $post_id, (string) $post_auth);
             } else {
                 echo prepareExchangedData(
                     array(
@@ -5266,6 +5272,27 @@ function usersResetOauth2Identity(int $userId, array $SETTINGS): void
     }
 }
 
+/**
+ * Remove the roles synchronized from the OAuth2 groups when an account leaves OAuth2.
+ *
+ * No later sign-in would synchronize them, and the user form never edits them: they would stay
+ * granted for good (#5518). Roles assigned manually are kept.
+ *
+ * @param int    $userId      Account whose authentication type an administrator changed
+ * @param string $newAuthType New authentication type
+ *
+ * @return void
+ */
+function usersDropOauth2Roles(int $userId, string $newAuthType): void
+{
+    if ($newAuthType === 'oauth2' || getUserRoles($userId, 'oauth2') === []) {
+        return;
+    }
+
+    removeUserRolesBySource($userId, 'oauth2');
+    invalidateUserFolderCache([$userId]);
+}
+
 function canAccessInactiveAndDeletedUsersPanels(): bool
 {
     $session = SessionManager::getSession();
@@ -6052,5 +6079,3 @@ function purgeOldDeletedUsers($daysRetention = 90): array
         'message' => $purgedCount . ' ' . $lang->get('users_purged_successfully')
     ];
 }*/
-
-// evaluateFolderAccesLevel() is defined in main.functions.php (loaded via core.php)

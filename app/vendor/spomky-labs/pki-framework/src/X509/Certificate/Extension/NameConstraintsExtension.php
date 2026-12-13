@@ -75,6 +75,9 @@ final class NameConstraintsExtension extends Extension
     protected static function fromDER(string $data, bool $critical): static
     {
         $seq = UnspecifiedType::fromDER($data)->asSequence();
+        // a second copy of a field, a field of another class or out of order would replace or hide the subtrees a
+        // conforming decoder reads, and drop the restriction the issuer placed
+        $seq->assertTaggedFields('NameConstraints', 0, 0, 1);
         $permitted = null;
         $excluded = null;
         if ($seq->hasTagged(0)) {

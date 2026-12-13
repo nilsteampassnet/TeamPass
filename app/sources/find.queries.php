@@ -290,6 +290,15 @@ if (null === $request->query->get('type')) {
     }
     $sOutput .= '"data": [';
     $sOutputConst = '';
+    // Mass-operation rights per folder, resolved once for the whole page
+    $massOperationTypes = [];
+    if (isset($SETTINGS['enable_massive_move_delete']) && (int) $SETTINGS['enable_massive_move_delete'] === 1) {
+        $massOperationTypes = resolveFolderAccessTypesByFolder(
+            array_column($rows, 'id_tree'),
+            explode(';', (string) $session->get('user-roles')),
+            (array) $session->get('user-allowed_folders_by_definition')
+        );
+    }
     foreach ($rows as $record) {
         $getItemInList = true;
         $sOutputItem = '';
@@ -297,36 +306,9 @@ if (null === $request->query->get('type')) {
         $checkbox = '';
         // massive move/delete enabled?
         if (isset($SETTINGS['enable_massive_move_delete']) && (int) $SETTINGS['enable_massive_move_delete'] === 1) {
-            // check role access on this folder (get the most restrictive) (2.1.23)
-            $accessLevel = 2;
-            $arrTmp = [];
-            foreach (explode(';', $session->get('user-roles')) as $role) {
-                //db::debugmode(true);
-                $access = DB::queryFirstRow(
-                    'SELECT type FROM ' . prefixTable('roles_values') . ' WHERE role_id = %i AND folder_id = %i',
-                    $role,
-                    $record['id_tree']
-                );
-                if (DB::count() === 0 || array_key_exists('type', $access) === false) {
-                    array_push($arrTmp, 4);
-                } elseif ($access['type'] === 'R') {
-                    array_push($arrTmp, 1);
-                } elseif ($access['type'] === 'W') {
-                    array_push($arrTmp, 0);
-                } elseif ($access['type'] === 'ND') {
-                    array_push($arrTmp, 2);
-                } elseif ($access['type'] === 'NE') {
-                    array_push($arrTmp, 1);
-                } elseif ($access['type'] === 'NDNE') {
-                    array_push($arrTmp, 1);
-                }
-            }
-            $accessLevel = count($arrTmp) > 0 ? min($arrTmp) : $accessLevel;
-            if ($accessLevel === 0) {
+            // Same multi-role rule as getRoleBasedAccess()
+            if (($massOperationTypes[(int) $record['id_tree']] ?? '') === 'W') {
                 $checkbox = '<input type=\"checkbox\" value=\"0\" class=\"mass_op_cb\" data-id=\"' . $record['id'] . '\">';
-            }
-
-            if ((int) $accessLevel === 0) {
                 $right = 0;
             } else {
                 $right = 10;
@@ -426,24 +408,11 @@ if (null === $request->query->get('type')) {
     // Search results span several folders, so resolve their role types in one query
     // and expose the same effective delete capability as the regular folder list.
     $searchFolderIds = array_values(array_unique(array_map('intval', array_column($rows, 'id_tree'))));
-    $searchRoleIds = array_values(array_unique(array_map('intval', (array) $session->get('user-roles_array'))));
-    $searchAccessLevels = [];
-    if ($searchFolderIds !== [] && $searchRoleIds !== []) {
-        $searchAccessRows = DB::query(
-            'SELECT folder_id, type
-            FROM ' . prefixTable('roles_values') . '
-            WHERE folder_id IN %li AND role_id IN %li',
-            $searchFolderIds,
-            $searchRoleIds
-        );
-        foreach ($searchAccessRows as $accessRow) {
-            $folderId = (int) $accessRow['folder_id'];
-            $searchAccessLevels[$folderId] = evaluateFolderAccesLevel(
-                (string) $accessRow['type'],
-                $searchAccessLevels[$folderId] ?? ''
-            );
-        }
-    }
+    $searchAccessLevels = resolveFolderAccessTypesByFolder(
+        $searchFolderIds,
+        (array) $session->get('user-roles_array'),
+        (array) $session->get('user-allowed_folders_by_definition')
+    );
 
     $searchFolderDeletePermissions = [];
     $accessibleFolders = array_map('intval', (array) $session->get('user-accessible_folders'));
@@ -660,39 +629,14 @@ if (null === $request->query->get('type')) {
             // 60 -> can edit and move but not delete
             // 70 -> can edit and move
 
-            // check role access on this folder (get the most restrictive) (2.1.23)
-            $accessLevel = 2;
-            $arrTmp = [];
-            foreach (explode(';', $session->get('user-roles')) as $role) {
-                $access = DB::queryFirstRow(
-                    'SELECT type FROM ' . prefixTable('roles_values') . ' WHERE role_id = %i AND folder_id = %i',
-                    $role,
-                    $record['id_tree']
-                );
-                if (DB::count() === 0 || array_key_exists('type', $access) === false) {
-                    array_push($arrTmp, 4);
-                } elseif ($access['type'] === 'R') {
-                    array_push($arrTmp, 1);
-                } elseif ($access['type'] === 'W') {
-                    array_push($arrTmp, 0);
-                } elseif ($access['type'] === 'ND') {
-                    array_push($arrTmp, 2);
-                } elseif ($access['type'] === 'NE') {
-                    array_push($arrTmp, 1);
-                } elseif ($access['type'] === 'NDNE') {
-                    array_push($arrTmp, 1);
-                }
-            }
-            if (count($arrTmp) > 0) {
-                $accessLevel = min($arrTmp);
-            }
-
-            if ($accessLevel === 0) {
+            // Same multi-role rule as getRoleBasedAccess(), resolved once above
+            $resolvedType = $searchAccessLevels[(int) $record['id_tree']] ?? '';
+            if ($resolvedType === 'W') {
                 $right = 70;
-            } elseif ($accessLevel === 1) {
-                $right = 20;
-            } elseif ($accessLevel === 2) {
+            } elseif ($resolvedType === 'ND') {
                 $right = 60;
+            } elseif ($resolvedType !== '') {
+                $right = 20;
             } else {
                 $right = 10;
             }

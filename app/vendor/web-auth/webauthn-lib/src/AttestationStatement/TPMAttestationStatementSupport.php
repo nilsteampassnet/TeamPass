@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Webauthn\AttestationStatement;
 
+use function array_is_list;
 use function array_key_exists;
 use CBOR\Decoder;
 use CBOR\MapObject;
@@ -14,6 +15,7 @@ use Cose\Key\OkpKey;
 use Cose\Key\RsaKey;
 use function count;
 use DateTimeImmutable;
+use function is_array;
 use function openssl_verify;
 use ParagonIE\ConstantTime\Base64UrlSafe;
 use Psr\Clock\ClockInterface;
@@ -37,6 +39,7 @@ use Webauthn\Exception\InvalidAttestationStatementException;
 use Webauthn\MetadataService\CertificateChain\CertificateToolbox;
 use Webauthn\StringStream;
 use Webauthn\TrustPath\CertificateTrustPath;
+use Webauthn\Util\CoseAlgorithmIdentifier;
 
 /**
  * The authenticator picks the "alg" of a TPM attestation statement, and some TPMs still sign with RS1
@@ -103,6 +106,10 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
                 sprintf('The attestation statement value "%s" is missing.', $key)
             );
         }
+        CoseAlgorithmIdentifier::isValid($attStmt['alg']) || throw AttestationStatementLoadingException::create(
+            $attestation,
+            'The attestation statement value "alg" must be an integer.'
+        );
         $attStmt['ver'] === '2.0' || throw AttestationStatementLoadingException::create(
             $attestation,
             'Invalid attestation object'
@@ -134,6 +141,10 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
 
         /** @var array<string> $x5c */
         $x5c = $attStmt['x5c'];
+        (is_array($x5c) && array_is_list($x5c)) || throw AttestationStatementLoadingException::create(
+            $attestation,
+            'The attestation statement value "x5c" must be a list with at least one certificate.'
+        );
         $certificates = CertificateToolbox::convertAllDERToPEM($x5c);
         count($certificates) > 0 || throw AttestationStatementLoadingException::create(
             $attestation,
@@ -379,6 +390,10 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
         };
     }
 
+    /**
+     * The signature is verified with the public key of the certificate checked by checkCertificate(), which is also
+     * the one the certificate chain validator reads, never with the text of the trust path itself.
+     */
     private function processWithCertificate(
         AttestationStatement $attestationStatement,
         AuthenticatorData $authenticatorData
@@ -391,7 +406,7 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
         $certificates = $trustPath->certificates;
 
         // Check certificate CA chain and returns the Attestation Certificate
-        $this->checkCertificate($certificates[0], $authenticatorData);
+        $certificate = $this->checkCertificate($certificates[0], $authenticatorData);
 
         // Get the COSE algorithm identifier and the corresponding OpenSSL one
         /** @var int|string $algRaw */
@@ -406,13 +421,25 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
         $certInfo = $attestationStatement->get('certInfo');
         /** @var string $sig */
         $sig = $attestationStatement->get('sig');
-        $result = openssl_verify($certInfo, $sig, $certificates[0], $opensslAlgorithmIdentifier);
+        $result = openssl_verify(
+            $certInfo,
+            $sig,
+            $certificate->tbsCertificate()
+                ->subjectPublicKeyInfo()
+                ->toPEM()
+                ->string(),
+            $opensslAlgorithmIdentifier
+        );
 
         return $result === 1;
     }
 
-    // https://www.w3.org/TR/webauthn-3/#sctn-tpm-cert-requirements
-    private function checkCertificate(string $attestnCert, AuthenticatorData $authenticatorData): void
+    /**
+     * Returns the certificate that has been checked, so that the signature is verified with its public key.
+     *
+     * @see https://www.w3.org/TR/webauthn-3/#sctn-tpm-cert-requirements
+     */
+    private function checkCertificate(string $attestnCert, AuthenticatorData $authenticatorData): Certificate
     {
         $certificate = Certificate::fromPEM(PEM::fromString($attestnCert));
         $tbsCertificate = $certificate->tbsCertificate();
@@ -481,5 +508,7 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
                 'The value of the "aaguid" does not match with the certificate'
             );
         }
+
+        return $certificate;
     }
 }

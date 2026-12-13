@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [6.16.0] - 2026-11-27
+
+### Fixed
+- fix: Throw a clear exception when idn-hostname validation lacks ext-intl ([#1009](https://github.com/jsonrainbow/json-schema/pull/1009))
+
+### Added
+- feat: Validate the relative-json-pointer format in Draft-07 and Draft 2019-09 ([#1004](https://github.com/jsonrainbow/json-schema/pull/1004))
+- feat: Support unevaluatedItems in Draft 2019-09 ([#983](https://github.com/jsonrainbow/json-schema/pull/983))
+- feat: Support the dependencies keyword in Draft 2019-09 for compatibility ([#1006](https://github.com/jsonrainbow/json-schema/pull/1006))
+
+
+## [6.15.1] - 2026-11-24
+
+### Fixed
+- fix: Validate the schema against its meta-schema in strict mode ([#973](https://github.com/jsonrainbow/json-schema/pull/973))
+
+
+## [6.15.0] - 2026-11-24
+
+### Fixed
+- fix: Do not match numeric strings to numbers in enum ([#1001](https://github.com/jsonrainbow/json-schema/pull/1001))
+- fix: Count properties evaluated by a nested unevaluatedProperties in Draft 2019-09 ([#999](https://github.com/jsonrainbow/json-schema/pull/999))
+- ci: Run PHPStan on PHP 8.5 instead of the latest PHP ([#1000](https://github.com/jsonrainbow/json-schema/pull/1000))
+- Discard parent segments that climb past the root ([#952](https://github.com/jsonrainbow/json-schema/pull/952))
+- fix: Ignore a non-positive multipleOf in Draft-06 and Draft-07 ([#997](https://github.com/jsonrainbow/json-schema/pull/997))
+- Stop inheriting the query and fragment of the base URI ([#951](https://github.com/jsonrainbow/json-schema/pull/951))
+- fix: Merge errors in linear time ([#994](https://github.com/jsonrainbow/json-schema/pull/994))
+- ci: Run the 32-bit job on ubuntu-24.04 ([#996](https://github.com/jsonrainbow/json-schema/pull/996))
+- test: Skip new bignum and relative-json-pointer cases of the JSON Schema Test Suite ([#995](https://github.com/jsonrainbow/json-schema/pull/995))
+
+### Added
+- fix: Convert ECMA patterns in Draft 2019-09 unevaluatedProperties ([#998](https://github.com/jsonrainbow/json-schema/pull/998))
+- fix: Resolve $ref to anchors, URN base URIs and ids beside $ref in Draft 2019-09 ([#970](https://github.com/jsonrainbow/json-schema/pull/970))
+
+
 ## [6.14.0] - 2026-10-24
 
 ### Added

@@ -1,0 +1,40 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: PHP ${{ matrix.php }} / ${{ matrix.dependencies }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.0', '8.1', '8.2', '8.3', '8.4', '8.5', '8.6']
+        dependencies: [highest]
+        include:
+          - php: '8.0'
+            dependencies: lowest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring
+          coverage: none
+          tools: composer:v2
+      - name: Install dependencies
+        run: |
+          if [ '${{ matrix.dependencies }}' = lowest ]; then
+            composer update --prefer-dist --prefer-lowest --prefer-stable --no-interaction --no-progress
+          else
+            composer update --prefer-dist --no-interaction --no-progress
+          fi
+      - run: make test
+      - run: php vendor/bin/phpunit --fail-on-deprecation
+        if: matrix.php != '8.0' # PHPUnit 9 does not support this option.
+      - run: make analyse

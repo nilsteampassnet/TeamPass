@@ -54,7 +54,10 @@ final class Oauth2TestUserWiringTest extends TestCase
 
     public function testTheRolesAreResolvedLikeAtTheAccountCreation(): void
     {
-        $creation = $this->functionBody($this->source('app/sources/identify.php'), 'externalAdCreateUser');
+        $identify = $this->source('app/sources/identify.php');
+        $create = $this->functionBody($identify, 'externalAdCreateUser');
+        $this->assertStringContainsString('oauth2MatchRoleIds($userGroups)', $create);
+        $creation = $create . $this->functionBody($identify, 'oauth2MatchRoleIds');
         $report = $this->functionBody($this->source('app/sources/admin.queries.php'), 'oauth2TestUserReport');
 
         foreach ([$creation, $report] as $body) {

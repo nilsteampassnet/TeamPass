@@ -112,6 +112,7 @@ function formatAdminLogLabel(string $label, Language $lang): string
         'at_user_webauthn_passwordless_disabled' => 'log_user_webauthn_passwordless_disabled',
         'at_user_oauth2_identity_bound' => 'log_user_oauth2_identity_bound',
         'at_user_oauth2_identity_reset' => 'log_user_oauth2_identity_reset',
+        'at_user_oauth2_roles_synced' => 'log_user_oauth2_roles_synced',
     ];
     if (isset($direct[$label]) === true) {
         return (string) $lang->get($direct[$label]);

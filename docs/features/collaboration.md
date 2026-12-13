@@ -18,7 +18,11 @@ When someone creates, modifies, moves, copies or deletes an item in the folder y
 
 When a user opens an item for edition, everyone else in the folder sees a **lock badge** (🔒 with the editor's name) on the item row, and in the item detail panel. If you try to edit a locked item, TeamPass tells you who holds the lock — and notifies you the moment the item **becomes available** again.
 
-Locks are released automatically when the editor saves, cancels, or disconnects.
+Saving, canceling or leaving the page releases the lease held by that editor. Another open editor under the same account keeps its own lease. An editor with a valid HTTP session can keep editing through a real-time interruption. If a release cannot reach the server, the lease expires after five minutes by default. This also applies to knowledge base articles.
+
+Pages already open during an update can still renew and save a single lease. Canceling on one of those pages lets its lease expire, since the page has no lease ID to release.
+
+If the lease expires or the saved version changes, TeamPass keeps the draft on the current page and refuses a stale save. Copy the draft before reopening the editor.
 
 ### Consultation presence — *who is viewing*
 

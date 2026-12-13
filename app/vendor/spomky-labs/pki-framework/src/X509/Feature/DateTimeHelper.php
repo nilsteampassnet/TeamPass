@@ -23,12 +23,8 @@ trait DateTimeHelper
      */
     private static function createDateTime(?string $time = null, ?string $tz = null): DateTimeImmutable
     {
-        if (! isset($time)) {
-            $time = 'now';
-        }
-        if (! isset($tz)) {
-            $tz = date_default_timezone_get();
-        }
+        $time ??= 'now';
+        $tz ??= date_default_timezone_get();
         try {
             $dt = new DateTimeImmutable($time, self::createTimeZone($tz));
             return self::roundDownFractionalSeconds($dt);

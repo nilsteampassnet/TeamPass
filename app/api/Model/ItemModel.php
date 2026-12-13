@@ -83,11 +83,11 @@ class ItemModel
         // Roles (field visibility) live in the dedicated users_roles table; the
         // ';'-separated 'fonction_id' exposed elsewhere (api/index.php, core.php) is a
         // derived GROUP_CONCAT alias, not a physical column on the users table.
+        // Every source counts, as in the web interface: manual, LDAP and OAuth2 groups.
         $userRolesRow = DB::queryFirstRow(
             'SELECT GROUP_CONCAT(DISTINCT role_id ORDER BY role_id SEPARATOR ";") AS fonction_id
-             FROM ' . prefixTable('users_roles') . ' WHERE user_id = %i AND source = %s',
-            $userId,
-            'manual'
+             FROM ' . prefixTable('users_roles') . ' WHERE user_id = %i',
+            $userId
         );
         $userRoles = $userRolesRow !== null ? (string) ($userRolesRow['fonction_id'] ?? '') : '';
 
@@ -1967,6 +1967,14 @@ class ItemModel
             $SETTINGS = $configManager->getAllSettings();
 
             // Load current item data
+            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($editionGuard === null) {
+                return [
+                    'error' => true,
+                    'error_message' => 'Another operation on this item is in progress. Try again.',
+                    'error_header' => 'HTTP/1.1 409 Conflict',
+                ];
+            }
             $currentItem = DB::queryFirstRow(
                 'SELECT * FROM ' . prefixTable('items') . ' WHERE id = %i',
                 $itemId
@@ -2678,6 +2686,14 @@ class ItemModel
             $configManager = new ConfigManager();
             $SETTINGS = $configManager->getAllSettings();
 
+            $editionGuard = \EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($editionGuard === null) {
+                return [
+                    'error' => true,
+                    'error_message' => 'Another operation on this item is in progress. Try again.',
+                    'error_header' => 'HTTP/1.1 409 Conflict',
+                ];
+            }
             DB::startTransaction();
             $transactionStarted = true;
             if ($idempotencyModel !== null && $idempotencyReservation !== null) {

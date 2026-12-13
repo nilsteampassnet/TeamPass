@@ -200,6 +200,9 @@ if (null !== $post_type) {
     }
     $subtreeCountMemo = array();
 
+    // Decode stored labels once for the recycle bin's text-only renderer.
+    $asDisplayText = static fn (string $value): string => html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
     // Build folders array with full path + count of deleted items in this folder subtree
     $arrFolders = array();
     foreach ($deletedFolders as $folderId => $folderInfo) {
@@ -226,12 +229,12 @@ if (null !== $post_type) {
 
         $arrFolders[] = array(
             'id' => (int) $folderId,
-            'label' => (string) ($folderInfo['title'] ?? ''),
-            'path' => $path,
+            'label' => $asDisplayText((string) ($folderInfo['title'] ?? '')),
+            'path' => $asDisplayText($path),
             'items_count' => (int) $itemsCount,
             'date' => $deletedAt > 0 ? date($SETTINGS['date_format'], $deletedAt) : '',
-            'login' => $deletedByLogin,
-            'name' => $deletedByName,
+            'login' => $asDisplayText($deletedByLogin),
+            'name' => $asDisplayText($deletedByName),
         );
     }
 
@@ -284,13 +287,13 @@ if (null !== $post_type) {
 
             $arrItems[] = array(
                 'id' => (int) $record['id'],
-                'label' => $itemLabel,
-                'path' => $itemPath,
+                'label' => $asDisplayText($itemLabel),
+                'path' => $asDisplayText($itemPath),
                 'date' => date($SETTINGS['date_format'], (int) $record['date']),
-                'login' => (string) ($record['login'] ?? ''),
-                'name' => trim((string) ($record['name'] ?? '') . ' ' . (string) ($record['lastname'] ?? '')),
-                'folder_label' => $folderTitle,
-                'folder_path' => $folderPath,
+                'login' => $asDisplayText((string) ($record['login'] ?? '')),
+                'name' => $asDisplayText(trim((string) ($record['name'] ?? '') . ' ' . (string) ($record['lastname'] ?? ''))),
+                'folder_label' => $asDisplayText($folderTitle),
+                'folder_path' => $asDisplayText($folderPath),
                 'del_enabled' => (bool) $record['del_enabled'],
                 'del_value' => (int) $record['del_type'] === 1 ? (int) $record['del_value'] : $record['del_value'],
                 'del_type' => (int) $record['del_type'],

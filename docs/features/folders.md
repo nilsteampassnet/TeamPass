@@ -80,7 +80,7 @@ offers authorized shared folders that are writable. Root is offered when the acc
 has the corresponding management privilege. During a move, the folder itself and
 its descendants are excluded. The server rechecks permissions when saving: moving or
 copying a folder to the root requires an administrator, a manager or the *Can create
-a folder at root level* right, and a folder can never be moved under one of its own
+a folder at root level* right (granted per user or [through a role](roles.md#can-create-a-folder-at-root-level)), and a folder can never be moved under one of its own
 subfolders.
 
 ### Password complexity levels

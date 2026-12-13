@@ -62,6 +62,10 @@ function harness(deepLink = null) {
     clearPendingItemDetailsFallback() {},
     refreshItemFormUnsavedBadge() {},
     getPrivilegesOnItem: async () => ({}),
+    editionLockItemId: 0,
+    editionLeaseId: 0,
+    startEditionLockHeartbeat() {},
+    releaseOpenItemEditor() {},
     getItemPassword: async () => '',
     resetItemOtpForm: (itemId, loading) => (context.itemDetailsState = {itemId, loading}),
     closeItemDetailsCard() { closed++; context.itemDetailsState = null },
@@ -111,7 +115,9 @@ for (const action of ['show', 'edit']) {
     const ui = harness({itemId: '10', action})
     assert.equal(ui.requests.length, 1)
     assert.equal(ui.requests[0].type, 'check_current_access_rights')
-    assert.deepEqual(JSON.parse(ui.requests[0].data), {itemId: 10, treeId: 8, userId: 42, action})
+    assert.deepEqual(JSON.parse(ui.requests[0].data), {
+      itemId: 10, treeId: 8, userId: 42, action, ...(action === 'edit' ? {edition_lease_id: 0} : {})
+    })
     await ui.allow(ui.requests[0], action === 'edit')
     assert.equal(ui.requests[1].type, 'show_details_item')
   })

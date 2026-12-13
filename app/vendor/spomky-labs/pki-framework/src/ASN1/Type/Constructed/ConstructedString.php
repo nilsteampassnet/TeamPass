@@ -10,6 +10,7 @@ use SpomkyLabs\Pki\ASN1\Component\Identifier;
 use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
+use SpomkyLabs\Pki\ASN1\Type\Primitive\EOC;
 use SpomkyLabs\Pki\ASN1\Type\StringType;
 use SpomkyLabs\Pki\ASN1\Type\Structure;
 use function sprintf;
@@ -167,7 +168,9 @@ final class ConstructedString extends Structure implements StringType, Stringabl
                 throw new DecodeException('Unexpected end of data while decoding indefinite length structure.');
             }
             $el = Element::fromDER($data, $idx);
-            if ($el->isType(self::TYPE_EOC)) {
+            // only the universal, primitive, empty element of tag 0 ends the content (X.690 sect. 8.1.5); a tag 0
+            // element of another class is a segment, and expectStringType() refuses it
+            if ($el instanceof EOC) {
                 break;
             }
             $elements[] = self::expectStringType($typeTag, $el);

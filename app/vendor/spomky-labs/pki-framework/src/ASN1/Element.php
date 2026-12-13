@@ -13,7 +13,6 @@ use SpomkyLabs\Pki\ASN1\Component\Identifier;
 use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
 use SpomkyLabs\Pki\ASN1\Feature\ElementBase;
-use SpomkyLabs\Pki\ASN1\Type\Constructed;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\ConstructedString;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Set;
@@ -409,7 +408,8 @@ abstract class Element implements ElementBase
 
     public function expectTagged(?int $tag = null): TaggedType
     {
-        if (! $this->isTagged()) {
+        // an APPLICATION or PRIVATE element is tagged too, but it is not the context specific field asked for
+        if (! $this->isTagged() || $this->typeClass() !== Identifier::CLASS_CONTEXT_SPECIFIC) {
             throw new UnexpectedValueException(
                 sprintf('Context specific element expected, got %s.', Identifier::classToName($this->typeClass()))
             );
@@ -559,18 +559,14 @@ abstract class Element implements ElementBase
      */
     private function isConcreteType(int $tag): bool
     {
-        // if tag doesn't match
-        if ($this->tag() !== $tag) {
+        // the tags of the TYPE_* constants are universal: a tag number alone names no type, and [APPLICATION 0] or
+        // [PRIVATE 0] is neither an end-of-contents nor anything else of the universal class
+        if ($this->typeClass() !== Identifier::CLASS_UNIVERSAL || $this->tag() !== $tag) {
             return false;
         }
-        // if type is universal check that instance is of a correct class
-        if ($this->typeClass() === Identifier::CLASS_UNIVERSAL) {
-            $cls = self::determineUniversalImplClass($tag);
-            if (! $this instanceof $cls) {
-                return false;
-            }
-        }
-        return true;
+        // check that instance is of a correct class
+        $cls = self::determineUniversalImplClass($tag);
+        return $this instanceof $cls;
     }
 
     /**

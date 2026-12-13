@@ -32,6 +32,7 @@ abstract class DistributionPointName
      */
     public static function fromTaggedType(TaggedType $el): self
     {
+        $el->expectTagged();
         return match ($el->tag()) {
             self::TAG_FULL_NAME => FullName::create(GeneralNames::fromASN1(
                 $el->asImplicit(Element::TYPE_SEQUENCE)->asSequence()

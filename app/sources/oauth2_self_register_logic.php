@@ -24,7 +24,8 @@ declare(strict_types=1);
  * ---
  * DB-free decisions of the OAuth2 self-registration: which groups the setting
  * oauth_self_register_groups lists, whether a user signing in for the first time may get an
- * account, and which of their groups are then matched against the TeamPass role titles.
+ * account, which of their groups are then matched against the TeamPass role titles, and which
+ * roles a later sign-in leaves them with (setting oauth2_sync_roles).
  *
  * @file      oauth2_self_register_logic.php
  * @author    Teampass Community
@@ -37,6 +38,11 @@ declare(strict_types=1);
  * Entry of the setting that lets every user of the identity provider self-register.
  */
 const OAUTH2_SELF_REGISTER_ANYONE = '*';
+
+/**
+ * Seconds during which the groups of a provider answer may change the roles of an account.
+ */
+const OAUTH2_GROUPS_MAX_AGE = 600;
 
 /**
  * Split the setting oauth_self_register_groups into the list of allowed groups.
@@ -175,6 +181,80 @@ function oauth2RoleTitleCandidates(mixed $groupName): array
         $groupName,
         (string) filter_var($groupName, FILTER_SANITIZE_FULL_SPECIAL_CHARS),
     ]));
+}
+
+/**
+ * Groups of a provider answer that may still change the roles of the account.
+ *
+ * The answer stays in the session after the sign-in: without this limit, a session opened before
+ * the user left a group could replay it and get the revoked role back.
+ *
+ * @param mixed $oauth2Info Session value 'userOauth2Info'
+ * @param int   $now        Current timestamp
+ *
+ * @return array<int, mixed>|null The groups; null when already used, too old or of unknown age
+ */
+function oauth2FreshGroups(mixed $oauth2Info, int $now): ?array
+{
+    if (is_array($oauth2Info) === false || is_array($oauth2Info['groups'] ?? null) === false) {
+        return null;
+    }
+
+    $age = $now - (int) ($oauth2Info['receivedAt'] ?? 0);
+
+    return $age >= 0 && $age <= OAUTH2_GROUPS_MAX_AGE ? array_values($oauth2Info['groups']) : null;
+}
+
+/**
+ * Tell whether every group of the provider answer carries a name.
+ *
+ * Microsoft Graph returns groups without a name when the app registration lacks the delegated
+ * Group.Read.All permission: the roles they stand for are then unknown, not lost.
+ *
+ * @param array<int, mixed> $userGroups Groups of the provider answer: {id, displayName}
+ *
+ * @return bool
+ */
+function oauth2GroupNamesAreReadable(array $userGroups): bool
+{
+    foreach ($userGroups as $group) {
+        if (oauth2RoleTitleCandidates(is_array($group) === true ? ($group['displayName'] ?? null) : null) === []) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Roles of source 'oauth2' an account holds after a sign-in (#5518).
+ *
+ * - synchronization disabled: none, as the LDAP mapping does. The roles assigned manually,
+ *   including those matched at the account creation before the setting was enabled, are another
+ *   source and are never touched;
+ * - every group readable: exactly the matched roles. No group at all revokes everything:
+ *   Keycloak omits the `groups` claim of a user who left their last group, so a missing claim
+ *   cannot be told apart from a mapper that is not configured;
+ * - some groups unreadable: matched roles are added, nothing is revoked.
+ *
+ * @param bool                   $syncEnabled    Setting oauth2_sync_roles
+ * @param array<int, int|string> $currentRoleIds Roles of source 'oauth2' held before the sign-in
+ * @param array<int, int|string> $matchedRoleIds Roles named after a group of the provider answer
+ * @param bool                   $groupsReadable oauth2GroupNamesAreReadable() result
+ *
+ * @return array<int, int> Role ids, sorted and without duplicates
+ */
+function oauth2SyncedRoleIds(bool $syncEnabled, array $currentRoleIds, array $matchedRoleIds, bool $groupsReadable): array
+{
+    if ($syncEnabled === false) {
+        return [];
+    }
+
+    $roleIds = $groupsReadable === true ? $matchedRoleIds : array_merge($currentRoleIds, $matchedRoleIds);
+    $roleIds = array_values(array_unique(array_map('intval', $roleIds)));
+    sort($roleIds);
+
+    return $roleIds;
 }
 
 /**

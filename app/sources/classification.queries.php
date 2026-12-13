@@ -43,6 +43,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once 'main.functions.php';
 require_once __DIR__ . '/classification.functions.php';
+require_once __DIR__ . '/edition_lock.functions.php';
 
 // init
 loadClasses('DB');
@@ -119,15 +120,20 @@ if ($post_key !== $session->get('key')) {
 
 $userId = (int) $session->get('user-id');
 
+// The item card opens restricted items to managers when manager_edit is on: they may
+// read the label it shows. Changing it goes through the stricter edit rights.
+$managerOverride = (int) $session->get('user-manager') === 1
+    && (int) ($SETTINGS['manager_edit'] ?? 0) === 1;
+
 /**
- * Load the item and verify the current user can see its folder.
+ * Load the item and verify the current user can see it: its folder, then the item's
+ * own user and role restrictions (GHSA-xwqw-84jc-7mvr).
  *
- * @param int   $itemId  Item id from the request
- * @param array $session Accessible folders come from the session
+ * @param int $itemId Item id from the request
  *
  * @return array|null Item row {id, label, id_tree} or null when not allowed
  */
-$loadAccessibleItem = function (int $itemId) use ($session): ?array {
+$loadAccessibleItem = function (int $itemId) use ($session, $userId, $managerOverride): ?array {
     if ($itemId <= 0) {
         return null;
     }
@@ -147,6 +153,10 @@ $loadAccessibleItem = function (int $itemId) use ($session): ?array {
     if (is_array($accessibleFolders) === false
         || in_array((int) $item['id_tree'], array_map('intval', $accessibleFolders), true) === false
     ) {
+        return null;
+    }
+
+    if ($managerOverride === false && favouriteItemIsReadable($userId, $itemId) === false) {
         return null;
     }
 
@@ -209,11 +219,13 @@ switch ($post_type) {
             break;
         }
 
-        // Read-only users cannot classify — global flag or read-only access
-        // to the item's folder (same signal as the frontend Edit gate).
+        // Only a user who may edit the item can classify it: global read-only flag,
+        // read-only folder, "no edit" folder rights and item restrictions. The empty
+        // action checks the rights without taking an edition lock.
         $readOnlyFolders = array_map('intval', $session->get('user-read_only_folders') ?? []);
         if ((int) $session->get('user-read_only') === 1
             || in_array((int) $item['id_tree'], $readOnlyFolders, true) === true
+            || userCanEditItem($userId, $post_item_id, '') === false
         ) {
             echo (string) prepareExchangedData(
                 ['error' => true, 'message' => $lang->get('error_not_allowed_to')],
@@ -222,44 +234,65 @@ switch ($post_type) {
             break;
         }
 
-        // Previous level (no row = unclassified) so the history shows the transition
-        $previousClassification = DB::queryFirstRow(
-            'SELECT level
-            FROM ' . prefixTable('data_classification') . '
-            WHERE item_id = %i',
-            $post_item_id
-        );
-        $previousLevel = $previousClassification === null ? 0 : (int) $previousClassification['level'];
-
-        if ($post_level === 0) {
-            DB::delete(prefixTable('data_classification'), 'item_id = %i', $post_item_id);
-        } else {
-            DB::insertUpdate(
-                prefixTable('data_classification'),
-                [
-                    'item_id' => $post_item_id,
-                    'level' => $post_level,
-                    // MVP ownership model: the last classifier is the recorded owner
-                    'owner_id' => $userId,
-                    'updated_by' => $userId,
-                    'updated_at' => time(),
-                ]
-            );
+        $classificationGuard = EditionLockGuard::acquire('items_edition', $post_item_id, 2);
+        if ($classificationGuard === null) {
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
+            break;
         }
 
-        // Item history = audit evidence of the classification change
-        logItems(
-            $SETTINGS,
-            (int) $item['id'],
-            (string) $item['label'],
-            $userId,
-            'at_modification',
-            (string) $session->get('user-login'),
-            'at_classification_changed : ' . $previousLevel . ' => ' . $post_level
-        );
+        DB::startTransaction();
+        try {
+            $previousRevision = lockItemEditionRevision($post_item_id);
+            if ($previousRevision === null) {
+                throw new RuntimeException('Item removed during classification.');
+            }
+            // No row means the item was unclassified.
+            $previousLevel = (int) DB::queryFirstField(
+                'SELECT level FROM %l WHERE item_id = %i',
+                prefixTable('data_classification'),
+                $post_item_id
+            );
+            if ($post_level === 0) {
+                DB::delete(prefixTable('data_classification'), 'item_id = %i', $post_item_id);
+            } else {
+                DB::insertUpdate(
+                    prefixTable('data_classification'),
+                    [
+                        'item_id' => $post_item_id,
+                        'level' => $post_level,
+                        // The last classifier is the recorded owner.
+                        'owner_id' => $userId,
+                        'updated_by' => $userId,
+                        'updated_at' => time(),
+                    ]
+                );
+            }
+
+            logItems(
+                $SETTINGS,
+                $post_item_id,
+                (string) $item['label'],
+                $userId,
+                'at_modification',
+                (string) $session->get('user-login'),
+                'at_classification_changed : ' . $previousLevel . ' => ' . $post_level,
+                failOnDatabaseError: true
+            );
+            $newRevision = lockItemEditionRevision($post_item_id);
+            DB::commit();
+        } catch (Throwable $exception) {
+            DB::rollback();
+            echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('server_answer_error')], 'encode');
+            break;
+        }
 
         echo (string) prepareExchangedData(
-            ['error' => false, 'level' => $post_level],
+            [
+                'error' => false,
+                'level' => $post_level,
+                'previous_edition_revision' => $previousRevision,
+                'edition_revision' => $newRevision,
+            ],
             'encode'
         );
         break;

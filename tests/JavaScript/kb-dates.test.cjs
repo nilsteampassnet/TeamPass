@@ -60,13 +60,14 @@ function harness() {
     kbTranslations: { kb_created_on: 'Created on %s', kb_modified_on: 'Modified on %s',
       kb_created_by: 'Created by', kb_empty_description: 'Empty', kb_comments: 'Comments' },
     kbRenderAssociatedItems() {}, kbRenderViewerAttachments() {}, kbRenderComments() {}, kbStopConsultationPresence() {},
-    kbResetForm() { $('#kb-associated-items').val([]) },
+    kbSetEditorContent(html) { editorContent = html }, kbRefreshAttachmentsHelp() {},
     kbInitDescriptionEditor(html) { editorContent = html }, kbGetEditorContent() { return editorContent },
     kbRenderEditorAttachments() {}, kbFormatPlainText(text) { return text },
     kbByteLength(text) { return Buffer.byteLength(text) }, kbHasPendingAttachments() { return false },
-    kbEditorOptions: { maxDescriptionBytes: 4194304 }, kbSessionKey: 'test-session', kbEncodePayload: value => value
+    kbEditorOptions: { maxDescriptionBytes: 4194304 }, kbSessionKey: 'test-session', kbEncodePayload: value => value,
+    kbEditionLockLostId: 0, kbEditionLockInterval: null, kbEditionVersion: null, kbActiveEditionLeaseId: 0
   })
-  vm.runInContext(['kbEscapeHtml', 'kbDecodeHtmlEntities', 'kbArticleDateHtml', 'kbBuildListEntry', 'kbBuildListCategory', 'kbRenderViewer', 'kbHideViewer', 'kbFillEditor', 'kbSaveEntry'].map(section).join('\n'), context)
+  vm.runInContext(['kbEscapeHtml', 'kbDecodeHtmlEntities', 'kbArticleDateHtml', 'kbBuildListEntry', 'kbBuildListCategory', 'kbRenderViewer', 'kbHideViewer', 'kbResetForm', 'kbFillEditor', 'kbSaveEntry'].map(section).join('\n'), context)
   return { context, requests, node: selector => nodes.get(selector).state,
     list: entry => context.kbBuildListEntry(entry), view: entry => context.kbRenderViewer(entry) }
 }
@@ -74,12 +75,40 @@ function harness() {
 const dates = { created_at: 100, created_at_label: '10/10/2026 09:15', created_date_label: '10/10/2026', created_at_iso: '2026-10-10T07:15:00Z',
   updated_at: 200, updated_at_label: '16/10/2026 14:32', updated_date_label: '16/10/2026', updated_at_iso: '2026-10-16T12:32:00Z' }
 
+test('KB page exit releases just its lease and a cached draft reports the release', () => {
+  const handlers = new Map()
+  const sent = []
+  const lost = []
+  const context = vm.createContext({
+    window: { addEventListener: (event, handler) => handlers.set(event, handler) },
+    kbActiveEditionLockId: 42, kbActiveEditionLeaseId: 17, kbEditorRequest: 0, cachedKbEditionId: 0,
+    kbSessionKey: 'fixture-key', kbEncodePayload: JSON.stringify,
+    kbStopEditionLockHeartbeat() {}, kbClearLocalEditionLock() {}, kbStopConsultationPresence() {},
+    kbMarkEditionLockLost: id => lost.push(id),
+    URLSearchParams, CSRFP: { CSRFP_TOKEN: 'csrf-header', _getAuthKey: () => 'fixture-csrf' },
+    fetch: async (url, options) => sent.push({ url, options })
+  })
+  const start = source.indexOf("window.addEventListener('pagehide'")
+  const end = source.indexOf('\n    });\n\n    function kbDeleteAttachment', start)
+  assert.ok(start >= 0 && end > start)
+  const functions = ['kbSendEditionLockRelease', 'kbReleaseEditionLock'].map(section).join('\n')
+  vm.runInContext(functions + '\n' + source.slice(start, end), context)
+  handlers.get('pagehide')({ persisted: true })
+  handlers.get('pageshow')({ persisted: true })
+  handlers.get('pagehide')({ persisted: false })
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].options.keepalive, true)
+  assert.equal(sent[0].options.headers['csrf-header'], 'fixture-csrf')
+  assert.deepEqual(JSON.parse(sent[0].options.body.get('data')), { kb_id: 42, action: 'release_lock', edition_lease_id: 17 })
+  assert.deepEqual(lost, [42])
+})
+
 test('opening and saving an encoded title/category repeatedly preserves the stored values', () => {
   const h = harness()
   // Model the HTML text serialization used by the sanitizer at the transport boundary.
   h.context.DOMPurify.sanitize = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const entry = { id: 1, label: 'R&amp;D O\'Brien "VPN" &lt; 5 &gt; 1', category: 'R&amp;D &lt; 5 &gt; 1',
-    description_html: '<p>Unchanged body</p>', associated_items: [] }
+    description_html: '<p>Unchanged body</p>', associated_items: [], edition_version: 'fixture-version' }
   for (let round = 0; round < 3; round++) {
     h.context.kbFillEditor(entry)
     assert.equal(h.node('#kb-label').value, 'R&D O\'Brien "VPN" < 5 > 1')
@@ -89,6 +118,7 @@ test('opening and saving an encoded title/category repeatedly preserves the stor
     assert.equal(saved.label, entry.label)
     assert.equal(saved.category, entry.category)
     assert.equal(saved.description, entry.description_html)
+    assert.equal(saved.edition_version, entry.edition_version)
   }
 })
 

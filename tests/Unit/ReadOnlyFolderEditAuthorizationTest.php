@@ -110,11 +110,11 @@ final class ReadOnlyFolderEditAuthorizationTest extends TestCase
         ]);
     }
 
-    /** Run items.queries.php free_item_for_edition up to the lock deletion. */
+    /** Run the force-release authorization before the database guard is acquired. */
     private function freeLock(array $session, bool $itemGranted): array
     {
         Access::$granted = $itemGranted;
-        return $this->runCase('items.queries.php', 'free_item_for_edition', '// Do', $session, [
+        return $this->runCase('items.queries.php', 'free_item_for_edition', '$releaseEditionGuard =', $session, [
             'inputData' => ['key' => 'fixture-key', 'id' => 42],
         ]);
     }
