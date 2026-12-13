@@ -157,7 +157,7 @@ final class KbArticleDatePersistenceTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         self::$source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/kb.queries.php'));
-        foreach (['kbIsAdmin', 'kbCanEdit', 'kbCanDelete', 'kbTrashEntry', 'kbMarkArticleUpdated'] as $function) {
+        foreach (['kbIsAdmin', 'kbCanEdit', 'kbCanDelete', 'kbTrashEntry', 'kbMarkArticleUpdated', 'kbLoadDeletedEntries'] as $function) {
             $start = strpos(self::$source, 'function ' . $function . '(');
             self::assertNotFalse($start);
             $end = strpos(self::$source, "\n}", $start) + 2;
@@ -180,10 +180,10 @@ final class KbArticleDatePersistenceTest extends TestCase
     }
 
     /** Run the selected production switch branch without initializing the web application. */
-    private function action(string $action, array $payload, int $user = 2, bool $admin = false): array
+    private function action(string $action, array $payload, int $user = 2, bool $admin = false, array $settings = []): array
     {
         global $SETTINGS;
-        $SETTINGS = [];
+        $SETTINGS = $settings;
         $session = $this->createMock(SessionInterface::class);
         $session->method('get')->willReturnCallback(static fn (string $key, mixed $default = null): mixed =>
             ['user-id' => $user, 'user-admin' => $admin ? 1 : 0, 'user-login' => 'alice', 'key' => 'session-key'][$key] ?? $default);
@@ -364,5 +364,28 @@ final class KbArticleDatePersistenceTest extends TestCase
         $this->action('restore_deleted_kbs', ['ids' => [10]], 2, true);
         self::assertNull(DB::$article['created_at']);
         self::assertNull(DB::$article['updated_at']);
+    }
+
+    /** The recycle bin shows the configured date without exposing the stored time. */
+    public function testDeletedEntriesUseTheConfiguredDateFormat(): void
+    {
+        $timestamp = (new \DateTimeImmutable('2026-03-05 15:10:05'))->getTimestamp();
+        DB::$trash = ['original_id' => 1, 'label' => 'Article', 'deleted_at' => $timestamp];
+
+        $result = $this->action('load_deleted_kbs', [], admin: true, settings: [
+            'date_format' => 'd/m/Y',
+            'time_format' => 'H:i:s',
+        ]);
+        self::assertFalse($result['error']);
+        self::assertSame('05/03/2026', $result['entries'][0]['date']);
+        self::assertSame($timestamp, DB::$trash['deleted_at']);
+        self::assertSame([], DB::$writes);
+
+        $result = $this->action('load_deleted_kbs', [], admin: true);
+        self::assertSame('2026-03-05', $result['entries'][0]['date']);
+
+        unset(DB::$trash['deleted_at']);
+        $result = $this->action('load_deleted_kbs', [], admin: true);
+        self::assertSame('', $result['entries'][0]['date']);
     }
 }
