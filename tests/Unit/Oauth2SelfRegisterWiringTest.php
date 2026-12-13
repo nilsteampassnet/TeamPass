@@ -68,6 +68,7 @@ final class Oauth2SelfRegisterWiringTest extends TestCase
 
         $sync = $this->between($this->source('app/sources/users.queries.php'), "case 'get_list_of_users_in_oauth2':", "\n        case '");
         $this->assertStringContainsString("\$titleToIdMap[oauth2RoleTitleAsGroupName((string) \$record['title'])]", $sync);
+        $this->assertStringContainsString("'groups' => oauth2DirectoryRolesForUser(\$oAuthUser['groups'], \$titleToIdMap, \$userGroupsInTeampass)", $sync);
         $this->assertLessThan(
             strpos($sync, 'oauth2RoleTitleAsGroupName('),
             strpos($sync, "require_once __DIR__ . '/oauth2_self_register_logic.php';"),

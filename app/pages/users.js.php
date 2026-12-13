@@ -3639,7 +3639,9 @@ function refreshListInactiveUsers(filterValue) {
                             const surname = decodeStorageEntities(user.surname ?? '');
                             const mail = decodeStorageEntities(user.mail ?? '');
                             const principalName = decodeStorageEntities(user.userPrincipalName ?? '');
-                            const groupNames = user.groups.map(group => decodeStorageEntities(group.name ?? ''));
+                            // During an upgrade, an older endpoint can still return unmatched groups.
+                            const groups = user.groups.filter(group => group.id !== null);
+                            const groupNames = groups.map(group => group.name);
                             const searchText = [login, displayName, givenName, surname, mail, principalName, ...groupNames].join(' ');
                             const details = '<p class="text-left"><i class="fas fa-user mr-1"></i> ' + htmlEncode(displayName) + '</p>' +
                                 '<p class="text-left"><i class="fas fa-envelope mr-1"></i>' + htmlEncode(mail) + '</p>';
@@ -3658,23 +3660,18 @@ function refreshListInactiveUsers(filterValue) {
                                 (userId === 0 ? '' :
                                 '<i class="fa-solid ' + (user.userAuthType === 'oauth2' ? 'fa-toggle-on text-info ' : 'fa-toggle-off ') + 'mr-1 text-center pointer action-change-oauth2-synchronization" data-user-id="' + userId + '" data-user-auth-type="' + htmlEncode(user.userAuthType) + '" infotip title="<?php echo $lang->get('toggle_user_authentification'); ?>"></i>') +
                                 '</td><td>';
-                            $.each(user.groups, function(j, group) {
+                            $.each(groups, function(_, group) {
                                 let icon = '';
 
-                                if (group.id === null) {
-                                    // Le groupe n'existe pas dans Teampass
-                                    icon = '<i class="far fa-circle-xmark text-danger ml-2 infotip" title="<?php echo $lang->get('role_not_exists_in_teampass'); ?>"></i>';
-                                } else if (userId !== 0) {
+                                if (userId !== 0) {
                                     if (group.insideGroupInTeampass === 1) {
-                                        // L'utilisateur est déjà dans ce groupe dans Teampass
                                         icon = '<i class="far fa-check-circle text-success ml-2 infotip" title="<?php echo $lang->get('user_has_this_role_in_teampass'); ?>"></i>';
                                     } else if (user.userAuthType === 'oauth2') {
-                                        // Proposer d'ajouter l'utilisateur au groupe
                                         icon = '<i class="fa-solid fa-user-graduate text-primary ml-2 pointer infotip action-add-role-to-user" title="<?php echo $lang->get('add_user_to_role'); ?>" data-user-id="' + userId + '" data-role-id="' + Number(group.id) + '"></i>';
                                     }
                                 }
 
-                                html += htmlEncode(groupNames[j]) + icon + '<br>';
+                                html += htmlEncode(group.name) + icon + '<br>';
                             });
 
                             html += '</td><td>';

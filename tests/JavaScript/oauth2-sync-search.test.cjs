@@ -89,8 +89,8 @@ function harness (directoryUsers, defer = false) {
       closest () { return this },
       remove () {},
       tooltip () {},
-      empty () { return this },
-      append () { return this }
+      empty () { state.html = ''; return this },
+      append (value) { state.html = (state.html || '') + value; return this }
     }
   }
 
@@ -272,7 +272,7 @@ test('OAuth2 searches the readable directory fields and reapplies the query afte
       login: 'obrien', userInTeampass: 0, userPrincipalName: 'obrien@entra.test',
       displayName: 'Zoë O&#039;Brien &quot;Lead&quot; &lt;Ops&gt;',
       givenName: 'Zoë', surname: 'O&#039;Brien', mail: 'zoe@inbox.test',
-      groups: [{ name: 'Équipe R&amp;D', id: null }]
+      groups: [{ name: 'Équipe R&D', id: 7 }]
     },
     {
       login: 'sam', userInTeampass: 0, userPrincipalName: 'sam@second.test',
@@ -299,6 +299,47 @@ test('OAuth2 searches the readable directory fields and reapplies the query afte
   assert.deepEqual(page.hidden(), [false, false])
   assert.equal(page.elements.get('#oauth2-users-search-clear').disabled, true)
   assert.equal(page.elements.get('#oauth2-users-search').focused, true)
+})
+
+test('OAuth2 keeps mapped role actions and the create-role catalogue separate', () => {
+  const page = harness([
+    {
+      login: 'oauth-account', userInTeampass: 5, userAuthType: 'oauth2',
+      groups: [
+        { name: 'Company Announcements', id: null },
+        { name: 'R&D O\'Brien "Lead" <Ops>', id: 7, insideGroupInTeampass: 1 },
+        { name: 'Literal &quot; team', id: 19, insideGroupInTeampass: 0 }
+      ]
+    },
+    {
+      login: 'local-account', userInTeampass: 8, userAuthType: 'local',
+      groups: [{ name: 'Finance', id: 21, insideGroupInTeampass: 0 }]
+    },
+    { login: 'not-imported', userInTeampass: 0, mail: 'new@example.test', groups: [] }
+  ], true)
+  page.refresh()
+  page.requests[0].resolve({
+    ad_groups: ['Company Announcements', 'Finance'],
+    teampass_groups: [{ title: 'Finance' }]
+  })
+
+  const html = page.elements.get('#row-oauth2-body').html
+  assert.doesNotMatch(html, /Company Announcements|role_not_exists_in_teampass/)
+  assert.match(html, /R&amp;D O&#39;Brien &quot;Lead&quot; &lt;Ops&gt;<i [^>]+user_has_this_role_in_teampass/)
+  assert.match(html, /Literal &amp;quot; team<i [^>]+action-add-role-to-user[^>]+data-user-id="5" data-role-id="19"/)
+  assert.match(html, /<td>Finance<br><\/td>/)
+  assert.match(html, /class="[^"]*add-user-icon[^"]*"[^>]+data-user-login="not-imported"/)
+
+  page.search('Company Announcements')
+  assert.deepEqual(page.hidden(), [true, true, true])
+  page.search('R&D O\'Brien "Lead" <Ops>')
+  assert.deepEqual(page.hidden(), [false, true, true])
+  page.search('Literal &quot; team')
+  assert.deepEqual(page.hidden(), [false, true, true])
+
+  const options = page.elements.get('#oauth2-new-role-selection').html
+  assert.match(options, /<option value="Company Announcements">Company Announcements<\/option>/)
+  assert.doesNotMatch(options, /Finance/)
 })
 
 test('OAuth2 group filtering replaces the previous request and keeps the scope on refresh', () => {

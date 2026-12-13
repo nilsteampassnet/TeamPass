@@ -270,6 +270,34 @@ function oauth2RoleTitleAsGroupName(string $storedTitle): string
 }
 
 /**
+ * Return the existing TeamPass roles matching a directory user's direct groups for display.
+ *
+ * @param array<int, array{displayName?: string|null}> $groups Directory memberships
+ * @param array<int|string, int|string> $titleToIdMap Role IDs keyed by decoded role title
+ * @param array<int, int|string> $assignedRoleIds Current TeamPass roles from all sources
+ * @return list<array{name: string, id: int|string, insideGroupInTeampass: 0|1}>
+ */
+function oauth2DirectoryRolesForUser(array $groups, array $titleToIdMap, array $assignedRoleIds): array
+{
+    $roles = [];
+    foreach ($groups as $group) {
+        $name = $group['displayName'] ?? null;
+        if (!is_string($name) || !isset($titleToIdMap[$name])) {
+            continue;
+        }
+
+        $roleId = $titleToIdMap[$name];
+        $roles[$roleId] = [
+            'name' => $name,
+            'id' => $roleId,
+            'insideGroupInTeampass' => in_array($roleId, $assignedRoleIds) ? 1 : 0,
+        ];
+    }
+
+    return array_values($roles);
+}
+
+/**
  * Detail of a refused self-registration for the Logs page: the login and the groups received.
  *
  * Groups without a name are counted: Microsoft Graph returns them that way when the app
