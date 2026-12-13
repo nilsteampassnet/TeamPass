@@ -17,6 +17,7 @@ namespace TeampassWebSocket;
  * @property array $subscriptions Folder/channel subscriptions
  * @property int|null $connectedAt Connection timestamp
  * @property int|null $lastPong Last application-level pong timestamp
+ * @property string|null $closeCause Reason of a server-initiated close, for the log
  */
 interface ConnectionInterface
 {

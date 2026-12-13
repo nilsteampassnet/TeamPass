@@ -28,6 +28,7 @@ final class Connection implements ConnectionInterface
     public array $subscriptions = [];
     public ?int $connectedAt = null;
     public ?int $lastPong = null;
+    public ?string $closeCause = null;
 
     private SocketConnection $socket;
     private MessageBuffer $buffer;

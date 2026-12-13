@@ -14,6 +14,8 @@ use Exception;
  */
 class EventBroadcaster
 {
+    private const RETRY_DELAY_SECONDS = 5;
+
     private ConnectionManager $connections;
     private Logger $logger;
     private LoopInterface $loop;
@@ -84,60 +86,89 @@ class EventBroadcaster
         $batchSize = $this->config['poll_batch_size'] ?? 100;
         $tableName = $this->tablePrefix . 'websocket_events';
 
-        // Wrap in a transaction with FOR UPDATE to prevent double-processing
-        // if two daemon instances happen to run simultaneously.
+        // Serialize pollers without holding any queue row or gap lock while
+        // reading permissions and sending. A crash leaves unsent rows pending.
+        $pollLock = 'tp-ws-events-' . substr(hash('sha256', \DB::getMDB()->dbName . ':' . $tableName), 0, 48);
         try {
-            \DB::startTransaction();
-
-            $events = \DB::query(
-                'SELECT * FROM %l WHERE processed = 0 ORDER BY created_at ASC LIMIT %i FOR UPDATE',
-                $tableName,
-                $batchSize
-            );
-
-            if (empty($events)) {
-                \DB::commit();
+            if ((int) \DB::queryFirstField('SELECT GET_LOCK(%s, 0)', $pollLock) !== 1) {
                 return;
             }
+            $lockLost = false;
+            try {
+                $events = \DB::query(
+                    'SELECT * FROM %l
+                     WHERE processed = 0 AND (processed_at IS NULL OR processed_at <= NOW())
+                     ORDER BY created_at ASC, id ASC LIMIT %i',
+                    $tableName,
+                    $batchSize
+                );
+                if ($events === []) {
+                    return;
+                }
 
-            $processedIds = [];
-            $failedIds = [];
+                $itemIds = [];
+                $payloads = [];
+                $processedIds = [];
+                foreach ($events as $event) {
+                    $payload = json_decode($event['payload'], true);
+                    if (!is_array($payload)) {
+                        $this->logger->warning('Invalid event payload JSON', ['event_id' => $event['id']]);
+                        $processedIds[] = (int) $event['id'];
+                        continue;
+                    }
+                    $payloads[(int) $event['id']] = $payload;
+                    $itemId = ConnectionManager::eventItemId(['event' => $event['event_type'], 'data' => $payload]);
+                    if ($itemId > 0) {
+                        $itemIds[] = $itemId;
+                    }
+                }
 
-            foreach ($events as $event) {
-                try {
-                    $this->dispatchEvent($event);
-                    $processedIds[] = (int) $event['id'];
-                } catch (Exception $e) {
-                    $this->logger->error('Failed to dispatch event', [
-                        'event_id' => $event['id'],
-                        'event_type' => $event['event_type'],
-                        'error' => $e->getMessage(),
-                    ]);
-                    $failedIds[] = (int) $event['id'];
+                $this->connections->beginDeliveryBatch($itemIds);
+                $deferredIds = [];
+                foreach ($events as $event) {
+                    $id = (int) $event['id'];
+                    if (!isset($payloads[$id])) {
+                        continue;
+                    }
+                    try {
+                        $this->dispatchEvent($event, $payloads[$id]);
+                        $processedIds[] = $id;
+                    } catch (\Throwable $exception) {
+                        if (Logger::isDatabaseConnectionError($exception)) {
+                            throw $exception;
+                        }
+                        $deferredIds[] = $id;
+                        $this->logger->exception('WebSocket event deferred', $exception, ['event_id' => $id]);
+                    }
+                }
+                if ($processedIds !== []) {
+                    \DB::query(
+                        'UPDATE %l SET processed = 1, processed_at = NOW() WHERE id IN %li',
+                        $tableName,
+                        $processedIds
+                    );
+                    $this->logger->debug('Events processed', ['count' => count($processedIds)]);
+                }
+                if ($deferredIds !== []) {
+                    // Pending events use processed_at as the earliest next attempt.
+                    \DB::query(
+                        'UPDATE %l SET processed_at = DATE_ADD(NOW(), INTERVAL %i SECOND) WHERE id IN %li',
+                        $tableName,
+                        self::RETRY_DELAY_SECONDS,
+                        $deferredIds
+                    );
+                }
+            } catch (\Throwable $exception) {
+                $lockLost = Logger::isDatabaseConnectionError($exception);
+                throw $exception;
+            } finally {
+                $this->connections->endDeliveryBatch();
+                if (!$lockLost) {
+                    \DB::queryFirstField('SELECT RELEASE_LOCK(%s)', $pollLock);
                 }
             }
-
-            // Mark all processed events in a single statement inside the transaction
-            if (!empty($processedIds)) {
-                \DB::query(
-                    'UPDATE %l SET processed = 1, processed_at = NOW() WHERE id IN %li',
-                    $tableName,
-                    $processedIds
-                );
-            }
-
-            \DB::commit();
-
-            if (!empty($processedIds)) {
-                $this->logger->debug('Events processed', ['count' => count($processedIds)]);
-            }
-            if (!empty($failedIds)) {
-                $this->logger->warning('Some events failed to dispatch', ['failed_count' => count($failedIds)]);
-            }
-
-        } catch (Exception $e) {
-            try { \DB::rollback(); } catch (Exception $rb) { /* ignore rollback error */ }
-            $this->logger->error('Poll error', ['error' => $e->getMessage()]);
+        } catch (\Throwable $exception) {
+            $this->logger->exception('WebSocket event poll failed', $exception);
         }
     }
 
@@ -145,18 +176,11 @@ class EventBroadcaster
      * Dispatch a single event to appropriate clients
      *
      * @param array $event Event data from database
-     * @return bool True if event was dispatched to at least one client
+     * @param array $payload Decoded event payload
+     * @return bool True if the target type is supported
      */
-    private function dispatchEvent(array $event): bool
+    private function dispatchEvent(array $event, array $payload): bool
     {
-        $payload = json_decode($event['payload'], true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            $this->logger->warning('Invalid event payload JSON', [
-                'event_id' => $event['id'],
-            ]);
-            return false;
-        }
-
         $message = [
             'type' => 'event',
             'event' => $event['event_type'],
@@ -169,15 +193,10 @@ class EventBroadcaster
         switch ($event['target_type']) {
             case 'user':
                 if (!empty($event['target_id'])) {
-                    $count = $this->connections->broadcastToUser(
-                        (int) $event['target_id'],
-                        $message
-                    );
-                    // On permission change, resync the user's folder subscriptions
-                    // against current DB state so revoked folders are unsubscribed immediately.
                     if ($event['event_type'] === 'folder_permission_changed') {
-                        $this->syncUserFolderAccess((int) $event['target_id']);
+                        $this->connections->refreshUserFolderAccess((int) $event['target_id']);
                     }
+                    $count = $this->connections->broadcastToUser((int) $event['target_id'], $message);
                 }
                 break;
 
@@ -231,46 +250,6 @@ class EventBroadcaster
     }
 
     /**
-     * Query current accessible folders for a user and sync their subscriptions.
-     *
-     * Called after dispatching a folder_permission_changed event so that the user's
-     * in-daemon connection state reflects the DB truth without waiting for reconnection.
-     *
-     * @param int $userId The user whose permissions just changed
-     */
-    private function syncUserFolderAccess(int $userId): void
-    {
-        try {
-            // Authoritative folder list: roles the user belongs to → folders those roles cover
-            $folderIds = \DB::queryFirstColumn(
-                'SELECT DISTINCT rv.folder_id
-                 FROM %l rv
-                 JOIN %l ur ON rv.role_id = ur.role_id
-                 WHERE ur.user_id = %i AND rv.type != %s',
-                $this->tablePrefix . 'roles_values',
-                $this->tablePrefix . 'users_roles',
-                $userId,
-                ''
-            );
-
-            $this->connections->syncUserFolderAccess(
-                $userId,
-                array_map('intval', $folderIds ?: [])
-            );
-
-            $this->logger->debug('Synced folder access for user', [
-                'user_id'           => $userId,
-                'accessible_folders' => count($folderIds ?: []),
-            ]);
-        } catch (\Exception $e) {
-            $this->logger->warning('Failed to sync folder access for user', [
-                'user_id' => $userId,
-                'error'   => $e->getMessage(),
-            ]);
-        }
-    }
-
-    /**
      * Clean up old processed events from database
      */
     private function cleanupOldEvents(): void
@@ -288,7 +267,7 @@ class EventBroadcaster
             );
             $deletedEvents = \DB::affectedRows();
 
-            // Remove expired WS tokens (initial 60s tokens and stale reconnect tokens)
+            // Remove expired WebSocket credentials.
             \DB::query('DELETE FROM %l WHERE expires_at < NOW()', $tokensTable);
             $deletedTokens = \DB::affectedRows();
 
@@ -300,9 +279,7 @@ class EventBroadcaster
             }
 
         } catch (Exception $e) {
-            $this->logger->error('Cleanup error', [
-                'error' => $e->getMessage(),
-            ]);
+            $this->logger->exception('WebSocket cleanup failed', $e);
         }
     }
 
@@ -326,11 +303,10 @@ class EventBroadcaster
             'event_type' => $eventType,
             'target_type' => $targetType,
             'target_id' => $targetId,
-            'payload' => json_encode($payload),
             'created_at' => date('Y-m-d H:i:s'),
         ];
 
-        return $this->dispatchEvent($event);
+        return $this->dispatchEvent($event, $payload);
     }
 
     /**

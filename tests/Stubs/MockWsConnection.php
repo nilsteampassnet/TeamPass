@@ -29,6 +29,9 @@ class MockWsConnection implements ConnectionInterface
     public ?int $connectedAt = null;
     public ?int $lastPong = null;
 
+    /** Reason of a server-initiated close (mirrors Connection::$closeCause). */
+    public ?string $closeCause = null;
+
     /** All payloads passed to send(), in order of emission. */
     public array $sentMessages = [];
 
