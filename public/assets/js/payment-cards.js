@@ -199,6 +199,7 @@
         let hasPasskey;
         let unlockedVault = null;
         let vaultTimer;
+        let pendingSave = null;
         let banks;
         let loadingBanks = false;
         let cards = [];
@@ -321,10 +322,27 @@
         function resetSensitiveView() {
             generation++;
             busy = false;
+            pendingSave = null;
             discardVault();
             clearEditor();
             renderCards();
             setStatus('');
+        }
+
+        function expireVault() {
+            if (pendingSave) {
+                // The card is already encrypted and the save has its own passkey challenge.
+                pendingSave.expired = true;
+                discardVault();
+                clearEditor();
+                renderCards();
+                setStatus('expired_saving');
+            } else {
+                const editing = current?.mode === 'new' || (current?.mode === 'edit' && canWrite);
+                resetSensitiveView();
+                setStatus(editing ? 'expired_edit' : 'locked', editing);
+            }
+            unlockButton.focus();
         }
 
         async function request(data) {
@@ -544,7 +562,7 @@
                 return;
             }
             unlockedVault = { ...vault, token: reply.read_token };
-            vaultTimer = setTimeout(resetSensitiveView, reply.read_seconds * 1000);
+            vaultTimer = setTimeout(expireVault, reply.read_seconds * 1000);
             keyField.value = '';
             const previews = await Promise.all(reply.logos.map(async record => {
                 try {
@@ -619,12 +637,19 @@
                 const values = {
                     holder: fields.holder.value, number: fields.number.value, expires: fields.expires.value, bank: bankSelect.value
                 };
+                const logos = cardLogos(values);
                 const envelope = await encryptCard(crypto, vault, userId, cardId, revision + 1, label, values);
                 if (!active()) return;
-                await authenticate({ action: mode === 'new' ? 'create' : 'update', card_id: cardId, revision }, active, envelope);
-                if (active()) {
-                    if (unlockedVault) rememberLogos(cardId, revision + 1, cardLogos(values));
+                const save = { expired: false };
+                pendingSave = save;
+                try {
+                    await authenticate({ action: mode === 'new' ? 'create' : 'update', card_id: cardId, revision }, active, envelope);
+                    if (!active()) return;
+                    if (unlockedVault) rememberLogos(cardId, revision + 1, logos);
                     await loadCards(active);
+                    if (active() && save.expired) setStatus('saved_locked');
+                } finally {
+                    if (pendingSave === save) pendingSave = null;
                 }
             });
         });

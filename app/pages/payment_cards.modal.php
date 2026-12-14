@@ -15,7 +15,8 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
 {
     $cardText = static fn (string $key): string => htmlspecialchars($lang->get($key), ENT_QUOTES, 'UTF-8');
     $cardMessages = ['title', 'new', 'empty', 'view', 'details', 'delete_title', 'unlock', 'lock', 'locked', 'bank_unknown', 'bank_unavailable', 'loading', 'unavailable', 'passkeys_disabled', 'passkey_required',
-        'passkey_failed', 'wrong_key', 'key_not_saved', 'invalid', 'stale', 'limit', 'read_only', 'server', 'browser'];
+        'passkey_failed', 'wrong_key', 'key_not_saved', 'invalid', 'stale', 'limit', 'read_only', 'server', 'browser',
+        'expired_edit', 'expired_saving', 'saved_locked'];
     $cardStrings = ['delete' => $lang->get('delete')];
     foreach ($cardMessages as $message) {
         $cardStrings[$message] = $lang->get('payment_cards_' . $message);
