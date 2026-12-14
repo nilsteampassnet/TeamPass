@@ -11357,6 +11357,12 @@ function checkAndMigratePersonalItems($userId, $privateKeyDecrypted, $passwordCl
         return;
     }
     
+    // A sign-in can go through without the private key (re-encryption dialog pending, keys being
+    // generated...). Nothing can be migrated then: wait for a sign-in that holds the key (#5493).
+    if (empty($privateKeyDecrypted) === true) {
+        return;
+    }
+
     // 4. Check if migration task already exists and is pending
     $existingTask = DB::queryFirstRow(
         "SELECT increment_id, status FROM ".prefixTable('background_tasks')."
