@@ -106,10 +106,26 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
     .dashboard-card-loader { position: absolute; top: 6px; right: 10px; z-index: 5; display: none; color: rgba(255, 255, 255, .9); font-size: .9rem; }
     .dashboard-card.loading .dashboard-card-loader { display: block; }
     /* F10 Personal Security Score gauge (CSS-only, no external library). */
-    .score-gauge { width: 130px; height: 130px; border-radius: 50%; margin: 0 auto; display: flex; align-items: center; justify-content: center; background: conic-gradient(#adb5bd 0deg, #e9ecef 0deg); transition: background .4s ease; }
+    .score-gauge {
+        --score-gauge-track: #e9ecef;
+        width: 130px;
+        height: 130px;
+        border-radius: 50%;
+        margin: 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: conic-gradient(
+            var(--score-gauge-color, #adb5bd) var(--score-gauge-angle, 0deg),
+            var(--score-gauge-track) var(--score-gauge-angle, 0deg)
+        );
+        transition: background .4s ease;
+    }
     .score-gauge-inner { width: 100px; height: 100px; border-radius: 50%; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; }
     .score-gauge-value { font-size: 2.1rem; font-weight: 700; line-height: 1; }
-    .score-gauge-max { font-size: .75rem; color: #6c757d; }
+    .score-gauge-max { font-size: .75rem; }
+    .dark-mode .score-gauge { --score-gauge-track: #4b545c; }
+    .dark-mode .score-gauge-inner { background-color: #343a40; }
     .score-band-excellent { background-color: #28a745; color: #fff; }
     .score-band-good { background-color: #20c997; color: #fff; }
     .score-band-fair { background-color: #ffc107; color: #212529; }
@@ -168,7 +184,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                         <div class="score-gauge" id="dashboard-score-gauge">
                             <div class="score-gauge-inner">
                                 <span class="score-gauge-value" id="dashboard-score-value">—</span>
-                                <span class="score-gauge-max">/ 100</span>
+                                <span class="score-gauge-max text-muted">/ 100</span>
                             </div>
                         </div>
                         <div class="mt-2">

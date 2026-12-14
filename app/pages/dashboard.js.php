@@ -203,8 +203,10 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         const score = parseInt(data.score, 10) || 0;
         const meta = TP_SCORE_BANDS[String(data.band)] || TP_SCORE_BANDS.poor;
         const deg = Math.round(score * 3.6);
-        $('#dashboard-score-gauge').css('background',
-            'conic-gradient(' + meta.color + ' ' + deg + 'deg, #e9ecef ' + deg + 'deg)');
+        $('#dashboard-score-gauge').css({
+            '--score-gauge-color': meta.color,
+            '--score-gauge-angle': deg + 'deg'
+        });
         $('#dashboard-score-value').text(score);
         $('#dashboard-score-band')
             .removeClass('score-band-excellent score-band-good score-band-fair score-band-poor')
