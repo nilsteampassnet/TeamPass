@@ -215,6 +215,7 @@
         let unlockedVault = null;
         let vaultTimer;
         let pendingSave = null;
+        let clipboardCleaner = null;
         let banks;
         let loadingBanks = false;
         let cards = [];
@@ -226,6 +227,24 @@
             status.hidden = !key;
             status.className = failed ? 'alert alert-danger' : 'text-muted mb-2';
             status.textContent = key ? (strings[key] || strings.server) : '';
+        }
+
+        function editorState() {
+            return JSON.stringify([...Object.values(fields).map(field => field.value), bankSelect.value]);
+        }
+
+        // Apply the instance-wide clipboard lifetime, even when the vault locks in the meantime.
+        function scheduleClipboardClearing() {
+            const seconds = parseInt(store.get('teampassSettings')?.clipboard_life_duration) || 0;
+            clipboardCleaner?.cleanup();
+            clipboardCleaner = null;
+            if (seconds <= 0) return false;
+            clipboardCleaner = new ClipboardCleaner(seconds);
+            clipboardCleaner.scheduleClearing(
+                () => toastr.success(TRANSLATIONS_CLIPBOARD.clipboard_cleared, '', { timeOut: 2000, positionClass: 'toast-bottom-right' }),
+                () => {}
+            );
+            return true;
         }
 
         function updateNetwork() {
@@ -358,9 +377,10 @@
                 renderCards();
                 setStatus('expired_saving');
             } else {
-                const editing = current?.mode === 'new' || (current?.mode === 'edit' && canWrite);
+                // Revealing a card opens the same form, so only report a loss when something was typed.
+                const edited = ['new', 'edit'].includes(current?.mode) && editorState() !== current.initial;
                 resetSensitiveView();
-                setStatus(editing ? 'expired_edit' : 'locked', editing);
+                setStatus(edited ? 'expired_edit' : 'locked', edited);
             }
             unlockButton.focus();
         }
@@ -444,6 +464,7 @@
             updateNumberWarning();
             bankRow.hidden = unlocking;
             selectBank(values?.bank || '');
+            current.initial = editorState();
             if (newVault) issuedCode.value = recoveryCode(crypto.getRandomValues(new Uint8Array(32)));
             (unlocking ? keyField : fields.label).focus();
         }
@@ -638,6 +659,7 @@
                 if (!active()) throw new Error('locked');
                 return new Blob([values.number], { type: 'text/plain' });
             });
+            let clearing = false;
             // Start the clipboard write in the click handler while the read and decryption are pending.
             const write = (async () => {
                 try {
@@ -645,9 +667,10 @@
                 } catch {
                     throw new Error('copy_failed');
                 }
+                clearing = scheduleClipboardClearing();
             })();
             await Promise.all([number, write]);
-            if (active()) setStatus('number_copied');
+            if (active()) setStatus(clearing ? 'number_copied_clearing' : 'number_copied');
         }
 
         if ($.fn.select2) {
@@ -707,6 +730,9 @@
                     if (unlockedVault) rememberLogos(cardId, revision + 1, logos);
                     await loadCards(active);
                     if (active() && save.expired) setStatus('saved_locked');
+                } catch (error) {
+                    // The form was cleared when the vault expired: say that the card must be entered again.
+                    throw save.expired && error.message === 'passkey_failed' ? new Error('expired_unsaved') : error;
                 } finally {
                     if (pendingSave === save) pendingSave = null;
                 }
