@@ -14,7 +14,7 @@ use TeampassClasses\Language\Language;
 function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, string $sessionKey): void
 {
     $cardText = static fn (string $key): string => htmlspecialchars($lang->get($key), ENT_QUOTES, 'UTF-8');
-    $cardMessages = ['title', 'new', 'empty', 'view', 'details', 'delete_title', 'unlock', 'lock', 'locked', 'bank_unknown', 'bank_unavailable', 'loading', 'unavailable', 'passkey_required',
+    $cardMessages = ['title', 'new', 'empty', 'view', 'details', 'delete_title', 'unlock', 'lock', 'locked', 'bank_unknown', 'bank_unavailable', 'loading', 'unavailable', 'passkeys_disabled', 'passkey_required',
         'passkey_failed', 'wrong_key', 'key_not_saved', 'invalid', 'stale', 'limit', 'read_only', 'server', 'browser'];
     $cardStrings = ['delete' => $lang->get('delete')];
     foreach ($cardMessages as $message) {

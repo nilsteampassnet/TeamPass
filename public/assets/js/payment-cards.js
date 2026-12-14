@@ -374,6 +374,9 @@
                         $('#jstree').jstree(true)?.delete_node(nodeId);
                     } else if (error.message === 'locked') {
                         resetSensitiveView();
+                    } else if (error.message === 'passkeys_disabled') {
+                        hasPasskey = false;
+                        resetSensitiveView();
                     }
                     setStatus(error.message, true);
                 }
@@ -525,7 +528,13 @@
             if (unlockedVault && (!hasPasskey || unlockedVault.tag !== vaultTag)) discardVault();
             showPanel('list');
             renderCards();
-            setStatus(!result.has_passkey ? 'passkey_required' : (!supported ? 'browser' : (result.cards.length === 0 ? 'empty' : '')));
+            if (!result.passkeys_enabled) {
+                setStatus('passkeys_disabled');
+            } else if (!result.has_passkey) {
+                setStatus('passkey_required');
+            } else {
+                setStatus(!supported ? 'browser' : (cards.length === 0 ? 'empty' : ''));
+            }
         }
 
         async function unlockVault(vault, active) {

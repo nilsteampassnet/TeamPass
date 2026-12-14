@@ -80,16 +80,20 @@ try {
 
         $origin = webauthnLoginOriginOf((string) ($settings['cpassman_url'] ?? ''));
         $rpId = webauthnLoginRpId($settings);
-        $credentialIds = webauthnLoginMode($settings) !== TP_WEBAUTHN_LOGIN_MODE_DISABLED
-            && str_starts_with($origin, 'https://') ? webauthnLoginCredentialIds($userId, $rpId) : [];
+        $passkeysEnabled = webauthnLoginMode($settings) !== TP_WEBAUTHN_LOGIN_MODE_DISABLED;
+        $credentialIds = $passkeysEnabled && str_starts_with($origin, 'https://')
+            ? webauthnLoginCredentialIds($userId, $rpId) : [];
 
         if ($input['type'] === 'list') {
             $result = paymentCardsList($userId) + [
                 'can_write' => !$context['read_only'],
                 'has_passkey' => $credentialIds !== [],
+                'passkeys_enabled' => $passkeysEnabled,
             ];
         } elseif ($input['type'] === 'lock') {
             paymentCardsLock($userId, $sessionKey, (string) $readToken);
+        } elseif (!$passkeysEnabled) {
+            throw new PaymentCardsRefusal('passkeys_disabled', 403);
         } elseif ($input['type'] === 'read') {
             $operation = paymentCardsOperation(['action' => 'read'] + $input);
             if ($credentialIds === [] || !paymentCardsCanRead($userId, $sessionKey, (string) $readToken)) {
