@@ -158,6 +158,26 @@ final class Oauth2SelfRegisterLogicTest extends TestCase
         }
     }
 
+    public function testDirectoryRowsOnlyIncludeExistingRolesAndKeepTheirAssignmentStatus(): void
+    {
+        $name = 'R&D O\'Brien "Lead" <Ops>';
+        $storedTitle = (string) filter_var($name, FILTER_SANITIZE_FULL_SPECIAL_CHARS);
+        $titleToIdMap = [oauth2RoleTitleAsGroupName($storedTitle) => '7', 'Finance' => 19];
+
+        $this->assertSame([
+            ['name' => $name, 'id' => '7', 'insideGroupInTeampass' => 1],
+            ['name' => 'Finance', 'id' => 19, 'insideGroupInTeampass' => 0],
+        ], oauth2DirectoryRolesForUser([
+            ['displayName' => $name],
+            ['displayName' => 'Company Announcements'],
+            ['displayName' => null],
+            ['displayName' => 'Finance'],
+            ['displayName' => $name],
+        ], $titleToIdMap, [7]));
+
+        $this->assertSame([], oauth2DirectoryRolesForUser($this->userGroups('Company Announcements'), $titleToIdMap, []));
+    }
+
     public function testTheLogDetailNamesTheGroupsReceived(): void
     {
         $this->assertSame('jdoe | groups: Sales, Finance', oauth2SelfRegisterLogDetail('jdoe', $this->userGroups('Sales', 'Finance')));

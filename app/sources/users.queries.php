@@ -4019,42 +4019,15 @@ if (null !== $post_type) {
                         $userGroupsInTeampass = array_column($userRoles, 'role_id');
                     }
                     
-                    // Loop on all user attributes
-                    $userADInfos = [
+                    // Keep the directory attributes and replace the memberships with matched roles.
+                    $adUsersToSync[] = array_replace([
                         'userInTeampass' => isset($userInfo) ? (int) $userInfo['id'] : 0,
                         'userAuthType' => isset($userInfo) ? $userInfo['auth_type'] : 0,     
                         'login' => $userLogin,
                         'mail' => '',
-                    ];
-                    foreach ($oAuthUser as $key => $value) {
-                        if ($key !== 'groups') {
-                            $userADInfos[$key] = $value;
-                        } else {
-                            $userADInfos[$key] = array_column($value, 'displayName');
-                        }
-                    }
-
-                    // Mettre à jour $user['groups']
-                    $updatedGroups = array();
-                    foreach ($userADInfos['groups'] as $groupName) {
-                        if (isset($titleToIdMap[$groupName])) {
-                            $updatedGroups[] = array(
-                                'name' => $groupName,
-                                'id' => $titleToIdMap[$groupName],
-                                'insideGroupInTeampass' => in_array($titleToIdMap[$groupName], $userGroupsInTeampass) ? 1 : 0,
-                            );
-                        } else {
-                            $updatedGroups[] = array(
-                                'name' => $groupName,
-                                'id' => null,
-                                'insideGroupInTeampass' => 0,
-                            );
-                        }
-                    }
-
-                    // Mettre à jour $user['groups'] avec les nouveaux groupes
-                    $userADInfos['groups'] = $updatedGroups;
-                    array_push($adUsersToSync, $userADInfos);
+                    ], $oAuthUser, [
+                        'groups' => oauth2DirectoryRolesForUser($oAuthUser['groups'], $titleToIdMap, $userGroupsInTeampass),
+                    ]);
                 } else {
                     // No usable userPrincipalName (common with Entra hybrid objects) — skip
                     $skippedUsersWithoutUpn++;
