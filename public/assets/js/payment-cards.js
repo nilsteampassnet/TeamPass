@@ -166,6 +166,7 @@
         if (!modal) return null;
 
         const crypto = window.crypto;
+        const canCopyNumber = typeof window.ClipboardItem === 'function' && typeof window.navigator.clipboard?.write === 'function';
         const parentId = 'li_' + modal.dataset.root;
         const nodeId = 'tp-payment-cards';
         const userId = Number(modal.dataset.user);
@@ -460,11 +461,17 @@
             return icon;
         }
 
-        function makeButton(text, icon, variant, handler) {
+        function makeButton(text, icon, variant, handler, iconOnly = false) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn btn-sm btn-' + variant;
-            button.append(makeIcon(icon + ' mr-1'), text);
+            button.append(makeIcon(icon + (iconOnly ? '' : ' mr-1')));
+            if (iconOnly) {
+                button.title = text;
+                button.setAttribute('aria-label', text);
+            } else {
+                button.append(text);
+            }
             button.addEventListener('click', handler);
             return button;
         }
@@ -538,6 +545,11 @@
                     actions.append(makeButton(strings.view, 'fa-regular fa-eye', 'default', () => {
                         run(active => viewCard(card, active));
                     }));
+                    if (canCopyNumber) {
+                        actions.append(makeButton(strings.copy_number, 'fa-regular fa-copy', 'default', () => {
+                            run(active => copyCardNumber(card, active));
+                        }, true));
+                    }
                 }
                 if (hasPasskey && canWrite) {
                     actions.append(makeButton(strings.delete, 'fa-solid fa-trash', 'default', () => {
@@ -601,18 +613,41 @@
             await loadCards(active);
         }
 
-        async function viewCard(card, active) {
+        async function readCard(card, active) {
             const vault = unlockedVault;
             if (vault === null) throw new Error('locked');
             const reply = await request({ type: 'read', card_id: card.card_id, revision: card.revision, read_token: vault.token });
-            if (!active()) return;
+            if (!active()) throw new Error('locked');
             const values = await decryptCard(crypto, vault, userId, card.card_id, card.revision, reply.envelope)
                 .catch(() => { throw new Error('wrong_key'); });
+            if (!active()) throw new Error('locked');
+            return { ...values, label: reply.envelope.label };
+        }
+
+        async function viewCard(card, active) {
+            const values = await readCard(card, active);
             if (active()) {
                 rememberLogos(card.card_id, card.revision, cardLogos(values));
                 renderCards();
-                showEditor('edit', card, { ...values, label: reply.envelope.label });
+                showEditor('edit', card, values);
             }
+        }
+
+        async function copyCardNumber(card, active) {
+            const number = readCard(card, active).then(values => {
+                if (!active()) throw new Error('locked');
+                return new Blob([values.number], { type: 'text/plain' });
+            });
+            // Start the clipboard write in the click handler while the read and decryption are pending.
+            const write = (async () => {
+                try {
+                    await window.navigator.clipboard.write([new window.ClipboardItem({ 'text/plain': number })]);
+                } catch {
+                    throw new Error('copy_failed');
+                }
+            })();
+            await Promise.all([number, write]);
+            if (active()) setStatus('number_copied');
         }
 
         if ($.fn.select2) {

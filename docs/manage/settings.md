@@ -224,6 +224,8 @@ The browser generates a recovery code when the owner creates their first card. S
 
 Select **Unlock the card vault**, enter the recovery code and verify the passkey once. The browser keeps the encryption key in memory and requests encrypted card details as the owner opens them. Read access expires after two minutes or when the owner closes or locks the vault. When the timer expires, the editor clears any unsaved changes and explains why it closed. A save already encrypted can finish with its own passkey confirmation. Saving or deleting a card asks for a fresh passkey confirmation.
 
+In the unlocked list, **Copy card number** copies the digits to the clipboard in supported browsers. The list continues to display only the last four digits. Your device manages the clipboard and any clipboard history.
+
 The owner's recovery code also works on another compatible browser after sign-in and passkey verification. If the code is lost, the owner can delete the cards with their passkey, then create a new vault by adding a card with a new recovery code. A password reset or ordinary item-key recovery cannot restore the code.
 
 The vault assumes a trusted TeamPass deployment and browser. Someone who can modify the JavaScript served by TeamPass or control the browser can capture card data or the recovery code when the owner uses them.
