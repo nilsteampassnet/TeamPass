@@ -239,6 +239,14 @@ user's own one (it is on the replaced key pair). A personal object **without** a
   the missing TP_USER sharekey. A sharekey the previous key cannot open is **never overwritten**.
 - "I no longer remember my previous password" blanks the stranded sharekeys only.
 
+**Migration of personal items at sign-in (#5493):** the first password sign-in of an account older than
+3.1.5 queues `migrate_user_personal_items`, which opens the user's own sharekeys with the session
+private key and adds the TP_USER ones. **Rule: a sign-in can succeed without a private key**
+(`recrypt-private-key`, `generate-keys`...), so anything run after it must check the key first.
+**Rule: never write a sharekey from an empty object key** - `decryptUserObjectKey()` returns `''` when
+the key does not open, and the stored sharekey is often the only copy. Up to 3.2.5.0 this task
+overwrote it with `''`, which lost the personal items. Guard: `PersonalItemsMigrationTest`.
+
 **The TP account key (#5424):** its password sits in `users.pw` encrypted with the instance key, its
 private key in the current `user_private_keys` row. An instance runs for years without noticing it
 no longer opens - item fan-out only needs public keys - while every key generation and every repair
