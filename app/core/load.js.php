@@ -37,25 +37,6 @@ $session = SessionManager::getSession();
 $request = SymfonyRequest::createFromGlobals();
 $lang = new Language($session->get('user-language') ?? 'english');
 
-// Is maintenance on-going?
-if (
-    isset($SETTINGS['maintenance_mode']) === true
-    && (int) $SETTINGS['maintenance_mode'] === 1
-    && isset($session_user_admin)
-    && (int) $session_user_admin === 1
-) {
-    ?>
-    <script type="text/javascript">
-        toastr.remove();
-        toastr.info(
-            '<?php echo $lang->get('index_maintenance_mode_admin'); ?>',
-            '<?php echo $lang->get('information'); ?>', {
-                timeOut: 0
-            }
-        );
-    </script>
-<?php
-}
 ?>
 
 <script type="text/javascript">
@@ -136,6 +117,9 @@ if (
         ) {
             $badge.addClass('d-none').tooltip('dispose');
             $adminAlert.addClass('d-none');
+            // "Up to date" is claimed only when the latest release is actually known
+            $('#tp-version-current').toggleClass('d-none',
+                !(data !== null && typeof data === 'object' && data.has_update === false && Boolean(data.latest_version)));
             return;
         }
 

@@ -89,7 +89,15 @@ $extensionHasLicence = $extensionLicenceKey !== '';
 // made the dashboard look broken on a fresh installation.
 require_once __DIR__ . '/../sources/admin_notices.functions.php';
 $adminNotices = adminNoticesCollect($SETTINGS, $lang);
-$adminNoticesColumns = adminNoticesLayoutColumns($adminNotices);
+
+require_once __DIR__ . '/../sources/admin_dashboard.functions.php';
+$maintenance = adminDashboardMaintenanceState();
+$backupAge = adminDashboardBackupAge(adminDashboardLastBackupTime(), time());
+$backupText = $backupAge['days'] === null
+    ? $lang->get('never')
+    : ($backupAge['days'] === 0
+        ? $lang->get('admin_dashboard_backup_today')
+        : sprintf($lang->get('admin_dashboard_backup_days'), $backupAge['days']));
 
 // Public listing pages where a star, a like or a review makes TeamPass easier to find.
 // Plain links: TeamPass sends and counts nothing; rel="noreferrer" keeps the instance
@@ -122,57 +130,86 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
 <section class="content">
     <div class="container-fluid">
         
-        <!-- Info Box for last update and GitHub link -->
-        <div class="row mb-3">
-            <div class="col-7">
-                <div class="alert alert-info alert-dismissible">
-                    <h5>
-                        <i class="icon fas fa-info"></i> <?php echo $lang->get('admin_info_header'); ?>
-                    </h5>
-                    <span>
-                        <i class="fa-regular fa-eye mr-2"></i><?php echo $lang->get('currently_using_version')." <b>".TP_VERSION.".<i>".TP_VERSION_MINOR."</i></b>"; ?>
-                    </span> | 
-                    <span id="admin-last-refresh"><?php echo $lang->get('admin_last_refresh'); ?>: <span class="badge badge-light" id="last-refresh-time">--:--:--</span></span>
-                    <br>
-                    <span>
-                        <i class="fab fa-github"></i> 
-                        <a href="https://github.com/nilsteampassnet/TeamPass/releases" target="_blank" class="text-white">
-                            <?php echo $lang->get('admin_view_changelog_github'); ?>
-                        </a>
-                    </span>
-                    <div id="tp-admin-version-alert" class="tp-admin-version-alert d-none" role="status" aria-live="polite">
-                        <i class="fas fa-circle-up mr-2" aria-hidden="true"></i>
-                        <span class="tp-admin-version-alert-text"></span>
-                        <a id="tp-admin-version-link" href="#" target="_blank" rel="noopener noreferrer" class="tp-admin-version-alert-link ml-2"></a>
-                    </div>
+        <?php if ($maintenance['enabled'] === true) { ?>
+        <div class="alert alert-warning d-flex flex-wrap align-items-center" id="tp-maintenance-banner" role="status">
+            <i class="fas fa-triangle-exclamation fa-2x mr-3" aria-hidden="true"></i>
+            <div class="flex-grow-1 mr-3">
+                <?php if ($maintenance['lock'] === '') { ?>
+                <h5 class="mb-0"><?php echo $lang->get('admin_dashboard_maintenance_title'); ?></h5>
+                <div>
+                    <?php echo $lang->get('admin_dashboard_maintenance_text'); ?>
+                    <?php if ($maintenance['since'] > 0) {
+                        echo sprintf($lang->get('admin_dashboard_maintenance_since'), date(($SETTINGS['date_format'] ?? 'd/m/Y') . ' ' . ($SETTINGS['time_format'] ?? 'H:i'), $maintenance['since']));
+                    } ?>
                 </div>
+                <?php } else { ?>
+                <h5 class="mb-0"><?php echo $lang->get('admin_dashboard_maintenance_forced_title'); ?></h5>
+                <div><?php echo $lang->get('admin_dashboard_maintenance_forced_text'); ?></div>
+                <?php } ?>
             </div>
-            <div class="col-5">
-                <div class="alert alert-primary border">                                                                                
-                    <div class="d-flex align-items-center">                                                                           
-                        <i class="fas fa-puzzle-piece fa-2x text-alert mr-3"></i>                                                   
+            <div class="text-nowrap">
+                <a href="index.php?page=options#maintenance_mode" class="btn btn-light mr-2"><?php echo $lang->get('admin_dashboard_see_setting'); ?></a>
+                <button type="button" class="btn btn-dark"
+                    <?php echo $maintenance['lock'] === '' ? 'data-toggle="modal" data-target="#tp-maintenance-modal"' : 'disabled'; ?>>
+                    <?php echo $lang->get('admin_dashboard_maintenance_disable'); ?>
+                </button>
+            </div>
+        </div>
+        <?php } ?>
+
+        <!-- Instance identity: version, browser extension and overall status -->
+        <div class="card tp-hero">
+            <i class="fas fa-shield-halved tp-hero-watermark" aria-hidden="true"></i>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-lg-4 tp-hero-part">
+                        <span class="tp-hero-icon"><i class="fas fa-key" aria-hidden="true"></i></span>
                         <div>
-                            <strong><?php echo $lang->get('browser_extension'); ?></strong>
+                            <div class="tp-hero-label"><?php echo $lang->get('currently_using_version'); ?></div>
+                            <div class="tp-hero-value"><?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>
+                                <span class="badge badge-success d-none" id="tp-version-current"><i class="fas fa-check mr-1"></i><?php echo $lang->get('admin_dashboard_up_to_date'); ?></span>
+                            </div>
+                            <div id="tp-admin-version-alert" class="tp-hero-update d-none" role="status" aria-live="polite">
+                                <i class="fas fa-circle-up mr-1" aria-hidden="true"></i>
+                                <span class="tp-admin-version-alert-text"></span>
+                                <a id="tp-admin-version-link" href="#" target="_blank" rel="noopener noreferrer" class="ml-1"></a>
+                            </div>
+                            <a href="https://github.com/nilsteampassnet/TeamPass/releases" target="_blank" rel="noopener noreferrer">
+                                <i class="fab fa-github mr-1"></i><?php echo $lang->get('admin_view_changelog_github'); ?>
+                            </a>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 tp-hero-part">
+                        <span class="tp-hero-icon"><i class="fas fa-puzzle-piece" aria-hidden="true"></i></span>
+                        <div class="flex-grow-1">
+                            <div class="tp-hero-label"><?php echo $lang->get('browser_extension'); ?></div>
                             <?php if ($extensionHasLicence): ?>
-                            <a href="index.php?page=statistics#tp-ops-licence" class="small text-white ml-2">
+                            <div id="extension-licence-status">
+                                <i class="fas fa-spinner fa-spin mr-1"></i><?php echo $lang->get('loading'); ?>
+                            </div>
+                            <a href="index.php?page=statistics#tp-ops-licence">
                                 <i class="fas fa-chart-bar mr-1"></i><?php echo $lang->get('extension_seats_history_link'); ?>
                             </a>
-                            <p class="mb-0 small" id="extension-licence-status">
-                                <i class="fas fa-spinner fa-spin mr-1"></i>
-                                <small class="text-muted"><?php echo $lang->get('loading'); ?></small>
-                            </p>
                             <?php else: ?>
-                            <p class="mb-0 small text-light">
-                                <?php echo $lang->get('extension_promo_text'); ?>
-                                <br>
-                                <a href="https://documentation.teampass.net/#/misc/extension" target="_blank" class="ml-1">
-                                    <?php echo $lang->get('learn_more'); ?> <i class="fas fa-external-link-alt fa-xs"></i>
-                                </a>
-                            </p>
+                            <div><?php echo $lang->get('extension_promo_text'); ?></div>
+                            <a href="https://documentation.teampass.net/#/misc/extension" target="_blank" rel="noopener noreferrer">
+                                <?php echo $lang->get('learn_more'); ?> <i class="fas fa-external-link-alt fa-xs"></i>
+                            </a>
                             <?php endif; ?>
-                        </div>                                                                                                        
-                    </div>                                                                                                            
-                </div> 
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 tp-hero-part">
+                        <span class="tp-hero-icon"><i class="fas fa-heartbeat" aria-hidden="true"></i></span>
+                        <div>
+                            <div class="tp-hero-label"><?php echo $lang->get('admin_dashboard_instance_status'); ?></div>
+                            <div class="tp-hero-status" id="tp-instance-status" role="status"><i class="fas fa-spinner fa-spin mr-1"></i><?php echo $lang->get('loading'); ?></div>
+                            <ul class="tp-hero-problems" id="tp-instance-problems"></ul>
+                            <div class="tp-hero-muted"><?php echo $lang->get('admin_last_refresh'); ?>: <span id="last-refresh-time">--:--:--</span></div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -214,7 +251,7 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                         <i class="fas fa-users"></i>
                                     </div>
                                     <a href="index.php?page=users" class="small-box-footer">
-                                        <?php echo $lang->get('open'); ?> <i class="fas fa-arrow-circle-right"></i>
+                                        <?php echo $lang->get('admin_dashboard_manage_users'); ?> <i class="fas fa-arrow-circle-right"></i>
                                     </a>
                                     <div class="overlay" id="loading-stat-users" style="display:none;">
                                         <i class="fas fa-sync fa-spin"></i>
@@ -236,8 +273,8 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                     <div class="icon">
                                         <i class="fas fa-key"></i>
                                     </div>
-                                    <a href="index.php?page=utilities.deletion" class="small-box-footer">
-                                        <?php echo $lang->get('open'); ?> <i class="fas fa-arrow-circle-right"></i>
+                                    <a href="index.php?page=statistics" class="small-box-footer">
+                                        <?php echo $lang->get('admin_dashboard_see_statistics'); ?> <i class="fas fa-arrow-circle-right"></i>
                                     </a>
                                     <div class="overlay" id="loading-stat-items" style="display:none;">
                                         <i class="fas fa-sync fa-spin"></i>
@@ -260,7 +297,7 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                         <i class="fas fa-folder-open"></i>
                                     </div>
                                     <a href="index.php?page=folders" class="small-box-footer">
-                                        <?php echo $lang->get('open'); ?> <i class="fas fa-arrow-circle-right"></i>
+                                        <?php echo $lang->get('admin_dashboard_manage_folders'); ?> <i class="fas fa-arrow-circle-right"></i>
                                     </a>
                                     <div class="overlay" id="loading-stat-folders" style="display:none;">
                                         <i class="fas fa-sync fa-spin"></i>
@@ -283,7 +320,7 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                         <i class="fas fa-file-alt"></i>
                                     </div>
                                     <a href="index.php?page=utilities.logs" class="small-box-footer">
-                                        <?php echo $lang->get('open'); ?> <i class="fas fa-arrow-circle-right"></i>
+                                        <?php echo $lang->get('admin_dashboard_see_logs'); ?> <i class="fas fa-arrow-circle-right"></i>
                                     </a>
                                     <div class="overlay" id="loading-stat-logs" style="display:none;">
                                         <i class="fas fa-sync fa-spin"></i>
@@ -292,15 +329,39 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                             </div>
                         </div>
                         
-                        <!-- System Health and Teampass Information Row -->
+                        <?php if (count($adminNotices) > 0) { ?>
+                        <!-- Actions required: what needs the administrator comes first -->
+                        <div class="row" id="admin-notices-column">
+                            <div class="col-12">
+                                <div class="card <?php echo adminNoticesCardClass($adminNotices); ?>">
+                                    <div class="card-header">
+                                        <h3 class="card-title">
+                                            <i class="fa-solid fa-list-check"></i>
+                                            <?php echo $lang->get('admin_pending_actions'); ?>
+                                        </h3>
+                                        <div class="card-tools">
+                                            <span class="badge badge-light" id="admin-notices-count"><?php echo count($adminNotices); ?></span>
+                                        </div>
+                                    </div>
+                                    <div class="card-body">
+                                        <ul class="list-group list-group-flush" id="admin-notices-list">
+                                            <?php echo adminNoticesRender($adminNotices, $lang); ?>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <?php } ?>
+
+                        <!-- Health, tasks and live activity -->
                         <div class="row">
                             <!-- System Health Card -->
-                            <div class="<?php echo $adminNoticesColumns['health']; ?>" id="admin-health-column">
+                            <div class="col-lg-6">
                                 <div class="card card-success">
                                     <div class="card-header">
                                         <h3 class="card-title">
                                             <i class="fas fa-heartbeat"></i> 
-                                            <?php echo $lang->get('system_health'); ?>
+                                            <?php echo $lang->get('admin_dashboard_health_and_tasks'); ?>
                                         </h3>
                                         <div class="card-tools">
                                             <a href="index.php?page=utilities.health">
@@ -309,10 +370,14 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                         </div>
                                     </div>
                                     <div class="card-body">
-                                        <ul class="list-group list-group-flush">
+                                        <ul class="list-group list-group-flush tp-health">
                                             <li class="list-group-item d-flex justify-content-between align-items-center">
                                                 <span><i class="fas fa-lock text-success"></i> <?php echo $lang->get('health_encryption'); ?></span>
                                                 <span class="badge badge-success" id="health-encryption">-</span>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                                <a href="index.php?page=backups"><i class="fas fa-database text-success"></i> <?php echo $lang->get('admin_dashboard_last_backup'); ?></a>
+                                                <span class="badge badge-<?php echo $backupAge['status']; ?>"><?php echo htmlspecialchars($backupText, ENT_QUOTES, 'UTF-8'); ?></span>
                                             </li>
                                             <!--
                                             <li class="list-group-item d-flex justify-content-between align-items-center">
@@ -330,6 +395,14 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                                     <i class="fas fa-info-circle text-muted mr-1" id="health-cron-info" style="display:none; cursor:help;"></i>
                                                     <span class="badge badge-success" id="health-cron">-</span>
                                                 </span>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                                <span><i class="fas fa-stopwatch text-success"></i> <?php echo $lang->get('system_last_cron'); ?></span>
+                                                <span class="font-weight-bold" id="system-last-cron">--</span>
+                                            </li>
+                                            <li class="list-group-item d-flex justify-content-between align-items-center">
+                                                <a href="index.php?page=tasks#settings"><i class="fas fa-layer-group text-success"></i> <?php echo $lang->get('tasks_queue'); ?></a>
+                                                <span class="font-weight-bold" id="system-tasks">-</span>
                                             </li>
                                             <li class="list-group-item d-flex justify-content-between align-items-center">
                                                 <a href="index.php?page=utilities.health#health-file-integrity">
@@ -363,6 +436,48 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                                 </span>
                                             </li>
                                         </ul>
+                                        <div class="alert alert-warning hidden mt-3" id="task_duration_status"></div>
+                                        <?php
+// Instantiate the adapter and repository
+try {
+    // Get last cron execution timestamp
+    DB::query(
+        'SELECT valeur
+        FROM ' . prefixTable('misc') . '
+        WHERE type = %s AND intitule = %s and valeur >= %d',
+        'admin',
+        'last_cron_exec',
+        time() - 600 // max 10 minutes
+    );
+
+    if (DB::count() === 0) {
+        ?>
+                                        <div class="row mt-3">
+                                            <div class="col-12">
+                                            <div class="callout callout-info alert-dismissible mt-3" role="alert">
+                                                <h5><i class="fa-solid fa-info mr-2"></i><?php echo $lang->get('information'); ?></h5>
+                                                <?php echo str_replace("#teampass_path#", TEAMPASS_ROOT, $lang->get('tasks_information')); ?>
+                                                <div class="mt-2">
+                                                    <a href="index.php?page=tasks#settings" class="btn btn-info" role="button"><i class="fa-solid fa-arrow-up-right-from-square mr-2"></i><?php echo $lang->get('open_tasks_settings'); ?></a>
+                                                </div>
+                                            </div>
+                                            </div>
+                                        </div>
+        <?php
+    }
+}
+catch (Exception $e) {
+    if (defined('LOG_TO_SERVER') && LOG_TO_SERVER === true) {
+        error_log('TEAMPASS Error - admin page - '.$e->getMessage());
+    }
+    echo 'An error occurred. Please refer to server logs.';
+}
+?>
+                                    </div>
+                                    <div class="card-footer">
+                                        <a href="index.php?page=tasks#settings" class="btn btn-sm btn-success">
+                                            <?php echo $lang->get('view_tasks'); ?>
+                                        </a>
                                     </div>
                                     <div class="overlay" id="loading-health" style="display:none;">
                                         <i class="fas fa-sync fa-spin"></i>
@@ -370,31 +485,6 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                 </div>
                             </div>
                             
-                            <!-- Actions required Card -->
-                            <?php if ($adminNoticesColumns['notices'] !== '') { ?>
-                            <div class="<?php echo $adminNoticesColumns['notices']; ?>" id="admin-notices-column">
-                                <div class="card <?php echo adminNoticesCardClass($adminNotices); ?>">
-                                    <div class="card-header">
-                                        <h3 class="card-title">
-                                            <i class="fa-solid fa-list-check"></i>
-                                            <?php echo $lang->get('admin_pending_actions'); ?>
-                                        </h3>
-                                        <div class="card-tools">
-                                            <span class="badge badge-light" id="admin-notices-count"><?php echo count($adminNotices); ?></span>
-                                        </div>
-                                    </div>
-                                    <div class="card-body">
-                                        <ul class="list-group list-group-flush" id="admin-notices-list">
-                                            <?php echo adminNoticesRender($adminNotices, $lang); ?>
-                                        </ul>
-                                    </div>
-                                </div>
-                            </div>
-                            <?php } ?>
-                        </div>
-                        
-                        <!-- Live Activity and System Status Row -->
-                        <div class="row">
                             <!-- Live Activity Card -->
                             <div class="col-lg-6">
                                 <div class="card card-warning">
@@ -434,85 +524,6 @@ require_once __DIR__ . '/../sources/admin_activity_logic.php';
                                 </div>
                             </div>
                             
-                            <!-- System Status Card -->
-                            <div class="col-lg-6">
-                                <div class="card card-primary">
-                                    <div class="card-header">
-                                        <h3 class="card-title">
-                                            <i class="fas fa-server"></i> 
-                                            <?php echo $lang->get('admin_tasks_status'); ?>
-                                        </h3>
-                                        <div class="card-tools">
-                                            <span class="badge badge-primary" id="status-refresh-countdown">60s</span>
-                                        </div>
-                                    </div>
-                                    <div class="card-body">
-                                        <div class="row mt-3">
-                                            <div class="col-6">
-                                                <div class="description-block">
-                                                    <h5 class="description-header" id="system-last-cron">--</h5>
-                                                    <span class="description-text"><?php echo $lang->get('system_last_cron'); ?></span>
-                                                </div>
-                                            </div>
-                                            <div class="col-6">
-                                                <div class="description-block">
-                                                    <h5 class="description-header" id="system-tasks">-</h5>
-                                                    <span class="description-text"><?php echo $lang->get('tasks_queue'); ?></span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div class="row mt-3">
-                                            <div class="col-12">
-                                                <div class="alert alert-warning hidden" id="task_duration_status"></div>
-                                            </div>
-                                        </div>
-                                        <?php
-// Instantiate the adapter and repository
-try {
-    // Get last cron execution timestamp
-    DB::query(
-        'SELECT valeur
-        FROM ' . prefixTable('misc') . '
-        WHERE type = %s AND intitule = %s and valeur >= %d',
-        'admin',
-        'last_cron_exec',
-        time() - 600 // max 10 minutes
-    );
-
-    if (DB::count() === 0) {
-        ?>
-                                        <div class="row mt-3">
-                                            <div class="col-12">
-                                            <div class="callout callout-info alert-dismissible mt-3" role="alert">
-                                                <h5><i class="fa-solid fa-info mr-2"></i><?php echo $lang->get('information'); ?></h5>
-                                                <?php echo str_replace("#teampass_path#", TEAMPASS_ROOT, $lang->get('tasks_information')); ?>
-                                                <div class="mt-2">
-                                                    <a href="index.php?page=tasks#settings" class="btn btn-info" role="button"><i class="fa-solid fa-arrow-up-right-from-square mr-2"></i><?php echo $lang->get('open_tasks_settings'); ?></a>
-                                                </div>
-                                            </div>
-                                            </div>
-                                        </div>
-        <?php
-    }
-}
-catch (Exception $e) {
-    if (defined('LOG_TO_SERVER') && LOG_TO_SERVER === true) {
-        error_log('TEAMPASS Error - admin page - '.$e->getMessage());
-    }
-    echo 'An error occurred. Please refer to server logs.';
-}
-?>
-                                    </div>
-                                    <div class="card-footer">
-                                        <a href="index.php?page=tasks#settings" class="btn btn-sm btn-primary">
-                                            <?php echo $lang->get('view_tasks'); ?>
-                                        </a>
-                                    </div>
-                                    <div class="overlay" id="loading-status" style="display:none;">
-                                        <i class="fas fa-sync fa-spin"></i>
-                                    </div>
-                                </div>
-                            </div>
                         </div>
 
 <?php
@@ -733,6 +744,24 @@ $serverTime = date('H:i:s');
         
     </div>
 </section>
+
+<?php if ($maintenance['enabled'] === true && $maintenance['lock'] === '') { ?>
+<div class="modal fade" id="tp-maintenance-modal" tabindex="-1" role="dialog" aria-labelledby="tp-maintenance-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tp-maintenance-modal-title"><?php echo $lang->get('admin_dashboard_maintenance_confirm_title'); ?></h5>
+                <button type="button" class="close" data-dismiss="modal" aria-label="<?php echo $lang->get('close'); ?>"><span aria-hidden="true">&times;</span></button>
+            </div>
+            <div class="modal-body"><?php echo $lang->get('admin_dashboard_maintenance_confirm_text'); ?></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal"><?php echo $lang->get('cancel'); ?></button>
+                <button type="button" class="btn btn-primary" id="tp-maintenance-confirm"><?php echo $lang->get('admin_dashboard_maintenance_confirm_action'); ?></button>
+            </div>
+        </div>
+    </div>
+</div>
+<?php } ?>
 
 <!-- Expanded administrator activity -->
 <div class="modal fade" id="activity-modal" tabindex="-1" role="dialog" aria-labelledby="activity-modal-title" aria-hidden="true">

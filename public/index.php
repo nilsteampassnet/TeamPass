@@ -436,6 +436,16 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                 ?>
                 <ul class="navbar-nav ml-auto tp-topbar">
 
+                    <?php
+                    // Maintenance mode stays visible on every page an administrator can reach
+                    if ((int) $session_user_admin === 1 && (int) ($SETTINGS['maintenance_mode'] ?? 0) === 1) { ?>
+                    <li class="nav-item d-flex align-items-center mr-2">
+                        <a class="btn btn-sm btn-warning rounded-pill font-weight-bold" href="index.php?page=options#maintenance_mode">
+                            <i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i><?php echo $lang->get('admin_dashboard_maintenance_pill'); ?>
+                        </a>
+                    </li>
+                    <?php } ?>
+
                     <?php if ($tpShowSearch === true) { ?>
                     <!-- Find: opens the command palette (also Ctrl+K) -->
                     <li class="nav-item">
