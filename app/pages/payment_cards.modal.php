@@ -60,7 +60,7 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
                         <div class="form-group col-sm-8">
                             <label for="payment-card-number"><?php echo $cardText('payment_cards_number'); ?></label>
                             <div class="input-group">
-                                <input id="payment-card-number" data-card-field="number" class="form-control" inputmode="numeric" placeholder="0000 0000 0000 0000" required>
+                                <input id="payment-card-number" data-card-field="number" class="form-control" inputmode="numeric" placeholder="0000 0000 0000 0000" aria-describedby="payment-card-number-warning" required>
                                 <span class="input-group-append" data-card-network hidden>
                                     <span class="input-group-text">
                                         <i data-card-network-icon class="mr-1" aria-hidden="true"></i>
@@ -68,6 +68,9 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
                                     </span>
                                 </span>
                             </div>
+                            <small id="payment-card-number-warning" data-card-number-warning class="form-text text-muted" role="status" hidden>
+                                <i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i><?php echo $cardText('payment_cards_luhn_warning'); ?>
+                            </small>
                         </div>
                         <div class="form-group col-sm-4">
                             <label for="payment-card-expiry"><?php echo $cardText('payment_cards_expiry'); ?></label>

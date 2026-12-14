@@ -58,6 +58,19 @@
         return card;
     }
 
+    function cardNumberHasLuhnWarning(number) {
+        const digits = cardDigits(number);
+        if (!/^[0-9]{8,19}$/.test(digits)) return false;
+
+        let sum = 0;
+        for (let index = 0; index < digits.length; index++) {
+            const digit = Number(digits[digits.length - index - 1]);
+            const product = digit * (1 + index % 2);
+            sum += product > 9 ? product - 9 : product;
+        }
+        return sum % 10 !== 0;
+    }
+
     // Use public card input patterns as a local visual hint, independent of validation and storage.
     function cardNetwork(number) {
         const digits = cardDigits(number);
@@ -182,6 +195,7 @@
         const networkBadge = find('network');
         const networkIcon = find('network-icon');
         const networkName = find('network-name');
+        const numberWarning = find('number-warning');
         const bankRow = find('bank-row');
         const bankSelect = find('bank');
         const bankControl = $(bankSelect);
@@ -219,6 +233,10 @@
             networkBadge.title = network?.name ?? '';
             networkIcon.className = network ? 'fa-brands ' + network.icon + ' fa-lg mr-1' : '';
             networkName.textContent = networkBadge.title;
+        }
+
+        function updateNumberWarning() {
+            numberWarning.hidden = fields.number.disabled || fields.number.readOnly || !cardNumberHasLuhnWarning(fields.number.value);
         }
 
         function updateBankLogo() {
@@ -304,6 +322,7 @@
             $(fields.number).inputmask('setvalue', '');
             $(fields.expires).inputmask('setvalue', '');
             updateNetwork();
+            updateNumberWarning();
             current = null;
             if (bankControl.hasClass('select2-hidden-accessible')) bankControl.select2('close');
             selectBank('');
@@ -421,6 +440,7 @@
                 field.value = values?.[name] || '';
             });
             updateNetwork();
+            updateNumberWarning();
             bankRow.hidden = unlocking;
             selectBank(values?.bank || '');
             if (newVault) issuedCode.value = recoveryCode(crypto.getRandomValues(new Uint8Array(32)));
@@ -611,7 +631,10 @@
             bankLogo.hidden = true;
             bankIcon.hidden = !bankSelect.value;
         });
-        $(fields.number).on('input', updateNetwork);
+        $(fields.number).on('blur', updateNumberWarning).on('input', () => {
+            updateNetwork();
+            if (!numberWarning.hidden) updateNumberWarning();
+        });
         form.addEventListener('submit', event => {
             event.preventDefault();
             if (!current || saveButton.disabled) return;
@@ -630,6 +653,7 @@
                     await unlockVault(vault, active);
                     return;
                 }
+                updateNumberWarning();
                 const label = fields.label.value.trim();
                 if (!label || /[\x00-\x1f\x7f]/.test(label) || /(?:\d[ -]?){8}/.test(label)) throw new Error('invalid');
                 const cardId = card?.card_id || newId;
@@ -711,7 +735,7 @@
     }
 
     if (typeof module !== 'undefined') {
-        module.exports = { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview };
+        module.exports = { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview, cardNumberHasLuhnWarning };
     } else {
         window.tpPaymentCards = { attach };
     }

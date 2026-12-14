@@ -4536,6 +4536,7 @@ return array(
     'payment_cards_saved_locked' => 'Carte enregistrée. Le coffre des cartes est verrouillé.',
     'payment_cards_holder' => 'Titulaire de la carte',
     'payment_cards_number' => 'Numéro de carte',
+    'payment_cards_luhn_warning' => 'Vérifiez le numéro de carte. Sa clé de contrôle ne correspond pas.',
     'payment_cards_expiry' => 'Date d’expiration',
     'payment_cards_expiry_format' => 'MM/AAAA',
     'payment_cards_bank' => 'Banque (facultatif)',

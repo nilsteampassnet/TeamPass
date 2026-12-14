@@ -4554,6 +4554,7 @@ return array(
     'payment_cards_saved_locked' => 'Card saved. The card vault is locked.',
     'payment_cards_holder' => 'Cardholder',
     'payment_cards_number' => 'Card number',
+    'payment_cards_luhn_warning' => 'Double-check the card number. Its checksum does not match.',
     'payment_cards_expiry' => 'Expiry date',
     'payment_cards_expiry_format' => 'MM/YYYY',
     'payment_cards_bank' => 'Bank (optional)',

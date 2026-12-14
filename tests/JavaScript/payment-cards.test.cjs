@@ -7,7 +7,9 @@
 const assert = require('node:assert/strict');
 const { webcrypto } = require('node:crypto');
 const test = require('node:test');
-const { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview } = require('../../public/assets/js/payment-cards.js');
+const {
+    readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview, cardNumberHasLuhnWarning
+} = require('../../public/assets/js/payment-cards.js');
 const bankCatalogue = require('../../public/assets/data/payment-card-banks.json');
 
 const cardId = 'c'.repeat(32);
@@ -62,6 +64,14 @@ test('network hints use complete supported patterns and accept the display mask'
     assert.equal(cardNetwork('0000000000001234'), null);
     assert.equal(cardNetwork('4000 0000'), null);
     assert.equal(cardNetwork('**** **** **** 1234'), null);
+});
+
+test('Luhn warns about checksum errors on formatted numbers and leaves incomplete input alone', () => {
+    assert.equal(cardNumberHasLuhnWarning('4111 1111-1111\u202f1111'), false);
+    assert.equal(cardNumberHasLuhnWarning('3782 822463 10005'), false);
+    assert.equal(cardNumberHasLuhnWarning('4111 1111 1111 1112'), true);
+    assert.equal(cardNumberHasLuhnWarning('4111'), false);
+    assert.equal(cardNumberHasLuhnWarning('**** **** **** 1112'), false);
 });
 
 test('a bank selection is optional and travels only inside the encrypted envelope', async () => {
