@@ -26,6 +26,7 @@ $sessionKey = (string) $session->get('key');
 $operation = null;
 $operationFailure = null;
 $auditRefusal = false;
+$auditRecord = null;
 
 header('Content-Type: application/json; charset=UTF-8');
 header('Cache-Control: no-store');
@@ -96,7 +97,7 @@ try {
             }
             try {
                 $result = paymentCardsApply($userId, $operation, $input);
-                paymentCardsAudit($userId, $operation, true);
+                $auditRecord = paymentCardsAudit($userId, $operation, true);
             } catch (PaymentCardsRefusal $failure) {
                 $operationFailure = $failure;
                 $auditRefusal = true;
@@ -137,7 +138,7 @@ try {
                         if ($operation['action'] === 'unlock') {
                             $result += paymentCardsUnlock($userId, $sessionKey);
                         }
-                        paymentCardsAudit($userId, $operation, true);
+                        $auditRecord = paymentCardsAudit($userId, $operation, true);
                     } catch (Throwable $failure) {
                         DB::query('ROLLBACK TO SAVEPOINT payment_card_apply');
                         $operationFailure = $failure;
@@ -151,10 +152,13 @@ try {
         DB::rollback();
         throw $failure;
     }
+    if ($auditRefusal) {
+        $auditRecord = paymentCardsAudit($userId, $operation, false);
+    }
+    if ($auditRecord !== null) {
+        paymentCardsEmitAudit($auditRecord, $settings);
+    }
     if ($operationFailure !== null) {
-        if ($auditRefusal) {
-            paymentCardsAudit($userId, $operation, false);
-        }
         throw $operationFailure;
     }
     echo json_encode(['ok' => true] + $result, JSON_THROW_ON_ERROR);

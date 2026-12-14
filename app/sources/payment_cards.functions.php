@@ -216,14 +216,39 @@ function paymentCardsApply(int $userId, array $operation, array $input): array
     return [];
 }
 
-/** Write allowlisted audit metadata, never user-provided labels or card values. */
-function paymentCardsAudit(int $userId, array $operation, bool $accepted): void
+/**
+ * Persist the audit row in the caller's transaction.
+ *
+ * @return array{type: string, date: int, label: string, qui: string, field_1: string}
+ */
+function paymentCardsAudit(int $userId, array $operation, bool $accepted): array
 {
-    DB::insert(prefixTable('log_system'), [
+    $record = [
         'type' => 'payment_card',
         'date' => time(),
         'label' => 'payment_card_' . $operation['action'] . ($accepted ? '_accepted' : '_refused'),
         'qui' => (string) $userId,
         'field_1' => $operation['card_id'] ?? '',
-    ]);
+    ];
+    DB::insert(prefixTable('log_system'), $record);
+    return $record;
+}
+
+/** Forward a committed audit row through the optional system log transport. */
+function paymentCardsEmitAudit(array $record, array $settings): void
+{
+    if ((int) ($settings['syslog_enable'] ?? 0) !== 1) {
+        return;
+    }
+
+    try {
+        send_syslog(
+            'action=payment_card ' . json_encode($record, JSON_THROW_ON_ERROR),
+            $settings['syslog_host'],
+            $settings['syslog_port'],
+            'teampass'
+        );
+    } catch (Throwable $failure) {
+        error_log('TEAMPASS payment card audit forwarding failed (' . get_class($failure) . ')');
+    }
 }

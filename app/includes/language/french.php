@@ -4563,13 +4563,11 @@ return array(
     'payment_card_create_accepted' => 'Carte de paiement créée',
     'payment_card_read_accepted' => 'Données chiffrées de la carte remises au titulaire',
     'payment_card_unlock_accepted' => 'Coffre des cartes de paiement déverrouillé',
-    'payment_card_logos_accepted' => 'Aperçus chiffrés des logos de cartes remis au titulaire',
     'payment_card_update_accepted' => 'Carte de paiement modifiée',
     'payment_card_delete_accepted' => 'Carte de paiement supprimée',
     'payment_card_create_refused' => 'Création d’une carte de paiement refusée',
     'payment_card_read_refused' => 'Accès à une carte de paiement refusé',
     'payment_card_unlock_refused' => 'Déverrouillage du coffre des cartes de paiement refusé',
-    'payment_card_logos_refused' => 'Accès aux aperçus des logos de cartes refusé',
     'payment_card_update_refused' => 'Modification d’une carte de paiement refusée',
     'payment_card_delete_refused' => 'Suppression d’une carte de paiement refusée',
 

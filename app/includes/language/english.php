@@ -4581,13 +4581,11 @@ return array(
     'payment_card_create_accepted' => 'Payment card created',
     'payment_card_read_accepted' => 'Encrypted card data released to the owner',
     'payment_card_unlock_accepted' => 'Payment card vault unlocked',
-    'payment_card_logos_accepted' => 'Encrypted card logo previews released to the owner',
     'payment_card_update_accepted' => 'Payment card updated',
     'payment_card_delete_accepted' => 'Payment card deleted',
     'payment_card_create_refused' => 'Creation of a payment card refused',
     'payment_card_read_refused' => 'Access to a payment card refused',
     'payment_card_unlock_refused' => 'Unlocking the payment card vault refused',
-    'payment_card_logos_refused' => 'Access to payment card logo previews refused',
     'payment_card_update_refused' => 'Update of a payment card refused',
     'payment_card_delete_refused' => 'Deletion of a payment card refused',
 );
