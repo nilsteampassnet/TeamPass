@@ -544,6 +544,8 @@ The scan lock file is intentionally retained after a scan finishes. Its presence
 
 There is deliberately no web action that deletes unknown files or changes permissions. In the hardened ownership model, PHP can read `app/` and `public/` but cannot modify them. The Health page therefore provides copyable, `sudo`-based SSH commands for an administrator to review and run separately.
 
+The cleanup plan also covers unknown files under `app/vendor/`, typically libraries that a newer release no longer ships and that an upgrade by file copy (`rsync`, unzip) left in place. The commands move them to a `teampass-quarantine-<scan id>` directory beside the TeamPass folder and remove the directories left empty; delete the quarantine once TeamPass has been checked. Nothing is proposed for `app/vendor/` when one of its shipped files is modified or missing, and unknown files elsewhere must be reviewed one by one.
+
 Development dependencies are removed by the bundled offline CLI below, which uses `composer.lock` and the same deterministic logic as install/upgrade:
 
 ```bash

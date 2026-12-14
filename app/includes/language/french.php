@@ -3357,6 +3357,7 @@ return array(
     'health_file_permissions_remediation' => 'Correction des droits en SSH',
     'health_file_permissions_remediation_help' => 'Vérifiez ces commandes sudo avant de les exécuter. Elles appliquent le modèle renforcé en fonctionnement normal ; déverrouillez temporairement les chemins réservés à l’upgrade avant d’utiliser l’assistant web.',
     'health_file_permissions_no_commands' => 'Aucune commande de correction des droits n’est nécessaire ou cette distribution n’est pas prise en charge pour le guidage automatique.',
+    'health_file_permissions_no_issues' => 'Aucun constat de droits lors de la dernière analyse : aucune commande de correction n’est nécessaire.',
     'health_file_permissions_actual_mode' => 'Mode actuel',
     'health_file_permissions_expected' => 'Protection attendue',
     'health_file_permissions_affected' => 'Entrées concernées',

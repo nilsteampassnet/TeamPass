@@ -1129,12 +1129,119 @@ function tpFileIntegrityCleanupPlan(string $root, array $report): array
         $commands[] = 'sudo mv -- ' . escapeshellarg($source) . ' ' . escapeshellarg($destination);
     }
 
+    $commands = array_merge($commands, tpFileIntegrityVendorLeftoverCommands(
+        $rootReal,
+        $report,
+        $reference['files'],
+        $quarantine,
+        $quarantinePrepared
+    ));
+
     if ((int) ($report['counts']['development'] ?? 0) > 0) {
         $commands[] = '# Remove Composer development packages from the production tree:';
         $commands[] = 'sudo php ' . escapeshellarg(
             $rootReal . DIRECTORY_SEPARATOR . 'app' . DIRECTORY_SEPARATOR . 'scripts'
             . DIRECTORY_SEPARATOR . 'cleanup_dev_dependencies.php'
         );
+    }
+
+    return $commands;
+}
+
+/**
+ * Build quarantine commands for unknown files left in the Composer tree.
+ *
+ * An upgrade that copies files over the previous release keeps the libraries
+ * the new release no longer ships. Only app/vendor/ is handled: it holds no
+ * instance data or customization. Nothing is proposed when a shipped vendor
+ * file is modified or missing, as the tree then differs from the release and
+ * an unknown file may be in use.
+ *
+ * @param array<string,mixed>                               $report
+ * @param array<string,array{hash:string,algorithm:string}> $referenceFiles
+ *
+ * @return array<int,string>
+ */
+function tpFileIntegrityVendorLeftoverCommands(
+    string $rootReal,
+    array $report,
+    array $referenceFiles,
+    string $quarantine,
+    bool &$quarantinePrepared
+): array {
+    $prefix = 'app/vendor/';
+
+    // Directories which still hold shipped files once the leftovers are gone.
+    $referenceDirectories = [];
+    foreach (array_keys($referenceFiles) as $referencePath) {
+        if (str_starts_with($referencePath, $prefix) === false) {
+            continue;
+        }
+        $directory = dirname($referencePath);
+        while ($directory !== '.' && isset($referenceDirectories[$directory]) === false) {
+            $referenceDirectories[$directory] = true;
+            $directory = dirname($directory);
+        }
+    }
+    if ($referenceDirectories === []) {
+        return [];
+    }
+
+    foreach (['modified', 'missing'] as $category) {
+        foreach ((array) ($report['issues'][$category] ?? []) as $issue) {
+            if (str_starts_with((string) ($issue['path'] ?? ''), $prefix)) {
+                return ['# Shipped files differ under app/vendor: review unknown files individually.'];
+            }
+        }
+    }
+
+    $filesByDirectory = [];
+    foreach ((array) ($report['issues']['unknown'] ?? []) as $issue) {
+        $path = (string) ($issue['path'] ?? '');
+        if (
+            str_starts_with($path, $prefix) === false
+            || tpFileIntegrityNormalizePath($path) !== $path
+            || preg_match('/[\x00-\x1F\x7F]/', $path) === 1
+            || isset($referenceFiles[$path])
+        ) {
+            continue;
+        }
+        $source = $rootReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path);
+        if (is_file($source) === false && is_link($source) === false) {
+            continue;
+        }
+        $filesByDirectory[dirname($path)][] = $source;
+    }
+    if ($filesByDirectory === []) {
+        return [];
+    }
+
+    $commands = ['# Quarantine files under app/vendor which this release does not ship:'];
+    if ($quarantinePrepared === false) {
+        $commands[] = 'sudo install -d -m 0700 -- ' . escapeshellarg($quarantine);
+        $quarantinePrepared = true;
+    }
+
+    $emptiedDirectories = [];
+    foreach ($filesByDirectory as $directory => $sources) {
+        $destination = escapeshellarg(
+            $quarantine . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $directory)
+        );
+        $commands[] = 'sudo install -d -- ' . $destination;
+        $commands[] = 'sudo mv -- ' . implode(' ', array_map('escapeshellarg', $sources)) . ' ' . $destination;
+
+        while (str_starts_with($directory, $prefix) && isset($referenceDirectories[$directory]) === false) {
+            $emptiedDirectories[$directory] = $rootReal . DIRECTORY_SEPARATOR
+                . str_replace('/', DIRECTORY_SEPARATOR, $directory);
+            $directory = dirname($directory);
+        }
+    }
+
+    if ($emptiedDirectories !== []) {
+        // A child sorts after its parent: reverse order removes children first.
+        krsort($emptiedDirectories, SORT_STRING);
+        $commands[] = 'sudo rmdir --ignore-fail-on-non-empty -- '
+            . implode(' ', array_map('escapeshellarg', $emptiedDirectories));
     }
 
     return $commands;

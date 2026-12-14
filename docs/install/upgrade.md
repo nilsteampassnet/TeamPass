@@ -86,6 +86,8 @@ sudo -u www-data test -r teampass/app/config/settings.php && echo "settings.php:
 
 > `rsync` copies new and updated files without deleting anything, and leaves the owner and mode of your existing directories unchanged. Updated code files become owned by `root`, as they should be. Any old 3.1.x code files that were removed from the repository will simply remain on disk — they are harmless because after Step 3 the web server DocumentRoot will point to `public/`, leaving the old root-level code outside the webroot.
 
+> Libraries removed by a newer release also remain under `app/vendor/`, and the file integrity scan reports them as unknown files. After the upgrade, run a new scan from **Utilities → System Health → File integrity** and use its **SSH cleanup plan** to quarantine them.
+
 #### Option B — Git (existing git-based deployments)
 
 ```bash

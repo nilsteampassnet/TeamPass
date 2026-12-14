@@ -2737,6 +2737,7 @@ return array(
     'health_file_permissions_remediation' => 'SSH permission remediation',
     'health_file_permissions_remediation_help' => 'Review these sudo commands before running them. They apply the hardened normal-runtime ownership model; unlock upgrade-only paths temporarily before using the web upgrader.',
     'health_file_permissions_no_commands' => 'No permission remediation command is required or this distribution is not supported for automatic guidance.',
+    'health_file_permissions_no_issues' => 'No permission finding in the last analysis: no correction command is needed.',
     'health_file_permissions_actual_mode' => 'Current mode',
     'health_file_permissions_expected' => 'Expected posture',
     'health_file_permissions_affected' => 'Affected entries',

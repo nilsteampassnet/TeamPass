@@ -1741,6 +1741,11 @@ logItems(
                             ? $fileIntegrityReport['permissions']
                             : []
                     ),
+                    'permissions_state' => tpFilePermissionsRemediationState(
+                        is_array($fileIntegrityReport['permissions'] ?? null)
+                            ? $fileIntegrityReport['permissions']
+                            : []
+                    ),
                 ),
                 'encode'
             );

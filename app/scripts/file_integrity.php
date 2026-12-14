@@ -72,7 +72,13 @@ try {
         $permissionReport = is_array($report['permissions'] ?? null) ? $report['permissions'] : [];
         $commands = tpFilePermissionsRemediationCommands($root, $permissionReport);
         if ($commands === []) {
-            echo "No permission remediation command is available for this report.\n";
+            $messages = [
+                'clean' => 'No permission finding: no remediation command is needed.',
+                'unsupported' => 'Permission findings exist, but remediation commands are not provided for this distribution.',
+                'scan_unsupported' => 'Permission analysis is not supported on this system.',
+            ];
+            echo ($messages[tpFilePermissionsRemediationState($permissionReport)]
+                ?? 'No permission remediation command is available for this report.') . "\n";
         } else {
             echo implode(PHP_EOL, $commands) . PHP_EOL;
         }

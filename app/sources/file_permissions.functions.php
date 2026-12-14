@@ -615,6 +615,28 @@ function tpFilePermissionsSummary(array $report): array
 }
 
 /**
+ * Tell why a permission report has, or lacks, remediation commands.
+ *
+ * @param array<string,mixed> $permissionReport
+ *
+ * @return string 'clean', 'unsupported', 'scan_unsupported' or 'unavailable'
+ */
+function tpFilePermissionsRemediationState(array $permissionReport): string
+{
+    if ((bool) ($permissionReport['has_result'] ?? false) === false) {
+        return 'unavailable';
+    }
+    if ((bool) ($permissionReport['scan_supported'] ?? false) === false) {
+        return 'scan_unsupported';
+    }
+    if ((int) ($permissionReport['counts']['issues'] ?? 0) === 0) {
+        return 'clean';
+    }
+
+    return (bool) ($permissionReport['remediation_supported'] ?? false) ? 'unavailable' : 'unsupported';
+}
+
+/**
  * Return safe top-level paths covered by the protected-code remediation.
  *
  * @return array<int,string>
