@@ -1020,6 +1020,11 @@ require __DIR__ . '/icon.picker.js.php';
         console.log(store.get('teampassUser'))
     }
 
+    const paymentCards = window.tpPaymentCards?.attach(document.getElementById('payment-cards-modal'));
+    const deliverFolderNodes = (parent, nodes, callback) => {
+        callback(paymentCards ? paymentCards.withNode(parent, nodes) : nodes);
+    };
+
     // Build tree
     $('#jstree').jstree({
         'core': {
@@ -1056,7 +1061,7 @@ require __DIR__ . '/icon.picker.js.php';
                             try {
                                 var cached = JSON.parse(localStorage.getItem('tp_tree_data'))
                                 if (cached) {
-                                    callback(cached)
+                                    deliverFolderNodes(node.id, cached, callback)
                                     return
                                 }
                             } catch(e) {}
@@ -1074,7 +1079,7 @@ require __DIR__ . '/icon.picker.js.php';
                                         localStorage.setItem('tp_tree_version', resp.version || '')
                                         localStorage.setItem('tp_tree_data', JSON.stringify(treeData))
                                     } catch(e) {}
-                                    callback(treeData)
+                                    deliverFolderNodes(node.id, treeData, callback)
                                 }
                             })
                         } else if (response && response.tree) {
@@ -1083,10 +1088,10 @@ require __DIR__ . '/icon.picker.js.php';
                                 localStorage.setItem('tp_tree_version', response.version || '')
                                 localStorage.setItem('tp_tree_data', JSON.stringify(response.tree))
                             } catch(e) {}
-                            callback(response.tree)
+                            deliverFolderNodes(node.id, response.tree, callback)
                         } else {
                             // Fallback for unexpected response format (raw array)
-                            callback(response)
+                            deliverFolderNodes(node.id, response, callback)
                         }
                     },
                     error: function() {
@@ -1094,7 +1099,7 @@ require __DIR__ . '/icon.picker.js.php';
                         try {
                             var cached = JSON.parse(localStorage.getItem('tp_tree_data'))
                             if (cached) {
-                                callback(cached)
+                                deliverFolderNodes(node.id, cached, callback)
                                 return
                             }
                         } catch(e) {}
@@ -1121,6 +1126,14 @@ require __DIR__ . '/icon.picker.js.php';
     })
     // On node select
     .bind('select_node.jstree', function(e, data) {
+        if (paymentCards && data.node.id === paymentCards.nodeId) {
+            data.instance.deselect_node(data.node, true);
+            if (previousSelectedFolder > 0) {
+                data.instance.select_node('li_' + previousSelectedFolder, true, true);
+            }
+            paymentCards.open();
+            return;
+        }
         if (debugJavascript === true) console.log('JSTREE BIND');
         selectedFolder = $('#jstree').jstree('get_selected', true)[0]
         selectedFolderId = parseInt(selectedFolder.id.split('_')[1]);
@@ -1182,6 +1195,9 @@ require __DIR__ . '/icon.picker.js.php';
     // Search in tree
     .bind('search.jstree', function(e, data) {
         if (data.nodes.length == 1) {
+            if (paymentCards && data.nodes[0].id === paymentCards.nodeId) {
+                return;
+            }
             //open the folder
             startedItemsListQuery = true;
             ListerItems($('#jstree li>a.jstree-search').attr('id').split('_')[1], '', 0, 0, true);

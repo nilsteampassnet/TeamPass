@@ -515,6 +515,7 @@ class DatabaseInstaller
             array('admin', 'enable_favourites', '1'),
             array('admin', 'show_last_items', '1'),
             array('admin', 'enable_pf_feature', '0'),
+            array('admin', 'enable_payment_cards', '0'),
             array('admin', 'log_connections', '1'),
             array('admin', 'log_accessed', '1'),
             array('admin', 'time_format', 'H:i:s'),
@@ -1564,6 +1565,15 @@ class DatabaseInstaller
     {
         require_once TEAMPASS_ROOT . '/app/sources/device_pairing_logic.php';
         DB::query(devicePairingSchemaSql($this->inputData['tablePrefix'] . 'device_pairings'));
+    }
+
+    /** Install the personal card store after creating the users table. */
+    private function payment_cards(): void
+    {
+        require_once TEAMPASS_ROOT . '/app/sources/payment_cards_logic.php';
+        $prefix = $this->inputData['tablePrefix'];
+        DB::query(paymentCardsSchemaSql($prefix . 'payment_cards', $prefix . 'users'));
+        DB::query(paymentCardsAccessSchemaSql($prefix . 'payment_card_access', $prefix . 'users'));
     }
 
     // Create table api_rate_limit (sliding-window counters per user and per IP)

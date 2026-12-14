@@ -38,6 +38,8 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
 require_once __DIR__ . '/../sources/secure_send_email.php';
+require_once __DIR__ . '/../sources/payment_cards.functions.php';
+require_once __DIR__ . '/payment_cards.modal.php';
 // init
 $session = SessionManager::getSession();
 $request = SymfonyRequest::createFromGlobals();
@@ -1213,6 +1215,15 @@ if ((int) $session_user_admin === 1) {
                     <div id="jstree" style="overflow:auto;"></div>
                 </div>
             </div><!-- /.card -->
+            <?php
+            $paymentCardsRoot = (int) ($SETTINGS['enable_payment_cards'] ?? 0) === 1
+                && (int) ($SETTINGS['enable_pf_feature'] ?? 0) === 1
+                ? paymentCardsContext((int) $session->get('user-id'), (string) $session->get('key'))
+                : null;
+            if ($paymentCardsRoot !== null) {
+                renderPaymentCardsModal($lang, $paymentCardsRoot['folder'], (int) $session->get('user-id'), (string) $session->get('key'));
+            }
+            ?>
         </div>
         <!-- /.col-md-6 -->
         <div id="items-list-container" class="col-md-7">

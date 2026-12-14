@@ -174,7 +174,7 @@ function logsAllowedSecureSendEvents(): array
  */
 function logsAllowedSystemTypes(): array
 {
-    return ['connections', 'failed', 'errors', 'admin'];
+    return ['connections', 'failed', 'errors', 'admin', 'payment_cards'];
 }
 
 /**
@@ -191,6 +191,7 @@ function logsSystemTypeDbValues(array $typeKeys): array
         'failed' => ['failed_auth'],
         'errors' => ['error'],
         'admin' => ['admin_action', 'user_mngt'],
+        'payment_cards' => ['payment_card'],
     ];
 
     $values = [];
@@ -522,6 +523,7 @@ function logsSystemColumnRule(): array
             'failed' => ['ip', 'channel', 'actions'],
             'errors' => [],
             'admin' => ['target'],
+            'payment_cards' => ['target'],
         ],
         'order' => logsAllowedSystemTypes(),
     ];

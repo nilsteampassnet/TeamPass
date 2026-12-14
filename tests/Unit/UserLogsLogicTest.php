@@ -73,6 +73,24 @@ final class UserLogsLogicTest extends TestCase
         self::assertSame('Mot de passe affiché', userLogsActivityText($item, $lang));
     }
 
+    public function testPaymentCardActivitiesUseTheShippedTranslations(): void
+    {
+        $row = ['is_item' => 0, 'type' => 'payment_card'];
+        $lang = new Language('french');
+        self::assertSame(
+            'Coffre des cartes de paiement déverrouillé',
+            userLogsActivityText(['label' => 'payment_card_unlock_accepted'] + $row, $lang)
+        );
+        self::assertSame(
+            'Suppression d’une carte de paiement refusée',
+            userLogsActivityText(['label' => 'payment_card_delete_refused'] + $row, $lang)
+        );
+        self::assertSame('payment_card_unlock_accepted', userLogsActivityText(
+            ['is_item' => 0, 'type' => 'other', 'label' => 'payment_card_unlock_accepted'],
+            $lang
+        ));
+    }
+
     public function testOnlyKnownUserManagementPayloadsIdentifyAnAccount(): void
     {
         $row = ['is_item' => 0, 'type' => 'user_mngt', 'label' => 'at_user_pwd_changed', 'log_detail' => '42'];

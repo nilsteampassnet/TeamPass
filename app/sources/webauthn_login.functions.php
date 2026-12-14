@@ -884,6 +884,21 @@ function webauthnLoginSecondFactor(array $SETTINGS, int $userId, $assertion, Lan
         return ['state' => 'failed', 'message' => $lang->get('webauthn_login_ceremony_expired'), 'setup_error' => true];
     }
 
+    return webauthnLoginVerifyAccountAssertion($userId, $assertion, (string) $pending['options'], $origin, $lang);
+}
+
+/**
+ * Verify an account's passkey against the options issued for the caller's ceremony.
+ *
+ * @return array{state: string, message?: string}
+ */
+function webauthnLoginVerifyAccountAssertion(
+    int $userId,
+    array $assertion,
+    string $options,
+    string $origin,
+    Language $lang
+): array {
     // The passkey must be one of this account's: its id is looked up with the owner.
     $row = DB::queryFirstRow(
         'SELECT id, credential_id, public_key_cose, sign_count, aaguid, transports, key_wrap_mode,
@@ -901,7 +916,7 @@ function webauthnLoginSecondFactor(array $SETTINGS, int $userId, $assertion, Lan
         $record = webauthnLoginVerifyAssertion(
             webauthnLoginRecordFromRow($row, webauthnLoginUserHandle($userId, getServerSecret())),
             $assertion,
-            (string) $pending['options'],
+            $options,
             $origin
         );
     } catch (InvalidArgumentException $e) {

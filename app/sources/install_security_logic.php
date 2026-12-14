@@ -166,6 +166,7 @@ function installAllowedActions(string $step): array
             'api_tokens',
             'api_sessions',
             'device_pairings',
+            'payment_cards',
             'api_rate_limit',
             'import_tracking',
             'item_health',
