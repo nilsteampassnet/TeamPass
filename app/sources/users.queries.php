@@ -3951,7 +3951,6 @@ if (null !== $post_type) {
 
             // Get all groups in Teampass
             $teampassRoles = array();
-            $titleToIdMap = [];
             $rows = DB::query('SELECT id,title FROM ' . prefixTable('roles_title'));
             foreach ($rows as $record) {
                 array_push(
@@ -3961,13 +3960,12 @@ if (null !== $post_type) {
                         'title' => $record['title']
                     )
                 );
-                // Keyed by the group name the title stands for: titles are stored entity-encoded
-                $titleToIdMap[oauth2RoleTitleAsGroupName((string) $record['title'])] ??= $record['id'];
             }
 
             // Do init
             $adUsersToSync = [];
             $adRoles = [];
+            $roleIdsByGroupName = [];
             $usersAlreadyInTeampass = [];
             function nameFromEmail($email) {
                 // Guard against null / non-string values (e.g. Entra hybrid objects
@@ -3987,13 +3985,25 @@ if (null !== $post_type) {
             $skippedUsersWithoutUpn = 0;
             
             foreach ($usersList as $oAuthUser) {
-                // Build the list of all groups in AD, without the groups that only allow the
-                // self-registration (same rule as the account creation at sign-in)
-                if (isset($oAuthUser['groups']) === true && is_array($oAuthUser['groups']) === true) {
-                    foreach (oauth2GroupsForRoleMatching($selfRegisterGroups, $oAuthUser['groups']) as $group) {
-                        if (isset($group['displayName']) && !in_array($group['displayName'], $adRoles)) {
-                            $adRoles[] = $group['displayName'];
-                        }
+                // The groups that only allow the self-registration are left out (same rule as the
+                // account creation at sign-in)
+                $matchableGroups = oauth2GroupsForRoleMatching($selfRegisterGroups, $oAuthUser['groups']);
+                foreach ($matchableGroups as $group) {
+                    $groupName = $group['displayName'] ?? null;
+                    $titles = oauth2RoleTitleCandidates($groupName);
+                    if ($titles === [] || array_key_exists($groupName, $roleIdsByGroupName)) {
+                        continue;
+                    }
+                    // Same lookup as oauth2MatchRoleIds() at sign-in: the database collation
+                    // decides whether a group and a role title are the same name
+                    $roleIdsByGroupName[$groupName] = DB::queryFirstField(
+                        'SELECT id
+                        FROM ' . prefixTable('roles_title') . '
+                        WHERE title IN %ls',
+                        $titles
+                    );
+                    if ($roleIdsByGroupName[$groupName] === null) {
+                        $adRoles[] = $groupName;
                     }
                 }
 
@@ -4026,7 +4036,7 @@ if (null !== $post_type) {
                         'login' => $userLogin,
                         'mail' => '',
                     ], $oAuthUser, [
-                        'groups' => oauth2DirectoryRolesForUser($oAuthUser['groups'], $titleToIdMap, $userGroupsInTeampass),
+                        'groups' => oauth2DirectoryRolesForUser($matchableGroups, $roleIdsByGroupName, $userGroupsInTeampass),
                     ]);
                 } else {
                     // No usable userPrincipalName (common with Entra hybrid objects) — skip

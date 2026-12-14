@@ -272,21 +272,21 @@ function oauth2RoleTitleAsGroupName(string $storedTitle): string
 /**
  * Return the existing TeamPass roles matching a directory user's direct groups for display.
  *
- * @param array<int, array{displayName?: string|null}> $groups Directory memberships
- * @param array<int|string, int|string> $titleToIdMap Role IDs keyed by decoded role title
+ * @param array<int, array<string, mixed>> $groups oauth2GroupsForRoleMatching() result
+ * @param array<int|string, int|string|null> $roleIdsByGroupName Matching role ID per group name, null without one
  * @param array<int, int|string> $assignedRoleIds Current TeamPass roles from all sources
  * @return array<int, array{name: string, id: int|string, insideGroupInTeampass: 0|1}>
  */
-function oauth2DirectoryRolesForUser(array $groups, array $titleToIdMap, array $assignedRoleIds): array
+function oauth2DirectoryRolesForUser(array $groups, array $roleIdsByGroupName, array $assignedRoleIds): array
 {
     $roles = [];
     foreach ($groups as $group) {
         $name = $group['displayName'] ?? null;
-        if (!is_string($name) || !isset($titleToIdMap[$name])) {
+        if (!is_string($name) || !isset($roleIdsByGroupName[$name])) {
             continue;
         }
 
-        $roleId = $titleToIdMap[$name];
+        $roleId = $roleIdsByGroupName[$name];
         $roles[$roleId] = [
             'name' => $name,
             'id' => $roleId,

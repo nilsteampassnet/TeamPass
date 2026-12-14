@@ -3516,7 +3516,7 @@ function refreshListInactiveUsers(filterValue) {
 
                                 if (teampassGroup.length === 0) {
                                     // Role doesn't exit in Teampass
-                                    icon = '<i class="far fa-circle-xmark text-danger ml-2 infotip" title="<?php echo $lang->get('role_not_exists_in_teampass'); ?>"></i>';
+                                    icon = '<i class="fa-solid fa-link-slash text-secondary ml-2 infotip" title="<?php echo $lang->get('role_not_exists_in_teampass'); ?>"></i>';
                                 } else if (entry.userInTeampass !== 0) {
                                     // User exists in teampass, check if he has this role
                                     // userTeampassRoles contains all roles in Teampass

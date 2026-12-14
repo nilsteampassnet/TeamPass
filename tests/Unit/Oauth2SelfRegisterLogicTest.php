@@ -161,21 +161,21 @@ final class Oauth2SelfRegisterLogicTest extends TestCase
     public function testDirectoryRowsOnlyIncludeExistingRolesAndKeepTheirAssignmentStatus(): void
     {
         $name = 'R&D O\'Brien "Lead" <Ops>';
-        $storedTitle = (string) filter_var($name, FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-        $titleToIdMap = [oauth2RoleTitleAsGroupName($storedTitle) => '7', 'Finance' => 19];
+        // "finance" stands for a role titled "Finance": the database lookup ignores the case
+        $roleIds = [$name => '7', 'finance' => 19, 'Company Announcements' => null];
 
         $this->assertSame([
             ['name' => $name, 'id' => '7', 'insideGroupInTeampass' => 1],
-            ['name' => 'Finance', 'id' => 19, 'insideGroupInTeampass' => 0],
+            ['name' => 'finance', 'id' => 19, 'insideGroupInTeampass' => 0],
         ], oauth2DirectoryRolesForUser([
             ['displayName' => $name],
             ['displayName' => 'Company Announcements'],
             ['displayName' => null],
-            ['displayName' => 'Finance'],
+            ['displayName' => 'finance'],
             ['displayName' => $name],
-        ], $titleToIdMap, [7]));
+        ], $roleIds, [7]));
 
-        $this->assertSame([], oauth2DirectoryRolesForUser($this->userGroups('Company Announcements'), $titleToIdMap, []));
+        $this->assertSame([], oauth2DirectoryRolesForUser($this->userGroups('Company Announcements'), $roleIds, []));
     }
 
     public function testTheLogDetailNamesTheGroupsReceived(): void
