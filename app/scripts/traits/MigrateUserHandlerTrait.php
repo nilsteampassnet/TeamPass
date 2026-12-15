@@ -40,9 +40,11 @@ trait MigrateUserHandlerTrait {
      * @return void
      */
     private function migratePersonalItems($arguments) {
-        // Get all subtasks related to this task
+        // Get all subtasks related to this task, in creation order: the final one, created last, marks
+        // the user as migrated. Sorted by their JSON text, "step-final" came before "step10", so the
+        // user was flagged as migrated before anything was done (#5493).
         $subtasks = DB::query(
-            'SELECT * FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND is_in_progress = 0 ORDER BY `task` ASC',
+            'SELECT * FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND is_in_progress = 0 ORDER BY increment_id ASC',
             $this->taskId
         );
     
