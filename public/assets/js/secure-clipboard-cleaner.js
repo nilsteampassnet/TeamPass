@@ -32,15 +32,8 @@ class ClipboardCleaner {
 
     constructor(duration, copyId) {
         this.copyId = copyId;
-        this.canClearAutomatically = document.hasFocus() && !document.hidden;
-        this.onBlur = () => { this.canClearAutomatically = false; };
-        this.onVisibilityChange = () => {
-            if (document.hidden) this.onBlur();
-        };
         this.toast = null;
         this.clearing = false;
-        window.addEventListener('blur', this.onBlur);
-        document.addEventListener('visibilitychange', this.onVisibilityChange);
         this.timer = window.setTimeout(() => this.clear(), duration * 1000);
     }
 
@@ -145,8 +138,9 @@ class ClipboardCleaner {
         if (this.clearing) {
             return;
         }
-        // After a blur another application may have copied something new.
-        if (!manual && (!this.canClearAutomatically || !document.hasFocus())) {
+        // Browsers refuse a clipboard write from a tab without focus: offer the
+        // manual action instead. A user back on the tab before expiry is cleared.
+        if (!manual && (!document.hasFocus() || document.hidden)) {
             this.showManualClear();
             return;
         }
@@ -200,8 +194,6 @@ class ClipboardCleaner {
      */
     cancel() {
         window.clearTimeout(this.timer);
-        window.removeEventListener('blur', this.onBlur);
-        document.removeEventListener('visibilitychange', this.onVisibilityChange);
         if (this.toast) {
             toastr.clear(this.toast, {force: true});
             this.toast = null;

@@ -192,16 +192,15 @@ test('a failed replacement leaves the previous cleanup pending', async () => {
     assert.deepEqual(tab.notifications, ['Cleared']);
 });
 
-test('returning to a tab after losing focus never clears a newer external copy automatically', async () => {
+test('returning to a tab before expiry still clears the copied secret automatically', async () => {
     for (const leave of ['leaveAndReturn', 'hideAndReturn']) {
         const tab = fixture();
         await tab.copy('fixture password', 30);
         tab[leave]();
-        tab.shared.text = 'fixture copied elsewhere';
         await tab.expire();
-        assert.deepEqual(tab.writes, ['fixture password']);
-        assert.equal(tab.shared.text, 'fixture copied elsewhere');
-        assert.equal(tab.toasts.size, 1);
+        assert.equal(tab.shared.text, '');
+        assert.equal(tab.toasts.size, 0);
+        assert.deepEqual(tab.notifications, ['Cleared']);
     }
 });
 

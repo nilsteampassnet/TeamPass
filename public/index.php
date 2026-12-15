@@ -1915,7 +1915,7 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
     };
 </script>
 
-<script type="text/javascript" src="./assets/js/secure-clipboard-cleaner.js?v=<?php echo (int) filemtime(__DIR__ . '/assets/js/secure-clipboard-cleaner.js'); ?>"></script>
+<script type="text/javascript" src="./assets/js/secure-clipboard-cleaner.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
 
 <script>
     $(document).ready(function() {
