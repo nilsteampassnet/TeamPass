@@ -256,6 +256,16 @@ class PersonalItemsMigrationTest extends TestCase
         self::assertSame(1, DB::$userUpdate['personal_items_migrated']);
     }
 
+    public function testSubtasksRunInCreationOrderSoTheFinalOneRunsLast(): void
+    {
+        $trait = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/scripts/traits/MigrateUserHandlerTrait.php'));
+        $start = (int) strpos($trait, 'private function migratePersonalItems(');
+        $body = substr($trait, $start, (int) strpos($trait, "\n    }\n", $start) - $start);
+
+        self::assertStringContainsString('ORDER BY increment_id ASC', $body);
+        self::assertStringNotContainsString('ORDER BY `task`', $body, '"step-final" sorts before "step10" as text.');
+    }
+
     public function testMigrationIsOnlyQueuedByASignInHoldingThePrivateKey(): void
     {
         checkAndMigratePersonalItems(USER, '', 'password');
