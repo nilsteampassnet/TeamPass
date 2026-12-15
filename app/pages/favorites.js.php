@@ -110,8 +110,7 @@ $(function() {
   const lang = {
     copied: '<?php echo $lang->get('copy_to_clipboard'); ?>',
     clipboardError: '<?php echo $lang->get('clipboard_error'); ?>',
-    clipboardWillClear: '<?php echo $lang->get('clipboard_will_be_cleared'); ?>',
-    clipboardCleared: '<?php echo $lang->get('clipboard_cleared'); ?>',
+    clipboardWillClear: <?php echo json_encode($lang->get('clipboard_will_be_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
     error: '<?php echo $lang->get('an_error_occurred'); ?>',
     removed: '<?php echo $lang->get('favorites_removed'); ?>',
     restored: '<?php echo $lang->get('favorites_restored'); ?>',
@@ -156,33 +155,20 @@ $(function() {
    * instance is configured to do so (same behaviour as the item card).
    */
   const copyValue = async (value, isSecret) => {
-    // Shared helper (load.js.php): falls back to execCommand when the async
-    // Clipboard API is missing, which is the case on a plain-HTTP instance.
-    if (await tpClipboardCopy(value) === false) {
+    const settings = store.get('teampassSettings') || {}
+    const clipboardDuration = isSecret === true ? Math.max(0, parseInt(settings.clipboard_life_duration, 10) || 0) : 0
+    if (await tpClipboardCopy(value, clipboardDuration) === false) {
       toastr.error(lang.clipboardError, '', {timeOut: 3000, positionClass: 'toast-bottom-right'})
       return
     }
 
-    const settings = store.get('teampassSettings') || {}
-    const clipboardDuration = parseInt(settings.clipboard_life_duration) || 0
     toastr.remove()
-    if (isSecret !== true || clipboardDuration === 0) {
+    if (clipboardDuration === 0) {
       toastr.info(lang.copied, '', {timeOut: 2000, positionClass: 'toast-bottom-right', progressBar: true})
       return
     }
 
     toastr.warning(lang.clipboardWillClear, '', {timeOut: clipboardDuration * 1000, progressBar: true})
-    const cleaner = new ClipboardCleaner(clipboardDuration)
-    cleaner.scheduleClearing(
-      () => {
-        const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'))
-        if (clipboardStatus.status === 'unsafe') {
-          return
-        }
-        toastr.success(lang.clipboardCleared, '', {timeOut: 2000, positionClass: 'toast-bottom-right'})
-      },
-      (error) => console.error('Error clearing clipboard:', error)
-    )
   }
 
   // -----------------------------------------------------------------

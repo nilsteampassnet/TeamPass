@@ -817,30 +817,12 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
     /**
-     * Copy text to clipboard with fallback for non-HTTPS contexts.
-     * @param {string} text
-     * @returns {Promise<void>}
+     * Copy through the shared helper and report a rejected write to the caller.
      */
-    function copyToClipboard(text) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            return navigator.clipboard.writeText(text)
+    async function copyToClipboard(text, clearAfter = 0) {
+        if (await tpClipboardCopy(text, clearAfter) === false) {
+            throw new Error('Clipboard unavailable');
         }
-        return new Promise(function(resolve, reject) {
-            try {
-                const ta = document.createElement('textarea')
-                ta.value = text
-                ta.style.position = 'fixed'
-                ta.style.opacity = '0'
-                document.body.appendChild(ta)
-                ta.focus()
-                ta.select()
-                document.execCommand('copy')
-                document.body.removeChild(ta)
-                resolve()
-            } catch (e) {
-                reject(e)
-            }
-        })
     }
 
     /**
@@ -7204,11 +7186,9 @@ require __DIR__ . '/icon.picker.js.php';
                         return;
                     }
 
-                    // Copy the password to the clipboard
-                    await copyToClipboard(password);
+                    const clipboardDuration = Math.max(0, parseInt(store.get('teampassSettings')?.clipboard_life_duration, 10) || 0);
+                    await copyToClipboard(password, clipboardDuration);
 
-                    // User notifications
-                    const clipboardDuration = parseInt(store.get('teampassSettings').clipboard_life_duration) || 0;
                     if (clipboardDuration === 0) {
                         toastr.info('<?php echo $lang->get("copy_to_clipboard"); ?>', '', {
                             timeOut: 2000,
@@ -7216,28 +7196,10 @@ require __DIR__ . '/icon.picker.js.php';
                             progressBar: true
                         });
                     } else {
-                        toastr.warning('<?php echo $lang->get("clipboard_will_be_cleared"); ?>', '', {
+                        toastr.warning(<?php echo json_encode($lang->get('clipboard_will_be_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, '', {
                             timeOut: clipboardDuration * 1000,
                             progressBar: true
                         });
-
-                        // Clear the clipboard content after a delay
-                        const cleaner = new ClipboardCleaner(clipboardDuration);
-                        cleaner.scheduleClearing(
-                            () => {
-                                const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'));
-                                if (clipboardStatus.status === 'unsafe') {
-                                    return;                                        
-                                }
-                                toastr.success('<?php echo $lang->get("clipboard_cleared"); ?>', '', {
-                                    timeOut: 2000,
-                                    positionClass: 'toast-bottom-right'
-                                });
-                            },
-                            (error) => {
-                                return;
-                            }
-                        );
                     }
                 } catch (error) {
                     toastr.error('<?php echo $lang->get("clipboard_error"); ?>', '', {
@@ -8216,12 +8178,10 @@ require __DIR__ . '/icon.picker.js.php';
                                     return;
                                 }
 
-                                // Copy to clipboard
-                                await copyToClipboard(password);
+                                const clipboardDuration = Math.max(0, parseInt(store.get('teampassSettings')?.clipboard_life_duration, 10) || 0);
+                                await copyToClipboard(password, clipboardDuration);
                                 markItemViewCopied(this);
 
-                                // Notification for the user
-                                const clipboardDuration = parseInt(store.get('teampassSettings').clipboard_life_duration) || 0;
                                 if (clipboardDuration === 0) {
                                     toastr.info('<?php echo $lang->get("copy_to_clipboard"); ?>', '', {
                                         timeOut: 2000,
@@ -8229,28 +8189,10 @@ require __DIR__ . '/icon.picker.js.php';
                                         progressBar: true
                                     });
                                 } else {
-                                    toastr.warning('<?php echo $lang->get("clipboard_will_be_cleared"); ?>', '', {
+                                    toastr.warning(<?php echo json_encode($lang->get('clipboard_will_be_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, '', {
                                         timeOut: clipboardDuration * 1000,
                                         progressBar: true
                                     });
-
-                                    // Clear the clipboard content after a delay
-                                    const cleaner = new ClipboardCleaner(clipboardDuration);
-                                    cleaner.scheduleClearing(
-                                        () => {
-                                            const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'));
-                                            if (clipboardStatus.status === 'unsafe') {
-                                                return;                                        
-                                            }
-                                            toastr.success('<?php echo $lang->get("clipboard_cleared"); ?>', '', {
-                                                timeOut: 2000,
-                                                positionClass: 'toast-bottom-right'
-                                            });
-                                        },
-                                        (error) => {
-                                            console.error('Error clearing clipboard:', error);
-                                        }
-                                    );
                                 }
                             } catch (error) {
                                 toastr.error('<?php echo $lang->get("clipboard_error"); ?>', '', {

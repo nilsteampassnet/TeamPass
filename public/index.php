@@ -1908,11 +1908,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
 
     // Clipboard translations
     const TRANSLATIONS_CLIPBOARD = {
-        clipboard_unsafe: "<?php echo $lang->get('clipboard_unsafe'); ?>",
-        clipboard_clear_now: "<?php echo $lang->get('clipboard_clear_now'); ?>",
-        clipboard_clearing_failed: "<?php echo $lang->get('clipboard_clearing_failed'); ?>",
-        clipboard_cleared: "<?php echo $lang->get('clipboard_cleared'); ?>",
-        unable_to_clear_clipboard: "<?php echo $lang->get('unable_to_clear_clipboard'); ?>"
+        clipboard_unsafe: <?php echo json_encode(html_entity_decode($lang->get('clipboard_unsafe'), ENT_QUOTES | ENT_HTML5, 'UTF-8'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        clipboard_clear_now: <?php echo json_encode($lang->get('clipboard_clear_now'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        clipboard_cleared: <?php echo json_encode($lang->get('clipboard_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        unable_to_clear_clipboard: <?php echo json_encode($lang->get('unable_to_clear_clipboard'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
     };
 </script>
 
