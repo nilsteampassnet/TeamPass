@@ -484,13 +484,15 @@
             return icon;
         }
 
-        function makeButton(text, icon, handler, label = text) {
+        function makeButton(text, icon, handler, label = text, title = label) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn btn-sm btn-default d-inline-flex align-items-center text-nowrap';
             button.append(makeIcon(icon + ' fa-fw mr-1 d-none d-sm-inline-block'), text);
+            if (title !== text) {
+                button.title = title;
+            }
             if (label !== text) {
-                button.title = label;
                 button.setAttribute('aria-label', label);
             }
             button.addEventListener('click', handler);
@@ -567,11 +569,9 @@
                 actions.className = 'd-flex flex-wrap justify-content-end mw-100 ml-auto';
                 actions.style.gap = '.375rem';
                 if (hasPasskey && unlockedVault) {
-                    const viewButton = makeButton(strings.open, 'fa-regular fa-eye', () => {
+                    actions.append(makeButton(strings.open, 'fa-regular fa-eye', () => {
                         run(active => viewCard(card, active));
-                    });
-                    viewButton.title = strings.view;
-                    actions.append(viewButton);
+                    }, `${strings.open} ${card.label}`, strings.view));
                     if (canCopyNumber) {
                         actions.append(makeButton(strings.copy, 'fa-regular fa-copy', () => {
                             run(active => copyCardNumber(card, active));
