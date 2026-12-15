@@ -17,7 +17,11 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
     $cardMessages = ['title', 'new', 'empty', 'view', 'details', 'delete_title', 'unlock', 'lock', 'locked', 'bank_unknown', 'bank_unavailable', 'loading', 'unavailable', 'passkeys_disabled', 'passkey_required',
         'passkey_failed', 'wrong_key', 'key_not_saved', 'invalid', 'stale', 'limit', 'read_only', 'server', 'browser',
         'expired_edit', 'expired_saving', 'expired_unsaved', 'saved_locked', 'copy_number', 'number_copied', 'number_copied_clearing', 'copy_failed'];
-    $cardStrings = ['delete' => $lang->get('delete')];
+    $cardStrings = [
+        'open' => $lang->get('open'),
+        'copy' => $lang->get('copy'),
+        'delete' => $lang->get('delete'),
+    ];
     foreach ($cardMessages as $message) {
         $cardStrings[$message] = $lang->get('payment_cards_' . $message);
     }
@@ -42,7 +46,9 @@ function renderPaymentCardsModal(Language $lang, int $rootId, int $userId, strin
                 <div data-card-status role="status" aria-live="polite" hidden></div>
                 <div data-card-list-panel>
                     <div class="text-right">
-                        <button type="button" class="btn btn-sm btn-default mb-2" data-card-vault hidden><?php echo $cardText('payment_cards_unlock'); ?></button>
+                        <button type="button" class="btn btn-sm btn-default mb-2" data-card-vault hidden>
+                            <i class="fa-solid fa-lock-open fa-fw mr-1" data-card-vault-icon aria-hidden="true"></i><span data-card-vault-label><?php echo $cardText('payment_cards_unlock'); ?></span>
+                        </button>
                     </div>
                     <ul data-card-list class="list-group"></ul>
                 </div>

@@ -180,6 +180,8 @@
         const listPanel = find('list-panel');
         const list = find('list');
         const unlockButton = find('vault');
+        const unlockIcon = find('vault-icon');
+        const unlockLabel = find('vault-label');
         const addButton = find('new');
         const backButton = find('back');
         const closeButton = find('close');
@@ -482,16 +484,16 @@
             return icon;
         }
 
-        function makeButton(text, icon, variant, handler, iconOnly = false) {
+        function makeButton(text, icon, handler, label = text, title = label) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'btn btn-sm btn-' + variant;
-            button.append(makeIcon(icon + (iconOnly ? '' : ' mr-1')));
-            if (iconOnly) {
-                button.title = text;
-                button.setAttribute('aria-label', text);
-            } else {
-                button.append(text);
+            button.className = 'btn btn-sm btn-default d-inline-flex align-items-center text-nowrap';
+            button.append(makeIcon(icon + ' fa-fw mr-1 d-none d-sm-inline-block'), text);
+            if (title !== text) {
+                button.title = title;
+            }
+            if (label !== text) {
+                button.setAttribute('aria-label', label);
             }
             button.addEventListener('click', handler);
             return button;
@@ -516,12 +518,15 @@
         function renderCards() {
             list.replaceChildren();
             unlockButton.hidden = !hasPasskey || cards.length === 0;
-            unlockButton.textContent = unlockedVault ? strings.lock : strings.unlock;
+            unlockLabel.textContent = unlockedVault ? strings.lock : strings.unlock;
+            unlockIcon.classList.toggle('fa-lock', unlockedVault !== null);
+            unlockIcon.classList.toggle('fa-lock-open', unlockedVault === null);
             cards.forEach(card => {
                 const row = document.createElement('li');
-                row.className = 'list-group-item d-flex flex-wrap justify-content-between align-items-center py-2';
+                row.className = 'list-group-item d-flex flex-wrap align-items-center py-2';
+                row.style.gap = '.5rem 1rem';
                 const caption = document.createElement('span');
-                caption.className = 'd-flex align-items-center text-break mw-100 mr-2 my-1';
+                caption.className = 'd-flex align-items-center text-break mw-100 my-1';
                 const marks = document.createElement('span');
                 marks.className = 'flex-shrink-0 text-muted mr-2';
                 marks.style.display = 'inline-grid';
@@ -561,19 +566,20 @@
                 label.append(card.label, masked);
                 caption.append(marks, label);
                 const actions = document.createElement('span');
-                actions.className = 'btn-group my-1';
+                actions.className = 'd-flex flex-wrap justify-content-end mw-100 ml-auto';
+                actions.style.gap = '.375rem';
                 if (hasPasskey && unlockedVault) {
-                    actions.append(makeButton(strings.view, 'fa-regular fa-eye', 'default', () => {
+                    actions.append(makeButton(strings.open, 'fa-regular fa-eye', () => {
                         run(active => viewCard(card, active));
-                    }));
+                    }, `${strings.open} ${card.label}`, strings.view));
                     if (canCopyNumber) {
-                        actions.append(makeButton(strings.copy_number, 'fa-regular fa-copy', 'default', () => {
+                        actions.append(makeButton(strings.copy, 'fa-regular fa-copy', () => {
                             run(active => copyCardNumber(card, active));
-                        }, true));
+                        }, strings.copy_number));
                     }
                 }
                 if (hasPasskey && canWrite) {
-                    actions.append(makeButton(strings.delete, 'fa-solid fa-trash', 'default', () => {
+                    actions.append(makeButton(strings.delete, 'fa-solid fa-trash', () => {
                         if (!busy) showDelete(card);
                     }));
                 }
