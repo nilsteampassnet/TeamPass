@@ -2160,7 +2160,6 @@ $lang = new Language($session->get('user-language') ?? 'english');
             copied: <?php echo json_encode($lang->get('copy_to_clipboard')); ?>,
             clipboardError: <?php echo json_encode($lang->get('clipboard_error')); ?>,
             clipboardWillClear: <?php echo json_encode($lang->get('clipboard_will_be_cleared')); ?>,
-            clipboardCleared: <?php echo json_encode($lang->get('clipboard_cleared')); ?>,
             emptyRecent: <?php echo json_encode($lang->get('quick_access_empty_recent')); ?>,
             emptyFrequent: <?php echo json_encode($lang->get('quick_access_empty_frequent')); ?>,
             emptyStarred: <?php echo json_encode($lang->get('quick_access_empty_starred')); ?>,
@@ -2233,32 +2232,21 @@ $lang = new Language($session->get('user-language') ?? 'english');
          * the instance is configured to do so (same behaviour as the item card).
          */
         async function copyValue(value, isSecret) {
-            if (await tpClipboardCopy(value) === false) {
+            const settings = store.get('teampassSettings') || {};
+            const clipboardDuration = isSecret === true ? Math.max(0, parseInt(settings.clipboard_life_duration, 10) || 0) : 0;
+            if (await tpClipboardCopy(value, clipboardDuration) === false) {
                 toastr.error(i18n.clipboardError, '', {timeOut: 3000, positionClass: 'toast-bottom-right'});
                 return;
             }
 
-            const settings = store.get('teampassSettings') || {};
-            const clipboardDuration = parseInt(settings.clipboard_life_duration) || 0;
             toastr.remove();
 
-            if (isSecret !== true || clipboardDuration === 0) {
+            if (clipboardDuration === 0) {
                 toastr.info(i18n.copied, '', {timeOut: 2000, positionClass: 'toast-bottom-right', progressBar: true});
                 return;
             }
 
             toastr.warning(i18n.clipboardWillClear, '', {timeOut: clipboardDuration * 1000, progressBar: true});
-            const cleaner = new ClipboardCleaner(clipboardDuration);
-            cleaner.scheduleClearing(
-                () => {
-                    const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'));
-                    if (clipboardStatus.status === 'unsafe') {
-                        return;
-                    }
-                    toastr.success(i18n.clipboardCleared, '', {timeOut: 2000, positionClass: 'toast-bottom-right'});
-                },
-                (error) => console.error('Error clearing clipboard:', error)
-            );
         }
 
         function emptyMessage() {
@@ -2928,74 +2916,6 @@ $lang = new Language($session->get('user-language') ?? 'english');
     function tpEscapeHtml(value) {
         return $('<div>').text((value || '').toString()).html();
     }
-
-    /**
-     * Copy a value to the clipboard, whatever the browsing context.
-     *
-     * The async Clipboard API is only exposed on a secure origin (HTTPS, or
-     * localhost). On an instance served over plain HTTP, navigator.clipboard is
-     * undefined and every copy button fails. The hidden-textarea + execCommand
-     * path is the historical fallback and still works there, so it also covers
-     * the cases where writeText() is rejected (document not focused, permission
-     * denied).
-     *
-     * @param {string} value - The text to copy.
-     *
-     * @returns {Promise<boolean>} - True when the value reached the clipboard.
-     */
-    async function tpClipboardCopy(value) {
-        const text = (value === null || value === undefined) ? '' : String(value);
-
-        if (window.isSecureContext === true
-            && navigator.clipboard
-            && typeof navigator.clipboard.writeText === 'function'
-        ) {
-            try {
-                await navigator.clipboard.writeText(text);
-                return true;
-            } catch (error) {
-                // Fall through to the legacy path below.
-            }
-        }
-
-        const holder = document.createElement('textarea');
-        try {
-            holder.value = text;
-            holder.setAttribute('readonly', '');
-            // Off-screen but still focusable, and no scroll jump on selection.
-            holder.style.position = 'fixed';
-            holder.style.top = '-1000px';
-            holder.style.opacity = '0';
-            document.body.appendChild(holder);
-
-            const selection = document.getSelection();
-            const previousRange = selection !== null && selection.rangeCount > 0
-                ? selection.getRangeAt(0)
-                : null;
-
-            holder.select();
-            holder.setSelectionRange(0, text.length);
-            const copied = document.execCommand('copy');
-
-            // Restore whatever the user had selected before the copy.
-            if (previousRange !== null) {
-                selection.removeAllRanges();
-                selection.addRange(previousRange);
-            }
-
-            return copied;
-        } catch (error) {
-            return false;
-        } finally {
-            // The holder carries the secret: it must never survive this call, even
-            // when execCommand throws.
-            holder.value = '';
-            if (holder.parentNode !== null) {
-                holder.parentNode.removeChild(holder);
-            }
-        }
-    }
-    window.tpClipboardCopy = tpClipboardCopy;
 
     window.TeamPassOnlineUsers = (function() {
         const sessionKey = "<?php echo $session->get('key'); ?>";

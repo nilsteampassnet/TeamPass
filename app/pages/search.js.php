@@ -644,8 +644,10 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
     // Copy a value, warn the user, and schedule the clipboard purge when the
     // instance is configured for it. Same behaviour as the item card.
     const copySearchValue = async (value, isSecret) => {
+        const settings = store.get('teampassSettings') || {};
+        const clipboardDuration = isSecret === true ? Math.max(0, parseInt(settings.clipboard_life_duration, 10) || 0) : 0;
         try {
-            if (await tpClipboardCopy(value) === false) {
+            if (await tpClipboardCopy(value, clipboardDuration) === false) {
                 throw new Error('Clipboard unavailable');
             }
         } catch (error) {
@@ -658,10 +660,9 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
             return;
         }
 
-        const clipboardDuration = parseInt(store.get('teampassSettings').clipboard_life_duration) || 0;
         toastr.remove();
 
-        if (isSecret !== true || clipboardDuration === 0) {
+        if (clipboardDuration === 0) {
             toastr.info('<?php echo $lang->get('copy_to_clipboard'); ?>', '', {
                 timeOut: 2000,
                 positionClass: 'toast-bottom-right',
@@ -670,25 +671,10 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
             return;
         }
 
-        toastr.warning('<?php echo $lang->get('clipboard_will_be_cleared'); ?>', '', {
+        toastr.warning(<?php echo json_encode($lang->get('clipboard_will_be_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, '', {
             timeOut: clipboardDuration * 1000,
             progressBar: true
         });
-
-        const cleaner = new ClipboardCleaner(clipboardDuration);
-        cleaner.scheduleClearing(
-            () => {
-                const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'));
-                if (clipboardStatus.status === 'unsafe') {
-                    return;
-                }
-                toastr.success('<?php echo $lang->get('clipboard_cleared'); ?>', '', {
-                    timeOut: 2000,
-                    positionClass: 'toast-bottom-right'
-                });
-            },
-            (error) => console.error('Error clearing clipboard:', error)
-        );
     };
 
     // Metadata of the row the modal is currently showing. Read once on open so

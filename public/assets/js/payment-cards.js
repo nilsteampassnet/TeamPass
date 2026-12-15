@@ -215,7 +215,6 @@
         let unlockedVault = null;
         let vaultTimer;
         let pendingSave = null;
-        let clipboardCleaner = null;
         let banks;
         let loadingBanks = false;
         let cards = [];
@@ -231,20 +230,6 @@
 
         function editorState() {
             return JSON.stringify([...Object.values(fields).map(field => field.value), bankSelect.value]);
-        }
-
-        // Apply the instance-wide clipboard lifetime, even when the vault locks in the meantime.
-        function scheduleClipboardClearing() {
-            const seconds = parseInt(store.get('teampassSettings')?.clipboard_life_duration) || 0;
-            clipboardCleaner?.cleanup();
-            clipboardCleaner = null;
-            if (seconds <= 0) return false;
-            clipboardCleaner = new ClipboardCleaner(seconds);
-            clipboardCleaner.scheduleClearing(
-                () => toastr.success(TRANSLATIONS_CLIPBOARD.clipboard_cleared, '', { timeOut: 2000, positionClass: 'toast-bottom-right' }),
-                () => {}
-            );
-            return true;
         }
 
         function updateNetwork() {
@@ -659,7 +644,7 @@
                 if (!active()) throw new Error('locked');
                 return new Blob([values.number], { type: 'text/plain' });
             });
-            let clearing = false;
+            const clipboardDuration = Math.max(0, parseInt(store.get('teampassSettings')?.clipboard_life_duration, 10) || 0);
             // Start the clipboard write in the click handler while the read and decryption are pending.
             const write = (async () => {
                 try {
@@ -667,10 +652,10 @@
                 } catch {
                     throw new Error('copy_failed');
                 }
-                clearing = scheduleClipboardClearing();
+                ClipboardCleaner.recordCopy(clipboardDuration);
             })();
             await Promise.all([number, write]);
-            if (active()) setStatus(clearing ? 'number_copied_clearing' : 'number_copied');
+            if (active()) setStatus(clipboardDuration > 0 ? 'number_copied_clearing' : 'number_copied');
         }
 
         if ($.fn.select2) {
