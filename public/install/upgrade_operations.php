@@ -792,12 +792,16 @@ function installPurgeUnnecessaryKeysForUser(int $user_id, string $pre)
         return;
     }
 
+    // The owner of a personal item is the owner of the personal tree holding it, never its creator
+    // (#5493). Items on which the owner holds no key are left untouched.
     $result = mysqli_query(
         $db_link,
-        'SELECT id
+        'SELECT i.id
         FROM ' . $pre . 'items AS i
-        INNER JOIN ' . $pre . 'log_items AS li ON li.id_item = i.id
-        WHERE i.perso = 1 AND li.action = "at_creation" AND li.id_user IN ('.TP_USER_ID.', '.$user_id.')',
+        INNER JOIN ' . $pre . 'nested_tree AS n ON n.id = i.id_tree
+        INNER JOIN ' . $pre . 'nested_tree AS r ON n.nleft BETWEEN r.nleft AND r.nright
+        INNER JOIN ' . $pre . 'sharekeys_items AS sk ON sk.object_id = i.id AND sk.user_id = '.$user_id.' AND sk.share_key != ""
+        WHERE i.perso = 1 AND r.parent_id = 0 AND r.personal_folder = 1 AND r.title = "'.$user_id.'"',
     );
     $rowcount = mysqli_num_rows($result);
     if ($rowcount > 0) {
