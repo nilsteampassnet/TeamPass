@@ -264,7 +264,9 @@ id, never an items id** — join through that table to reach `items.perso`.
 **Rule: the owner of a personal item is the owner of the personal tree holding it (the root
 folder's numeric title), never its creator** — a shared item moved into a personal folder keeps the
 `at_creation` entry of whoever created it. Narrowing to the creator deleted the owner's own key at
-every save (#5407). `EnsurePersonalItemHasOnlyKeysForOwner()` receives the editor, checks that they
+every save (#5407). `purgeUnnecessaryKeysForUser()` and its installer copy (every upgrade, daily
+personal folders task) did it too until #5493: they select by personal tree and leave an item alone
+when its owner holds no key (`PersonalSharekeysPurgeTest`). `EnsurePersonalItemHasOnlyKeysForOwner()` receives the editor, checks that they
 own the tree, and deletes nothing unless `userHoldsEveryItemSharekey()` confirms they hold every key.
 The Tools repair (`restorePersonalScopeSharekeys()`) still cross-checks the tree owner against
 `at_creation`, but accepts an owner who wrote the item's latest `at_moved` log

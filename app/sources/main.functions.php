@@ -10351,12 +10351,19 @@ function purgeUnnecessaryKeysForUser(int $user_id=0)
     // Load class DB
     loadClasses('DB');
 
+    // The owner of a personal item is the owner of the personal tree holding it, never its creator:
+    // an item moved into a personal folder keeps the at_creation entry of whoever created it, and
+    // narrowing by creator deleted the owner's own sharekey (#5493). Nothing is removed from an
+    // item on which the owner holds no key, as another holder may be the last way to recover it.
     $personalItems = DB::queryFirstColumn(
-        'SELECT id
+        'SELECT i.id
         FROM ' . prefixTable('items') . ' AS i
-        INNER JOIN ' . prefixTable('log_items') . ' AS li ON li.id_item = i.id
-        WHERE i.perso = 1 AND li.action = "at_creation" AND li.id_user IN (%i, '.TP_USER_ID.')',
-        $user_id
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON n.id = i.id_tree
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS r ON n.nleft BETWEEN r.nleft AND r.nright
+        INNER JOIN ' . prefixTable('sharekeys_items') . ' AS sk ON sk.object_id = i.id AND sk.user_id = %i AND sk.share_key != ""
+        WHERE i.perso = 1 AND r.parent_id = 0 AND r.personal_folder = 1 AND r.title = %s',
+        $user_id,
+        (string) $user_id
     );
     if (count($personalItems) > 0) {
         // Item keys
