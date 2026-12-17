@@ -375,7 +375,8 @@ try {
     }
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 102, 'role_id' => 2]);
     $writer = attachmentToken(41, $signingKey, '10,20,21');
-    $reader = attachmentToken(42, $signingKey, '10');
+    // Current tokens leave the router to populate folders from cache_tree.
+    $reader = attachmentToken(42, $signingKey, '');
     $other = attachmentToken(43, $signingKey, '10');
     $administrator = attachmentToken(44, $signingKey, '10');
     $readOnly = attachmentToken(45, $signingKey, '10,30');

@@ -408,36 +408,15 @@ class ItemController extends BaseController
         $arrQueryStringParams = $this->getQueryStringParams();
 
         if (strtoupper($requestMethod) === 'GET') {
-            // define WHERE clause
-            $sqlExtra = 'WHERE i.deleted_at IS NULL';
-            if (empty($userData['folders_list']) === false) {
-                $userData['folders_list'] = explode(',', $userData['folders_list']);
-            } else {
-                $userData['folders_list'] = [];
-            }
+            // Preserve the legacy 400 when no requested folder is in the router's list.
             $folderAccessModel = new FolderAccessModel();
-            // folders_list is already filtered by index.php — normalize to int[] only
-            $userData['folders_list'] = $folderAccessModel->normalizeFolderIds($userData['folders_list']);
-
-            // SQL where clause with folders list
-            if (isset($arrQueryStringParams['folders']) === true) {
-                // convert the folders to an array
-                $arrQueryStringParams['folders'] = explode(',', str_replace( array('[',']') , ''  , $arrQueryStringParams['folders']));
-
-                // ensure to only use the intersection, sanitized as strict integers
-                $foldersList = implode(',', array_filter(array_map('intval', array_intersect($arrQueryStringParams['folders'], $userData['folders_list']))));
-
-                // build sql where clause
-                if (!empty($foldersList)) {
-                    // build sql where clause
-                    $sqlExtra .= ' AND i.id_tree IN (' . $foldersList . ')';
-                } else {
-                    // Send error
-                    $this->sendProblem(400, 'Folders are mandatory');
-                    return;
-                }
-            } else {
-                // Send error
+            $folders = $arrQueryStringParams['folders'] ?? '';
+            $requested = is_string($folders) ? explode(',', str_replace(['[', ']'], '', $folders)) : [];
+            $foldersList = array_values(array_intersect(
+                $folderAccessModel->normalizeFolderIds($userData['folders_list'] ?? ''),
+                $requested
+            ));
+            if ($foldersList === []) {
                 $this->sendProblem(400, 'Folders are mandatory');
                 return;
             }
@@ -464,13 +443,16 @@ class ItemController extends BaseController
                     $strErrorDesc = 'Invalid session or user keys not found';
                     $strErrorHeader = 'HTTP/1.1 401 Unauthorized';
                 } else {
-                    $arrItems = $itemModel->getItems($sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset);
+                    $scope = $folderAccessModel->getLiveItemReadScope($userData);
+                    $sqlExtra = 'WHERE i.deleted_at IS NULL AND i.id_tree IN %li_requested' . $scope['sql'];
+                    $sqlParams = [['requested' => $foldersList] + $scope['params']];
+                    $arrItems = $itemModel->getItems($sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset, $sqlParams);
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
                     $responseData = json_encode($arrItems);
-                    $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, [], (int) $userData['id']);
+                    $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
                 }
-            } catch (Error $e) {
-                error_log('ItemController::inFoldersAction error: ' . $e->getMessage());
+            } catch (Throwable $e) {
+                error_log('ItemController::inFoldersAction failed: ' . get_class($e));
                 $strErrorDesc = 'Something went wrong. Please contact support.';
                 $strErrorHeader = 'HTTP/1.1 500 Internal Server Error';
             }
@@ -743,55 +725,29 @@ class ItemController extends BaseController
         $strErrorHeader = '';
         $arrErrorHeaders = [];
         $arrSuccessHeaders = [];
-        // Sanitize folder/item IDs — already filtered by index.php, normalize to strict integers
-        $folderAccessModel = new FolderAccessModel();
-        $safeFolders = implode(
-            ',',
-            $folderAccessModel->normalizeFolderIds($userData['folders_list'] ?? '')
-        ) ?: '0';
-        $sql_constraint = ' AND (i.id_tree IN (' . $safeFolders . ')';
-        if (!empty($userData['restricted_items_list'])) {
-            $safeRestricted = implode(',', array_filter(array_map('intval', explode(',', (string) $userData['restricted_items_list'])))) ?: '0';
-            $sql_constraint .= ' OR i.id IN (' . $safeRestricted . ')';
-        }
-        $sql_constraint .= ')' . $folderAccessModel->getItemFolderSqlConstraint('i.id_tree', (int) $userData['id']);
 
         // get parameters
         $arrQueryStringParams = $this->getQueryStringParams();
 
         if (strtoupper($requestMethod) === 'GET') {
-            // Values bound to the MeekroDB placeholders embedded in $sqlExtra
-            $sqlParams = [];
-            // SQL where clause with item id
             if (isset($arrQueryStringParams['id']) === true) {
-                $scope = $folderAccessModel->getLiveItemReadScope($userData);
-                $sqlExtra .= ' AND i.id = %i_item' . $scope['sql'];
-                $sqlParams = [['item' => (int) $arrQueryStringParams['id']] + $scope['params']];
+                if (!is_scalar($arrQueryStringParams['id'])) {
+                    $this->sendProblem(400, 'Invalid item id');
+                    return;
+                }
+                $sqlExtra .= ' AND i.id = %i_item';
+                $filter = ['item' => (int) $arrQueryStringParams['id']];
                 $showItem = true;
-            } else if (isset($arrQueryStringParams['label']) === true) {
-                // build sql where clause by LABEL (value bound via placeholder)
-                $isLikeLabel = isset($arrQueryStringParams['like']) && (int) $arrQueryStringParams['like'] === 1;
-                if ($isLikeLabel) {
-                    $likeVal = str_replace(['%', '_'], ['\\%', '\\_'], $arrQueryStringParams['label']);
-                    $sqlParams[] = '%' . $likeVal . '%';
-                } else {
-                    $sqlParams[] = (string) $arrQueryStringParams['label'];
+            } elseif (isset($arrQueryStringParams['label']) || isset($arrQueryStringParams['description'])) {
+                $field = isset($arrQueryStringParams['label']) ? 'label' : 'description';
+                if (!is_scalar($arrQueryStringParams[$field])) {
+                    $this->sendProblem(400, 'Invalid item search filter');
+                    return;
                 }
-                $sqlExtra .= ' AND i.label ' . ($isLikeLabel ? 'LIKE' : '=') . ' %s' . $sql_constraint;
-                $sqlLimit = isset($arrQueryStringParams['limit']) && (int) $arrQueryStringParams['limit'] > 0
-                    ? min((int) $arrQueryStringParams['limit'], 500)
-                    : 50;
-                $sqlOffset = max(0, (int) ($arrQueryStringParams['offset'] ?? 0));
-            } else if (isset($arrQueryStringParams['description']) === true) {
-                // build sql where clause by DESCRIPTION (value bound via placeholder)
-                $isLikeDesc = isset($arrQueryStringParams['like']) && (int) $arrQueryStringParams['like'] === 1;
-                if ($isLikeDesc) {
-                    $likeVal = str_replace(['%', '_'], ['\\%', '\\_'], $arrQueryStringParams['description']);
-                    $sqlParams[] = '%' . $likeVal . '%';
-                } else {
-                    $sqlParams[] = (string) $arrQueryStringParams['description'];
-                }
-                $sqlExtra .= ' AND i.description ' . ($isLikeDesc ? 'LIKE' : '=') . ' %s' . $sql_constraint;
+                $term = (string) $arrQueryStringParams[$field];
+                $like = (int) ($arrQueryStringParams['like'] ?? 0) === 1;
+                $filter = ['term' => $like ? '%' . str_replace(['%', '_'], ['\\%', '\\_'], $term) . '%' : $term];
+                $sqlExtra .= ' AND i.' . $field . ($like ? ' LIKE' : ' =') . ' %s_term';
                 $sqlLimit = isset($arrQueryStringParams['limit']) && (int) $arrQueryStringParams['limit'] > 0
                     ? min((int) $arrQueryStringParams['limit'], 500)
                     : 50;
@@ -812,6 +768,9 @@ class ItemController extends BaseController
                     $strErrorDesc = 'Invalid session or user keys not found';
                     $strErrorHeader = 'HTTP/1.1 401 Unauthorized';
                 } else {
+                    $scope = (new FolderAccessModel())->getLiveItemReadScope($userData);
+                    $sqlExtra .= $scope['sql'];
+                    $sqlParams = [$filter + $scope['params']];
                     $arrItems = $itemModel->getItems($sqlExtra, $sqlLimit, $userPrivateKey, $userData['id'], $showItem, $sqlOffset, $sqlParams);
                     $responseData = json_encode($arrItems);
                     // Pagination contract only applies to searches (a get-by-id is a single resource)
@@ -819,8 +778,8 @@ class ItemController extends BaseController
                         $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
                     }
                 }
-            } catch (Error $e) {
-                error_log('ItemController::getAction error: ' . $e->getMessage());
+            } catch (Throwable $e) {
+                error_log('ItemController::getAction failed: ' . get_class($e));
                 $strErrorDesc = 'Something went wrong. Please contact support.';
                 $strErrorHeader = 'HTTP/1.1 500 Internal Server Error';
             }

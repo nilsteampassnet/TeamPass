@@ -18,7 +18,7 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
     $public = DB::queryFirstField('SELECT public_key FROM %b WHERE id = 42', prefixTable('users'));
     DB::insert(prefixTable('items'), [
         'id' => 201, 'id_tree' => 10, 'label' => 'Mailbox', 'revision' => 7,
-        'pw' => $cipher['encrypted'], 'pw_iv' => $cipher['meta'],
+        'pw' => $cipher['encrypted'], 'pw_iv' => $cipher['meta'], 'description' => 'Demo inbox',
     ]);
     DB::insert(prefixTable('sharekeys_items'), [
         'object_id' => 201, 'user_id' => 42, 'share_key' => encryptUserObjectKey($cipher['objectKey'], $public),
@@ -65,10 +65,23 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
         [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', '/api/index.php/v1/item/get?id=201', $reader), 'Open item');
         return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
     };
-    // The signed folder list and the sharekey both survive the change.
+    $fullReads = ['inFolders?folders=10', 'get?label=Mailbox', 'get?description=inbox&like=1'];
+    foreach (['inFolders?folders[]=10', 'get?id[]=201', 'get?label[]=Mailbox', 'get?description[]=inbox'] as $invalid) {
+        attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $invalid, $reader),
+            'Unexpected array filter');
+    }
+    // The cached folder list and the sharekey both survive the change.
+    $cached = DB::queryFirstField('SELECT folders FROM %b WHERE user_id = 42', prefixTable('cache_tree'));
+    attachmentCheck(json_decode($cached, true) === [10], 'Expected a populated folder cache');
     DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 42, 'group_id' => 10]);
     attachmentCheck($open() === [], 'Explicit denial ignored on item/get');
     attachmentCheck($list($reader, 'label=mail', 0) === [], 'Denied folder still visible');
+    foreach ($fullReads as $fullRead) {
+        [, $body, $headers] = attachmentExpect(200,
+            attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $fullRead, $reader), 'Recheck cached access');
+        attachmentCheck($body === '[]' && preg_match('/^X-Total-Count: 0\r?$/mi', $headers) === 1,
+            'Full read or total did not respect current permissions');
+    }
     DB::delete(prefixTable('users_groups_forbidden'), 'user_id = 42 AND group_id = 10');
     DB::delete(prefixTable('users_roles'), 'user_id = 42 AND role_id = 2');
     attachmentCheck($open() === [], 'Removed role still grants access on item/get');
@@ -80,7 +93,7 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
     attachmentCheck(($open()[0]['pwd'] ?? null) === $password, 'Repeated detail must still decrypt');
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
         prefixTable('log_items'), 'at_shown') === 1, 'Missing detail audit');
-    foreach (['inFolders?folders=10', 'get?label=Mailbox'] as $fullRead) {
+    foreach ($fullReads as $fullRead) {
         DB::delete(prefixTable('log_items'), 'id_item = 201');
         [, $body] = attachmentExpect(200,
             attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $fullRead, $reader), 'Legacy full read');
