@@ -393,6 +393,10 @@ try {
         'A stale event disclosed an item moved beyond the second JWT scope.');
     $apiConnections->endDeliveryBatch();
     DB::update(prefixTable('items'), ['id_tree' => 23], 'id = %i', 11);
+    $apiConnections->broadcastToFolder(23, ['event' => 'item_copied', 'data' => ['new_item_id' => 11, 'item_id' => 12]]);
+    check(end($limited->messages)['data'] === ['new_item_id' => 11], 'The copied item exposed its source.');
+    $apiConnections->broadcastToUser(6, ['event' => 'folder_permission_changed', 'data' => ['folders' => [22, 23]]]);
+    check(end($limited->messages)['data'] === [], 'A role edit disclosed folders beyond the token scope.');
     DB::update(prefixTable('api'), ['allowed_folders' => '25'], 'user_id = %i', 6);
     check($apiConnections->broadcastToFolder(23, $update) === 0, 'A live API limit was ignored.');
     check($auth->accessibleFolderIds($limited->userData) === [], 'Disjoint limits granted access.');

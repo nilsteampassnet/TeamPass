@@ -341,7 +341,7 @@ if (($uri[0] ?? '') === 'devicePairing') {
         $currentFolders = $folderAccessModel->normalizeFolderIds($userData['data']['folders_list'] ?? '');
         $filteredFolders = $folderAccessModel->filterFoldersForUser($currentFolders, $userId);
 
-        if ($filteredFolders !== $currentFolders) {
+        if ($filteredFolders !== $currentFolders && empty($jwtStatus['data']['folders_list'])) {
             cacheTreeUserHandler($userId, json_encode($filteredFolders), $SETTINGS, 'folders', '', $folderCacheBuild);
         }
 

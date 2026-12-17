@@ -819,8 +819,18 @@ class ConnectionManager
             return 0;
         }
         $json = json_encode($message, JSON_THROW_ON_ERROR);
+        $apiJson = $json;
+        if (($message['event'] ?? '') === 'folder_permission_changed') {
+            // A role edit can list folders outside the token scope. Only signal a refresh.
+            $message['data'] = [];
+            $apiJson = json_encode($message, JSON_THROW_ON_ERROR);
+        } elseif (($message['event'] ?? '') === 'item_copied') {
+            // Only the destination item was authorized. Do not send the source ID.
+            unset($message['data']['item_id']);
+            $apiJson = json_encode($message, JSON_THROW_ON_ERROR);
+        }
         foreach ($recipients as $conn) {
-            $conn->send($json);
+            $conn->send(($conn->userData['auth_method'] ?? null) === 'jwt' ? $apiJson : $json);
         }
         return count($recipients);
     }
