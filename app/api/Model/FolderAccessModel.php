@@ -290,6 +290,11 @@ class FolderAccessModel
      */
     public function canAccessItemInFolder(array $userData, int $folderId, int $itemId): bool
     {
+        // An administrator sees every shared folder, which never grants item access.
+        if ((int) ($userData['is_admin'] ?? 0) === 1) {
+            return false;
+        }
+
         if ($this->isFolderInsideAllowedPersonalRoot($folderId, (int) ($userData['id'] ?? 0)) === false) {
             return false;
         }

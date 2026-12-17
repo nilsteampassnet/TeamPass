@@ -1088,8 +1088,8 @@ if (null !== $post_type) {
                         'user_id' => $new_user_id,
                         'value' => encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']),
                         'timestamp' => time(),
-                    // Closed unless the administrator opted in for new accounts
-                    ) + apiNewUserAccess($SETTINGS)
+                    // Closed unless the administrator opted in for new accounts, never for an administrator
+                    ) + apiNewUserAccess($SETTINGS, (int) $is_admin === 1)
                 );
 
                 // get links url

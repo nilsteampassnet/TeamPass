@@ -3070,17 +3070,18 @@ case 'save_sending_statistics':
             break;
         }
 
-        //update.
-        DB::debugMode(false);
-        DB::update(
-            prefixTable('api'),
-            array(
-                $post_field => $post_value,
-            ),
-            'increment_id = %i',
-            (int) $post_increment_id
+        // Same accounts as the ones listed in Settings > API > Users: never an administrator,
+        // who has no access to items.
+        DB::query(
+            'UPDATE ' . prefixTable('api') . ' AS a
+            INNER JOIN ' . prefixTable('users') . ' AS u ON a.user_id = u.id
+            SET a.%l = %s
+            WHERE a.increment_id = %i AND u.admin = %i',
+            $post_field,
+            $post_value,
+            (int) $post_increment_id,
+            0
         );
-        DB::debugMode(false);
         //log
         logEvents($SETTINGS, 'system', 'api_user_readonly', (string) $session->get('user-id'), $session->get('user-login'));
 
