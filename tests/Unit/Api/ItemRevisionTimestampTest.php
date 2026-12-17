@@ -19,6 +19,17 @@ class ItemRevisionTimestampTest extends TestCase
         return $source;
     }
 
+    /** A successful non-move edit must invalidate the folder without revealing the item. */
+    public function testApiUpdateInvalidatesAfterRefreshingTheCache(): void
+    {
+        $source = $this->readSource('/app/api/Model/ItemModel.php');
+        self::assertMatchesRegularExpression(
+            '/if \(is_array\(\$moveContext\) === false && \$hasGeneralUpdate === true\)\s*\{'
+            . '\s*updateCacheTable\([^;]+;[^}]*emitItemEvent\(\'updated\', [^;]*invalidateFolderOnly: true\);/',
+            $source
+        );
+    }
+
     public function testFreshInstallAndUpgradePersistTheTimestamp(): void
     {
         $install = $this->readSource('/public/install/install-steps/run.step5.php');
