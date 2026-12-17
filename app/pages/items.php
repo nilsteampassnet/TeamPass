@@ -1277,7 +1277,7 @@ if ((int) $session_user_admin === 1) {
                                         <button type="button" class="btn btn-primary dropdown-toggle dropdown-toggle-split" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
                                             <span class="sr-only">Toggle Dropdown</span>
                                         </button>
-                                        <div class="dropdown-menu">
+                                        <div class="dropdown-menu dropdown-menu-right">
                                             <div class="dropdown-item">
                                                 <input type="checkbox" class="mr-2" id="limited-search">
                                                 <label class="form-check-label" for="limited-search"><?php echo $lang->get('limited_search'); ?></label>
