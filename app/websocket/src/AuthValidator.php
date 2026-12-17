@@ -230,12 +230,12 @@ class AuthValidator
         }
 
         $userLogin = (string) $user['login'];
-        $folders = $decoded['allowed_folders'] ?? '';
         $data = [
             'user_id' => $userId,
             'user_login' => $userLogin,
             'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
-            'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
+            'allowed_folders' => $decoded['allowed_folders'] ?? null,
+            'folders_list' => $decoded['folders_list'] ?? '',
             'is_admin' => (int) $user['admin'] === 1,
             'auth_method' => 'jwt',
             'session_fingerprint' => hash('sha256', $sessionKey),
@@ -282,6 +282,7 @@ class AuthValidator
     {
         return \DB::queryFirstRow(
             'SELECT u.login, u.name, u.lastname, u.admin, u.read_only, a.session_key,
+                COALESCE(a.allowed_folders, "") AS allowed_folders,
                 a.allowed_to_create, a.allowed_to_read, a.allowed_to_update, a.allowed_to_delete
              FROM %l AS u JOIN %l AS a ON a.user_id = u.id
              WHERE u.id = %i AND u.disabled = 0 AND u.deleted_at IS NULL AND a.enabled = 1',
@@ -392,7 +393,8 @@ class AuthValidator
     /** Resolve live folder grants and denials using the existing HTTP item scope. */
     public function accessibleFolderIds(array $userData): array
     {
-        if (!$this->canReadCollaboration($userData)) {
+        $account = $this->collaborationReader($userData);
+        if ($account === null) {
             return [];
         }
         $userId = (int) $userData['user_id'];
@@ -401,15 +403,17 @@ class AuthValidator
             \prefixTable('misc'),
             'enable_pf_feature'
         );
-        $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
+        $settings = ['enable_pf_feature' => $personalFoldersEnabled];
         if (($userData['auth_method'] ?? null) === 'jwt') {
-            return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
+            require_once $this->rootPath . '/app/api/Model/ApiFolderScope.php';
+            $limit = \ApiFolderScope::limit($userData, $account['allowed_folders']);
+            return \ApiFolderScope::liveFolders($userId, $settings, $limit);
         }
-        return $folders;
+        return \securityPostureAuthorizedFolderIds($userId, $settings);
     }
 
     /** Filter item IDs against the same user and role restrictions used by the item APIs. */
-    public function accessibleItemIds(array $userData, array $itemIds): array
+    public function accessibleItemIds(array $userData, array $itemIds, ?array $folders = null): array
     {
         if ($itemIds === []) {
             return [];
@@ -424,6 +428,19 @@ class AuthValidator
             'i',
             \prefixTable('restriction_to_roles')
         );
+        // A queued event or stale presence can still reference the old folder after a move.
+        if (($userData['auth_method'] ?? null) === 'jwt') {
+            $folders ??= $this->accessibleFolderIds($userData);
+            if ($folders === []) {
+                return [];
+            }
+            return array_map('intval', \DB::queryFirstColumn(
+                'SELECT i.id FROM %l AS i WHERE i.id IN %li AND i.id_tree IN %li AND ' . $predicate,
+                \prefixTable('items'),
+                $itemIds,
+                $folders
+            ));
+        }
         return array_map('intval', \DB::queryFirstColumn(
             'SELECT i.id FROM %l AS i WHERE i.id IN %li AND ' . $predicate,
             \prefixTable('items'),
@@ -488,18 +505,21 @@ class AuthValidator
     }
 
     /** Consult the current account and API read status before exposing collaboration data. */
-    private function canReadCollaboration(array $userData): bool
+    private function collaborationReader(array $userData): ?array
     {
         $userId = (int) ($userData['user_id'] ?? 0);
         if ($userId <= 0) {
-            return false;
+            return null;
         }
         if (($userData['auth_method'] ?? null) === 'jwt') {
-            $user = $this->loadApiUser($userId);
-            return $user !== null && (int) $user['admin'] === 0 && (int) $user['allowed_to_read'] === 1;
+            $account = $this->loadApiUser($userId);
+            if ((int) ($account['allowed_to_read'] ?? 0) !== 1) {
+                return null;
+            }
+        } else {
+            $account = \webSocketActiveHttpUser($userId);
         }
-        $user = \webSocketActiveHttpUser($userId);
-        return $user !== null && (int) $user['admin'] === 0;
+        return $account !== null && (int) $account['admin'] === 0 ? $account : null;
     }
 
     /**
@@ -507,7 +527,7 @@ class AuthValidator
      */
     public function canAccessKnowledgeBase(array $userData): bool
     {
-        if (!$this->canReadCollaboration($userData)) {
+        if ($this->collaborationReader($userData) === null) {
             return false;
         }
         return (int) \DB::queryFirstField(

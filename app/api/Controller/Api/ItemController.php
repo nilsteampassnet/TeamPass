@@ -46,7 +46,7 @@ class ItemController extends BaseController
         try {
             $settings = $this->attachmentSettings($userData, $method === 'POST' ? 'allowed_to_update' : 'allowed_to_read');
             $itemId = $this->attachmentQueryId($request, 'id');
-            $model = new ItemAttachmentModel();
+            $model = new ItemAttachmentModel($userData['api_folder_limit'] ?? null);
             $generation = $model->recoveryGeneration();
             header('X-TeamPass-Recovery-Generation: ' . $generation);
             if ($method === 'GET') {
@@ -102,7 +102,8 @@ class ItemController extends BaseController
             $settings = $this->attachmentSettings($userData, 'allowed_to_read');
             $itemId = $this->attachmentQueryId($request, 'id');
             $fileId = $this->attachmentQueryId($request, 'file_id');
-            $file = (new ItemAttachmentModel())->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
+            $model = new ItemAttachmentModel($userData['api_folder_limit'] ?? null);
+            $file = $model->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
             $keys = [];
             if (itemAttachmentIsEncrypted($file)) {
                 if (empty($file['share_key'])) {

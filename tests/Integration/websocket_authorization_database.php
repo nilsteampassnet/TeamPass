@@ -117,7 +117,7 @@ $schema = [
     'restriction_to_roles' => 'item_id INT, role_id INT',
     'items_edition' => 'item_id INT, user_id INT, timestamp INT',
     'misc' => 'type VARCHAR(100), intitule VARCHAR(100), valeur VARCHAR(100)',
-    'api' => 'user_id INT, session_key VARCHAR(100), enabled TINYINT, allowed_to_read TINYINT,
+    'api' => 'user_id INT, session_key VARCHAR(100), enabled TINYINT, allowed_folders TEXT, allowed_to_read TINYINT,
         allowed_to_create TINYINT, allowed_to_update TINYINT, allowed_to_delete TINYINT',
     'api_sessions' => 'jti VARCHAR(100), user_id INT, key_tempo VARCHAR(100), expires_at INT, revoked_at INT NULL',
     'kb' => 'id INT PRIMARY KEY, author_id INT, anyone_can_modify TINYINT, deleted_at INT NULL',
@@ -331,6 +331,53 @@ try {
     $jwt = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180, 'key_tempo' => $apiLogin], $signingKey, 'HS256');
     $apiSocketUser = $auth->validateFromJwt($jwt);
     check($apiSocketUser !== null && $auth->isConnectionAuthorized($apiSocketUser), 'A current REST JWT could not establish a socket.');
+    check($auth->accessibleFolderIds($apiSocketUser) === [], 'Missing folder scope granted access.');
+    $claims = ['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180, 'key_tempo' => $apiLogin];
+    $login = static fn (mixed $scope) => $auth->validateFromJwt(
+        JWT::encode($claims + ['allowed_folders' => $scope], $signingKey, 'HS256')
+    );
+    $apiSocketUser = $login('');
+    $apiSocket = new AuthorizationTestSocket($apiSocketUser);
+    $apiSocket->resourceId = 20;
+    $limited = new AuthorizationTestSocket($login('23'));
+    $limited->resourceId = 21;
+    $apiConnections = new ConnectionManager($auth);
+    $apiHandler = new MessageHandler($apiConnections, new RateLimiter(), $logger, $auth);
+    $subscribe = static fn ($client, int $folder) => $apiHandler->handle($client, [
+        'action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => $folder],
+    ]);
+    foreach ([$apiSocket, $limited] as $client) {
+        $apiConnections->addConnection(6, $client);
+        check($subscribe($client, 23)['status'] === 'success', 'A role-granted shared folder was refused.');
+    }
+    check($subscribe($apiSocket, 25)['status'] === 'success', 'The personal root was refused.');
+    foreach ([21, 22, 24, 26] as $denied) {
+        check($subscribe($apiSocket, $denied)['error_code'] === 'forbidden', 'A denied or foreign folder was exposed.');
+    }
+    check($subscribe($limited, 25)['error_code'] === 'forbidden', 'A signed limit was ignored.');
+    DB::update(prefixTable('items'), ['id_tree' => 23], 'id = %i', 11);
+    $update = ['event' => 'item_updated', 'data' => ['item_id' => 11, 'folder_id' => 23]];
+    check($apiConnections->broadcastToFolder(23, $update) === 2, 'Authorized API recipients missed an update.');
+    check($apiConnections->broadcastToFolder(23, ['event' => 'item_moved', 'data' => [
+        'item_id' => 11, 'from_folder_id' => 22, 'to_folder_id' => 23,
+    ]]) === 0, 'A move disclosed a denied source folder.');
+    DB::update(prefixTable('items'), ['id_tree' => 25], 'id = %i', 11);
+    $apiConnections->beginDeliveryBatch([11]);
+    check($apiConnections->broadcastToFolder(23, $update) === 1 && count($limited->messages) === 1,
+        'A stale event disclosed an item moved beyond the second JWT scope.');
+    $apiConnections->endDeliveryBatch();
+    DB::update(prefixTable('items'), ['id_tree' => 23], 'id = %i', 11);
+    DB::update(prefixTable('api'), ['allowed_folders' => '25'], 'user_id = %i', 6);
+    check($apiConnections->broadcastToFolder(23, $update) === 0, 'A live API limit was ignored.');
+    check($auth->accessibleFolderIds($limited->userData) === [], 'Disjoint limits granted access.');
+    DB::update(prefixTable('api'), ['allowed_folders' => '', 'allowed_to_read' => 0], 'user_id = %i', 6);
+    check($apiConnections->broadcastToFolder(23, $update) === 0, 'A revoked read right retained delivery.');
+    DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = %i', 6);
+    DB::delete(prefixTable('users_roles'), 'user_id = %i', 6);
+    check($apiConnections->broadcastToFolder(23, $update) === 0, 'A removed role retained delivery.');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time()], 'jti = %s', 'fixture');
+    check(!$auth->isConnectionAuthorized($apiSocketUser), 'An expired API session remained active.');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 180], 'jti = %s', 'fixture');
     DB::update(prefixTable('api_sessions'), ['revoked_at' => time()], 'jti = %s', 'fixture');
     check(!$auth->isConnectionAuthorized($apiSocketUser), 'A revoked JWT remained valid for a registered socket.');
     check($auth->validateFromJwt($jwt) === null, 'A revoked JWT could establish a new socket.');

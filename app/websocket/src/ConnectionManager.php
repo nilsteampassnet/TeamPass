@@ -96,27 +96,33 @@ class ConnectionManager
         }
         $userData = $conn->userData ?? [];
         $userId = (int) $userData['user_id'];
+        $scope = $this->folderScopeKey($userData);
         $folders = $this->deliverySessions === null
             ? $this->authValidator->accessibleFolderIds($userData)
-            : ($this->deliveryFolderIds[$userId][$this->folderScopeKey($userData)] ??= $this->authValidator->accessibleFolderIds($userData));
+            : ($this->deliveryFolderIds[$userId][$scope] ??= $this->authValidator->accessibleFolderIds($userData));
         if (!in_array($folderId, $folders, true)) {
             return false;
         }
 
         $event = (string) ($message['event'] ?? '');
-        $payloadFolderId = (int) ($message['data']['folder_id'] ?? 0);
-        if (str_starts_with($event, 'folder_') && $payloadFolderId > 0 && !in_array($payloadFolderId, $folders, true)) {
-            return false;
+        // Move events are queued for both endpoints and carry both folder IDs.
+        $fields = $scope !== 'web' ? ['folder_id', 'from_folder_id', 'to_folder_id']
+            : (str_starts_with($event, 'folder_') ? ['folder_id'] : []);
+        foreach ($fields as $field) {
+            $referenced = (int) ($message['data'][$field] ?? 0);
+            if ($referenced > 0 && !in_array($referenced, $folders, true)) {
+                return false;
+            }
         }
         $itemId = self::eventItemId($message);
         if ($itemId === 0) {
             return true;
         }
         if (!isset($this->deliveryItemIds[$itemId])) {
-            return $this->authValidator->accessibleItemIds($userData, [$itemId]) !== [];
+            return $this->authValidator->accessibleItemIds($userData, [$itemId], $folders) !== [];
         }
-        $accessible = $this->deliveryItemsByUser[$userId] ??= array_fill_keys(
-            $this->authValidator->accessibleItemIds($userData, array_keys($this->deliveryItemIds)),
+        $accessible = $this->deliveryItemsByUser[$userId][$scope] ??= array_fill_keys(
+            $this->authValidator->accessibleItemIds($userData, array_keys($this->deliveryItemIds), $folders),
             true
         );
         return isset($accessible[$itemId]);
@@ -132,7 +138,9 @@ class ConnectionManager
 
     private function folderScopeKey(array $userData): string
     {
-        return ($userData['auth_method'] ?? null) === 'jwt' ? serialize($userData['api_accessible_folders'] ?? []) : 'web';
+        return ($userData['auth_method'] ?? null) === 'jwt'
+            ? serialize([$userData['allowed_folders'] ?? null, $userData['folders_list'] ?? ''])
+            : 'web';
     }
 
     /**
