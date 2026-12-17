@@ -62,6 +62,8 @@ class WebSocketServer
         $queryString = $conn->httpRequest->getUri()->getQuery();
         parse_str($queryString, $params);
         $token = isset($params['token']) && is_string($params['token']) ? $params['token'] : '';
+        $authorization = $conn->httpRequest->getHeader('Authorization');
+        $conn->httpRequest = $conn->httpRequest->withoutHeader('Authorization');
 
         // Reject IPs that have exceeded the failed-auth rate limit
         $remoteIp = $conn->remoteAddress ?? '';
@@ -84,11 +86,18 @@ class WebSocketServer
         $cookies = $this->extractCookies($conn);
 
         try {
-            $userData = $token === '' ? null : $this->authValidator->validateFromToken($token);
-            if ($userData === null && $token !== '') {
-                $userData = $this->authValidator->validateFromJwt($token);
-            }
-            if ($userData === null && !empty($cookies['PHPSESSID'])) {
+            $userData = null;
+            if ($authorization !== []) {
+                // Never fall back to another identity on an ambiguous or invalid API handshake.
+                if (count($authorization) === 1 && !array_key_exists('token', $params)
+                    && preg_match('/^Bearer +([^\s,]+)$/iD', $authorization[0], $matches) === 1
+                ) {
+                    $userData = $this->authValidator->validateFromJwt($matches[1]);
+                }
+            } elseif ($token !== '') {
+                $userData = $this->authValidator->validateFromToken($token)
+                    ?? $this->authValidator->validateFromJwt($token);
+            } elseif (!empty($cookies['PHPSESSID'])) {
                 $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
             }
         } catch (\Throwable $exception) {

@@ -152,6 +152,8 @@ Go to **Administration > Dashboard**. The health check section shows the WebSock
 
 After upgrading both the web application and daemon, reload open TeamPass pages so they receive current WebSocket credentials. Reconnect credentials are tied to the HTTP login that issued them, and REST JWT connections use the API login's expiry and revocation rules.
 
+API clients that support custom headers should use WSS and send `Authorization: Bearer <JWT>` on the upgrade request. Forward this header through the reverse proxy and exclude it from logs. The legacy query parameter remains supported, but URLs can appear in access logs. Do not combine the two credentials. An invalid explicit credential no longer falls back to the session cookie.
+
 API key and personal access token (PAT) logins use the same signed `allowed_folders` claim. An explicit empty string leaves the user's current folder grants in effect. The issuer uses this form for a database limit of NULL or an empty string. A comma-separated list of positive decimal IDs limits access to those folders. Both the signed and current account limits apply, along with any non-empty legacy `folders_list`. Missing, null or malformed `allowed_folders` claims grant no folders. Sign in again to replace an older token missing the claim.
 
 Folder subscriptions require API read permission. The daemon checks current permissions during delivery, including role changes, explicit denials and personal folder ownership. Restart the daemon after updating the PHP files.

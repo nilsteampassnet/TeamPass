@@ -338,6 +338,19 @@ try {
         JWT::encode($claims + ['allowed_folders' => $scope], $signingKey, 'HS256')
     );
     $apiSocketUser = $login('');
+    $bearer = JWT::encode($claims + ['allowed_folders' => '23'], $signingKey, 'HS256');
+    $headerSocket = new AuthorizationTestSocket([]);
+    $headerSocket->resourceId = 19;
+    $headerSocket->httpRequest = new Request('GET', 'https://localhost/ws', ['Authorization' => 'Bearer ' . $bearer]);
+    $server->onOpen($headerSocket);
+    check(!$headerSocket->closed && $headerSocket->messages[0]['type'] === 'connected'
+        && $auth->accessibleFolderIds($headerSocket->userData) === [23]
+        && !$headerSocket->httpRequest->hasHeader('Authorization'), 'Bearer handshake lost its scope or retained credentials.');
+    $server->onClose($headerSocket);
+    $ambiguous = new AuthorizationTestSocket([]);
+    $ambiguous->httpRequest = new Request('GET', 'https://localhost/ws?token=' . $bearer, ['Authorization' => 'Bearer invalid']);
+    $server->onOpen($ambiguous);
+    check($ambiguous->closed && $ambiguous->messages[0]['error_code'] === 'auth_failed', 'Mixed credentials were accepted.');
     foreach (['api' => 1, 'device_pairing_schema' => 3, 'extension_token_all_auth_types' => 1] as $setting => $value) {
         DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $setting, 'valeur' => $value]);
     }
