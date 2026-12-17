@@ -39,6 +39,13 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
     $target = $route . '?folders=10';
     attachmentExpect(401, attachmentRequest($base, 'GET', $target), 'Anonymous browse');
     attachmentExpect(405, attachmentRequest($base, 'POST', $target, $reader), 'Unsupported method');
+    $override = attachmentRequest($base, 'POST', $target, $reader);
+    curl_setopt($override, CURLOPT_HTTPHEADER, ['Authorization: Bearer ' . $reader, 'X-HTTP-Method-Override: GET']);
+    [, , $headers] = attachmentExpect(405, $override, 'POST with method override');
+    attachmentCheck(preg_match('/^Allow: GET\r?$/mi', $headers) === 1, 'Missing allowed method');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target, $reader, null,
+        ['content_type' => 'application/json', 'body' => '{"label":"no matches"}']), 'Ignored body filter');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target . '&%66olders=30', $reader), 'Repeated filter');
     attachmentExpect(400, attachmentRequest($base, 'GET', $target . ',bad&label=Mailbox', $reader), 'Invalid folder filter');
     DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = 42');
     attachmentExpect(403, attachmentRequest($base, 'GET', $target, $reader), 'Read permission revoked');

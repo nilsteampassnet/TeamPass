@@ -38,8 +38,13 @@ class ItemController extends BaseController
     {
         header('Cache-Control: no-store');
         $request = symfonyRequest::createFromGlobals();
-        if ($request->getMethod() !== 'GET') {
+        if ($request->getRealMethod() !== 'GET') {
             $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
+            return;
+        }
+        // A body filter would otherwise be silently dropped, widening the result.
+        if (fread($request->getContent(true), 1) !== '') {
+            $this->sendProblem(400, 'Supply filters in the query string only.');
             return;
         }
         try {

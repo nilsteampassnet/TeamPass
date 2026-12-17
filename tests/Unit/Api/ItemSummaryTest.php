@@ -34,6 +34,7 @@ final class ItemSummaryTest extends TestCase
             '', 'limit=3', 'label=', 'label=++', 'label=%C2%A0', 'label=%FF', 'label=%00x', 'label=%GG',
             'folders=', 'folders=[]', 'folders=[1,]', 'folders=1,,2', 'folders=1,2.5', 'folders=1,-2',
             'folders=0', 'folders=1e2', 'folders=1,2]', 'folders[]=1', 'folders=1&label=',
+            'folders=01', 'label=x&limit=050', 'label=x&offset=00', 'label=x&offset=%2B1',
             'folders=1&folders=2', 'label=x&%6Cabel=y', 'label[]=x', 'label=x&folder=2',
             'label=x&folders=[bad]', 'label=x&limit=0', 'folders=1&limit=501', 'label=x&limit=',
             'label=x&offset=-1', 'label=x&offset=1.0', 'label=x&offset=' . PHP_INT_MAX . '0',

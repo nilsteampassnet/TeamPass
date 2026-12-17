@@ -302,7 +302,7 @@
             "get": {
                 "operationId": "itemSummaries",
                 "summary": "Browse readable items without opening them",
-                "description": "Supply folders or a non-blank label, or both for their intersection. Only active, readable items with a sharekey are counted, ordered by decoded label then ID. Unknown and inaccessible folders are ignored. Send each parameter at most once. Treat query strings and labels as confidential.",
+                "description": "Supply folders or a non-blank label, or both for their intersection. Only active, readable items with a sharekey are counted, ordered by decoded label then ID. Unknown and inaccessible folders are ignored. Send each parameter at most once in the query string, with no request body. Use decimal integers without signs or leading zeros. Treat query strings and labels as confidential.",
                 "parameters": [
                     {
                         "name": "folders",

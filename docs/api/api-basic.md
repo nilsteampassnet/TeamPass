@@ -247,8 +247,10 @@ or a label search on `item/get`. Both can return decrypted secrets and log each 
 | `limit` | Page size from 1 to 500, default 50. |
 | `offset` | Number of visible matches to skip, default 0. |
 
-Supply at least one filter. When both are present the label must match within a listed
-folder. Use each parameter once. Unknown parameters, malformed lists, empty filters and
+Send a GET request without a body. Supply at least one filter in the query string.
+When both are present the label must match within a listed folder. Use each parameter
+once and write integers in decimal without signs or leading zeros. Other methods
+return `405` with `Allow: GET`. A request body, unknown parameters, malformed lists, empty filters and
 out-of-range pagination return `400`. A missing, expired or revoked token returns `401`,
 missing API read permission returns `403` and rate limiting returns `429` with `Retry-After`.
 
