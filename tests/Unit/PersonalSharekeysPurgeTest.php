@@ -94,6 +94,15 @@ function mysqli_query(mixed $link, string $sql): object
     return (object) ['rows' => $rows];
 }
 
+function mysqli_free_result(object $result): void
+{
+}
+
+function mysqli_error(mixed $link): string
+{
+    return '';
+}
+
 function mysqli_num_rows(object $result): int
 {
     return count($result->rows);
@@ -114,6 +123,7 @@ function loadFunction(string $file, string $name): void
 
 loadFunction('app/sources/main.functions.php', 'purgeUnnecessaryKeysForUser');
 loadFunction('public/install/upgrade_operations.php', 'installPurgeUnnecessaryKeysForUser');
+loadFunction('public/install/upgrade_operations.php', 'cleanDuplicateSharekeys');
 
 /**
  * The purge of foreign sharekeys on personal items runs at every upgrade and in the daily personal
@@ -132,6 +142,7 @@ class PersonalSharekeysPurgeTest extends TestCase
             'CREATE TABLE files (id INTEGER, id_item INTEGER)',
             'CREATE TABLE categories_items (id INTEGER, item_id INTEGER)',
             'CREATE TABLE webauthn_credentials (id INTEGER, item_id INTEGER)',
+            'INSERT INTO categories_items VALUES (30, 7)',
             // Personal tree of OWNER (with a subfolder), personal tree of CREATOR
             "INSERT INTO nested_tree VALUES (1, 0, '5', 1, 1, 4), (2, 1, 'sub', 1, 2, 3), (3, 0, '6', 1, 5, 6)",
         ] as $sql) {
@@ -191,5 +202,47 @@ class PersonalSharekeysPurgeTest extends TestCase
         $this->purge($function);
 
         self::assertSame([CREATOR, TP_USER_ID], $this->holders());
+    }
+
+    /** Holding the password key does not prove the owner reads the field: its keys stay. */
+    #[DataProvider('purges')]
+    public function testForeignKeysStayOnAFieldTheOwnerCannotRead(string $function, int $createdBy): void
+    {
+        $this->item($createdBy, [OWNER, CREATOR, TP_USER_ID]);
+        DB::$db->exec("INSERT INTO sharekeys_fields VALUES (30, " . CREATOR . ", 'key')");
+        $this->purge($function);
+
+        self::assertSame([OWNER, TP_USER_ID], $this->holders());
+        self::assertSame([CREATOR], array_column(DB::rows('SELECT user_id FROM sharekeys_fields'), 'user_id'));
+    }
+
+    #[DataProvider('purges')]
+    public function testForeignKeysAreRemovedFromAFieldTheOwnerReads(string $function, int $createdBy): void
+    {
+        $this->item($createdBy, [OWNER, CREATOR]);
+        DB::$db->exec("INSERT INTO sharekeys_fields VALUES (30, " . OWNER . ", 'key'), (30, " . CREATOR . ", 'key')");
+        $this->purge($function);
+
+        self::assertSame([OWNER], array_column(DB::rows('SELECT user_id FROM sharekeys_fields'), 'user_id'));
+    }
+
+    /** The upgrade's duplicate cleanup never keeps an empty key over a usable one (#5493). */
+    public function testDuplicateCleanupKeepsTheLatestUsableKey(): void
+    {
+        DB::$db->exec('CREATE TABLE sharekeys_dups (increment_id INTEGER, object_id INTEGER, user_id INTEGER, share_key TEXT)');
+        DB::$db->exec("INSERT INTO sharekeys_dups VALUES
+            (1, 7, 5, 'old'), (2, 7, 5, 'usable'), (3, 7, 5, ''),
+            (4, 8, 5, ''), (5, 8, 5, ''),
+            (6, 9, 5, 'a'), (7, 9, 5, 'b')");
+
+        cleanDuplicateSharekeys('sharekeys_dups');
+
+        self::assertSame(
+            [[7, 'usable'], [8, ''], [9, 'b']],
+            array_map(
+                static fn (array $row): array => [$row['object_id'], $row['share_key']],
+                DB::rows('SELECT object_id, share_key FROM sharekeys_dups ORDER BY object_id')
+            )
+        );
     }
 }

@@ -597,7 +597,8 @@ if (empty($guidMigrationDone[0]) === true) {
 // Both are fixed in the code; this pass cleans what is already stored so no admin action is needed.
 //
 // The engine is the one behind app/scripts/remediate_personal_sharekeys.php: it never deletes
-// anything for an item whose owner is ambiguous. It uses MeekroDB (loaded above), not $db_link.
+// anything for an item whose owner is ambiguous, nor the last usable keys of an object the owner
+// cannot read (#5493). It uses MeekroDB (loaded above), not $db_link.
 $remediationDone = DB::queryFirstField(
     'SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s',
     'admin',
@@ -614,7 +615,9 @@ if ((int) $remediationDone !== 1) {
         . $remediationStats['cleaned'] . ' cleaned, '
         . $remediationStats['foreign_deleted'] . ' foreign sharekey(s) deleted, '
         . ($remediationStats['skipped_unresolved'] + $remediationStats['skipped_conflict'])
-        . ' skipped (ambiguous owner).'
+        . ' skipped (ambiguous owner), '
+        . $remediationStats['foreign_kept'] . ' foreign sharekey(s) kept on '
+        . $remediationStats['items_owner_keyless'] . ' item(s) whose owner holds no key.'
     );
 
     mysqli_query(

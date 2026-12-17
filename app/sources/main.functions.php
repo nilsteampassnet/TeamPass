@@ -10366,45 +10366,39 @@ function purgeUnnecessaryKeysForUser(int $user_id=0)
         (string) $user_id
     );
     if (count($personalItems) > 0) {
+        $keep = [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID];
         // Item keys
         DB::delete(
             prefixTable('sharekeys_items'),
             'object_id IN %li AND user_id NOT IN %ls',
             $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
+            $keep
         );
-        // Files keys — object_id references files.id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_files') . '
-            WHERE object_id IN (SELECT id FROM ' . prefixTable('files') . ' WHERE id_item IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
-        // Fields keys — object_id references categories_items.id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_fields') . '
-            WHERE object_id IN (SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
-        // Logs keys — object_id references log_items.increment_id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_logs') . '
-            WHERE object_id IN (SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
-        // Passkey keys — object_id references webauthn_credentials.id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-            WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
+        // Keys of the attached objects. Each table is keyed by its own object id, never the item id.
+        // A foreign key is removed only from an object on which the owner holds a key too: holding
+        // the item key does not prove the owner can read every field, file or passkey of it.
+        $attachedObjects = [
+            'sharekeys_files' => 'SELECT id FROM ' . prefixTable('files') . ' WHERE id_item IN %li',
+            'sharekeys_fields' => 'SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id IN %li',
+            'sharekeys_logs' => 'SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item IN %li',
+            'sharekeys_webauthn' => 'SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id IN %li',
+        ];
+        foreach ($attachedObjects as $sharekeysTable => $objectsQuery) {
+            $ownerObjects = DB::queryFirstColumn(
+                'SELECT object_id FROM ' . prefixTable($sharekeysTable) . '
+                WHERE user_id = %i AND share_key != "" AND object_id IN (' . $objectsQuery . ')',
+                $user_id,
+                $personalItems
+            );
+            if (count($ownerObjects) > 0) {
+                DB::delete(
+                    prefixTable($sharekeysTable),
+                    'object_id IN %li AND user_id NOT IN %ls',
+                    $ownerObjects,
+                    $keep
+                );
+            }
+        }
     }
 }
 
