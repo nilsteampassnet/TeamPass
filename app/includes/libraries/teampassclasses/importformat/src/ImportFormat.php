@@ -66,7 +66,7 @@ class ImportFormat
      *
      * The first name is the documented one; "pw" and "description" are the
      * names written by the TeamPass CSV export, so an export can be imported
-     * back.
+     * back. The export also writes "email", which an import must not lose (#5537).
      */
     private const TEAMPASS_CSV_COLUMNS = [
         'label'       => ['label'],
@@ -75,6 +75,7 @@ class ImportFormat
         'url'         => ['url'],
         'description' => ['comments', 'description'],
         'folder'      => ['folder'],
+        'email'       => ['email', 'e-mail'],
     ];
 
     /**
@@ -401,7 +402,7 @@ class ImportFormat
      * @param array<int,string> $header Normalised header (normaliseTeampassCsvHeader()).
      * @param array<int,mixed>  $row    Data cells.
      *
-     * @return array<string,string> Keys: label, login, pwd, url, description, folder.
+     * @return array<string,string> Keys: label, login, pwd, url, description, folder, email.
      */
     public static function mapTeampassCsvRow(array $header, array $row): array
     {
@@ -418,7 +419,7 @@ class ImportFormat
 
         $columns = self::TEAMPASS_CSV_COLUMNS;
 
-        return self::row(
+        $item = self::row(
             self::pick($assoc, $columns['label']),
             self::pick($assoc, $columns['login']),
             self::pick($assoc, $columns['pwd']),
@@ -426,6 +427,26 @@ class ImportFormat
             trim(self::pick($assoc, $columns['description'])),
             self::pick($assoc, $columns['folder'])
         );
+        $item['email'] = self::normaliseItemEmail(self::pick($assoc, $columns['email']));
+
+        return $item;
+    }
+
+    /**
+     * Normalise an item e-mail read from an import file.
+     *
+     * Older items store "none" for "no e-mail" and the CSV export writes that
+     * placeholder verbatim, so it is read back as an empty value.
+     *
+     * @param string $email Raw cell value.
+     *
+     * @return string Trimmed e-mail, or '' when absent.
+     */
+    public static function normaliseItemEmail(string $email): string
+    {
+        $email = trim($email);
+
+        return strtolower($email) === 'none' ? '' : $email;
     }
 
     // ---------------------------------------------------------------------

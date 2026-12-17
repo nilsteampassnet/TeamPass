@@ -125,6 +125,18 @@ mysqli_query(
 );
 ConfigManager::invalidateCache();
 
+// The CSV import keeps the item e-mail (#5537): the staging table needs the column.
+$res = addColumnIfNotExist(
+    $pre . 'items_importations',
+    'email',
+    "VARCHAR(255) NULL DEFAULT NULL AFTER `folder`"
+);
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field email to table items_importations: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

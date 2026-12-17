@@ -315,6 +315,7 @@ switch ($inputData['type']) {
                 'url' => $item['url'],
                 'Comments' => $item['description'],
                 'Folder' => $item['folder'],
+                'Email' => $item['email'],
             );
         });
 
@@ -344,8 +345,8 @@ switch ($inputData['type']) {
             // Sanitize row data to prevent XSS
             $row = secureStringWithAntiXss($row, $antiXss);
 
-            // Check that each line has 6 columns
-            if (count($row) !== 6) {
+            // Check that each line has the 7 mapped columns
+            if (count($row) !== 7) {
                 echo prepareExchangedData(
                     array('error' => true, 'message' => $lang->get('import_error_invalid_structure')),
                     'encode'
@@ -361,6 +362,7 @@ switch ($inputData['type']) {
             $url      = cleanInput($row['url']);
             $folder   = cleanInput($row['Folder']);
             $comments = cleanInput($row['Comments']);
+            $email    = mb_substr(cleanInput($row['Email']), 0, 100);
 
             // One CSV record = one item.
             // The CSV lexer already reassembles multi-line quoted fields (RFC 4180),
@@ -380,6 +382,7 @@ switch ($inputData['type']) {
                 'url'          => $url,
                 'folder'       => ((int) $session->get('user-admin') === 1 || (int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1) ? $folder : '',
                 'login'        => $login,
+                'email'        => $email,
                 'operation_id' => $post_operation_id,
             );
 
@@ -402,7 +405,7 @@ switch ($inputData['type']) {
                 $values[] = "('" . implode("','", array_map('addslashes', $data)) . "')";
             }
 
-            $sql = "INSERT INTO `$tableName` (`label`, `description`, `pwd`, `url`, `folder`, `login`, `operation_id`) VALUES " . implode(',', $values);
+            $sql = "INSERT INTO `$tableName` (`label`, `description`, `pwd`, `url`, `folder`, `login`, `email`, `operation_id`) VALUES " . implode(',', $values);
 
             DB::query($sql);
         }
@@ -534,6 +537,7 @@ switch ($inputData['type']) {
             $pwd      = $rawPassword;
             $url      = cleanInput($row['url'] ?? '');
             $comments = cleanInput($row['description'] ?? '');
+            $email    = mb_substr(cleanInput($row['email'] ?? ''), 0, 100);
             $folder   = $userCanManageFolders === 1 ? cleanInput($row['folder'] ?? '') : '';
 
             $items_number++;
@@ -544,6 +548,7 @@ switch ($inputData['type']) {
                 'url'          => $url,
                 'folder'       => $folder,
                 'login'        => $login,
+                'email'        => $email,
                 'operation_id' => $post_operation_id,
             );
 
@@ -1013,7 +1018,7 @@ switch ($inputData['type']) {
         // Get all folders from objects in DB
         if ($dataReceived['foldersNumber'] > 0) {
             $items = DB::query(
-                'SELECT ii.label, ii.login, ii.pwd, ii.url, ii.description, ii.folder_id, ii.increment_id, nt.title
+                'SELECT ii.label, ii.login, ii.email, ii.pwd, ii.url, ii.description, ii.folder_id, ii.increment_id, nt.title
                 FROM '.prefixTable('items_importations').' AS ii
                 LEFT JOIN '.prefixTable('nested_tree').' AS nt ON ii.folder_id = nt.id
                 WHERE ii.operation_id = %i
@@ -1024,7 +1029,7 @@ switch ($inputData['type']) {
             );
         } else {
             $items = DB::query(
-                'SELECT ii.label, ii.login, ii.pwd, ii.url, ii.description, ii.folder_id, ii.increment_id
+                'SELECT ii.label, ii.login, ii.email, ii.pwd, ii.url, ii.description, ii.folder_id, ii.increment_id
                 FROM '.prefixTable('items_importations').' AS ii
                 WHERE ii.operation_id = %i
                 LIMIT %i, %i',
@@ -1089,6 +1094,7 @@ switch ($inputData['type']) {
                         'url' => empty($item['url']) === true ? '' : substr($item['url'], 0, 500),
                         'id_tree' => $itemFolderId,
                         'login' => empty($item['login']) === true ? '' : substr($item['login'], 0, 200),
+                        'email' => empty($item['email']) === true ? '' : mb_substr($item['email'], 0, 100),
                         'anyone_can_modify' => $dataReceived['editAll'],
                         'encryption_type' => 'teampass_aes',
                         'perso' => $itemIsPersonal,
