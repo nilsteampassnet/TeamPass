@@ -132,14 +132,14 @@ class ItemRestrictionEnforcementTest extends TestCase
     {
         $source = $this->itemControllerSource();
 
-        self::assertStringContainsString(
-            "countItems(\$sqlExtra, \$sqlParams, (int) \$userData['id'])",
-            $source
-        );
-        self::assertStringContainsString(
-            "countItems(\$sqlExtra, [], (int) \$userData['id'])",
-            $source
-        );
+        foreach (['getAction', 'inFoldersAction'] as $action) {
+            $body = $this->methodBody($source, 'public function ' . $action . '(');
+            self::assertStringContainsString(
+                "countItems(\$sqlExtra, \$sqlParams, (int) \$userData['id'])",
+                $body,
+                $action . ' must count with the same bound filters and caller as the item read'
+            );
+        }
     }
 
     public function testFindByUrlAppliesTheRestrictionToItsOwnQuery(): void
