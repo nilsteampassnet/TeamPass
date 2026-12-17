@@ -735,8 +735,9 @@ class ItemController extends BaseController
             $sqlParams = [];
             // SQL where clause with item id
             if (isset($arrQueryStringParams['id']) === true) {
-                // build sql where clause by ID
-                $sqlExtra .= ' AND i.id = ' . (int) $arrQueryStringParams['id'] . $sql_constraint;
+                $scope = $folderAccessModel->getLiveItemReadScope($userData);
+                $sqlExtra .= ' AND i.id = %i_item' . $scope['sql'];
+                $sqlParams = [['item' => (int) $arrQueryStringParams['id']] + $scope['params']];
                 $showItem = true;
             } else if (isset($arrQueryStringParams['label']) === true) {
                 // build sql where clause by LABEL (value bound via placeholder)

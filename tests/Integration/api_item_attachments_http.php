@@ -247,7 +247,8 @@ function attachmentTables(): array
             last_used_at INT, expires_at INT, key_tempo VARCHAR(64), session_aes_key TEXT, encrypted_private_key TEXT',
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
             folders TEXT, timestamp INT, invalidated_at INT',
-        'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, personal_folder INT DEFAULT 0',
+        'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
+            personal_folder INT DEFAULT 0',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',
@@ -255,7 +256,11 @@ function attachmentTables(): array
         'roles_values' => 'role_id INT, folder_id INT, type VARCHAR(4)',
         'restriction_to_roles' => 'item_id INT, role_id INT',
         'items' => 'id INT PRIMARY KEY, id_tree INT, label VARCHAR(100), perso INT DEFAULT 0, restricted_to VARCHAR(255) DEFAULT "",
-            inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT',
+            inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT,
+            pw_iv TEXT, description TEXT, url TEXT, login TEXT, email TEXT, viewed_no INT DEFAULT 0, fa_icon TEXT, favicon_url TEXT,
+            anyone_can_modify INT DEFAULT 0, renewal_period INT DEFAULT 0',
+        'items_otp' => 'item_id INT PRIMARY KEY, secret TEXT, algorithm VARCHAR(12), digits INT, period INT',
+        'tags' => 'item_id INT, tag VARCHAR(100)',
         'files' => 'id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, name TEXT, size INT, extension VARCHAR(10), type VARCHAR(255),
             file VARCHAR(50), status VARCHAR(50), confirmed INT, KEY (id_item, confirmed)',
         'sharekeys_files' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT,
@@ -375,6 +380,10 @@ try {
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
+    // Share the disposable vault, RSA sessions and real HTTP router with item reads.
+    require_once __DIR__ . '/api_item_reads_http.php';
+    checkItemReads($base, $reader);
+
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
