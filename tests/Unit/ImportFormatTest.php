@@ -446,7 +446,29 @@ class ImportFormatTest extends TestCase
             'url'         => 'http://example.com',
             'description' => 'This must land in the description',
             'folder'      => 'Test',
+            'email'       => '',
         ], $item);
+    }
+
+    public function testGenericCsvEmailColumnIsImported(): void
+    {
+        $header = ImportFormat::normaliseTeampassCsvHeader(
+            ['label', 'login', 'password', 'url', 'comments', 'folder', 'Email']
+        );
+        $item = ImportFormat::mapTeampassCsvRow(
+            $header,
+            ['Item', 'u', 'p', 'https://x.example', 'Notes', 'F', ' a@x.example ']
+        );
+
+        $this->assertSame('a@x.example', $item['email']);
+    }
+
+    public function testGenericCsvExportNonePlaceholderIsEmptyEmail(): void
+    {
+        $this->assertSame('', ImportFormat::normaliseItemEmail('none'));
+        $this->assertSame('', ImportFormat::normaliseItemEmail(' NONE '));
+        $this->assertSame('', ImportFormat::normaliseItemEmail(''));
+        $this->assertSame('none@x.example', ImportFormat::normaliseItemEmail('none@x.example'));
     }
 
     public function testGenericCsvDescriptionColumnStillAccepted(): void
@@ -474,6 +496,7 @@ class ImportFormatTest extends TestCase
         $this->assertSame('Notes', $item['description']);
         $this->assertSame('Folder/Sub', $item['folder']);
         $this->assertSame('u', $item['login']);
+        $this->assertSame('a@x.example', $item['email']);
     }
 
     public function testGenericCsvHeaderIsCaseInsensitiveAndBomStripped(): void
