@@ -590,6 +590,7 @@ echo json_encode([['finish' => '1', 'next' => '', 'error' => implode(' | ', $err
 
 /**
  * Delete the duplicate (object_id, user_id) rows of a sharekeys table, keeping the most recent one.
+ * An empty share_key never wins over a usable one (#5493): it is kept only when all rows are empty.
  *
  * Before 3.1.5 nothing prevented them: the v3 user migration, for instance, wrote every
  * user's log sharekeys with object_id 0.
@@ -605,7 +606,8 @@ function removeDuplicateSharekeys(mysqli $db_link, string $table): bool
         $db_link,
         "DELETE k FROM `{$table}` AS k
         INNER JOIN (
-            SELECT object_id, user_id, MAX(increment_id) AS keep_id
+            SELECT object_id, user_id,
+                COALESCE(MAX(CASE WHEN share_key <> '' THEN increment_id END), MAX(increment_id)) AS keep_id
             FROM `{$table}`
             GROUP BY object_id, user_id
             HAVING COUNT(*) > 1

@@ -117,6 +117,7 @@ echo "Items with foreign keys   : {$stats['items_with_foreign']}\n";
 echo "Skipped (unresolved owner): {$stats['skipped_unresolved']}\n";
 echo "Skipped (owner conflict)  : {$stats['skipped_conflict']}\n";
 echo "Foreign sharekeys found   : {$stats['foreign_found']}\n";
+echo "Kept (owner holds no key) : {$stats['foreign_kept']} sharekey(s) on {$stats['items_owner_keyless']} item(s)\n";
 if ($execute === true) {
     echo "Items cleaned             : {$stats['cleaned']}\n";
     echo "Foreign sharekeys deleted : {$stats['foreign_deleted']}\n";

@@ -559,13 +559,14 @@ function cleanDuplicateSharekeys(string $tableName): int
     }
     
     while ($duplicate = mysqli_fetch_assoc($result)) {
-        // Keep only the most recent entry (highest increment_id)
+        // Keep only the most recent usable entry: an empty share_key never wins over a real one
+        // (#5493), the most recent row is kept only when all of them are empty.
         $deleteQuery = "DELETE FROM `" . $tableName . "`
             WHERE object_id = " . (int) $duplicate['object_id'] . "
             AND user_id = " . (int) $duplicate['user_id'] . "
             AND increment_id NOT IN (
                 SELECT * FROM (
-                    SELECT MAX(increment_id)
+                    SELECT COALESCE(MAX(CASE WHEN share_key <> '' THEN increment_id END), MAX(increment_id))
                     FROM `" . $tableName . "`
                     WHERE object_id = " . (int) $duplicate['object_id'] . "
                     AND user_id = " . (int) $duplicate['user_id'] . "
@@ -811,35 +812,38 @@ function installPurgeUnnecessaryKeysForUser(int $user_id, string $pre)
             array_push($pfItemsList, $row['id']);
         }
 
-        /*$personalItem = mysqli_fetch_column($result, 0);*/
-        $pfItemsList = implode(',', $pfItemsList);
+        $pfItemsList = implode(',', array_map('intval', $pfItemsList));
         // Item keys
         mysqli_query(
             $db_link,
             'DELETE FROM ' . $pre . 'sharekeys_items
             WHERE object_id IN ('.$pfItemsList.') AND user_id NOT IN ('.TP_USER_ID.', '.$user_id.')'
         );
-        // Files keys — object_id references files.id, never the item id
-        mysqli_query(
-            $db_link,
-            'DELETE FROM ' . $pre . 'sharekeys_files
-            WHERE object_id IN (SELECT id FROM ' . $pre . 'files WHERE id_item IN ('.$pfItemsList.'))
-            AND user_id NOT IN ('.TP_USER_ID.', '.$user_id.')'
-        );
-        // Fields keys — object_id references categories_items.id, never the item id
-        mysqli_query(
-            $db_link,
-            'DELETE FROM ' . $pre . 'sharekeys_fields
-            WHERE object_id IN (SELECT id FROM ' . $pre . 'categories_items WHERE item_id IN ('.$pfItemsList.'))
-            AND user_id NOT IN ('.TP_USER_ID.', '.$user_id.')'
-        );
-        // Logs keys — object_id references log_items.increment_id, never the item id
-        mysqli_query(
-            $db_link,
-            'DELETE FROM ' . $pre . 'sharekeys_logs
-            WHERE object_id IN (SELECT increment_id FROM ' . $pre . 'log_items WHERE id_item IN ('.$pfItemsList.'))
-            AND user_id NOT IN ('.TP_USER_ID.', '.$user_id.')'
-        );
+        // Keys of the attached objects (files, fields, logs): each table is keyed by its own object
+        // id. A foreign key is removed only from an object on which the owner holds a key too.
+        $attachedObjects = [
+            'sharekeys_files' => 'SELECT id FROM ' . $pre . 'files WHERE id_item IN ('.$pfItemsList.')',
+            'sharekeys_fields' => 'SELECT id FROM ' . $pre . 'categories_items WHERE item_id IN ('.$pfItemsList.')',
+            'sharekeys_logs' => 'SELECT increment_id FROM ' . $pre . 'log_items WHERE id_item IN ('.$pfItemsList.')',
+        ];
+        foreach ($attachedObjects as $sharekeysTable => $objectsQuery) {
+            $owned = mysqli_query(
+                $db_link,
+                'SELECT object_id FROM ' . $pre . $sharekeysTable . '
+                WHERE user_id = '.$user_id.' AND share_key != "" AND object_id IN ('.$objectsQuery.')'
+            );
+            $ownerObjects = [];
+            while ($owned !== false && ($row = mysqli_fetch_assoc($owned))) {
+                $ownerObjects[] = (int) $row['object_id'];
+            }
+            if (count($ownerObjects) > 0) {
+                mysqli_query(
+                    $db_link,
+                    'DELETE FROM ' . $pre . $sharekeysTable . '
+                    WHERE object_id IN ('.implode(',', $ownerObjects).') AND user_id NOT IN ('.TP_USER_ID.', '.$user_id.')'
+                );
+            }
+        }
     }
 
     // Commit transaction.

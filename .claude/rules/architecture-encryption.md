@@ -274,6 +274,15 @@ The Tools repair (`restorePersonalScopeSharekeys()`) still cross-checks the tree
 edit-form folder change logs `at_category`, not `at_moved`, so those items stay skipped. The bulk
 remediation script keeps the strict creator rule: it only deletes keys, so skipping is its safe side.
 
+**Rule: never delete the last usable keys of an object.** A foreign sharekey on a personal object is
+removed only when the owner holds a non-empty key on **that same object** (item, field, file, log,
+passkey — holding the item key proves nothing about its fields). On a 3.0.x database the foreign keys
+can be the only copies left (#5493: owner key lost, no TP key, 14 other holders), and every upgrade
+runs these deletions. Applies to the two purges, the 3.2.1 remediation (`remediatePersonalSharekeys()`,
+reports `[KEEP]` / `foreign_kept`, `PersonalSharekeysRemediationTest`) and any new cleanup. Same for the
+duplicate cleanups of the upgrade (`cleanDuplicateSharekeys()`, `removeDuplicateSharekeys()`): an
+empty `share_key` never wins over a usable one.
+
 **Forced batch migration** (background tasks via `/scripts/traits/PhpseclibV3MigrationTrait.php`):
 - Migrates all v1 sharekeys for a user in batches of 100
 - Triggered when `teampass_users.phpseclibv3_migration_completed = 0`
