@@ -156,6 +156,8 @@ API key and personal access token (PAT) logins use the same signed `allowed_fold
 
 Folder subscriptions require API read permission. The daemon checks current permissions during delivery, including role changes, explicit denials and personal folder ownership. Restart the daemon after updating the PHP files.
 
+New extension PAT logins also check the originating PAT on REST requests and WebSocket session checks. Deleting the PAT or letting it expire ends access. Earlier extension JWTs have no source identifier. Revoke their API sessions explicitly or let them expire. Paired devices retain their existing source and policy checks.
+
 ### Check the server is listening
 
 ```

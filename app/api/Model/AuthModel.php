@@ -258,7 +258,10 @@ class AuthModel
 
         DB::update(prefixTable('api_tokens'), ['last_used_at' => time()], 'id = %i', (int) $row['id']);
 
-        return $this->issueJwtForUser($userInfo, $privateKeyClear, (string) $userInfo['login'], $SETTINGS, $sourceTokenId);
+        return $this->issueJwtForUser(
+            $userInfo, $privateKeyClear, (string) $userInfo['login'], $SETTINGS, $sourceTokenId,
+            $sourceTokenId === null ? (int) $row['id'] : null
+        );
     }
     //end getUserAuthByToken
 
@@ -276,7 +279,14 @@ class AuthModel
      * @param array<string,mixed> $SETTINGS        Application settings
      * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}
      */
-    private function issueJwtForUser(array $userInfo, string $privateKeyClear, string $loginForJwt, array $SETTINGS, ?int $sourceTokenId = null): array
+    private function issueJwtForUser(
+        array $userInfo,
+        string $privateKeyClear,
+        string $loginForJwt,
+        array $SETTINGS,
+        ?int $sourceTokenId = null,
+        ?int $extensionTokenId = null
+    ): array
     {
         // Device JWTs own their API session key. Rotating the user's web key here would
         // disconnect the browser that is waiting for pairing completion after an hour.
@@ -416,6 +426,7 @@ class AuthModel
             (int) ($SETTINGS['pwd_maximum_length'] ?? 60),
             (int) ($SETTINGS['maintenance_mode'] ?? 0),
             $sourceTokenId,
+            $extensionTokenId,
         );
 
         // Expose the server version to API clients (the browser extension forwards it
@@ -644,7 +655,8 @@ class AuthModel
         int $api_token_duration,
         int $pwd_maximum_length,
         int $maintenance_mode,
-        ?int $sourceTokenId = null
+        ?int $sourceTokenId = null,
+        ?int $extensionTokenId = null
     ): array
     {
         // Load config
@@ -689,6 +701,8 @@ class AuthModel
         if ($sourceTokenId !== null) {
             // A source-bound JWT must never fall back to a historical single-row session.
             $payload['source_token_id'] = $sourceTokenId;
+        } elseif ($extensionTokenId !== null) {
+            $payload['extension_token_id'] = $extensionTokenId;
         }
 
         include_once API_ROOT_PATH . '/inc/jwt_utils.php';
