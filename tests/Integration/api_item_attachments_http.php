@@ -243,6 +243,7 @@ function attachmentTables(): array
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
+        'api_rate_limit' => 'scope_key VARCHAR(64), window_start INT, hits INT, PRIMARY KEY (scope_key, window_start)',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
             last_used_at INT, expires_at INT, key_tempo VARCHAR(64), session_aes_key TEXT, encrypted_private_key TEXT',
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
@@ -382,7 +383,7 @@ try {
     [$servers[], $base] = attachmentServer($root, $work);
     // Share the disposable vault, RSA sessions and real HTTP router with item reads.
     require_once __DIR__ . '/api_item_reads_http.php';
-    checkItemReads($base, $reader);
+    checkItemReads($base, $reader, $writer, $readOnly, $administrator);
 
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';

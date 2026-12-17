@@ -29,9 +29,38 @@ use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 use TeampassClasses\ConfigManager\ConfigManager;
 
 require_once __DIR__ . '/../../Model/ItemAttachmentModel.php';
+require_once __DIR__ . '/../../Model/ItemSummaryModel.php';
 
 class ItemController extends BaseController
 {
+    /** List readable item labels without disclosing or auditing item secrets. */
+    public function summariesAction(array $userData): void
+    {
+        header('Cache-Control: no-store');
+        $request = symfonyRequest::createFromGlobals();
+        if ($request->getMethod() !== 'GET') {
+            $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
+            return;
+        }
+        try {
+            $query = ItemSummaryModel::parseQuery((string) $request->server->get('QUERY_STRING', ''));
+        } catch (InvalidArgumentException $e) {
+            $this->sendProblem(400, $e->getMessage());
+            return;
+        }
+
+        try {
+            $page = (new ItemSummaryModel())->getSummaries($userData, $query);
+            $this->sendOutput(json_encode($page['rows'], JSON_THROW_ON_ERROR), [
+                'Content-Type: application/json',
+                'X-Total-Count: ' . $page['total'],
+            ]);
+        } catch (Throwable $e) {
+            error_log('ItemController::summariesAction failed: ' . get_class($e));
+            $this->sendProblem(500, 'Something went wrong. Please contact support.');
+        }
+    }
+
     /** List confirmed attachments or upload a single attachment on an existing item. */
     public function attachmentsAction(array $userData): void
     {

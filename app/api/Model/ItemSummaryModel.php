@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+require_once __DIR__ . '/../../sources/stored_text_search.php';
+
+/** Navigation metadata only. Never hydrate an Item or load session keys on this path. */
+final class ItemSummaryModel
+{
+    /**
+     * Parse the original query before PHP or Symfony can collapse duplicate filters.
+     *
+     * @return array{folders: int[], label: string, limit: int, offset: int}
+     */
+    public static function parseQuery(string $query): array
+    {
+        $params = [];
+        foreach (explode('&', $query) as $pair) {
+            $parts = explode('=', $pair, 2);
+            $name = urldecode($parts[0]);
+            if (!isset($parts[1]) || !in_array($name, ['folders', 'label', 'limit', 'offset'], true)
+                || isset($params[$name]) || preg_match('/%(?![0-9a-f]{2})/i', $pair)) {
+                throw new InvalidArgumentException('Expected unique folders, label, limit or offset parameters.');
+            }
+            $params[$name] = urldecode($parts[1]);
+        }
+
+        $folders = [];
+        if (isset($params['folders'])) {
+            $list = trim($params['folders'], ' ');
+            if (str_starts_with($list, '[') && str_ends_with($list, ']')) {
+                $list = substr($list, 1, -1);
+            }
+            foreach (explode(',', $list) as $value) {
+                $id = self::integer(trim($value, ' '), 1, PHP_INT_MAX, 'folders');
+                $folders[$id] = $id;
+            }
+        }
+        $label = $params['label'] ?? '';
+        if (isset($params['label']) && (!mb_check_encoding($label, 'UTF-8')
+            || preg_match('/[\x00-\x1f\x7f]/', $label) || !preg_match('/\S/u', storedTextSearchFold($label)))) {
+            throw new InvalidArgumentException('Expected a non-empty UTF-8 label.');
+        }
+        if ($folders === [] && $label === '') {
+            throw new InvalidArgumentException('Provide folders or a label.');
+        }
+        return [
+            'folders' => array_values($folders),
+            'label' => $label,
+            'limit' => self::integer($params['limit'] ?? '50', 1, 500, 'limit'),
+            'offset' => self::integer($params['offset'] ?? '0', 0, PHP_INT_MAX, 'offset'),
+        ];
+    }
+
+    private static function integer(string $value, int $min, int $max, string $field): int
+    {
+        $number = (int) $value;
+        if ((string) $number !== $value || $number < $min || $number > $max) {
+            throw new InvalidArgumentException('Invalid ' . $field . ' value.');
+        }
+        return $number;
+    }
+
+    /**
+     * Read a single authorized stream. EXISTS keeps duplicate key rows out of both
+     * the count and the page. A stored key is not proof that decryption will succeed.
+     *
+     * @param array{folders: int[], label: string, limit: int, offset: int} $query
+     * @return array{rows: array, total: int}
+     */
+    public function getSummaries(array $userData, array $query): array
+    {
+        $access = new FolderAccessModel();
+        $userId = (int) $userData['id'];
+        $scope = $access->getLiveItemReadScope($userData);
+        $sql = 'SELECT i.id, i.id_tree, i.label, i.revision
+            FROM ' . prefixTable('items') . ' AS i
+            WHERE i.deleted_at IS NULL AND i.pw <> \'\'
+            AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk
+                WHERE sk.object_id = i.id AND sk.user_id = %i_user AND sk.share_key <> \'\')'
+            . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId);
+        $params = ['user' => $userId] + $scope['params'];
+        if ($query['folders'] !== []) {
+            $sql .= ' AND i.id_tree IN %li_requested';
+            $params['requested'] = $query['folders'];
+        }
+
+        // Keep the search text out of SQL logs. Match and sort on one decoded
+        // storage layer, including numeric entities and mixed encodings.
+        $page = storedTextSearchPage(
+            DB::queryWalk($sql, $params),
+            $query['label'] === '' ? [] : [$query['label']],
+            ['label'],
+            $query['offset'],
+            $query['limit'],
+            'storedTextSearchCompareRows',
+            project: static fn (array $row): array => storedTextSearchSortRow($row, 'label')
+        );
+        return ['rows' => array_map(self::serialize(...), $page['rows']), 'total' => $page['total']];
+    }
+
+    /** Project only the fields in the closed ItemListEntry schema. */
+    public static function serialize(array $row): array
+    {
+        return [
+            'id' => (int) $row['id'],
+            'folder_id' => (int) $row['id_tree'],
+            'label' => storedTextSearchDecode((string) $row['label']),
+            'revision' => (int) $row['revision'],
+        ];
+    }
+}

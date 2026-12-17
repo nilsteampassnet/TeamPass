@@ -12,6 +12,7 @@
    - [Get JWT Token](#authorize)
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
+   - [Browse item summaries](#item-summaries)
    - [List items in folders](#list-items-folders)
    - [Get item by ID](#get-item-id)
    - [Search by label](#get-item-label)
@@ -230,6 +231,60 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 ---
 
 ## Items Endpoints {#items-endpoints}
+
+### Browse item summaries {#item-summaries}
+
+Use `GET /api/v1/item/summaries` to populate a folder or search box in a browser extension
+or mobile client. The caller needs a valid bearer token and API read permission.
+Check for `/item/summaries` in the server's OpenAPI document before enabling automatic
+browsing. On older servers, leave it disabled. Never silently substitute `item/inFolders`
+or a label search on `item/get`. Both can return decrypted secrets and log each disclosure.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `folders` | Positive decimal folder IDs, e.g. `12`, `12,34` or `[12,34]`. Subfolders are excluded unless listed. |
+| `label` | A non-blank UTF-8 substring of the displayed label. Matching ignores case and accents. Encode query values once, e.g. `R%26D` for `R&D`. Both `%25` and `_` match literal characters. |
+| `limit` | Page size from 1 to 500, default 50. |
+| `offset` | Number of visible matches to skip, default 0. |
+
+Supply at least one filter. When both are present the label must match within a listed
+folder. Use each parameter once. Unknown parameters, malformed lists, empty filters and
+out-of-range pagination return `400`. A missing, expired or revoked token returns `401`,
+missing API read permission returns `403` and rate limiting returns `429` with `Retry-After`.
+
+~~~http
+GET /api/v1/item/summaries?folders=12&label=mail&limit=50&offset=0
+~~~
+
+~~~http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+X-Total-Count: 1
+
+[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7}]
+~~~
+
+Only active, readable items with a stored password and a sharekey for the caller qualify.
+Folder permissions, personal trees and item restrictions apply before counting. Unknown
+and inaccessible folders contribute no rows, even in a mixed list. Results sort by
+display label then ID. `X-Total-Count` covers all visible matches. A search with no match
+returns `[]` and zero. An offset past the last match returns `[]` with the original total.
+Pages reflect current permissions and data on each request.
+
+`label` is plain text. Render it as text, escaping it for the output context.
+`revision` is the integer item revision and can be zero before the first tracked change.
+Browsing does not decrypt secrets, migrate keys or record an `at_shown` event.
+A sharekey can exist even if the item cannot be decrypted. Only call
+[`item/get?id=42`](#get-item-id) when the user explicitly opens the item. That request
+checks access again, may return all secrets and retains the normal disclosure audit.
+If access fails or the item is absent, discard the selection and refresh the list.
+
+**Protect search terms and labels.** Use HTTPS and disable query-string logging on the
+client, web server, reverse proxies and monitoring services. For example, log the path
+with Nginx `$uri` or Apache `%U` and omit the full request line, query string, authorization
+header and response body. Verify this with a synthetic search at each hop before enabling
+the feature. `Cache-Control: no-store` does not prevent access logging.
 
 ### List items in folders {#list-items-folders}
 

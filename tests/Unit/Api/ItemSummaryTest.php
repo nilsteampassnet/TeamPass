@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../../app/api/Model/ItemSummaryModel.php';
+
+final class ItemSummaryTest extends TestCase
+{
+    /** Support both folder syntaxes and decode the URL exactly once. */
+    public function testValidFilters(): void
+    {
+        self::assertSame(['folders' => [12, 4], 'label' => '', 'limit' => 50, 'offset' => 0],
+            ItemSummaryModel::parseQuery('folders=12,4,12'));
+        self::assertSame(['folders' => [12, 4], 'label' => 'R&D %_+&amp;', 'limit' => 500, 'offset' => 20],
+            ItemSummaryModel::parseQuery('folders=%5B12,%204%5D&label=R%26D+%25_%2B%26amp%3B&limit=500&offset=20'));
+        self::assertSame(['folders' => [], 'label' => '0', 'limit' => 1, 'offset' => 0],
+            ItemSummaryModel::parseQuery('label=0&limit=1&offset=0'));
+    }
+
+    /** A malformed filter must never silently select more data. */
+    public static function invalidQueries(): iterable
+    {
+        foreach ([
+            '', 'limit=3', 'label=', 'label=++', 'label=%C2%A0', 'label=%FF', 'label=%00x', 'label=%GG',
+            'folders=', 'folders=[]', 'folders=[1,]', 'folders=1,,2', 'folders=1,2.5', 'folders=1,-2',
+            'folders=0', 'folders=1e2', 'folders=1,2]', 'folders[]=1', 'folders=1&label=',
+            'folders=1&folders=2', 'label=x&%6Cabel=y', 'label[]=x', 'label=x&folder=2',
+            'label=x&folders=[bad]', 'label=x&limit=0', 'folders=1&limit=501', 'label=x&limit=',
+            'label=x&offset=-1', 'label=x&offset=1.0', 'label=x&offset=' . PHP_INT_MAX . '0',
+            'label=x&folders=' . PHP_INT_MAX . '0',
+        ] as $query) {
+            yield $query => [$query];
+        }
+    }
+
+    /** Reject invalid and ambiguous query strings at the boundary. */
+    #[DataProvider('invalidQueries')]
+    public function testInvalidFilters(string $query): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        ItemSummaryModel::parseQuery($query);
+    }
+
+    /** Keep the JSON whitelist, types and documented response in sync. */
+    public function testClosedSummarySchema(): void
+    {
+        $row = ItemSummaryModel::serialize([
+            'id' => '42', 'id_tree' => '12', 'label' => 'R&amp;D &lt;QA&gt; &amp;amp;', 'revision' => '0',
+            'pw' => 'opaque', 'secret' => 'opaque', 'login' => 'hidden', '_search_key' => 'internal',
+        ]);
+        self::assertSame(['id' => 42, 'folder_id' => 12, 'label' => 'R&D <QA> &amp;', 'revision' => 0], $row);
+        $spec = json_decode(file_get_contents(__DIR__ . '/../../../app/api/openapi.json'), true, 512, JSON_THROW_ON_ERROR);
+        $response = $spec['paths']['/item/summaries']['get']['responses']['200'];
+        self::assertSame('#/components/schemas/ItemListEntry', $response['content']['application/json']['schema']['items']['$ref']);
+        self::assertSame('no-store', $response['headers']['Cache-Control']['schema']['const']);
+        $schema = $spec['components']['schemas']['ItemListEntry'];
+        self::assertFalse($schema['additionalProperties']);
+        self::assertEqualsCanonicalizing(array_keys($row), $schema['required']);
+        self::assertEqualsCanonicalizing(array_keys($row), array_keys($schema['properties']));
+        foreach ($row as $name => $value) {
+            self::assertSame(gettype($value), $schema['properties'][$name]['type']);
+        }
+    }
+}
