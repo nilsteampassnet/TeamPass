@@ -87,10 +87,10 @@ class WebSocketServer
 
         try {
             $userData = null;
-            // Basic and other proxy credentials do not authenticate a TeamPass client.
-            if (preg_grep('/(?:^|,)\s*Bearer(?:\s|,|$)/i', $authorization)) {
+            // SSO proxies may add their own Bearer header to a browser reconnect.
+            if ($token === '' && preg_grep('/(?:^|,)\s*Bearer(?:\s|,|$)/i', $authorization)) {
                 // An invalid or ambiguous Bearer request must not fall back to another identity.
-                if (count($authorization) === 1 && !array_key_exists('token', $params)
+                if (count($authorization) === 1
                     && preg_match('/^Bearer +([^\s,]+)$/iD', $authorization[0], $matches) === 1
                 ) {
                     $userData = $this->authValidator->validateFromJwt($matches[1]);

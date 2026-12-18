@@ -218,8 +218,14 @@ try {
             $client = $open(['Authorization' => $invalid] + $cookie);
             check($client->closed && $client->messages[0]['error_code'] === 'auth_failed', 'An invalid Bearer used the cookie.');
         }
-        $mixed = $open(['Authorization' => 'Bearer ' . $jwtHeader], '?token=' . rawurlencode($reconnectToken));
-        check($mixed->closed && $mixed->messages[0]['error_code'] === 'auth_failed', 'Mixed credentials were accepted.');
+        foreach (['aaa.bbb.ccc', $jwtHeader] as $proxyToken) {
+            $mixed = $open(['Authorization' => 'Bearer ' . $proxyToken], '?token=' . rawurlencode($reconnectToken));
+            check($mixed->messages[0]['type'] === 'connected' && $mixed->userData['auth_method'] === 'ws_token',
+                'A proxy Bearer header overrode the browser reconnect token.');
+        }
+        $empty = $open(['Authorization' => 'Bearer ' . $jwtHeader], '?token=');
+        check($empty->messages[0]['type'] === 'connected' && $empty->userData['auth_method'] === 'jwt',
+            'An empty query token blocked Bearer authentication.');
     } finally {
         unlink($sessionFile);
     }
