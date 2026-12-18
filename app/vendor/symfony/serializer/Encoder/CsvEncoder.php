@@ -162,17 +162,17 @@ class CsvEncoder implements EncoderInterface, DecoderInterface
         $levelBudget = self::MAX_LEVELS_PER_BYTE * \strlen($data);
         $arrayBudget = self::MAX_ARRAYS_PER_BYTE * \strlen($data);
 
-        [$delimiter, $enclosure, $escapeChar, $keySeparator, , , , $asCollection] = $this->getCsvOptions($context);
+        [$delimiter, $enclosure, $escapeChar, $keySeparator, $userHeaders, , , $asCollection] = $this->getCsvOptions($context);
+        $noHeaders = $context[self::NO_HEADERS_KEY] ?? $this->defaultContext[self::NO_HEADERS_KEY];
 
         foreach ($this->readRows($handle, $delimiter, $enclosure, $escapeChar) as $cols) {
             $nbCols = \count($cols);
 
-            if (null === $headers) {
+            if (null === $headers || ($noHeaders && $nbCols > $nbHeaders)) {
                 $nbHeaders = $nbCols;
 
-                if ($context[self::NO_HEADERS_KEY] ?? $this->defaultContext[self::NO_HEADERS_KEY]) {
-                    $userHeaders = $context[self::HEADERS_KEY] ?? $this->defaultContext[self::HEADERS_KEY];
-                    for ($i = 0; $i < $nbCols; ++$i) {
+                if ($noHeaders) {
+                    for ($i = \count($headerCount); $i < $nbCols; ++$i) {
                         if (isset($userHeaders[$i])) {
                             $header = explode($keySeparator, $userHeaders[$i]);
                             $headers[] = $header;
@@ -211,14 +211,18 @@ class CsvEncoder implements EncoderInterface, DecoderInterface
                         $headerName = $i;
                     }
 
-                    // Handle nested arrays
-                    if ($j === ($depth - 1)) {
+                    $isLeaf = $j === $depth - 1;
+                    if (isset($arr[$headerName]) && $isLeaf === \is_array($arr[$headerName])) {
+                        throw new NotEncodableValueException(\sprintf('CSV header "%s" cannot be both a value and a nested array.', $headerName));
+                    }
+
+                    if ($isLeaf) {
                         $arr[$headerName] = $cols[$i];
 
                         continue;
                     }
 
-                    if (!isset($arr[$headerName])) {
+                    if (!\is_array($arr[$headerName] ?? null)) {
                         if (0 > --$arrayBudget) {
                             throw new NotEncodableValueException('CSV headers are nested too deeply for the size of the data.');
                         }
@@ -260,11 +264,16 @@ class CsvEncoder implements EncoderInterface, DecoderInterface
             if (is_iterable($value)) {
                 $this->flatten($value, $result, $keySeparator, $parentKey.$key.$keySeparator, $escapeFormulas);
             } else {
+                $column = $parentKey.$key;
+                if (\array_key_exists($column, $result)) {
+                    throw new NotEncodableValueException(\sprintf('Multiple values map to the CSV column "%s".', $column));
+                }
+
                 if ($escapeFormulas && \in_array(substr((string) $value, 0, 1), self::FORMULAS_START_CHARACTERS, true)) {
-                    $result[$parentKey.$key] = "'".$value;
+                    $result[$column] = "'".$value;
                 } else {
                     // Ensures an actual value is used when dealing with true and false
-                    $result[$parentKey.$key] = false === $value ? 0 : (true === $value ? 1 : $value);
+                    $result[$column] = false === $value ? 0 : (true === $value ? 1 : $value);
                 }
             }
         }
