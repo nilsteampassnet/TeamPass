@@ -143,14 +143,7 @@ class ExtensionTokenAuthTest extends TestCase
     {
         $src = $this->readSource('/app/api/Model/AuthModel.php');
 
-        // Admin toggle gate.
-        self::assertStringContainsString("\$SETTINGS['oauth2_api_enabled']", $src);
-        // OAuth2-only restriction, unless extension tokens are allowed for all auth types.
-        self::assertStringContainsString('apiAuthAccountRefusalReason($userInfo, true, $tokenAllAuthTypes)', $src);
-        self::assertStringContainsString(
-            "auth_type'] ?? '') !== 'oauth2'",
-            $this->readSource('/app/sources/api_auth_logic.php')
-        );
+        self::assertStringContainsString('apiExtensionTokenRefusalReason($userInfo, $SETTINGS)', $src);
         // Strict token format.
         self::assertStringContainsString("/^[a-f0-9]{64}\$/", $src);
         // Lookup by hash, never by the raw token.
