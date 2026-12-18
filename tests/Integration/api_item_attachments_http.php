@@ -455,7 +455,7 @@ try {
     attachmentExpect(413, attachmentRequest($secondBase, 'POST', $route . '101', $writer, 'large', $large), 'PHP body limit');
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '101', $reader, 'reader', $file), 'No-edit role');
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '101', $readOnly, 'readonly', $file), 'Read-only account');
-    attachmentExpect(404, attachmentRequest($base, 'GET', $route . '101', $administrator), 'Administrator without item access');
+    attachmentExpect(403, attachmentRequest($base, 'GET', $route . '101', $administrator), 'Administrator without item access');
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('files')) === 0, 'Refusals created an attachment');
 
     [, $created, $headers] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file), 'Upload');

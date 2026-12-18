@@ -103,7 +103,7 @@ An event waits until all its recipients have been checked. A statement failure d
 | `item_created` | New item saved | `item_id`, `folder_id`, `label`, `created_by` |
 | `item_updated` | Item modified | `item_id`, `folder_id`, `label`, `updated_by` |
 | `item_deleted` | Item deleted | `item_id`, `folder_id`, `label`, `deleted_by` |
-| `item_copied` | Copy operation | `item_id`, `new_item_id`, `folder_id`, `copied_by` |
+| `item_copied` | Copy operation (never the source item id) | `new_item_id`, `folder_id`, `copied_by` |
 
 **Edition lock events** (target: `folder`):
 

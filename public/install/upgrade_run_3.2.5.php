@@ -137,6 +137,14 @@ if ($res === false) {
     exit();
 }
 
+// Staged import passwords are encrypted since 3.2.5.1. Rows left by earlier imports hold them in
+// clear and cannot be resumed after an upgrade, which closes every session: remove them.
+if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'items_importations`') === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when emptying table items_importations: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

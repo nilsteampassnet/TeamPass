@@ -191,6 +191,8 @@ OAuth2/SSO users have no usable password (their stored credential is a hash of t
 
 **Restrictions:** only `auth_type = 'oauth2'` users are accepted, unless the administrator enables **Allow extension auto-configuration for all users** (Settings → API → Browser Extension, `extension_token_all_auth_types`), in which case local and LDAP users can use tokens too. The same bruteforce protection and `tp_src=api` logging apply.
 
+The token and these settings are checked again on every request and on open WebSocket connections. Revoking the token, letting it expire or turning the setting off therefore ends the sessions it opened at once, without waiting for the JWT to expire.
+
 A token carries the encryption key the user had when it was generated. When the user's encryption keys are regenerated, their tokens are deleted, and any token still predating the new keys is refused: generate a new one.
 
 **Example:**
@@ -231,6 +233,8 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 ---
 
 ## Items Endpoints {#items-endpoints}
+
+> **Administrator accounts are refused.** Since 3.2.5.1 every `item/*` endpoint answers `403` to an administrator, as the web interface does: administrators manage the vault but never open shared items. Use a non-administrator account for integrations. Administrators keep the endpoints meant for them, such as `user/list`.
 
 ### Browse item summaries {#item-summaries}
 

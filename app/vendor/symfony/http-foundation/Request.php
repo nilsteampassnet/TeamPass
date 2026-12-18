@@ -457,7 +457,8 @@ class Request
                 $queryString = http_build_query($query, '', '&');
             } else {
                 $query = $qs;
-                $queryString = $components['query'];
+                // the query string must describe the same parameters as the query bag
+                $queryString = html_entity_decode($components['query']);
             }
         } elseif ($query) {
             $queryString = http_build_query($query, '', '&');
@@ -1305,7 +1306,7 @@ class Request
             return $this->method;
         }
 
-        if (\strlen($method) !== strspn($method, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')) {
+        if ('' === $method || \strlen($method) !== strspn($method, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')) {
             throw new SuspiciousOperationException('Invalid HTTP method override.');
         }
 
@@ -2194,8 +2195,8 @@ class Request
      */
     private function getTrustedValues(int $type, ?string $ip = null): array
     {
-        $cacheKey = $type."\0".((self::$trustedHeaderSet & $type) ? $this->headers->get(self::TRUSTED_HEADERS[$type]) : '');
-        $cacheKey .= "\0".$ip."\0".$this->headers->get(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]);
+        $cacheKey = $type."\0".((self::$trustedHeaderSet & $type) ? implode(',', $this->headers->all(self::TRUSTED_HEADERS[$type])) : '');
+        $cacheKey .= "\0".$ip."\0".implode(',', $this->headers->all(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]));
 
         if (isset($this->trustedValuesCache[$cacheKey])) {
             return $this->trustedValuesCache[$cacheKey];
@@ -2206,14 +2207,18 @@ class Request
         $trustedHeaderSet = $this->getSubRequestTrustedHeaderSet() ?? self::$trustedHeaderSet;
 
         if (($trustedHeaderSet & $type) && $this->headers->has(self::TRUSTED_HEADERS[$type])) {
-            foreach (explode(',', $this->headers->get(self::TRUSTED_HEADERS[$type])) as $v) {
+            // the lines of a header make one comma-separated list, in which proxies append their values
+            foreach (explode(',', implode(',', $this->headers->all(self::TRUSTED_HEADERS[$type]))) as $v) {
                 $clientValues[] = (self::HEADER_X_FORWARDED_PORT === $type ? '0.0.0.0:' : '').trim($v);
             }
         }
 
         if (($trustedHeaderSet & self::HEADER_FORWARDED) && (isset(self::FORWARDED_PARAMS[$type])) && $this->headers->has(self::TRUSTED_HEADERS[self::HEADER_FORWARDED])) {
-            $forwarded = $this->headers->get(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]);
-            $parts = HeaderUtils::split($forwarded, ',;=');
+            $forwarded = implode(',', $this->headers->all(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]));
+            // a quoted-string that isn't closed would take in the values that the next proxies appended
+            $parts = str_contains($forwarded, '"') && 1 !== preg_match('/^(?:[^"]++|"(?:[^"\\\\]++|\\\\.)*+")*+$/', $forwarded) ? [] : HeaderUtils::split($forwarded, ',;=');
+            // a header that can't be parsed must not let another trusted header stand in for it
+            $forwardedValues = $parts || '' === trim($forwarded) ? [] : null;
             $param = self::FORWARDED_PARAMS[$type];
             foreach ($parts as $subParts) {
                 if (null === $v = HeaderUtils::combine($subParts)[$param] ?? null) {
@@ -2231,14 +2236,14 @@ class Request
 
         if (null !== $ip) {
             $clientValues = $this->normalizeAndFilterClientIps($clientValues, $ip);
-            $forwardedValues = $this->normalizeAndFilterClientIps($forwardedValues, $ip);
+            $forwardedValues = null !== $forwardedValues ? $this->normalizeAndFilterClientIps($forwardedValues, $ip) : null;
         }
 
-        if ($forwardedValues === $clientValues || !$clientValues) {
+        if (null !== $forwardedValues && ($forwardedValues === $clientValues || !$clientValues)) {
             return $this->trustedValuesCache[$cacheKey] = $forwardedValues;
         }
 
-        if (!$forwardedValues) {
+        if ([] === $forwardedValues) {
             return $this->trustedValuesCache[$cacheKey] = $clientValues;
         }
 
@@ -2246,6 +2251,10 @@ class Request
             return $this->trustedValuesCache[$cacheKey] = null !== $ip ? ['0.0.0.0', $ip] : [];
         }
         $this->isForwardedValid = false;
+
+        if (null === $forwardedValues) {
+            throw new ConflictingHeadersException(\sprintf('The request has a trusted "%s" header that cannot be parsed.', self::TRUSTED_HEADERS[self::HEADER_FORWARDED]));
+        }
 
         throw new ConflictingHeadersException(\sprintf('The request has both a trusted "%s" header and a trusted "%s" header, conflicting with each other. You should either configure your proxy to remove one of them, or configure your project to distrust the offending one.', self::TRUSTED_HEADERS[self::HEADER_FORWARDED], self::TRUSTED_HEADERS[$type]));
     }
@@ -2257,6 +2266,7 @@ class Request
         }
         $clientIps[] = $ip; // Complete the IP chain with the IP the request actually came from
         $firstTrustedIp = null;
+        $isClientHidden = false;
 
         foreach ($clientIps as $key => $clientIp) {
             if (str_starts_with($clientIp, '[')) {
@@ -2273,6 +2283,12 @@ class Request
             if (!filter_var($clientIp, \FILTER_VALIDATE_IP)) {
                 unset($clientIps[$key]);
 
+                // A hop like "unknown", "_hidden" or "unix:" hides the client, so the values on its left can't be trusted
+                if ('' !== $clientIp) {
+                    $isClientHidden = true;
+                    $firstTrustedIp = null;
+                }
+
                 continue;
             }
 
@@ -2281,11 +2297,13 @@ class Request
 
                 // Fallback to this when the client IP falls into the range of trusted proxies
                 $firstTrustedIp ??= $clientIp;
+            } else {
+                $isClientHidden = false;
             }
         }
 
         // Now the IP chain contains only untrusted proxies and the client IP
-        return $clientIps ? array_reverse($clientIps) : [$firstTrustedIp];
+        return $clientIps && !$isClientHidden ? array_reverse($clientIps) : [$firstTrustedIp];
     }
 
     /**

@@ -83,11 +83,16 @@ class ItemModel
         $userPublicKey = '';
         $userRoles = '';
         $userKeyRow = DB::queryFirstRow(
-            'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i',
+            'SELECT public_key, admin FROM ' . prefixTable('users') . ' WHERE id = %i',
             $userId
         );
         if ($userKeyRow !== null) {
             $userPublicKey = (string) $userKeyRow['public_key'];
+        }
+        // Administrators never read item content: stop before any sharekey is opened.
+        // This is the payload choke point of item/get, item/inFolders and item/changes.
+        if ((int) ($userKeyRow['admin'] ?? 0) === 1) {
+            return [];
         }
         // Roles (field visibility) live in the dedicated users_roles table; the
         // ';'-separated 'fonction_id' exposed elsewhere (api/index.php, core.php) is a
