@@ -260,7 +260,7 @@ final class ItemAttachmentModel
             $this->requireRecoveryGeneration($generation, true);
             $item = $this->requireItem($itemId, $userId, $settings, true, true);
             $this->requireApiUpdate($userId);
-            $this->requireAvailableEditor($itemId);
+            $this->requireAvailableEditor($itemId, $userData);
 
             $fileId = $this->insertFile($itemId, $input);
             $token = itemAttachmentApiFileToken($fileId, $nonce);
@@ -305,6 +305,7 @@ final class ItemAttachmentModel
 
             $response = ['id' => $fileId, 'item_id' => $itemId];
             $idempotency->completeReservation($reservation, $fileId, 201, $response);
+            ItemEditionModel::finishWrite($itemId, (int) $item['id_tree'], $userData);
             $commitAttempted = true;
             DB::commit();
         } catch (Throwable $e) {
@@ -402,9 +403,9 @@ final class ItemAttachmentModel
     }
 
     /** Refuse a reserved item or one with pending processing before publishing the file. */
-    private function requireAvailableEditor(int $itemId): void
+    private function requireAvailableEditor(int $itemId, array $userData): void
     {
-        if (ItemEditionModel::blocksWrite($itemId)) {
+        if (ItemEditionModel::blocksWrite($itemId, $userData)) {
             throw new ItemAttachmentApiRefusal(423, ItemEditionModel::locked()['error_message'], 1);
         }
         if (DB::queryFirstField(

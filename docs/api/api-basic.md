@@ -22,6 +22,7 @@
    - [Search by URL](#find-item-url)
    - [Get OTP code](#get-otp)
    - [Create an item](#create-item)
+   - [Reserve an item for editing](#item-lease)
    - [Update an item](#update-item)
      - [Moving an item](#update-item-move)
    - [Delete an item](#delete-item)
@@ -835,6 +836,34 @@ server-secret HMACs of the key and functional payload, never the raw key, body, 
 secret or custom-field values.
 
 ---
+
+### Reserve an item for editing {#item-lease}
+
+The API and the browser share the same edit reservations. A reservation is optional.
+It requires a current API session, the update permission and edit access to the item.
+Readers can still open the item. Another browser tab or API session cannot use an API
+reservation, even if it belongs to the same account.
+
+1. Send `POST /api/v1/item/lease?id=123`. The response contains an opaque `token`,
+   the current `revision` and an `expires_at` Unix timestamp. Compare the revision
+   with the one you opened before editing.
+2. Keep the token in memory and send it as `X-TeamPass-Item-Lease` with the same
+   Bearer session. Never put it in a URL or log. Renew before the deadline with
+   `PUT /api/v1/item/lease?id=123`. The token stays the same.
+3. Include the header when updating or deleting the item, uploading an attachment,
+   or adding or deleting a passkey. Each successful write consumes the reservation.
+   Include the original `revision` on update or delete. A stale revision still returns
+   `409` and leaves the reservation available for conflict resolution.
+4. To cancel, send `DELETE /api/v1/item/lease?id=123` with the header. Logout and
+   session revocation invalidate the reservation. Access is checked again on use.
+   Without renewal the reservation expires after the web heartbeat timeout (normally
+   five minutes) or when the session expires, whichever comes first.
+
+A competing editor or an invalid reservation returns `423` with `code` set to
+`item_locked`. A busy short-lived database guard returns `409`. After a lost
+acquisition response, wait for expiry and acquire again. After a lost save response,
+reconcile the current revision or replay an eligible idempotent request before
+resuming edits. Never retry by silently dropping a lease header.
 
 ### Update an item {#update-item}
 

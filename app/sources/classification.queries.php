@@ -235,7 +235,7 @@ switch ($post_type) {
         }
 
         $classificationGuard = EditionLockGuard::acquire('items_edition', $post_item_id, 2);
-        if ($classificationGuard === null) {
+        if ($classificationGuard === null || webEditorBlocked($post_item_id, $userId)) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
             break;
         }

@@ -370,7 +370,7 @@ try {
     if (!$isNewItem) {
         require_once __DIR__ . '/edition_lock.functions.php';
         $editionGuard = EditionLockGuard::acquire('items_edition', $itemId, 2);
-        if ($editionGuard === null) {
+        if ($editionGuard === null || webEditorBlocked($itemId, $userId)) {
             @unlink($targetDir . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . base64_decode($newFile['fileHash'], true));
             handleAttachmentError('Another operation on this item is in progress. Try again.', 409, 409);
         }

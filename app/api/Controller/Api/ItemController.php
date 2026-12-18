@@ -38,6 +38,38 @@ class ItemController extends BaseController
     {
     }
 
+    /** Manage a short-lived editor without opening the item or returning any content. */
+    public function leaseAction(array $userData): void
+    {
+        $request = symfonyRequest::createFromGlobals();
+        $method = $request->getMethod();
+        if (!in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
+            $this->sendProblem(405, 'Method not supported', ['Allow: POST, PUT, DELETE']);
+            return;
+        }
+        $itemId = filter_var($request->query->all()['id'] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 2147483647],
+        ]);
+        $needsToken = $method !== 'POST';
+        if ($itemId === false || count($request->query->all()) !== 1
+            || $needsToken !== isset($userData['item_lease_hash'])) {
+            $this->sendProblem(400, 'Supply only id in the query and the lease header only for renewal or release.');
+            return;
+        }
+        try {
+            $result = ItemEditionModel::change($method, $itemId, $userData, $this->settings);
+            if ($result['status'] !== 200) {
+                $this->sendProblem($result['status'], $result['detail']);
+                return;
+            }
+            $this->sendOutput(json_encode($result['body'], JSON_THROW_ON_ERROR), [
+                'Content-Type: application/json', 'Cache-Control: no-store', 'HTTP/1.1 200 OK',
+            ]);
+        } catch (Throwable) {
+            $this->sendProblem(500, 'The edit reservation could not be processed.');
+        }
+    }
+
     /** Keep diagnostics on the server without logging SQL literals, secrets or a trace. */
     private static function logReadFailure(string $method, Throwable $error): void
     {

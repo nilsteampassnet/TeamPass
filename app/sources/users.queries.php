@@ -601,6 +601,7 @@ if (null !== $post_type) {
                         $sessionId,
                         $userId
                     );
+                    releaseApiSessionLeases($userId, $sessionId);
                     logEvents($SETTINGS, 'user_mngt', 'at_api_session_revoked', (string) $userId, (string) $session->get('user-login'), (string) $sessionId);
                 }
                 echo prepareExchangedData(array('error' => false), 'encode');

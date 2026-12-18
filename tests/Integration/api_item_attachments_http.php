@@ -183,9 +183,12 @@ function attachmentServer(string $root, string $work, string $postLimit = '2M', 
 
 /** Build a request that can also participate in a concurrent test. */
 function attachmentRequest(string $base, string $method, string $target, ?string $jwt = null, ?string $key = null, mixed $parts = null,
-    ?string $generation = null): CurlHandle
+    ?string $generation = null, ?string $lease = null): CurlHandle
 {
     $headers = ['Expect:'];
+    if ($lease !== null) {
+        $headers[] = 'X-TeamPass-Item-Lease: ' . $lease;
+    }
     if ($jwt !== null) {
         $headers[] = 'Authorization: Bearer ' . $jwt;
     }
@@ -285,9 +288,10 @@ function attachmentTables(): array
         'categories_items' => 'id INT PRIMARY KEY, item_id INT, encryption_type VARCHAR(32)',
         'sharekeys_fields' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'sharekeys_logs' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
-        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT',
+        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT, rp_id VARCHAR(255)',
         'sharekeys_webauthn' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
-        'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT',
+        'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT,
+            api_session_id INT NULL, api_token_hash CHAR(64) NULL',
         'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30)',
         'log_items' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, id_user INT, date INT, action VARCHAR(32),
             raison TEXT, old_value TEXT, encryption_type VARCHAR(32)',
@@ -395,7 +399,7 @@ try {
     $signingKey = bin2hex(random_bytes(32));
     foreach ([
         'api' => '1', 'api_jwt_secret' => $signingKey, 'enable_pf_feature' => '1', 'upload_maxfilesize' => '1mb',
-        'upload_docext' => 'txt', 'path_to_upload_folder' => $uploadDir, 'websocket_enabled' => '1',
+        'webauthn_provider_enabled' => '1', 'upload_docext' => 'txt', 'path_to_upload_folder' => $uploadDir, 'websocket_enabled' => '1',
     ] as $setting => $value) {
         DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $setting, 'valeur' => $value]);
     }
@@ -854,11 +858,14 @@ try {
     attachmentExpect(201, attachmentRequest($base, 'POST', $route . '111', $writer, 'post-restore', $file, $restoredGeneration),
         'A reconciled client can resume writing in the current vault generation');
 
+    require_once __DIR__ . '/api_item_leases_http.php';
+    checkItemLeases($base, $secondBase, $writer, $reader, $readOnly, $administrator, $signingKey, $file, $restoredGeneration);
+
     // A regular API edit must refresh other sessions without sending the edited item.
     DB::insert(prefixTable('items'), ['id' => 115, 'id_tree' => 10, 'label' => 'Before edit']);
     DB::insert(prefixTable('cache'), ['id' => 115]);
     $lastEvent = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', prefixTable('websocket_events'));
-    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit'])];
+    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit', 'revision' => 0])];
     // A newer expired lease must not mask a live editor. A matching revision is insufficient.
     DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 42, 'timestamp' => time()]);
     DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 41, 'timestamp' => time() - 600]);

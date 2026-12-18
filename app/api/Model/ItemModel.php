@@ -2004,17 +2004,17 @@ class ItemModel
 
             // The folder or restriction may have changed while waiting for the web editor guard.
             $access = new FolderAccessModel();
-            $folderId = (int) $currentItem['id_tree'];
-            if (!$access->canAccessItemInFolder($userData, $folderId, $itemId)
+            $sourceFolderId = (int) $currentItem['id_tree'];
+            if (!$access->canAccessItemInFolder($userData, $sourceFolderId, $itemId)
                 || !$access->satisfiesItemRestriction($itemId, (int) $userData['id'], true)
-                || !$access->canEditInFolder($folderId, (int) $userData['id'])) {
+                || !$access->canEditInFolder($sourceFolderId, (int) $userData['id'])) {
                 return [
                     'error' => true,
                     'error_message' => 'Access denied to this item',
                     'error_header' => 'HTTP/1.1 403 Forbidden',
                 ];
             }
-            if (ItemEditionModel::blocksWrite($itemId)) {
+            if (ItemEditionModel::blocksWrite($itemId, $userData)) {
                 return ItemEditionModel::locked();
             }
 
@@ -2127,7 +2127,6 @@ class ItemModel
                     ];
                 }
 
-                $sourceFolderId = (int) $currentItem['id_tree'];
                 $sourceItemInfos = $this->getFolderSettings($sourceFolderId);
                 $targetItemInfos = $this->getFolderSettings($newFolderId);
                 // A folder_id equal to the current one is a no-op, not a move.
@@ -2647,6 +2646,7 @@ class ItemModel
                     (string) $userData['username'], invalidateFolderOnly: true);
             }
 
+            ItemEditionModel::finishWrite($itemId, $sourceFolderId, $userData);
             $revisionMetadata = getItemRevisionMetadata($itemId);
 
             // Success response
@@ -2771,7 +2771,7 @@ class ItemModel
                 ];
             }
 
-            if (ItemEditionModel::blocksWrite($itemId)) {
+            if (ItemEditionModel::blocksWrite($itemId, $userData)) {
                 DB::rollback();
                 return ItemEditionModel::locked();
             }
@@ -2836,6 +2836,7 @@ class ItemModel
                 null
             );
 
+            ItemEditionModel::finishWrite($itemId, (int) $currentItem['id_tree'], $userData);
             $revisionMetadata = getItemRevisionMetadata($itemId);
             if ($revisionMetadata['revision'] <= (int) ($currentItem['revision'] ?? 0)
                 || $revisionMetadata['revision_changed_at'] === null

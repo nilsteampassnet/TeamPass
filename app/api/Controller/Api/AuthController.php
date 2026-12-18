@@ -209,6 +209,11 @@ class AuthController extends BaseController
                     $userId
                 );
                 $revokedSession = DB::affectedRows() > 0;
+                if ($revokedSession) {
+                    $sessionId = (int) DB::queryFirstField('SELECT id FROM %l WHERE jti = %s AND user_id = %i',
+                        prefixTable('api_sessions'), $jti, $userId);
+                    releaseApiSessionLeases($userId, $sessionId);
+                }
             }
 
             if ($revokedSession === false) {

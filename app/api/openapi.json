@@ -878,6 +878,7 @@
                 "summary": "Attach one file to an existing item",
                 "description": "Requires the API update permission and current edit access to the item. Send the original bytes as a single binary body with a known Content-Length. Files are stored encrypted and kept byte-for-byte, including images. PHP and web server limits apply to all requests. TeamPass extension and size settings apply to new writes. Before an upload that may be retried, read and save the X-TeamPass-Recovery-Generation response header from the attachment list. After a lost response, resend the same bytes, exact name, key and saved generation with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry in the same generation returns the original attachment ID if the item is still writable and the attachment still exists. Recovery clears the replay journal. A stale generation returns 409 and the current generation. Verify the current item and its attachment SHA-256 values before starting a new upload after recovery.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" },
                     {
                         "name": "Idempotency-Key",
                         "in": "header",
@@ -1148,11 +1149,169 @@
                 }
             }
         },
+        "/item/lease": {
+            "parameters": [
+                {
+                    "name": "id",
+                    "in": "query",
+                    "required": true,
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                }
+            ],
+            "post": {
+                "operationId": "itemLeaseAcquire",
+                "summary": "Acquire an item edit reservation",
+                "description": "Requires a live API session and edit access. Keep the opaque token private. Send it only in X-TeamPass-Item-Lease with the same login. A successful write consumes the reservation. Send revision on update or delete to detect stale edits.",
+                "responses": {
+                    "200": {
+                        "description": "Reservation acquired",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "revision": {
+                                            "type": "integer"
+                                        },
+                                        "expires_at": {
+                                            "type": "integer",
+                                            "description": "Unix timestamp in seconds."
+                                        },
+                                        "token": {
+                                            "type": "string",
+                                            "pattern": "^[0-9a-f]{64}$"
+                                        }
+                                    },
+                                    "required": [
+                                        "revision",
+                                        "expires_at",
+                                        "token"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "409": { "$ref": "#/components/responses/Conflict" },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "put": {
+                "operationId": "itemLeaseRenew",
+                "summary": "Renew an item edit reservation",
+                "description": "Requires the acquiring API session and its unexpired token. A missing header returns 400. An expired or mismatched reservation returns 423.",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-TeamPass-Item-Lease",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Reservation renewed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "revision": {
+                                            "type": "integer"
+                                        },
+                                        "expires_at": {
+                                            "type": "integer",
+                                            "description": "Unix timestamp in seconds."
+                                        }
+                                    },
+                                    "required": [
+                                        "revision",
+                                        "expires_at"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "409": { "$ref": "#/components/responses/Conflict" },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "delete": {
+                "operationId": "itemLeaseRelease",
+                "summary": "Release an item edit reservation",
+                "description": "Requires the acquiring API session and its unexpired token. A missing header returns 400. An expired or mismatched reservation returns 423.",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-TeamPass-Item-Lease",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Reservation released",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "released": {
+                                            "const": true
+                                        }
+                                    },
+                                    "required": [
+                                        "released"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "409": { "$ref": "#/components/responses/Conflict" },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            }
+        },
         "/item/update": {
             "put": {
                 "operationId": "itemUpdate",
                 "summary": "Update an existing item",
                 "description": "Requires 'id' plus at least one updatable field (label, password, description, login, email, url, tags, anyone_can_modify, icon, folder_id, totp, fields, renewal_period, restricted_to, restricted_to_roles). Each restriction list that is sent replaces the stored one ([] clears it); only added entries are validated, and an entry that cannot be applied returns 422. Moving an item out of a personal folder into a shared one redistributes its encryption keys synchronously, so it must be requested on its own: combining it with any other updatable field returns 422. It returns 422 as well when a source encryption key cannot be recovered (the item stays personal), and 409 when the item was modified concurrently. Moving a shared item into the caller's personal folder deletes the other users' encryption keys in the same step; it returns 422 when the caller does not hold every key of the item yet. A move requires the delete right on the item's current folder and the edit right on the target folder, like the web interface: it returns 403 on a current folder granted as ND or NDNE, or a target folder granted as NE, NDNE or R. Omitting renewal_period preserves it; 0 disables the individual policy without resetting password age. A change to renewal_period returns 409 for an item linked to LAPR while the module is enabled (managed account or endpoint connection credential); an unchanged value is accepted.",
+                "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -1259,7 +1418,8 @@
                             "minimum": 0,
                             "maximum": 4294967295
                         }
-                    }
+                    },
+                    { "$ref": "#/components/parameters/ItemLease" }
                 ],
                 "responses": {
                     "200": {
@@ -1680,6 +1840,9 @@
                 "operationId": "webauthnCreate",
                 "summary": "Create a passkey on an item",
                 "description": "TeamPass acts as the authenticator: it generates an ES256 key pair, stores the private key encrypted like an item password and returns what the extension needs to build the PublicKeyCredential. Needs the update right and edit access to the item's folder. Returns 503 while passkey support is disabled.",
+                "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -1864,6 +2027,7 @@
                 "summary": "Delete a passkey",
                 "description": "Deletes the passkey and its encryption keys. Needs the update right and edit access to the item's folder. The account on the site keeps the public key: remove it there too.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" },
                     {
                         "name": "id",
                         "in": "query",
@@ -2607,6 +2771,13 @@
                     "type": "integer",
                     "minimum": 0
                 }
+            },
+            "ItemLease": {
+                "name": "X-TeamPass-Item-Lease",
+                "in": "header",
+                "required": false,
+                "description": "Token returned by POST /item/lease for this item and API session. Required while reserved. A successful write consumes the lease.",
+                "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
             },
             "IdempotencyKey": {
                 "name": "Idempotency-Key",

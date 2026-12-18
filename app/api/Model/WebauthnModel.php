@@ -98,7 +98,7 @@ class WebauthnModel
                 DB::rollback();
                 return $this->error(403, 'Access denied: you are not allowed to edit this item');
             }
-            if (ItemEditionModel::blocksWrite($itemId)) {
+            if (ItemEditionModel::blocksWrite($itemId, $userData)) {
                 DB::rollback();
                 return ItemEditionModel::locked();
             }
@@ -201,6 +201,7 @@ class WebauthnModel
                 $keyPair['cose']
             );
 
+            ItemEditionModel::finishWrite($itemId, $folderId, $userData);
             DB::commit();
             $transactionStarted = false;
 
@@ -499,7 +500,7 @@ class WebauthnModel
                 DB::rollback();
                 return $this->error(403, 'Access denied: you are not allowed to edit this item');
             }
-            if (ItemEditionModel::blocksWrite($itemId)) {
+            if (ItemEditionModel::blocksWrite($itemId, $userData)) {
                 DB::rollback();
                 return ItemEditionModel::locked();
             }
@@ -525,6 +526,7 @@ class WebauthnModel
             // Author not excluded: the extension is never the author's web session
             emitItemEvent('updated', $itemId, $folderId, (string) $credential['label'], (string) $userData['username'], null);
 
+            ItemEditionModel::finishWrite($itemId, $folderId, $userData);
             DB::commit();
             $transactionStarted = false;
 
