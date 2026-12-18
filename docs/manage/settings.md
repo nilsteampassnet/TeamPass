@@ -63,7 +63,7 @@ General behaviour and defaults.
 
 | Option | Description |
 |--------|-------------|
-| **Maintenance mode** | When enabled, only administrators can log in. Use during upgrades or maintenance |
+| **Maintenance mode** | When enabled, only administrators can log in. Use during upgrades or maintenance. While it is on, administrators see an indicator in the top bar of every page and a banner on the dashboard with a button to turn it off; the button is unavailable while a restore or a backup imposes the maintenance |
 | **Default session expiration** | Session duration in minutes for a standard user (default: 60) |
 | **Maximum session expiration** | Hard cap on session duration regardless of user activity |
 | **Timezone** | Server timezone used for dates, logs, and scheduled tasks |
@@ -91,7 +91,7 @@ Access control, encryption, and session security parameters.
 | **Password overview delay** | Seconds a revealed password stays visible before being masked again |
 | **Activate item expiration** | Enables password expiration tracking on items (see [Renewal](../features/renewal.md)) |
 | **Delete after consultation** | Marks items for deletion after a user views them (one-shot credentials) |
-| **Clipboard password lifetime** | Seconds before the copied password is cleared from the clipboard |
+| **Clipboard password lifetime** | Seconds before TeamPass attempts to clear a copied password. Set to 0 to disable the timed cleanup. |
 | **Restrict item access to roles** | Item access is further restricted to explicitly listed roles |
 | **Enable local password recovery** | Shows a *Forgot password?* link on the login page. Users can recover account access without contacting an administrator, using a PBKDF2-derived key. LDAP and OAuth2 accounts are excluded (see [Local password recovery](../features/keys.md#local-password-recovery)) |
 | **PBKDF2 iterations** | Number of iterations for the PBKDF2 key derivation used by local password recovery. Higher values increase brute-force resistance at the cost of slightly longer key derivation time (default is suitable for most deployments) |
@@ -187,6 +187,7 @@ Item and folder behaviour.
 | **Allow users to create folders** | Standard users can create sub-folders within their accessible tree |
 | **Enable favourites** | Activates the Favourites feature (see [Favourites](../features/favourites.md)) |
 | **Show copy icons** | Displays quick copy-to-clipboard icons on the item list row |
+| **Show a New badge on items and knowledge base articles** | Marks accessible items and articles for 24 hours after creation in their lists and in item search results. Default: off |
 | **Show item description** | Displays the description field in the item list |
 | **Show counters in folder tree** | Shows three numbers next to each folder: items in the folder, items including its subfolders, and subfolders. A folder reached only through individual item access shows the number of items the user can open there. The option applies to every folder, read-only ones included. Changing it rebuilds each user's cached tree on their next folder load |
 | **Restricted search by default** | Search is scoped to a subset of folders unless the user explicitly widens it |
@@ -213,6 +214,31 @@ User account and permission behaviour.
 | **Disable tree load strategy preference** | Removes the user's ability to choose between lazy and full folder tree loading |
 | **Disable drag-and-drop** | Prevents reordering items or folders via drag-and-drop |
 | **Enable personal folders** | Each user gets a private folder visible only to them (see [Folders](../features/folders.md#personal-folders)) |
+| **Allow storage of payment cards** | Disabled by default. Adds a **Payment cards** entry to an eligible user's personal folder. Unlocking the vault, saving and deleting cards require HTTPS and a registered TeamPass passkey. |
+
+### Personal payment cards
+
+Run the normal TeamPass upgrade to install the card store on an existing instance. Enable personal folders and the TeamPass passkey feature before turning on payment cards. Users register their passkey in their web profile.
+
+The browser generates a recovery code when the owner creates their first card. Save it independently of TeamPass and confirm with **I have saved my recovery code**. Keep card numbers and other sensitive values out of the label. The browser uses the recovery code to encrypt and decrypt cardholder names, card numbers and expiry dates. TeamPass stores the encrypted data, the labels and the last four digits. The card form has no fields for security codes or PINs.
+
+Select **Unlock the card vault**, enter the recovery code and verify the passkey once. The browser keeps the encryption key in memory and requests encrypted card details as the owner opens them. Read access expires after two minutes or when the owner closes or locks the vault. When the timer expires, the editor clears any unsaved changes and explains why it closed. A save already encrypted can finish with its own passkey confirmation. Saving or deleting a card asks for a fresh passkey confirmation.
+
+In the unlocked list, **Copy card number** copies the digits to the clipboard in supported browsers. The list continues to display only the last four digits. As with copied passwords, TeamPass attempts to clear the current clipboard after the configured delay. Automatic cleanup needs the TeamPass tab to have focus when the delay expires and the browser to allow the write. If TeamPass does not have focus at that moment or the browser refuses the write, use **Clear it now!** when the notification appears. A newer TeamPass copy cancels the previous cleanup. The device manages its own clipboard history separately.
+
+The owner's recovery code also works on another compatible browser after sign-in and passkey verification. If the code is lost, the owner can delete the cards with their passkey, then create a new vault by adding a card with a new recovery code. A password reset or ordinary item-key recovery cannot restore the code.
+
+The vault assumes a trusted TeamPass deployment and browser. Someone who can modify the JavaScript served by TeamPass or control the browser can capture card data or the recovery code when the owner uses them.
+
+Disabling the setting immediately blocks new requests and hides the entry when the item page is loaded. It retains the encrypted cards for later reactivation. Soft-deleted accounts lose access and final account deletion purges their cards from the live database. Review database-backup retention and the effect of restoring a backup before enabling cards in production. Review [PCI DSS scope and encrypted data](https://www.pcisecuritystandards.org/faqs/1086/) for the intended deployment.
+
+Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization. The **Payment cards** system log records the actor, card identifier, operation and outcome.
+
+The card form can show an indicative Visa, Mastercard or American Express icon while the full number is in the browser. The browser uses bundled icons and public number patterns. The locked list shows a generic icon. Unlocking the vault loads separate encrypted network and bank previews for the list. Opening an older card makes its icons visible during the current unlock. Save that card once to create its preview for future unlocks. [Card number patterns](https://design.visa.com/patterns/card-input/)
+
+The optional **Bank** selector searches a single local catalogue covering multiple countries. A selected bank uses its bundled logo when one is available and a generic bank icon otherwise. The browser stores the selected bank identifier inside the card's encrypted data. It downloads the same catalogue for everyone and does not resolve banks using the card number. Cards saved before the option was added can be opened as usual and assigned a bank when edited.
+
+To update the catalogue, keep existing bank IDs stable and use two-letter country codes for the institution's primary market. Include a small embedded PNG only when its rights and source have been checked. The initial logos come from files documented as simple public-domain logos on Wikimedia Commons. The provenance and rights notes are stored alongside each PNG. Logos are used to identify their institutions and remain subject to applicable trademark rights. [Local bank catalogue](../../public/assets/data/payment-card-banks.json) · [Wikimedia Commons logo licensing](https://commons.wikimedia.org/wiki/Template:PD-textlogo)
 
 ---
 

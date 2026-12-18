@@ -42,6 +42,20 @@ class ApiAuthLogicTest extends TestCase
         return $content;
     }
 
+    /** Both the login and session paths must apply the same extension policy. */
+    public function testExtensionTokenPolicyUsesTheCurrentAuthenticationType(): void
+    {
+        $local = $this->account();
+        $oauth = $this->account(['auth_type' => 'oauth2']);
+        $oauthOnly = ['oauth2_api_enabled' => 1];
+        $all = ['extension_token_all_auth_types' => 1];
+        self::assertSame('api_extension_tokens_disabled', apiExtensionTokenRefusalReason($oauth, []));
+        self::assertSame('api_token_auth_type_not_allowed', apiExtensionTokenRefusalReason($local, $oauthOnly));
+        self::assertSame('', apiExtensionTokenRefusalReason($oauth, $oauthOnly));
+        self::assertSame('', apiExtensionTokenRefusalReason($local, $all));
+        self::assertSame('api_user_disabled', apiExtensionTokenRefusalReason($this->account(['disabled' => 1]), $all));
+    }
+
     public function testAnAllowedAccountIsNotRefused(): void
     {
         self::assertSame('', apiAuthAccountRefusalReason($this->account(), false, false));

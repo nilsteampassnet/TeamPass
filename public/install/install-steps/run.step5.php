@@ -515,6 +515,7 @@ class DatabaseInstaller
             array('admin', 'enable_favourites', '1'),
             array('admin', 'show_last_items', '1'),
             array('admin', 'enable_pf_feature', '0'),
+            array('admin', 'enable_payment_cards', '0'),
             array('admin', 'log_connections', '1'),
             array('admin', 'log_accessed', '1'),
             array('admin', 'time_format', 'H:i:s'),
@@ -776,6 +777,7 @@ class DatabaseInstaller
             array('admin', 'api_require_https', '1'),
             array('admin', 'api_rate_limit_per_minute', '120'),
             array('admin', 'show_item_data', '0'),
+            array('admin', 'show_new_badge', '0'),
             array('admin', 'oauth2_tenant_id', '', '1'),
             array('admin', 'limited_search_default', '0'),
             array('admin', 'highlight_selected', '0'),
@@ -1565,6 +1567,15 @@ class DatabaseInstaller
         DB::query(devicePairingSchemaSql($this->inputData['tablePrefix'] . 'device_pairings'));
     }
 
+    /** Install the personal card store after creating the users table. */
+    private function payment_cards(): void
+    {
+        require_once TEAMPASS_ROOT . '/app/sources/payment_cards_logic.php';
+        $prefix = $this->inputData['tablePrefix'];
+        DB::query(paymentCardsSchemaSql($prefix . 'payment_cards', $prefix . 'users'));
+        DB::query(paymentCardsAccessSchemaSql($prefix . 'payment_card_access', $prefix . 'users'));
+    }
+
     // Create table api_rate_limit (sliding-window counters per user and per IP)
     private function api_rate_limit()
     {
@@ -2227,6 +2238,7 @@ class DatabaseInstaller
             `url` TEXT NULL,
             `description` TEXT NULL,
             `folder` VARCHAR(1000) NOT NULL,
+            `email` VARCHAR(255) NULL DEFAULT NULL,
             `folder_id` INT(12) NULL DEFAULT NULL,
             `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             `imported_at` INT(12) NULL DEFAULT NULL

@@ -239,6 +239,14 @@ user's own one (it is on the replaced key pair). A personal object **without** a
   the missing TP_USER sharekey. A sharekey the previous key cannot open is **never overwritten**.
 - "I no longer remember my previous password" blanks the stranded sharekeys only.
 
+**Migration of personal items at sign-in (#5493):** the first password sign-in of an account older than
+3.1.5 queues `migrate_user_personal_items`, which opens the user's own sharekeys with the session
+private key and adds the TP_USER ones. **Rule: a sign-in can succeed without a private key**
+(`recrypt-private-key`, `generate-keys`...), so anything run after it must check the key first.
+**Rule: never write a sharekey from an empty object key** - `decryptUserObjectKey()` returns `''` when
+the key does not open, and the stored sharekey is often the only copy. Up to 3.2.5.0 this task
+overwrote it with `''`, which lost the personal items. Guard: `PersonalItemsMigrationTest`.
+
 **The TP account key (#5424):** its password sits in `users.pw` encrypted with the instance key, its
 private key in the current `user_private_keys` row. An instance runs for years without noticing it
 no longer opens - item fan-out only needs public keys - while every key generation and every repair
@@ -256,13 +264,24 @@ id, never an items id** — join through that table to reach `items.perso`.
 **Rule: the owner of a personal item is the owner of the personal tree holding it (the root
 folder's numeric title), never its creator** — a shared item moved into a personal folder keeps the
 `at_creation` entry of whoever created it. Narrowing to the creator deleted the owner's own key at
-every save (#5407). `EnsurePersonalItemHasOnlyKeysForOwner()` receives the editor, checks that they
+every save (#5407). `purgeUnnecessaryKeysForUser()` and its installer copy (every upgrade, daily
+personal folders task) did it too until #5493: they select by personal tree and leave an item alone
+when its owner holds no key (`PersonalSharekeysPurgeTest`). `EnsurePersonalItemHasOnlyKeysForOwner()` receives the editor, checks that they
 own the tree, and deletes nothing unless `userHoldsEveryItemSharekey()` confirms they hold every key.
 The Tools repair (`restorePersonalScopeSharekeys()`) still cross-checks the tree owner against
 `at_creation`, but accepts an owner who wrote the item's latest `at_moved` log
 (`personalOwnerConflictsForRepair()`), which is what lets it repair the items #5407 damaged. An
 edit-form folder change logs `at_category`, not `at_moved`, so those items stay skipped. The bulk
 remediation script keeps the strict creator rule: it only deletes keys, so skipping is its safe side.
+
+**Rule: never delete the last usable keys of an object.** A foreign sharekey on a personal object is
+removed only when the owner holds a non-empty key on **that same object** (item, field, file, log,
+passkey — holding the item key proves nothing about its fields). On a 3.0.x database the foreign keys
+can be the only copies left (#5493: owner key lost, no TP key, 14 other holders), and every upgrade
+runs these deletions. Applies to the two purges, the 3.2.1 remediation (`remediatePersonalSharekeys()`,
+reports `[KEEP]` / `foreign_kept`, `PersonalSharekeysRemediationTest`) and any new cleanup. Same for the
+duplicate cleanups of the upgrade (`cleanDuplicateSharekeys()`, `removeDuplicateSharekeys()`): an
+empty `share_key` never wins over a usable one.
 
 **Forced batch migration** (background tasks via `/scripts/traits/PhpseclibV3MigrationTrait.php`):
 - Migrates all v1 sharekeys for a user in batches of 100

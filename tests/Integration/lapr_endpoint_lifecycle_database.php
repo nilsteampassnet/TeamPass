@@ -59,7 +59,14 @@ function prefixTable(string $table): string
     return $GLOBALS['laprTestPrefix'] . $table;
 }
 
+require_once __DIR__ . '/../../app/sources/item_restriction_logic.php';
 require_once __DIR__ . '/../../app/sources/lapr.functions.php';
+
+/** The fixture operator holds no role. */
+function securityPostureUserRoleIds(int $userId): array
+{
+    return [];
+}
 
 /** Fail explicitly even when PHP's assertions are disabled. */
 function laprLifeExpect(bool $condition, string $message): void
@@ -73,6 +80,7 @@ function laprLifeExpect(bool $condition, string $message): void
 function laprLifeSession(array $folders, int $admin = 0): Session
 {
     $session = new Session(new MockArraySessionStorage());
+    $session->set('user-id', 7);
     $session->set('user-admin', $admin);
     $session->set('user-accessible_folders', $folders);
 
@@ -148,6 +156,10 @@ try {
         $sql = (function () use ($match): string { return eval('return ' . $match[1] . ';'); })->call($fixture);
         DB::query($sql);
     }
+
+    // The credential of an endpoint is also checked against the restrictions of its item.
+    DB::query('CREATE TABLE %b (role_id INT NOT NULL, item_id INT NOT NULL)', prefixTable('restriction_to_roles'));
+    $tables[] = 'restriction_to_roles';
 
     // --- Deleting an endpoint releases every account it still holds ----------------
     $liveCredential = laprLifeItem(5);

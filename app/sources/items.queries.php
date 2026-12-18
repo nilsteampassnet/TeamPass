@@ -47,6 +47,7 @@ require_once 'find.functions.php';
 require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/attachment_pending_storage.php';
 require_once __DIR__ . '/secure_send_access.php';
 require_once __DIR__ . '/secure_send_active.php';
@@ -2848,7 +2849,6 @@ switch ($inputData['type']) {
             $aSet = array();
             foreach ($originalRecord as $key => $value) {
                 $aSet['item_key'] = uniqidReal(50);
-                $aSet['created_at'] = time();
                 if ($key === 'id_tree') {
                     $aSet['id_tree'] = $post_dest_id;
                 } elseif ($key === 'label') {
@@ -2868,6 +2868,7 @@ switch ($inputData['type']) {
                 }
             }
 
+            $aSet['created_at'] = time();
             // insert the new record and get the new auto_increment id
             DB::insert(
                 prefixTable('items'),
@@ -3122,8 +3123,8 @@ switch ($inputData['type']) {
                 'item_copied',
                 'folder',
                 (int) $post_dest_id,
+                // The source item is not sent: a reader of the destination may have no access to it.
                 [
-                    'item_id' => (int) $inputData['itemId'],
                     'new_item_id' => intval($newItemId),
                     'folder_id' => (int) $post_dest_id,
                     'label' => $originalRecord['label'] ?? '',
@@ -5282,6 +5283,8 @@ switch ($inputData['type']) {
                 }
             }
 
+            $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1;
+            $now = time();
             foreach ($rows as $record) {
                 // exclude all results except the first one returned by query
                 if (empty($idManaged) === true || $idManaged !== $record['id']) {
@@ -5538,6 +5541,9 @@ switch ($inputData['type']) {
 
                     // Now finalize the data to send back
                     $html_json[$record['id']]['rights'] = $right;
+                    if ($showNewBadge && $right > 10) {
+                        $html_json[$record['id']]['new_badge_expires_at'] = newBadgeExpiresAt($record['created_at'], $now);
+                    }
                     $html_json[$record['id']]['renewal'] = in_array($right, [20, 30, 40, 50, 60, 70], true)
                         ? renewalStatus($renewalDays, $renewalDue, $SETTINGS) : null;
                     $html_json[$record['id']]['perso'] = 'fa-tag mi-red';

@@ -16,6 +16,25 @@ const end = source.indexOf('\n    /** List the items', start)
 assert.ok(start >= 0 && end > start, 'Missing folder-counter updater')
 const updater = source.slice(start, end)
 
+test('Searching for Payment cards skips the normal folder item loader', () => {
+  const searchStart = source.indexOf(".bind('search.jstree', function(e, data)")
+  const searchEnd = source.indexOf('\n    });', searchStart)
+  assert.ok(searchStart >= 0 && searchEnd > searchStart, 'Missing tree search handler')
+  const loaded = []
+  const tree = { bind(event, handler) { this.search = handler } }
+  const context = {
+    tree, paymentCards: { nodeId: 'tp-payment-cards' }, startedItemsListQuery: false,
+    $: () => ({ attr: () => 'li_7_anchor' }),
+    ListerItems: id => loaded.push(id)
+  }
+  vm.runInNewContext('tree' + source.slice(searchStart, searchEnd + '\n    });'.length), context)
+  tree.search({}, { nodes: [{ id: 'tp-payment-cards' }] })
+  assert.deepEqual(loaded, [])
+  assert.equal(context.startedItemsListQuery, false)
+  tree.search({}, { nodes: [{ id: 'li_7' }] })
+  assert.deepEqual(loaded, ['7'])
+})
+
 /** Run the shipped updater with a small tree/badge adapter. */
 function view({ enabled = true, badge = '2/5/1', hasNode = true, legacy = false } = {}) {
   const state = { badge, refreshes: 0, removals: 0, header: null, starts: [] }
@@ -49,7 +68,7 @@ function view({ enabled = true, badge = '2/5/1', hasNode = true, legacy = false 
     } }
   }
   const stored = { teampassApplication: {}, teampassItem: {} }
-  const context = { $, treeCountersRefreshPending: false, startedItemsListQuery: false,
+  const context = { $, paymentCards: null, treeCountersRefreshPending: false, startedItemsListQuery: false,
     debugJavascript: false, previousSelectedFolder: -1, window: {},
     store: { update(key, callback) { callback(stored[key]) } },
     ListerItems(folder, restricted, start) { assert.equal(folder, 7); state.starts.push(start) } }

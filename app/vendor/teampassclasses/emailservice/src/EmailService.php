@@ -228,7 +228,7 @@ class EmailService
             $this->mailer->isHtml(true);
             $this->mailer->WordWrap = 80;
             $this->mailer->Subject = $subject;
-            $this->mailer->Body = emailBody($textMail);  // Assurez-vous que cette fonction existe
+            $this->mailer->Body = emailBody($textMail, (string) $subject, (string) $email, $emailSettings->language);
             $this->mailer->AltBody = $textMailAlt ?? '';
 
             // Envoyer l'email

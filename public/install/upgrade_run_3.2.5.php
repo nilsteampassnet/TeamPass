@@ -82,8 +82,24 @@ if ($db_link) {
 
 //--->BEGIN 3.2.5
 
-// No schema change yet. Patch releases of the 3.2.5 line append their idempotent DDL here:
-// every upgrade_run script is replayed on every upgrade.
+// Each upgrade_run script is replayed on every upgrade.
+require_once TEAMPASS_ROOT . '/app/sources/payment_cards_logic.php';
+try {
+    $paymentCardSetup = mysqli_query($db_link, paymentCardsSchemaSql($pre . 'payment_cards', $pre . 'users'))
+        && mysqli_query($db_link, paymentCardsAccessSchemaSql($pre . 'payment_card_access', $pre . 'users'))
+        && paymentCardsEnsureLogoPreviewColumn($db_link, $pre . 'payment_cards')
+        && mysqli_query(
+            $db_link,
+            "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+             VALUES ('admin', 'enable_payment_cards', '0')"
+        );
+} catch (mysqli_sql_exception | InvalidArgumentException) {
+    $paymentCardSetup = false;
+}
+if ($paymentCardSetup === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to install the personal payment card store."}]';
+    exit();
+}
 
 // Rights of users holding several roles (#5467): the restrictive rule stays in place until an
 // administrator opts in. INSERT IGNORE: a replay never overrides that choice.
@@ -100,6 +116,34 @@ mysqli_query(
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
      VALUES ('admin', 'oauth2_sync_roles', '0')"
 );
+
+// The New badge stays off until an administrator opts in. A replay preserves that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'show_new_badge', '0')"
+);
+ConfigManager::invalidateCache();
+
+// The CSV import keeps the item e-mail (#5537): the staging table needs the column.
+$res = addColumnIfNotExist(
+    $pre . 'items_importations',
+    'email',
+    "VARCHAR(255) NULL DEFAULT NULL AFTER `folder`"
+);
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field email to table items_importations: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
+// Staged import passwords are encrypted since 3.2.5.1. Rows left by earlier imports hold them in
+// clear and cannot be resumed after an upgrade, which closes every session: remove them.
+if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'items_importations`') === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when emptying table items_importations: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
 
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(

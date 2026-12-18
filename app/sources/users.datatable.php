@@ -194,6 +194,15 @@ if ((int) $session->get('user-admin') === 0
         // Manager has no assignable roles — show nothing (avoids a trailing AND that breaks the SQL).
         $sWhere .= ' AND FALSE';
     }
+} elseif ((int) $session->get('user-admin') === 0) {
+    // HR manager: apply the same rule as the display loop below (non-admin accounts other than
+    // their own, plus accounts administrated by one of their roles), so that the counter and the
+    // paging match the rows actually returned (#5533).
+    $sWhere .= ' AND ((u.admin = 0 AND u.id <> ' . (int) $session->get('user-id') . ')'
+        . (count($arrUserRoles) > 0
+            ? ' OR u.isAdministratedByRole IN (' . implode(',', array_map('intval', $arrUserRoles)) . ')'
+            : '')
+        . ')';
 }
 
 // Base query (no direct JOIN - aggregation done via subqueries for MySQL ONLY_FULL_GROUP_BY compatibility)

@@ -12,6 +12,7 @@
    - [Get JWT Token](#authorize)
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
+   - [Browse item summaries](#item-summaries)
    - [List items in folders](#list-items-folders)
    - [Get item by ID](#get-item-id)
    - [Search by label](#get-item-label)
@@ -190,6 +191,8 @@ OAuth2/SSO users have no usable password (their stored credential is a hash of t
 
 **Restrictions:** only `auth_type = 'oauth2'` users are accepted, unless the administrator enables **Allow extension auto-configuration for all users** (Settings → API → Browser Extension, `extension_token_all_auth_types`), in which case local and LDAP users can use tokens too. The same bruteforce protection and `tp_src=api` logging apply.
 
+The token and these settings are checked again on every request and on open WebSocket connections. Revoking the token, letting it expire or turning the setting off therefore ends the sessions it opened at once, without waiting for the JWT to expire.
+
 A token carries the encryption key the user had when it was generated. When the user's encryption keys are regenerated, their tokens are deleted, and any token still predating the new keys is refused: generate a new one.
 
 **Example:**
@@ -231,9 +234,74 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 
 ## Items Endpoints {#items-endpoints}
 
+> **Administrator accounts are refused.** Since 3.2.5.1 every `item/*` endpoint answers `403` to an administrator, as the web interface does: administrators manage the vault but never open shared items. Use a non-administrator account for integrations. Administrators keep the endpoints meant for them, such as `user/list`.
+
+### Browse item summaries {#item-summaries}
+
+Use `GET /api/v1/item/summaries` to populate a folder or search box in a browser extension
+or mobile client. The caller needs a valid bearer token and API read permission.
+Check for `/item/summaries` in the server's OpenAPI document before enabling automatic
+browsing. On older servers, leave it disabled. Never silently substitute `item/inFolders`
+or a label search on `item/get`. Both can return decrypted secrets and log each disclosure.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `folders` | Positive decimal folder IDs, e.g. `12`, `12,34` or `[12,34]`. Subfolders are excluded unless listed. |
+| `label` | A non-blank UTF-8 substring of the displayed label. Matching ignores case and accents. Encode query values once, e.g. `R%26D` for `R&D`. Both `%25` and `_` match literal characters. |
+| `limit` | Page size from 1 to 500, default 50. |
+| `offset` | Number of visible matches to skip, default 0. |
+
+Send a GET request without a body. Supply at least one filter in the query string.
+When both are present the label must match within a listed folder. Empty pairs and
+unknown parameters such as `_=123` are ignored. Use each supported parameter once
+and write integers in decimal without signs or leading zeros. Other methods
+return `405` with `Allow: GET`. A request body, repeated filters, array keys such as
+`folders[]`, malformed lists, empty filters and
+out-of-range pagination return `400`. A missing, expired or revoked token returns `401`,
+missing API read permission returns `403` and rate limiting returns `429` with `Retry-After`.
+
+~~~http
+GET /api/v1/item/summaries?folders=12&label=mail&limit=50&offset=0
+~~~
+
+~~~http
+HTTP/1.1 200 OK
+Content-Type: application/json
+Cache-Control: no-store
+X-Total-Count: 1
+
+[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7}]
+~~~
+
+Only active, readable items with a stored password and a sharekey for the caller qualify.
+Folder permissions, personal trees and item restrictions apply before counting. Unknown
+and inaccessible folders contribute no rows, even in a mixed list. Results sort by
+display label then ID. `X-Total-Count` covers all visible matches. A search with no match
+returns `[]` and zero. An offset past the last match returns `[]` with the original total.
+Pages reflect current permissions and data on each request.
+
+`label` is plain text. Render it as text, escaping it for the output context.
+`revision` is the integer item revision and can be zero before the first tracked change.
+Browsing does not decrypt secrets, migrate keys or record an `at_shown` event.
+A sharekey can exist even if the item cannot be decrypted. Only call
+[`item/get?id=42`](#get-item-id) when the user explicitly opens the item. That request
+checks access again, may return all secrets and retains the normal disclosure audit.
+If access fails or the item is absent, discard the selection and refresh the list.
+
+**Protect search terms and labels.** Use HTTPS and disable query-string logging on the
+client, web server, reverse proxies and monitoring services. For example, log the path
+with Nginx `$uri` or Apache `%U` and omit the full request line, query string, authorization
+header and response body. Verify this with a synthetic search at each hop before enabling
+the feature. `Cache-Control: no-store` does not prevent access logging.
+
 ### List items in folders {#list-items-folders}
 
 > 📋 Returns a list of items belonging to the provided folders (taking into account the user access rights)
+
+**Compatibility note.** Lists and totals now omit inactive items (`inactif = 1`),
+items in missing or unreadable folders and personal items outside the caller's own
+personal tree. The server rechecks folder access on each request. An entry in
+`restricted_items_list` cannot restore access to a folder.
 
 | Info | Description |
 | ---- | ----------- |
@@ -283,6 +351,12 @@ curl -X GET "https://your-teampass.com/api/index.php/item/inFolders?folders=[1,2
 
 > 📋 Returns the item definition based upon its ID (taking into account the user access rights)
 
+**Compatibility note.** ID lookups and searches by label or description now omit
+inactive items (`inactif = 1`), items in missing or unreadable folders and personal
+items outside the caller's own personal tree. A cached grant or an entry in
+`restricted_items_list` cannot override current folder permissions. An ID lookup
+returns `200` with `[]` when the item is no longer visible. Search totals also exclude it.
+
 | Info | Description |
 | ---- | ----------- |
 | **Endpoint** | `item/get` |
@@ -293,8 +367,8 @@ curl -X GET "https://your-teampass.com/api/index.php/item/inFolders?folders=[1,2
 
 **Response (success):**
 ```json
-{
-  "id": 2053,
+[{
+  "id": 2052,
   "revision": 4127,
   "revision_changed_at": 1787563378,
   "label": "new object for #3500 v3",
@@ -310,7 +384,7 @@ curl -X GET "https://your-teampass.com/api/index.php/item/inFolders?folders=[1,2
   "id_tree": 670,
   "folder_label": "MACHINES",
   "path": "issue3317>issue 3325>ITI 2>PROD"
-}
+}]
 ```
 
 **Response Fields:**

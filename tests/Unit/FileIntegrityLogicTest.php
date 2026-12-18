@@ -509,6 +509,54 @@ class FileIntegrityLogicTest extends TestCase
         self::assertStringNotContainsString('optimize-autoloader', $plan);
     }
 
+    public function testCleanupCommandsQuarantineVendorLeftoversOnly(): void
+    {
+        $this->write('app/vendor/acme/kept/src/Kept.php', 'kept');
+        $this->write('app/vendor/acme/kept/src/Old/Gone.php', 'gone');
+        $this->write('app/vendor/acme/removed/src/Removed.php', 'removed');
+        $this->write('public/custom.php', 'custom');
+        $this->manifest(array('app/vendor/acme/kept/src/Kept.php' => md5('kept')));
+        $report = tpFileIntegrityDefaultReport();
+        $report['reference_hash'] = hash_file('sha256', $this->root . '/app/files_reference.txt');
+        $report['issues']['unknown'] = array(
+            array('path' => 'app/vendor/acme/kept/src/Old/Gone.php'),
+            array('path' => 'app/vendor/acme/removed/src/Removed.php'),
+            array('path' => 'app/vendor/../../public/custom.php'),
+            array('path' => 'public/custom.php'),
+        );
+
+        $commands = tpFileIntegrityCleanupCommands($this->root, $report);
+        $plan = implode("\n", $commands);
+
+        self::assertCount(6, $commands);
+        self::assertStringStartsWith('sudo install -d -m 0700 -- ', $commands[0]);
+        self::assertStringContainsString('Gone.php', $plan);
+        self::assertStringContainsString('Removed.php', $plan);
+        self::assertStringNotContainsString('custom.php', $plan);
+        self::assertStringNotContainsString('rm -', $plan);
+
+        $removal = $commands[5];
+        self::assertStringStartsWith('sudo rmdir --ignore-fail-on-non-empty -- ', $removal);
+        self::assertStringNotContainsString("acme" . DIRECTORY_SEPARATOR . "kept" . DIRECTORY_SEPARATOR . "src'", $removal);
+        $child = strpos($removal, 'removed' . DIRECTORY_SEPARATOR . "src'");
+        $parent = strpos($removal, "acme" . DIRECTORY_SEPARATOR . "removed'");
+        self::assertNotFalse($child);
+        self::assertNotFalse($parent);
+        self::assertLessThan($parent, $child);
+    }
+
+    public function testVendorLeftoversAreNotProposedWhenShippedVendorFilesDiffer(): void
+    {
+        $this->write('app/vendor/acme/lib/Extra.php', 'extra');
+        $this->manifest(array('app/vendor/acme/lib/Known.php' => md5('known')));
+        $report = tpFileIntegrityDefaultReport();
+        $report['reference_hash'] = hash_file('sha256', $this->root . '/app/files_reference.txt');
+        $report['issues']['unknown'] = array(array('path' => 'app/vendor/acme/lib/Extra.php'));
+        $report['issues']['missing'] = array(array('path' => 'app/vendor/acme/lib/Known.php'));
+
+        self::assertSame(array(), tpFileIntegrityCleanupCommands($this->root, $report));
+    }
+
     /** @param array<string,string> $entries */
     private function manifest(array $entries): void
     {

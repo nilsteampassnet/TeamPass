@@ -386,6 +386,10 @@ to reload it. **Hide disabled accounts** and **Hide guest accounts** are enabled
 Turn off either switch to include those accounts in the results. Both filters use the account
 properties in Entra. Accounts whose user type is unset remain eligible and follow the other filters.
 
+The **Roles** column shows direct Entra groups that match existing TeamPass roles. Use
+**Add New Role** to create a TeamPass role from a group. Names are matched as at sign-in, and the
+groups that only allow self-registration are left out.
+
 Use **Show only users in groups allowed to self-register** to limit the list to members of the
 saved groups, including nested members and existing TeamPass users. With an empty group setting,
 the group-filtered list is empty. With `*`, the other filters determine which accounts appear.

@@ -147,24 +147,4 @@ class AdminNoticesLogicTest extends TestCase
     {
         self::assertSame('checklist_mfa_passkeys_only', adminNoticesMfaRecommendation(false, true));
     }
-
-    /**
-     * With no notice the card is not rendered at all and system health takes the full
-     * width: an empty card is exactly what made a fresh installation look broken.
-     */
-    public function testLayoutCollapsesWhenNothingToShow(): void
-    {
-        self::assertSame(['health' => 'col-lg-12', 'notices' => ''], adminNoticesLayoutColumns([]));
-    }
-
-    /**
-     * As soon as one notice exists, both cards share the row.
-     */
-    public function testLayoutKeepsBothCardsWhenNoticesExist(): void
-    {
-        self::assertSame(
-            ['health' => 'col-lg-5', 'notices' => 'col-lg-7'],
-            adminNoticesLayoutColumns([$this->notice('a', 'info')])
-        );
-    }
 }

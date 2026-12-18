@@ -59,7 +59,8 @@ function loadClasses(string $className): void {}
 function loadFolderScopeQueries(): void
 {
     $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/main.functions.php'));
-    foreach (['securityPostureUserRoleIds', 'securityPostureAuthorizedFolderIds', 'securityPostureEditableFolderIds',
+    foreach (['securityPostureUserRoleIds', 'securityPostureReadFolderScope',
+        'securityPostureAuthorizedFolderIds', 'securityPostureEditableFolderIds',
         'resolveFolderAccessTypes', 'resolveFolderAccessTypesByFolder',
         'getOwnPersonalFolderIds', 'getPersonalFolderIdsWithDescendants'] as $name) {
         $start = strpos($source, 'function ' . $name . '(');
@@ -105,7 +106,7 @@ final class AuthorizationTestSocket implements ConnectionInterface
 
 $schema = [
     'users' => 'id INT PRIMARY KEY, login VARCHAR(100), name VARCHAR(100), lastname VARCHAR(100), admin TINYINT,
-        read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, personal_folder TINYINT DEFAULT 0,
+        read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, personal_folder TINYINT DEFAULT 0, auth_type VARCHAR(16) DEFAULT "local",
         deleted_at INT NULL, key_tempo VARCHAR(100), session_end INT',
     'websocket_tokens' => 'id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, token VARCHAR(64) UNIQUE, expires_at DATETIME, used TINYINT',
     'users_groups' => 'user_id INT, group_id INT',
@@ -120,6 +121,7 @@ $schema = [
     'api' => 'user_id INT, session_key VARCHAR(100), enabled TINYINT, allowed_to_read TINYINT,
         allowed_to_create TINYINT, allowed_to_update TINYINT, allowed_to_delete TINYINT',
     'api_sessions' => 'jti VARCHAR(100), user_id INT, key_tempo VARCHAR(100), expires_at INT, revoked_at INT NULL',
+    'api_tokens' => 'id INT PRIMARY KEY, user_id INT, expires_at INT NULL, purpose VARCHAR(32), revoked_at INT NULL',
     'kb' => 'id INT PRIMARY KEY, author_id INT, anyone_can_modify TINYINT, deleted_at INT NULL',
     'websocket_events' => 'id INT PRIMARY KEY AUTO_INCREMENT, event_type VARCHAR(32), target_type VARCHAR(32),
         target_id INT, payload TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -167,6 +169,24 @@ try {
     DB::insert(prefixTable('api_sessions'), ['jti' => 'fixture', 'user_id' => 6, 'key_tempo' => $apiLogin, 'expires_at' => time() + 180]);
     $auth = new AuthValidator(dirname(__DIR__, 2));
 
+    foreach (['api' => 1, 'device_pairing_schema' => 3, 'extension_token_all_auth_types' => 1] as $setting => $value) {
+        DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $setting, 'valeur' => $value]);
+    }
+    DB::insert(prefixTable('api_tokens'), ['id' => 91, 'user_id' => 6, 'purpose' => 'legacy']);
+    $patJwt = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180,
+        'key_tempo' => $apiLogin, 'extension_token_id' => 91], $signingKey, 'HS256');
+    $pat = $auth->validateFromJwt($patJwt);
+    check($pat !== null && $auth->isConnectionAuthorized($pat), 'A valid extension session was rejected.');
+    DB::update(prefixTable('misc'), ['valeur' => 0], 'intitule = %s', 'extension_token_all_auth_types');
+    check(!$auth->isConnectionAuthorized($pat), 'A change in extension policy was ignored.');
+    DB::update(prefixTable('misc'), ['valeur' => 1], 'intitule = %s', 'extension_token_all_auth_types');
+    DB::update(prefixTable('api_tokens'), ['expires_at' => time()], 'id = %i', 91);
+    check(!$auth->isConnectionAuthorized($pat), 'An expired PAT retained delivery.');
+    DB::update(prefixTable('api_tokens'), ['expires_at' => null, 'revoked_at' => time()], 'id = %i', 91);
+    check(!$auth->isConnectionAuthorized($pat), 'A revoked PAT retained delivery.');
+    DB::delete(prefixTable('api_tokens'), 'id = %i', 91);
+    check($auth->validateFromJwt($patJwt) === null && !$auth->isConnectionAuthorized($pat), 'A deleted PAT retained access.');
+
     $user = webSocketActiveHttpUser(6);
     check($user !== null, 'The fixture HTTP session should be usable.');
     $token = issueWebSocketSessionToken($user, 1000);
@@ -186,6 +206,59 @@ try {
     $logger = new Logger($testLog, 'error');
     $handler = new MessageHandler($connections, $limiter, $logger, $auth);
     $server = new WebSocketServer($connections, $auth, $handler, $limiter, $logger, []);
+    $open = static function (array $headers, string $query = '') use ($server): AuthorizationTestSocket {
+        $client = new AuthorizationTestSocket([]);
+        $client->resourceId = 19;
+        $client->httpRequest = new Request('GET', 'https://localhost/ws' . $query, $headers);
+        $server->onOpen($client);
+        check(!$client->httpRequest->hasHeader('Authorization'), 'An upgrade retained the authorization header.');
+        if (!$client->closed) {
+            $server->onClose($client);
+        }
+        return $client;
+    };
+    $basic = ['Authorization' => 'Basic ' . base64_encode('proxy:fixture')];
+    $browser = $open($basic, '?token=' . rawurlencode($reconnectToken));
+    check($browser->messages[0]['type'] === 'connected' && $browser->userData['auth_method'] === 'ws_token',
+        'A proxy header blocked a web reconnect token.');
+    $jwtHeader = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180,
+        'key_tempo' => $apiLogin], $signingKey, 'HS256');
+    $apiClient = $open(['Authorization' => 'bEaReR ' . $jwtHeader]);
+    check($apiClient->messages[0]['type'] === 'connected' && $apiClient->userData['auth_method'] === 'jwt',
+        'The daemon did not accept a valid Bearer credential.');
+    $sessionId = bin2hex(random_bytes(16));
+    $sessionFile = (session_save_path() ?: sys_get_temp_dir()) . '/sess_' . $sessionId;
+    file_put_contents($sessionFile, '_sf2_attributes|' . serialize(['user-id' => 6, 'key' => $shortLogin]));
+    try {
+        $cookie = ['Cookie' => 'PHPSESSID=' . $sessionId];
+        $browser = $open($basic + $cookie);
+        check($browser->messages[0]['type'] === 'connected' && $browser->userData['auth_method'] === 'session',
+            'A proxy header blocked the session cookie.');
+        $logger->setLevel('warning');
+        foreach (['Bearer', 'Bearer invalid', ['Bearer ' . $jwtHeader, 'Bearer ' . $jwtHeader]] as $invalid) {
+            $client = $open(['Authorization' => $invalid] + $cookie);
+            check($client->closed && $client->messages[0]['error_code'] === 'auth_failed', 'An invalid Bearer used the cookie.');
+        }
+        $unauthenticated = $open($basic);
+        check($unauthenticated->closed, 'A proxy header alone authenticated a client.');
+        $logger->setLevel('error');
+        $log = (string) file_get_contents($testLog);
+        check(str_contains($log, '"has_bearer":true') && str_contains($log, '"has_bearer":false'),
+            'Authentication diagnostics did not distinguish Bearer from Basic.');
+        check(!str_contains($log, $jwtHeader) && !str_contains($log, $sessionId) && !str_contains($log, $basic['Authorization']),
+            'Authentication diagnostics retained credentials.');
+        foreach (['aaa.bbb.ccc', $jwtHeader] as $proxyToken) {
+            $mixed = $open(['Authorization' => 'Bearer ' . $proxyToken], '?token=' . rawurlencode($reconnectToken));
+            check($mixed->messages[0]['type'] === 'connected' && $mixed->userData['auth_method'] === 'ws_token',
+                'A proxy Bearer header overrode the browser reconnect token.');
+        }
+        $empty = $open(['Authorization' => 'Bearer ' . $jwtHeader], '?token=');
+        check($empty->messages[0]['type'] === 'connected' && $empty->userData['auth_method'] === 'jwt',
+            'An empty query token blocked Bearer authentication.');
+    } finally {
+        unlink($sessionFile);
+    }
+
     $socket = new AuthorizationTestSocket($webSocketUser);
     $connections->addConnection(6, $socket);
     $snapshot = $handler->handle($socket, ['action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => 21]]);
@@ -328,9 +401,31 @@ try {
     DB::update(prefixTable('users'), ['key_tempo' => 'fixture-next-login', 'session_end' => time() + 180], 'id = %i', 6);
     check(resolveWebSocketSessionToken($token) === null, 'A later web login revived an earlier credential.');
 
-    $jwt = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180, 'key_tempo' => $apiLogin], $signingKey, 'HS256');
+    $jwt = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180, 'key_tempo' => $apiLogin, 'allowed_folders' => ''], $signingKey, 'HS256');
     $apiSocketUser = $auth->validateFromJwt($jwt);
     check($apiSocketUser !== null && $auth->isConnectionAuthorized($apiSocketUser), 'A current REST JWT could not establish a socket.');
+    $apiSocket = new AuthorizationTestSocket($apiSocketUser);
+    $apiSocket->resourceId = 20;
+    $connections->addConnection(6, $apiSocket);
+    $subscribe = static fn (int $folder) => $handler->handle($apiSocket, [
+        'action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => $folder],
+    ]);
+    check($subscribe(23)['status'] === 'success', 'A role-granted shared folder was refused.');
+    check($subscribe(25)['status'] === 'success', 'The personal root was refused.');
+    foreach ([21, 22, 24, 26] as $denied) {
+        check($subscribe($denied)['error_code'] === 'forbidden', 'A denied or foreign folder was exposed.');
+    }
+    DB::update(prefixTable('items'), ['id_tree' => 23], 'id = %i', 11);
+    $update = ['event' => 'item_updated', 'data' => ['item_id' => 11, 'folder_id' => 23]];
+    check($connections->broadcastToFolder(23, $update) === 1, 'An API subscriber missed an authorized update.');
+    DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = %i', 6);
+    check($connections->broadcastToFolder(23, $update) === 0, 'A revoked read right retained delivery.');
+    DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = %i', 6);
+    DB::delete(prefixTable('users_roles'), 'user_id = %i', 6);
+    check($connections->broadcastToFolder(23, $update) === 0, 'A removed role retained delivery.');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time()], 'jti = %s', 'fixture');
+    check(!$auth->isConnectionAuthorized($apiSocketUser), 'An expired API session remained active.');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 180], 'jti = %s', 'fixture');
     DB::update(prefixTable('api_sessions'), ['revoked_at' => time()], 'jti = %s', 'fixture');
     check(!$auth->isConnectionAuthorized($apiSocketUser), 'A revoked JWT remained valid for a registered socket.');
     check($auth->validateFromJwt($jwt) === null, 'A revoked JWT could establish a new socket.');

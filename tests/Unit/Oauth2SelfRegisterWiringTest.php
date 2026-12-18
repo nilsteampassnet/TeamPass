@@ -67,11 +67,14 @@ final class Oauth2SelfRegisterWiringTest extends TestCase
         $this->assertStringNotContainsString('$group["displayName"]', $create);
 
         $sync = $this->between($this->source('app/sources/users.queries.php'), "case 'get_list_of_users_in_oauth2':", "\n        case '");
-        $this->assertStringContainsString("\$titleToIdMap[oauth2RoleTitleAsGroupName((string) \$record['title'])]", $sync);
+        // The listing resolves a group as the sign-in does, so both obey the database collation
+        $this->assertStringContainsString('oauth2RoleTitleCandidates($groupName)', $sync);
+        $this->assertStringContainsString('WHERE title IN %ls', $sync);
+        $this->assertStringContainsString("'groups' => oauth2DirectoryRolesForUser(\$matchableGroups, \$roleIdsByGroupName, \$userGroupsInTeampass)", $sync);
         $this->assertLessThan(
-            strpos($sync, 'oauth2RoleTitleAsGroupName('),
+            strpos($sync, 'oauth2RoleTitleCandidates('),
             strpos($sync, "require_once __DIR__ . '/oauth2_self_register_logic.php';"),
-            'The logic module must be loaded before the role titles are read'
+            'The logic module must be loaded before the groups are matched'
         );
     }
 

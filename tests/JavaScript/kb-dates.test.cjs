@@ -54,6 +54,7 @@ function harness() {
   }
   $.post = (url, payload) => { requests.push(payload); return { fail() {} } }
   const context = vm.createContext({ $, window: {},
+    newBadges: { html: expiresAt => expiresAt ? '<span data-new-badge-expires-at="' + expiresAt + '"></span>' : '' },
     Option: class { constructor(text, value) { this.text = text; this.value = value } },
     document: { createElement() { return { set innerHTML(value) { this.value = decode(value) } } } },
     DOMPurify: { sanitize: text => text },
@@ -203,11 +204,12 @@ test('date metadata never changes title sorting or searches on displayed encoded
   const h = harness()
   const entry = { id: 1, label: 'R&amp;D O&#039;Brien &quot;VPN&quot; &lt;Guide&gt;', description_excerpt: 'Read this procedure', comments_count: 2 }
   const first = h.list({ ...entry, ...dates })
-  const second = h.list({ ...entry, ...dates, updated_date_label: '01/01/2000' })
+  const second = h.list({ ...entry, ...dates, updated_date_label: '01/01/2000', new_badge_expires_at: 86500 })
   const expected = 'R&D O\'Brien "VPN" <Guide>'
   assert.equal(first.sort, expected)
   assert.equal(first.sort, second.sort)
   assert.equal(first.filter, second.filter)
+  assert.match(second.display, /data-new-badge-expires-at="86500"/)
   const searchCache = decode(first.filter)
   for (const term of ['R&D', "O'Brien", '"VPN"', '<Guide>', 'Read this']) assert.ok(searchCache.includes(term))
   for (const fragment of ['amp', 'quot', '039', '16/10/2026']) assert.ok(!searchCache.includes(fragment))

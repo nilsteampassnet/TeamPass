@@ -42,6 +42,7 @@ require_once 'find.functions.php';
 require_once 'search.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/new_badge_logic.php';
 
 // init
 loadClasses('DB');
@@ -255,7 +256,7 @@ DB::query(
 );
 $iTotal = DB::count();
 $rows = DB::query(
-    "SELECT c.*, ci.data, i.item_key, "
+    "SELECT c.*, ci.data, i.item_key, i.created_at AS item_created_at, "
     . renewalApplicablePeriodSql($SETTINGS) . " AS effective_renewal_period, "
     . renewalBaseDateSql('c.timestamp') . " AS renewal_base_date
     FROM " . prefixTable('cache') . " AS c
@@ -403,6 +404,8 @@ if (null === $request->query->get('type')) {
     $totalItems = $request->query->filter('totalItems', null, FILTER_SANITIZE_NUMBER_INT);
 
     $arr_data = [];
+    $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1;
+    $now = time();
     $laprRelations = laprGetItemRelations(array_column($rows, 'id'), $SETTINGS);
 
     // Search results span several folders, so resolve their role types in one query
@@ -644,6 +647,9 @@ if (null === $request->query->get('type')) {
 
         // Now finalize the data to send back
         $arr_data[$record['id']]['rights'] = $right;
+        if ($showNewBadge && $right > 10) {
+            $arr_data[$record['id']]['new_badge_expires_at'] = newBadgeExpiresAt($record['item_created_at'], $now);
+        }
         $arr_data[$record['id']]['perso'] = 'fa-tag mi-red';
         $arr_data[$record['id']]['sk'] = $itemIsPersonal === true ? 1 : 0;
         $arr_data[$record['id']]['display'] = 1;

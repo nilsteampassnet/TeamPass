@@ -40,6 +40,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 require_once 'main.functions.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/kb_dates.php';
+require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/search.functions.php';
 
 loadClasses('DB');
@@ -1263,7 +1264,7 @@ function kbLoadDeletedEntries(string $dateFormat): array
     $usersById = [];
     if (!empty($userIds)) {
         $users = DB::query(
-            'SELECT id, login, name
+            'SELECT id, login, name, lastname
             FROM ' . prefixTable('users') . '
             WHERE id IN %li',
             $userIds
@@ -1278,6 +1279,9 @@ function kbLoadDeletedEntries(string $dateFormat): array
     foreach ($rows as $row) {
         $payload = kbMiscDecode((string) ($row['valeur'] ?? ''));
         $deletedBy = $usersById[(int) ($payload['deleted_by'] ?? 0)] ?? null;
+        $deletedByName = trim((string) ($deletedBy['name'] ?? '') . ' ' . (string) ($deletedBy['lastname'] ?? ''));
+        $deletedByLogin = (string) ($deletedBy['login'] ?? '');
+        $author = trim($deletedByName . ($deletedByLogin === '' ? '' : ' [' . $deletedByLogin . ']'));
         $deletedAt = kbDateTimestamp($payload['deleted_at'] ?? null);
         $entries[] = [
             'trash_id' => (int) $row['increment_id'],
@@ -1285,9 +1289,7 @@ function kbLoadDeletedEntries(string $dateFormat): array
             'label' => $asDisplayText((string) ($payload['label'] ?? '')),
             'category' => $asDisplayText((string) ($payload['category'] ?? '')),
             'date' => $deletedAt === null ? '' : date($dateFormat, $deletedAt),
-            'deleted_by' => $deletedBy === null ? '' : $asDisplayText(trim(
-                (string) ($deletedBy['name'] ?? '') . ' [' . (string) ($deletedBy['login'] ?? '') . ']'
-            )),
+            'deleted_by' => $asDisplayText($author),
         ];
     }
 
@@ -1411,8 +1413,14 @@ switch ($type) {
         );
 
         $entries = [];
+        $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1;
+        $now = time();
         foreach ($rows as $row) {
-            $entries[] = kbBuildEntryPayload($row, $session, (string) ($SETTINGS['cpassman_url'] ?? ''), false);
+            $entry = kbBuildEntryPayload($row, $session, (string) ($SETTINGS['cpassman_url'] ?? ''), false);
+            if ($showNewBadge) {
+                $entry['new_badge_expires_at'] = newBadgeExpiresAt($row['created_at'], $now);
+            }
+            $entries[] = $entry;
         }
 
         echo (string) prepareExchangedData(['error' => false, 'entries' => $entries], 'encode');

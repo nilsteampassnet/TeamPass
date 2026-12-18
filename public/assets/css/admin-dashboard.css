@@ -609,3 +609,137 @@
 .list-group-item {
     transition: background-color 0.2s ease;
 }
+/* =========================================
+   TOP BLOCK: VERSION, EXTENSION, STATUS
+   ========================================= */
+.tp-hero {
+    position: relative;
+    overflow: hidden;
+    color: #fff;
+    background: linear-gradient(120deg, #1f2d3d 0%, #0f6674 55%, #0062cc 100%);
+}
+
+.tp-hero-watermark {
+    position: absolute;
+    right: -1rem;
+    bottom: -2.5rem;
+    font-size: 11rem;
+    opacity: 0.08;
+    pointer-events: none;
+}
+
+.tp-hero-part {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+}
+
+.tp-hero-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    margin-right: 0.9rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    font-size: 1.3rem;
+}
+
+.tp-hero-label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.75;
+}
+
+.tp-hero-value,
+.tp-hero-status {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.tp-hero-value small {
+    font-size: 0.9rem;
+}
+
+.tp-hero-value .badge {
+    font-size: 0.75rem;
+    vertical-align: middle;
+}
+
+.tp-hero-muted {
+    font-size: 0.85rem;
+    opacity: 0.75;
+}
+
+.tp-hero a,
+.tp-hero a:hover {
+    color: #fff;
+    text-decoration: underline;
+}
+
+.tp-hero-update {
+    display: inline-block;
+    margin-bottom: 0.25rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 0.25rem;
+    background: #ffc107;
+    color: #1f2d3d;
+    font-weight: 600;
+}
+
+.tp-hero .tp-hero-update a {
+    color: #1f2d3d;
+}
+
+.tp-hero-problems {
+    margin: 0;
+    padding-left: 1.1rem;
+}
+
+.tp-hero-progress {
+    height: 0.4rem;
+    max-width: 16rem;
+    margin-bottom: 0.3rem;
+    background: rgba(255, 255, 255, 0.2);
+}
+
+@media (min-width: 992px) {
+    .tp-hero-part + .tp-hero-part {
+        border-left: 1px solid rgba(255, 255, 255, 0.18);
+    }
+}
+
+/* AdminLTE paints every link of an alert white: not on a light button */
+#tp-maintenance-banner a.btn-light {
+    color: #1f2d3d;
+    text-decoration: none;
+}
+
+/* Health rows: a coloured dot and plain text instead of a filled badge */
+.tp-health .badge {
+    background: transparent;
+    color: inherit;
+    font-size: 0.95rem;
+}
+
+.tp-health .badge::before {
+    content: '';
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    margin-right: 0.4rem;
+    border-radius: 50%;
+    background: #6c757d;
+}
+
+.tp-health .badge-success::before { background: #28a745; }
+.tp-health .badge-warning::before { background: #d39e00; }
+.tp-health .badge-danger::before { background: #dc3545; }
+.tp-health .badge-info::before { background: #17a2b8; }

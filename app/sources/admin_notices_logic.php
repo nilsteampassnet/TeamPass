@@ -254,24 +254,3 @@ function adminNoticesRecoveryPackageMessages(string $state): array
             return ['title' => 'admin_notice_recovery_package_check', 'description' => 'admin_notice_recovery_package_check_desc'];
     }
 }
-
-/**
- * Resolves the Bootstrap columns of the "System health" / "Actions required" row.
- *
- * With no notice at all the second card is not rendered: an empty card is what made
- * the dashboard look broken on a fresh installation. System health then takes the
- * full width and reports the maintenance state on its own line.
- *
- * @param array $notices List of notices.
- *
- * @return array{health: string, notices: string} Column classes; 'notices' is empty
- *                                                when the card must not be rendered.
- */
-function adminNoticesLayoutColumns(array $notices): array
-{
-    if (count($notices) === 0) {
-        return ['health' => 'col-lg-12', 'notices' => ''];
-    }
-
-    return ['health' => 'col-lg-5', 'notices' => 'col-lg-7'];
-}

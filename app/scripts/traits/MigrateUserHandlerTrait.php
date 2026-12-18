@@ -40,9 +40,11 @@ trait MigrateUserHandlerTrait {
      * @return void
      */
     private function migratePersonalItems($arguments) {
-        // Get all subtasks related to this task
+        // Get all subtasks related to this task, in creation order: the final one, created last, marks
+        // the user as migrated. Sorted by their JSON text, "step-final" came before "step10", so the
+        // user was flagged as migrated before anything was done (#5493).
         $subtasks = DB::query(
-            'SELECT * FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND is_in_progress = 0 ORDER BY `task` ASC',
+            'SELECT * FROM ' . prefixTable('background_subtasks') . ' WHERE task_id = %i AND is_in_progress = 0 ORDER BY increment_id ASC',
             $this->taskId
         );
     
@@ -186,6 +188,7 @@ trait MigrateUserHandlerTrait {
             $taskData['nb']
         );
         
+        $unreadableItems = [];
         foreach ($rows as $item) {
             // Get itemKey from current user
             $shareKeyForItem = DB::queryFirstRow(
@@ -203,6 +206,10 @@ trait MigrateUserHandlerTrait {
 
             // Decrypt itemkey with user private key
             $itemKey = decryptUserObjectKey($shareKeyForItem['share_key'], $userInfo['private_key']);
+            if ($itemKey === '') {
+                $unreadableItems[] = (int) $item['id'];
+                continue;
+            }
             
             // Now create sharekey for user
             $this->createUserShareKey(
@@ -225,10 +232,14 @@ trait MigrateUserHandlerTrait {
 
         // Commit transaction
         DB::commit();
+
+        if (count($unreadableItems) > 0) {
+            $this->logger->log('migratePersonalItemsStep10: ' . count($unreadableItems) . ' item(s) left unchanged for user #' . $arguments['user_id'] . ' - the private key does not open the sharekey of objects [' . implode(',', $unreadableItems) . ']', 'WARNING');
+        }
     }
 
     /**
-     * Create the sharekey for user
+     * Create the sharekey for user. Nothing is written when the object key is empty.
      * 
      * @param string $table Table name (sharekeys_items, sharekeys_fields, sharekeys_files, sharekeys_suggestions)
      * @param string $itemKey Item encryption key in hexadecimal format
@@ -239,13 +250,14 @@ trait MigrateUserHandlerTrait {
      */
     private function createUserShareKey(string $table, string $itemKey, string $publicKey, int $recordId, int $userId): void
     {
-        // Prevent to change key if its key is empty
+        // The sharekey could not be opened: keep the stored one. It is often the only copy of the
+        // object key, and it still opens with the private key it was made for (#5493).
         if (empty($itemKey) === true) {
-            $share_key_for_item = '';
-        } else {
-            // Encrypt Item key - encryptUserObjectKey always uses phpseclib v3 (RSA SHA-256)
-            $share_key_for_item = encryptUserObjectKey($itemKey, $publicKey);
+            return;
         }
+
+        // Encrypt Item key - encryptUserObjectKey always uses phpseclib v3 (RSA SHA-256)
+        $share_key_for_item = encryptUserObjectKey($itemKey, $publicKey);
 
         // Save the new sharekey correctly encrypted in DB
         // encryption_version=3 must be set explicitly: the DB column DEFAULT is 1 but
@@ -336,7 +348,7 @@ trait MigrateUserHandlerTrait {
                 'sharekeys_logs',
                 (string) $itemKey,
                 (string) $userInfo['public_key'],
-                intval($record['id']),
+                intval($record['increment_id']),
                 (int) $arguments['user_id'],
             );
 
@@ -345,7 +357,7 @@ trait MigrateUserHandlerTrait {
                 'sharekeys_logs',
                 (string) $itemKey,
                 strval($userTP['public_key']),
-                intval($record['id']),
+                intval($record['increment_id']),
                 (int) TP_USER_ID,
             );
         }
@@ -496,7 +508,7 @@ trait MigrateUserHandlerTrait {
 
             // Now create sharekey for TP_USER
             $this->createUserShareKey(
-                'sharekeys_fields',
+                'sharekeys_suggestions',
                 (string) $itemKey,
                 strval($userTP['public_key']),
                 intval($record['id']),
@@ -566,7 +578,7 @@ trait MigrateUserHandlerTrait {
 
             // Now create sharekey for user
             $this->createUserShareKey(
-                'sharekeys_suggestions',
+                'sharekeys_files',
                 (string) $itemKey,
                 (string) $userInfo['public_key'],
                 intval($record['id']),
@@ -575,7 +587,7 @@ trait MigrateUserHandlerTrait {
 
             // Now create sharekey for TP_USER
             $this->createUserShareKey(
-                'sharekeys_fields',
+                'sharekeys_files',
                 (string) $itemKey,
                 strval($userTP['public_key']),
                 intval($record['id']),
@@ -603,13 +615,22 @@ trait MigrateUserHandlerTrait {
             (string) $arguments['user_id']
         );
 
+        // A task queued without a usable private key has migrated nothing: the next sign-in
+        // holding the key queues another one.
+        $userInfo = $this->getOwnerInfos(
+            $arguments['user_id'],
+            $arguments['user_pwd'],
+            1,
+            $arguments['user_private_key'] ?? ''
+        );
+
         // Set user as ready for usage
         DB::update(
             prefixTable('users'),
             array(
                 'ongoing_process_id' => NULL,
                 'updated_at' => time(),
-                'personal_items_migrated' => 1,
+                'personal_items_migrated' => (string) $userInfo['private_key'] === '' ? 0 : 1,
                 'is_ready_for_usage' => 1,
             ),
             'id = %i',

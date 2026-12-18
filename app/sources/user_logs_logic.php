@@ -170,7 +170,7 @@ function userLogsActivityText(array $row, Language $lang): string
     if (logsSystemTypeKey($type) === 'admin') {
         $label = formatAdminLogLabel($label, $lang);
     }
-    if (str_starts_with($label, 'at_')) {
+    if (str_starts_with($label, 'at_') || ($type === 'payment_card' && str_starts_with($label, 'payment_card_'))) {
         $label = $lang->getShipped($label);
     }
 

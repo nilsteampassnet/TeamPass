@@ -525,6 +525,14 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         }
 
         tpOptionsFavorites.init();
+
+        // Deep link used by the maintenance indicator and banner
+        if (window.location.hash === '#maintenance_mode') {
+            const key = $('#maintenance_mode').closest('.option').attr('data-option-key');
+            if (key) {
+                tpOptionsFavorites.goToOption(key);
+            }
+        }
     });
 
     // ----------------------------------------

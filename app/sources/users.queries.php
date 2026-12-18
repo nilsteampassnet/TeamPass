@@ -332,8 +332,9 @@ if (null !== $post_type) {
                         echo prepareExchangedData(array('error' => false), 'encode');
                         break;
                     }
-                    DB::delete(prefixTable('api_tokens'), 'id = %i AND user_id = %i', $tokenId, $userId);
-                    logEvents($SETTINGS, 'user_mngt', 'at_extension_token_revoked', (string) $userId, (string) $session->get('user-login'), (string) $tokenId);
+                    if (apiExtensionRevokeToken($userId, $tokenId, $SETTINGS)) {
+                        logEvents($SETTINGS, 'user_mngt', 'at_extension_token_revoked', (string) $userId, (string) $session->get('user-login'), (string) $tokenId);
+                    }
                 }
                 echo prepareExchangedData(array('error' => false), 'encode');
                 break;
@@ -1088,8 +1089,8 @@ if (null !== $post_type) {
                         'user_id' => $new_user_id,
                         'value' => encryptUserObjectKey(base64_encode(base64_encode(uniqidReal(39))), $userKeys['public_key']),
                         'timestamp' => time(),
-                    // Closed unless the administrator opted in for new accounts
-                    ) + apiNewUserAccess($SETTINGS)
+                    // Closed unless the administrator opted in for new accounts, never for an administrator
+                    ) + apiNewUserAccess($SETTINGS, (int) $is_admin === 1)
                 );
 
                 // get links url
@@ -3951,7 +3952,6 @@ if (null !== $post_type) {
 
             // Get all groups in Teampass
             $teampassRoles = array();
-            $titleToIdMap = [];
             $rows = DB::query('SELECT id,title FROM ' . prefixTable('roles_title'));
             foreach ($rows as $record) {
                 array_push(
@@ -3961,13 +3961,12 @@ if (null !== $post_type) {
                         'title' => $record['title']
                     )
                 );
-                // Keyed by the group name the title stands for: titles are stored entity-encoded
-                $titleToIdMap[oauth2RoleTitleAsGroupName((string) $record['title'])] ??= $record['id'];
             }
 
             // Do init
             $adUsersToSync = [];
             $adRoles = [];
+            $roleIdsByGroupName = [];
             $usersAlreadyInTeampass = [];
             function nameFromEmail($email) {
                 // Guard against null / non-string values (e.g. Entra hybrid objects
@@ -3987,13 +3986,25 @@ if (null !== $post_type) {
             $skippedUsersWithoutUpn = 0;
             
             foreach ($usersList as $oAuthUser) {
-                // Build the list of all groups in AD, without the groups that only allow the
-                // self-registration (same rule as the account creation at sign-in)
-                if (isset($oAuthUser['groups']) === true && is_array($oAuthUser['groups']) === true) {
-                    foreach (oauth2GroupsForRoleMatching($selfRegisterGroups, $oAuthUser['groups']) as $group) {
-                        if (isset($group['displayName']) && !in_array($group['displayName'], $adRoles)) {
-                            $adRoles[] = $group['displayName'];
-                        }
+                // The groups that only allow the self-registration are left out (same rule as the
+                // account creation at sign-in)
+                $matchableGroups = oauth2GroupsForRoleMatching($selfRegisterGroups, $oAuthUser['groups']);
+                foreach ($matchableGroups as $group) {
+                    $groupName = $group['displayName'] ?? null;
+                    $titles = oauth2RoleTitleCandidates($groupName);
+                    if ($titles === [] || array_key_exists($groupName, $roleIdsByGroupName)) {
+                        continue;
+                    }
+                    // Same lookup as oauth2MatchRoleIds() at sign-in: the database collation
+                    // decides whether a group and a role title are the same name
+                    $roleIdsByGroupName[$groupName] = DB::queryFirstField(
+                        'SELECT id
+                        FROM ' . prefixTable('roles_title') . '
+                        WHERE title IN %ls',
+                        $titles
+                    );
+                    if ($roleIdsByGroupName[$groupName] === null) {
+                        $adRoles[] = $groupName;
                     }
                 }
 
@@ -4019,42 +4030,15 @@ if (null !== $post_type) {
                         $userGroupsInTeampass = array_column($userRoles, 'role_id');
                     }
                     
-                    // Loop on all user attributes
-                    $userADInfos = [
+                    // Keep the directory attributes and replace the memberships with matched roles.
+                    $adUsersToSync[] = array_replace([
                         'userInTeampass' => isset($userInfo) ? (int) $userInfo['id'] : 0,
                         'userAuthType' => isset($userInfo) ? $userInfo['auth_type'] : 0,     
                         'login' => $userLogin,
                         'mail' => '',
-                    ];
-                    foreach ($oAuthUser as $key => $value) {
-                        if ($key !== 'groups') {
-                            $userADInfos[$key] = $value;
-                        } else {
-                            $userADInfos[$key] = array_column($value, 'displayName');
-                        }
-                    }
-
-                    // Mettre à jour $user['groups']
-                    $updatedGroups = array();
-                    foreach ($userADInfos['groups'] as $groupName) {
-                        if (isset($titleToIdMap[$groupName])) {
-                            $updatedGroups[] = array(
-                                'name' => $groupName,
-                                'id' => $titleToIdMap[$groupName],
-                                'insideGroupInTeampass' => in_array($titleToIdMap[$groupName], $userGroupsInTeampass) ? 1 : 0,
-                            );
-                        } else {
-                            $updatedGroups[] = array(
-                                'name' => $groupName,
-                                'id' => null,
-                                'insideGroupInTeampass' => 0,
-                            );
-                        }
-                    }
-
-                    // Mettre à jour $user['groups'] avec les nouveaux groupes
-                    $userADInfos['groups'] = $updatedGroups;
-                    array_push($adUsersToSync, $userADInfos);
+                    ], $oAuthUser, [
+                        'groups' => oauth2DirectoryRolesForUser($matchableGroups, $roleIdsByGroupName, $userGroupsInTeampass),
+                    ]);
                 } else {
                     // No usable userPrincipalName (common with Entra hybrid objects) — skip
                     $skippedUsersWithoutUpn++;

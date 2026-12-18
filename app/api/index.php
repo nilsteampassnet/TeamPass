@@ -245,6 +245,16 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
+    if (isset($userData['data']['extension_token_id'])) {
+        require_once __DIR__ . '/../sources/api_device_credentials.php';
+        if (!isset($apiSession) || isset($userData['data']['source_token_id'])
+            || !apiExtensionSessionSourceAllowed($jwtUserId, (int) $userData['data']['extension_token_id'])
+        ) {
+            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
+            exit;
+        }
+    }
+
     if (isset($userData['data']['source_token_id'])) {
         require_once __DIR__ . '/../sources/api_device_credentials.php';
         $SETTINGS = apiDeviceCurrentSettings($SETTINGS);
@@ -360,7 +370,8 @@ if (($uri[0] ?? '') === 'devicePairing') {
         // Manage requested action
         itemAction(
             array_slice($uri, 1),
-            $userData['data']
+            $userData['data'],
+            $SETTINGS
         ); 
 
     // action related to FOLDER

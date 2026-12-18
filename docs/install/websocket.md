@@ -150,6 +150,12 @@ Go to **Administration > Dashboard**. The health check section shows the WebSock
 
 ## 5. Verify the Installation
 
+API clients that support custom headers can send `Authorization: Bearer <JWT>` over WSS on the upgrade request. Forward this header to the daemon and exclude it from logs. The legacy query parameter remains supported, but URLs can appear in access logs.
+
+A non-empty `?token=` takes precedence over the Authorization header, so an SSO proxy can add its own Bearer credential without interrupting browser connections. If the query token is absent or empty, an invalid or duplicate Bearer header fails authentication without falling back to a session cookie. Other schemes, such as Basic authentication at a reverse proxy, leave browser authentication unchanged.
+
+The daemon keeps running the code it was started with: restart it after every TeamPass upgrade (`sudo systemctl restart teampass-websocket.service`).
+
 After upgrading both the web application and daemon, reload open TeamPass pages so they receive current WebSocket credentials. Reconnect credentials are tied to the HTTP login that issued them, and REST JWT connections use the API login's expiry and revocation rules.
 
 ### Check the server is listening

@@ -26,167 +26,210 @@
  */
 
 class ClipboardCleaner {
-    constructor(duration) {
-        this.duration = duration * 1000; // Convert to milliseconds
-        this.clearTimeout = null;
-        this.clearingTime = null;
-        this.originalText = '';
-        this.maxRetries = 8;
-        this.retryDelay = 1000; // 1 second between each attempt
-        this.retryDuration = this.maxRetries * this.retryDelay;
-        this.manualClearButton = null;
-    }
+    static pending = null;
+    static storageKey = 'teampassClipboardCopy';
+    static legacyCopyInProgress = false;
 
-    scheduleClearing(onSuccess, onError) {
-        this.clearingTime = Date.now() + this.duration;
-
-        this.clearTimeout = setTimeout(() => {
-            this.attemptClearing(this.maxRetries, onSuccess, onError);
-        }, this.duration);
+    constructor(duration, copyId) {
+        this.copyId = copyId;
+        this.toast = null;
+        this.clearing = false;
+        this.timer = window.setTimeout(() => this.clear(), duration * 1000);
     }
 
     /**
-     * Overwrite the clipboard, through the shared helper when it is available so
-     * a plain-HTTP instance (no navigator.clipboard) still gets cleared.
+     * Invalidate an older cleanup after a successful copy. Only a random
+     * identifier is shared between TeamPass tabs.
      */
-    async writeEmptyClipboard() {
-        if (typeof window.tpClipboardCopy === 'function') {
-            if (await window.tpClipboardCopy('') === false) {
-                throw new Error('Clipboard unavailable');
-            }
-            return;
-        }
-        await navigator.clipboard.writeText('');
-    }
-
-    async attemptClearing(retriesLeft, onSuccess, onError) {
+    static recordCopy(duration = 0) {
+        this.pending?.cancel();
+        let copyId = null;
         try {
-            await this.writeEmptyClipboard();
-            if (onSuccess) {
-                // Remove existing messages
-                toastr.remove();
-
-                // Save clipboard status as safe
-                localStorage.setItem('clipboardStatus', JSON.stringify({
-                    status: 'safe',
-                    timestamp: Date.now()
-                }));
-
-                // Call success callback
-                onSuccess();
-            }
-        } catch (error) {
-            if (retriesLeft === this.maxRetries) {
-                // Show a message indicating the initial failure
-                toastr.warning(
-                    `${TRANSLATIONS_CLIPBOARD.clipboard_clearing_failed}`,
-                    '', {
-                        timeOut: this.retryDuration,
-                        positionClass: 'toast-bottom-right',
-                        progressBar: true
-                    }
-                );
-            }
-
-            if (retriesLeft > 0) {
-                // Retry clearing after a delay
-                setTimeout(() => {
-                    this.attemptClearing(retriesLeft - 1, onSuccess, onError);
-                }, this.retryDelay);
-            } else {
-                // If all attempts fail, show the button
-                this.useFallbackApproach(onSuccess, onError);
-            }
-        }
-    }
-
-    useFallbackApproach(onSuccess, onError) {
-        try {
-            toastr.remove(); // Remove all notifications
-            
-            // Mark clipboard as unsafe
-            this.markClipboardAsUnsafe();
-    
-            // Create an HTML container for the message and button
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <div>
-                    <p>${TRANSLATIONS_CLIPBOARD.clipboard_unsafe}</p>
-                    <button id="manual-clear-btn" class="btn btn-warning">${TRANSLATIONS_CLIPBOARD.clipboard_clear_now}</button>
-                </div>
-            `;
-    
-            // Show the notification with the button
-            toastr.warning(container.innerHTML, '', {
-                timeOut: 0, // Keep the toastr active until an action
-                positionClass: 'toast-bottom-right',
-                progressBar: false
-            });
-    
-            // Add an event listener to the button after inserting it into the DOM
-            document.getElementById('manual-clear-btn').addEventListener('click', async () => {
-                toastr.remove(); // Remove all notifications
-                try {
-                    // Attempt to clear the clipboard
-                    await this.writeEmptyClipboard();
-                    toastr.success(
-                        `${TRANSLATIONS_CLIPBOARD.clipboard_cleared}`,
-                        '', {
-                            timeOut: 2000,
-                            positionClass: 'toast-bottom-right',
-                            progressBar: true
-                        }
-                    );
-                    if (onSuccess) onSuccess();
-                } catch (error) {
-                    toastr.error(
-                        `${TRANSLATIONS_CLIPBOARD.unable_to_clear_clipboard}`,
-                        '', {
-                            timeOut: 5000,
-                            positionClass: 'toast-bottom-right',
-                            progressBar: true
-                        }
-                    );
-                    if (onError) onError(error);
-                }
-            });
-    
-        } catch (error) {
-            if (onError) onError(error);
-        }
-    }
-
-    markClipboardAsUnsafe() {
-        try {
-            // Save clipboard status as unsafe
-            localStorage.setItem('clipboardStatus', JSON.stringify({
-                status: 'unsafe',
-                timestamp: Date.now()
-            }));
-        } catch (error) {
-            return;
-        }
-    }
-
-    cleanup() {
-        if (this.clearTimeout) {
-            clearTimeout(this.clearTimeout);
-        }
-    }
-
-    static isClipboardSafe() {
-        try {
-            const clipboardStatus = localStorage.getItem('clipboardStatus');
-            if (clipboardStatus) {
-                const status = JSON.parse(clipboardStatus);
-                // Consider the clipboard safe if it was cleared less than an hour ago
-                if (Date.now() - status.timestamp < 3600000) {
-                    return status.status === 'safe';
-                }
-            }
-            return true;
+            const id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+            localStorage.setItem(this.storageKey, id);
+            copyId = id;
         } catch {
+            // Cleanup can still be coordinated within this tab.
+        }
+        if (duration > 0) {
+            this.pending = new ClipboardCleaner(duration, copyId);
+        }
+    }
+
+    /**
+     * Write text using the browser API, with a legacy fallback for a user action.
+     */
+    static async writeText(text, allowLegacy) {
+        if (window.isSecureContext && typeof navigator.clipboard?.writeText === 'function') {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch {
+                // A manual action can still use the legacy copy command.
+            }
+        }
+        if (!allowLegacy) {
             return false;
         }
+
+        const holder = document.createElement('textarea');
+        const selection = document.getSelection();
+        const previousRange = selection?.rangeCount ? selection.getRangeAt(0) : null;
+        let emptyWritten = false;
+        function writeEmpty(event) {
+            if (event.clipboardData) {
+                event.clipboardData.setData('text/plain', '');
+                event.preventDefault();
+                emptyWritten = true;
+            }
+        }
+
+        try {
+            this.legacyCopyInProgress = true;
+            holder.value = text;
+            holder.setAttribute('readonly', '');
+            holder.style.position = 'fixed';
+            holder.style.top = '-1000px';
+            holder.style.opacity = '0';
+            document.body.appendChild(holder);
+            holder.select();
+            holder.setSelectionRange(0, text.length);
+            if (text === '') {
+                document.addEventListener('copy', writeEmpty, {once: true});
+            }
+            const copied = document.execCommand('copy');
+            return copied && (text !== '' || emptyWritten);
+        } catch {
+            return false;
+        } finally {
+            this.legacyCopyInProgress = false;
+            document.removeEventListener('copy', writeEmpty);
+            holder.value = '';
+            holder.remove();
+            if (previousRange) {
+                selection.removeAllRanges();
+                selection.addRange(previousRange);
+            }
+        }
     }
+
+    /**
+     * Check that a newer copy has not superseded this cleanup in another tab.
+     */
+    isCurrent() {
+        if (ClipboardCleaner.pending !== this) {
+            return false;
+        }
+        try {
+            return this.copyId === null || localStorage.getItem(ClipboardCleaner.storageKey) === this.copyId;
+        } catch {
+            return true;
+        }
+    }
+
+    /**
+     * Clear once at expiry, or in response to the explicit manual action.
+     */
+    async clear(manual = false) {
+        if (!this.isCurrent()) {
+            this.cancel();
+            return;
+        }
+        if (this.clearing) {
+            return;
+        }
+        // Browsers refuse a clipboard write from a tab without focus: offer the
+        // manual action instead. A user back on the tab before expiry is cleared.
+        if (!manual && (!document.hasFocus() || document.hidden)) {
+            this.showManualClear();
+            return;
+        }
+
+        this.clearing = true;
+        const cleared = await ClipboardCleaner.writeText('', manual);
+        this.clearing = false;
+        if (!this.isCurrent()) {
+            this.cancel();
+            return;
+        }
+        if (cleared) {
+            this.cancel();
+            toastr.success(TRANSLATIONS_CLIPBOARD.clipboard_cleared, '', {
+                timeOut: 2000, positionClass: 'toast-bottom-right', escapeHtml: true
+            });
+        } else if (manual) {
+            toastr.error(TRANSLATIONS_CLIPBOARD.unable_to_clear_clipboard, '', {
+                timeOut: 5000, positionClass: 'toast-bottom-right', escapeHtml: true
+            });
+        } else {
+            this.showManualClear();
+        }
+    }
+
+    /**
+     * Offer a manual write after an automatic write was skipped or refused.
+     */
+    showManualClear() {
+        const content = document.createElement('div');
+        const message = document.createElement('p');
+        message.textContent = TRANSLATIONS_CLIPBOARD.clipboard_unsafe;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.id = 'manual-clear-btn';
+        button.className = 'btn btn-warning';
+        button.textContent = TRANSLATIONS_CLIPBOARD.clipboard_clear_now;
+        button.addEventListener('click', () => this.clear(true));
+        content.append(message, button);
+        this.toast = toastr.warning(content, '', {
+            timeOut: 0,
+            extendedTimeOut: 0,
+            positionClass: 'toast-bottom-right',
+            tapToDismiss: false,
+            preventDuplicates: false
+        });
+    }
+
+    /**
+     * Dismiss this cleanup without touching the clipboard.
+     */
+    cancel() {
+        window.clearTimeout(this.timer);
+        if (this.toast) {
+            toastr.clear(this.toast, {force: true});
+            this.toast = null;
+        }
+        if (ClipboardCleaner.pending === this) {
+            ClipboardCleaner.pending = null;
+        }
+    }
+}
+
+window.addEventListener('storage', (event) => {
+    const pending = ClipboardCleaner.pending;
+    if (pending && (event.key === ClipboardCleaner.storageKey || event.key === null) && !pending.isCurrent()) {
+        pending.cancel();
+    }
+});
+
+function invalidateClipboardCleanup(event) {
+    if (event.isTrusted && !ClipboardCleaner.legacyCopyInProgress) {
+        ClipboardCleaner.recordCopy();
+    }
+}
+document.addEventListener('copy', invalidateClipboardCleanup);
+document.addEventListener('cut', invalidateClipboardCleanup);
+
+/**
+ * Copy a value and optionally schedule cleanup after the configured delay.
+ *
+ * @param {string} value
+ * @param {number} clearAfter - Delay in seconds, or zero to disable cleanup.
+ * @returns {Promise<boolean>}
+ */
+async function tpClipboardCopy(value, clearAfter = 0) {
+    const copied = await ClipboardCleaner.writeText(String(value ?? ''), true);
+    if (copied) {
+        ClipboardCleaner.recordCopy(clearAfter);
+    }
+    return copied;
 }

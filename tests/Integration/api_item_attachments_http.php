@@ -238,24 +238,44 @@ function attachmentTables(): array
     return [
         'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT,
             updated_at INT, UNIQUE KEY (type, intitule)',
-        'users' => 'id INT PRIMARY KEY, login VARCHAR(100), admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
+        'users' => 'id INT PRIMARY KEY, login VARCHAR(100), auth_type VARCHAR(16) DEFAULT "local",
+            admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
-            last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL',
+            last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL, key_tempo VARCHAR(64), key_tempo_created_at INT,
+            email VARCHAR(100) DEFAULT "", can_create_root_folder INT DEFAULT 0, can_manage_all_users INT DEFAULT 0',
+        'user_private_keys' => 'user_id INT, is_current INT, private_key TEXT',
+        'users_favorites' => 'user_id INT, item_id INT, created_at INT',
+        'users_latest_items' => 'user_id INT, item_id INT, accessed_at INT',
+        'auth_failures' => 'source VARCHAR(32), value VARCHAR(100), unlock_at DATETIME',
+        'log_system' => 'type VARCHAR(64), date VARCHAR(32), label VARCHAR(100), qui VARCHAR(32), field_1 TEXT',
+        'api_tokens' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, expires_at INT NULL, last_used_at INT,
+            token_hash CHAR(64) UNIQUE, wrapped_private_key TEXT, salt CHAR(32)',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
+            value TEXT, allowed_folders TEXT, encrypted_private_key TEXT, session_key_salt CHAR(32),
+            session_key VARCHAR(64), session_aes_key TEXT, timestamp INT,
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
+        'api_rate_limit' => 'scope_key VARCHAR(64), window_start INT, hits INT, PRIMARY KEY (scope_key, window_start)',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
-            last_used_at INT, expires_at INT, key_tempo VARCHAR(64), session_aes_key TEXT, encrypted_private_key TEXT',
+            created_at INT, user_agent VARCHAR(255), last_used_at INT, expires_at INT, key_tempo VARCHAR(64),
+            session_aes_key TEXT, encrypted_private_key TEXT',
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
             folders TEXT, timestamp INT, invalidated_at INT',
-        'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, personal_folder INT DEFAULT 0',
+        'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
+            renewal_period INT, personal_folder INT DEFAULT 0',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',
-        'roles_title' => 'id INT PRIMARY KEY',
+        'roles_title' => 'id INT PRIMARY KEY, can_create_root_folder INT DEFAULT 0',
         'roles_values' => 'role_id INT, folder_id INT, type VARCHAR(4)',
         'restriction_to_roles' => 'item_id INT, role_id INT',
         'items' => 'id INT PRIMARY KEY, id_tree INT, label VARCHAR(100), perso INT DEFAULT 0, restricted_to VARCHAR(255) DEFAULT "",
-            inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT',
+            inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT,
+            pw_iv TEXT, description TEXT, url TEXT, login TEXT, email TEXT, viewed_no INT DEFAULT 0, fa_icon TEXT, favicon_url TEXT,
+            anyone_can_modify INT DEFAULT 0, renewal_period INT DEFAULT 0, created_at INT',
+        'items_otp' => 'item_id INT PRIMARY KEY, secret TEXT, algorithm VARCHAR(12), digits INT, period INT',
+        'tags' => 'item_id INT, tag VARCHAR(100)',
+        'cache' => 'id INT PRIMARY KEY, label TEXT, description TEXT, tags TEXT, url TEXT, id_tree INT, perso INT,
+            restricted_to TEXT, login TEXT, folder TEXT, author INT, renewal_period INT, timestamp INT',
         'files' => 'id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, name TEXT, size INT, extension VARCHAR(10), type VARCHAR(255),
             file VARCHAR(50), status VARCHAR(50), confirmed INT, KEY (id_item, confirmed)',
         'sharekeys_files' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT,
@@ -282,11 +302,22 @@ function attachmentTables(): array
     ];
 }
 
+/**
+ * Share one RSA key pair across all login methods for a fixture account.
+ *
+ * @param int $id Fixture user ID
+ * @return array{privatekey:string,publickey:string}
+ */
+function attachmentKeyPair(int $id): array
+{
+    static $pairs = [];
+    return $pairs[$id] ??= CryptoManager::generateRSAKeyPair(1024);
+}
+
 /** Seed a real RSA-backed API session and sign a synthetic bearer token. */
 function attachmentToken(int $id, string $signingKey, string $folders): string
 {
-    static $pairs = [];
-    $pair = $pairs[$id] ??= CryptoManager::generateRSAKeyPair(1024);
+    $pair = attachmentKeyPair($id);
     $jti = bin2hex(random_bytes(16));
     $keyTempo = bin2hex(random_bytes(16));
     $sessionKey = random_bytes(32);
@@ -369,15 +400,23 @@ try {
     }
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 102, 'role_id' => 2]);
     $writer = attachmentToken(41, $signingKey, '10,20,21');
-    $reader = attachmentToken(42, $signingKey, '10');
+    // Current tokens leave the router to populate folders from cache_tree.
+    $reader = attachmentToken(42, $signingKey, '');
     $other = attachmentToken(43, $signingKey, '10');
     $administrator = attachmentToken(44, $signingKey, '10');
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
+    // Share the disposable vault, RSA sessions and real HTTP router with item reads.
+    require_once __DIR__ . '/api_item_reads_http.php';
+    checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);
+
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
+    require_once $root . '/app/sources/api_device_credentials.php';
+    require_once __DIR__ . '/api_extension_tokens_http.php';
+    checkExtensionTokens($base, $signingKey, $route . '101', $other);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);
@@ -416,7 +455,7 @@ try {
     attachmentExpect(413, attachmentRequest($secondBase, 'POST', $route . '101', $writer, 'large', $large), 'PHP body limit');
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '101', $reader, 'reader', $file), 'No-edit role');
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '101', $readOnly, 'readonly', $file), 'Read-only account');
-    attachmentExpect(404, attachmentRequest($base, 'GET', $route . '101', $administrator), 'Administrator without item access');
+    attachmentExpect(403, attachmentRequest($base, 'GET', $route . '101', $administrator), 'Administrator without item access');
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('files')) === 0, 'Refusals created an attachment');
 
     [, $created, $headers] = attachmentExpect(201, attachmentRequest($base, 'POST', $route . '101', $writer, 'round-trip', $file), 'Upload');
@@ -786,6 +825,22 @@ try {
         'The restore retry created a duplicate attachment');
     attachmentExpect(201, attachmentRequest($base, 'POST', $route . '111', $writer, 'post-restore', $file, $restoredGeneration),
         'A reconciled client can resume writing in the current vault generation');
+
+    // A regular API edit must refresh other sessions without sending the edited item.
+    DB::insert(prefixTable('items'), ['id' => 115, 'id_tree' => 10, 'label' => 'Before edit']);
+    DB::insert(prefixTable('cache'), ['id' => 115]);
+    $lastEvent = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', prefixTable('websocket_events'));
+    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit'])];
+    attachmentExpect(200, attachmentRequest($base, 'PUT', '/api/index.php/v1/item/update', $writer, null, $edit),
+        'Update via the item API');
+    $events = DB::query('SELECT event_type, target_type, target_id, payload FROM %b WHERE increment_id > %i',
+        prefixTable('websocket_events'), $lastEvent);
+    attachmentCheck(count($events) === 1 && $events[0]['event_type'] === 'folder_items_changed'
+        && $events[0]['target_type'] === 'folder' && (int) $events[0]['target_id'] === 10,
+        'An API edit must queue one invalidation for its folder');
+    $payload = json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
+        'API edit invalidation exposed item or author metadata');
 } catch (Throwable $e) {
     foreach ($servers as $server) {
         fwrite(STDERR, (string) file_get_contents($server['errors']));

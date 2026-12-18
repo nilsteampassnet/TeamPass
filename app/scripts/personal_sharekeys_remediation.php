@@ -110,95 +110,126 @@ if (function_exists('remediatePersonalSharekeys') === false) {
     }
 
     /**
-     * Count the foreign sharekeys that would be removed for a personal item.
+     * The objects of a personal item that carry sharekeys, by sharekeys table.
      *
      * Each sharekeys table is keyed by its own object id (files.id, categories_items.id,
-     * log_items.increment_id), never by the item id — hence the sub-queries.
+     * log_items.increment_id), never by the item id, except sharekeys_items. Every query takes the
+     * item id as its only parameter.
      *
-     * @param int      $itemId   Item id.
-     * @param string[] $excluded User ids that must keep their sharekey (owner + system users).
-     *
-     * @return array{items:int,fields:int,files:int,logs:int,total:int}
+     * @return array<string, string> Sharekeys table => query listing the object ids of one item.
      */
-    function countForeignSharekeys(int $itemId, array $excluded): array
+    function personalSharekeyObjectQueries(): array
     {
-        $items = (int) DB::queryFirstField(
-            'SELECT COUNT(*) FROM ' . prefixTable('sharekeys_items') . '
-             WHERE object_id = %i AND user_id NOT IN %ls',
-            $itemId,
-            $excluded
-        );
-        $files = (int) DB::queryFirstField(
-            'SELECT COUNT(*) FROM ' . prefixTable('sharekeys_files') . '
-             WHERE object_id IN (SELECT id FROM ' . prefixTable('files') . ' WHERE id_item = %i)
-             AND user_id NOT IN %ls',
-            $itemId,
-            $excluded
-        );
-        $fields = (int) DB::queryFirstField(
-            'SELECT COUNT(*) FROM ' . prefixTable('sharekeys_fields') . '
-             WHERE object_id IN (SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id = %i)
-             AND user_id NOT IN %ls',
-            $itemId,
-            $excluded
-        );
-        $logs = (int) DB::queryFirstField(
-            'SELECT COUNT(*) FROM ' . prefixTable('sharekeys_logs') . '
-             WHERE object_id IN (SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item = %i)
-             AND user_id NOT IN %ls',
-            $itemId,
-            $excluded
-        );
-
         return [
-            'items'  => $items,
-            'fields' => $fields,
-            'files'  => $files,
-            'logs'   => $logs,
-            'total'  => $items + $fields + $files + $logs,
+            'items'  => 'SELECT id FROM ' . prefixTable('items') . ' WHERE id = %i',
+            'fields' => 'SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id = %i',
+            'files'  => 'SELECT id FROM ' . prefixTable('files') . ' WHERE id_item = %i',
+            'logs'   => 'SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item = %i',
         ];
     }
 
     /**
-     * Delete the foreign sharekeys for a personal item (transactional).
+     * Ids of the objects of an item on which the owner holds a usable (non-empty) sharekey.
+     *
+     * @param string $type    Key of personalSharekeyObjectQueries().
+     * @param int    $itemId  Item id.
+     * @param int    $ownerId Item owner.
+     *
+     * @return int[]
+     */
+    function personalOwnerHeldObjectIds(string $type, int $itemId, int $ownerId): array
+    {
+        $objectIds = DB::queryFirstColumn(
+            'SELECT object_id FROM ' . prefixTable('sharekeys_' . $type) . '
+             WHERE user_id = %i AND share_key <> %s
+             AND object_id IN (' . personalSharekeyObjectQueries()[$type] . ')',
+            $ownerId,
+            '',
+            $itemId
+        );
+
+        return array_values(array_unique(array_map('intval', $objectIds)));
+    }
+
+    /**
+     * Count the foreign sharekeys of a personal item: those that would be removed, and those kept.
+     *
+     * A foreign sharekey is removed only from an object on which the owner holds a usable key. On
+     * an object the owner cannot read, the foreign sharekeys may be the last way to recover it
+     * (#5493: personal items of 3.0.x whose owner lost their key, still held by other users), so
+     * they are kept and counted apart.
      *
      * @param int      $itemId   Item id.
      * @param string[] $excluded User ids that must keep their sharekey (owner + system users).
+     * @param int      $ownerId  Item owner.
+     *
+     * @return array{items:int,fields:int,files:int,logs:int,total:int,kept:int}
+     */
+    function countForeignSharekeys(int $itemId, array $excluded, int $ownerId): array
+    {
+        $removableByType = ['items' => 0, 'fields' => 0, 'files' => 0, 'logs' => 0];
+        $kept = 0;
+
+        foreach (personalSharekeyObjectQueries() as $type => $objectsQuery) {
+            $foreign = (int) DB::queryFirstField(
+                'SELECT COUNT(*) FROM ' . prefixTable('sharekeys_' . $type) . '
+                 WHERE object_id IN (' . $objectsQuery . ') AND user_id NOT IN %ls',
+                $itemId,
+                $excluded
+            );
+            if ($foreign === 0) {
+                continue;
+            }
+
+            $ownerObjects = personalOwnerHeldObjectIds($type, $itemId, $ownerId);
+            $removable = count($ownerObjects) === 0 ? 0 : (int) DB::queryFirstField(
+                'SELECT COUNT(*) FROM ' . prefixTable('sharekeys_' . $type) . '
+                 WHERE object_id IN %li AND user_id NOT IN %ls',
+                $ownerObjects,
+                $excluded
+            );
+
+            $removableByType[$type] = $removable;
+            $kept += $foreign - $removable;
+        }
+
+        return [
+            'items'  => $removableByType['items'],
+            'fields' => $removableByType['fields'],
+            'files'  => $removableByType['files'],
+            'logs'   => $removableByType['logs'],
+            'total'  => array_sum($removableByType),
+            'kept'   => $kept,
+        ];
+    }
+
+    /**
+     * Delete the foreign sharekeys of a personal item (transactional), only from the objects on
+     * which the owner holds a usable key — see countForeignSharekeys().
+     *
+     * @param int      $itemId   Item id.
+     * @param string[] $excluded User ids that must keep their sharekey (owner + system users).
+     * @param int      $ownerId  Item owner.
      *
      * @return bool True on success, false on rollback.
      */
-    function deleteForeignSharekeys(int $itemId, array $excluded): bool
+    function deleteForeignSharekeys(int $itemId, array $excluded, int $ownerId): bool
     {
         try {
             DB::startTransaction();
 
-            DB::delete(
-                prefixTable('sharekeys_items'),
-                'object_id = %i AND user_id NOT IN %ls',
-                $itemId,
-                $excluded
-            );
-            DB::query(
-                'DELETE FROM ' . prefixTable('sharekeys_files') . '
-                 WHERE object_id IN (SELECT id FROM ' . prefixTable('files') . ' WHERE id_item = %i)
-                 AND user_id NOT IN %ls',
-                $itemId,
-                $excluded
-            );
-            DB::query(
-                'DELETE FROM ' . prefixTable('sharekeys_fields') . '
-                 WHERE object_id IN (SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id = %i)
-                 AND user_id NOT IN %ls',
-                $itemId,
-                $excluded
-            );
-            DB::query(
-                'DELETE FROM ' . prefixTable('sharekeys_logs') . '
-                 WHERE object_id IN (SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item = %i)
-                 AND user_id NOT IN %ls',
-                $itemId,
-                $excluded
-            );
+            foreach (array_keys(personalSharekeyObjectQueries()) as $type) {
+                $ownerObjects = personalOwnerHeldObjectIds($type, $itemId, $ownerId);
+                if (count($ownerObjects) === 0) {
+                    continue;
+                }
+                DB::delete(
+                    prefixTable('sharekeys_' . $type),
+                    'object_id IN %li AND user_id NOT IN %ls',
+                    $ownerObjects,
+                    $excluded
+                );
+            }
 
             DB::commit();
             return true;
@@ -217,12 +248,15 @@ if (function_exists('remediatePersonalSharekeys') === false) {
      * with perso = 0 in a personal folder (the flag is only repaired later, on folder listing). The
      * owner is resolved from the absolute tree root anyway, so a folder-based candidate is as safe.
      *
-     * Idempotent: an already clean item costs 4 COUNT queries and no write.
+     * Never deletes the last usable keys of an object: foreign sharekeys on an object the owner
+     * holds no key for are kept and reported ([KEEP]), see countForeignSharekeys().
+     *
+     * Idempotent: an already clean item costs a few COUNT queries and no write.
      *
      * @param bool          $execute  False = analyse only (dry-run), true = apply the deletions.
      * @param callable|null $reporter Optional per-item progress callback, receives one text line.
      *
-     * @return array{total:int,items_with_foreign:int,cleaned:int,already_clean:int,skipped_unresolved:int,skipped_conflict:int,foreign_found:int,foreign_deleted:int}
+     * @return array{total:int,items_with_foreign:int,cleaned:int,already_clean:int,skipped_unresolved:int,skipped_conflict:int,foreign_found:int,foreign_deleted:int,items_owner_keyless:int,foreign_kept:int}
      */
     function remediatePersonalSharekeys(bool $execute = false, ?callable $reporter = null): array
     {
@@ -245,6 +279,8 @@ if (function_exists('remediatePersonalSharekeys') === false) {
             'skipped_conflict'    => 0,
             'foreign_found'       => 0,
             'foreign_deleted'     => 0,
+            'items_owner_keyless' => 0,
+            'foreign_kept'        => 0,
         ];
 
         // Personal items are concentrated in a few folders: resolve each folder owner only once.
@@ -286,10 +322,21 @@ if (function_exists('remediatePersonalSharekeys') === false) {
 
             // 3. Compute the foreign sharekeys.
             $excluded = array_map('strval', personalSharekeyKeepList($folderOwner, $systemUsers));
-            $counts = countForeignSharekeys($itemId, $excluded);
+            $counts = countForeignSharekeys($itemId, $excluded, $folderOwner);
+
+            if ($counts['kept'] > 0) {
+                ++$stats['items_owner_keyless'];
+                $stats['foreign_kept'] += $counts['kept'];
+                if ($reporter !== null) {
+                    $reporter("[KEEP] item {$itemId} (owner {$folderOwner}): {$counts['kept']} foreign sharekey(s) kept,"
+                        . ' the owner holds no key on these objects and they may be the last way to recover them.');
+                }
+            }
 
             if ($counts['total'] === 0) {
-                ++$stats['already_clean'];
+                if ($counts['kept'] === 0) {
+                    ++$stats['already_clean'];
+                }
                 continue;
             }
 
@@ -305,7 +352,7 @@ if (function_exists('remediatePersonalSharekeys') === false) {
                 continue;
             }
 
-            if (deleteForeignSharekeys($itemId, $excluded) === true) {
+            if (deleteForeignSharekeys($itemId, $excluded, $folderOwner) === true) {
                 ++$stats['cleaned'];
                 $stats['foreign_deleted'] += $counts['total'];
                 if ($reporter !== null) {

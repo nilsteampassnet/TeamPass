@@ -436,6 +436,16 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                 ?>
                 <ul class="navbar-nav ml-auto tp-topbar">
 
+                    <?php
+                    // Maintenance mode stays visible on every page an administrator can reach
+                    if ((int) $session_user_admin === 1 && (int) ($SETTINGS['maintenance_mode'] ?? 0) === 1) { ?>
+                    <li class="nav-item d-flex align-items-center mr-2">
+                        <a class="btn btn-sm btn-warning rounded-pill font-weight-bold" href="index.php?page=options#maintenance_mode">
+                            <i class="fas fa-circle fa-xs mr-1" aria-hidden="true"></i><?php echo $lang->get('admin_dashboard_maintenance_pill'); ?>
+                        </a>
+                    </li>
+                    <?php } ?>
+
                     <?php if ($tpShowSearch === true) { ?>
                     <!-- Find: opens the command palette (also Ctrl+K) -->
                     <li class="nav-item">
@@ -1772,6 +1782,12 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
     <?php if ((int) ($SETTINGS['webauthn_login_mode'] ?? 0) !== 0) { ?>
     <script type="text/javascript" src="./assets/js/webauthn-login.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
     <?php } ?>
+    <?php if (($get['page'] ?? '') === 'items' && (int) ($SETTINGS['enable_payment_cards'] ?? 0) === 1) { ?>
+        <?php if (!$menuAdmin) { ?>
+    <script src="./plugins/inputmask/jquery.inputmask.min.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
+        <?php } ?>
+    <script type="text/javascript" src="./assets/js/payment-cards.js?v=<?php echo (int) filemtime(__DIR__ . '/assets/js/payment-cards.js'); ?>"></script>
+    <?php } ?>
     <input type="hidden" id="encryptClientServerStatus" value="<?php echo $SETTINGS['encryptClientServer'] ?? 1; ?>" />
 
     <!-- WebSocket real-time notifications -->
@@ -1892,11 +1908,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
 
     // Clipboard translations
     const TRANSLATIONS_CLIPBOARD = {
-        clipboard_unsafe: "<?php echo $lang->get('clipboard_unsafe'); ?>",
-        clipboard_clear_now: "<?php echo $lang->get('clipboard_clear_now'); ?>",
-        clipboard_clearing_failed: "<?php echo $lang->get('clipboard_clearing_failed'); ?>",
-        clipboard_cleared: "<?php echo $lang->get('clipboard_cleared'); ?>",
-        unable_to_clear_clipboard: "<?php echo $lang->get('unable_to_clear_clipboard'); ?>"
+        clipboard_unsafe: <?php echo json_encode(html_entity_decode($lang->get('clipboard_unsafe'), ENT_QUOTES | ENT_HTML5, 'UTF-8'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        clipboard_clear_now: <?php echo json_encode($lang->get('clipboard_clear_now'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        clipboard_cleared: <?php echo json_encode($lang->get('clipboard_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        unable_to_clear_clipboard: <?php echo json_encode($lang->get('unable_to_clear_clipboard'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
     };
 </script>
 
@@ -2034,6 +2049,17 @@ if (isset($SETTINGS['cpassman_dir']) === true) {
         && (int) $session->get('user-admin') !== 1
     ) {
         include_once TEAMPASS_APP . '/core/item-classification.js.php';
+    }
+    if ($menuAdmin === false && in_array($get['page'] ?? '', ['items', 'search', 'kb'], true)) {
+        ?>
+        <script src="./assets/js/new-badges.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
+        <script>
+            const newBadges = typeof createNewBadges === 'function' ? createNewBadges(
+                <?php echo json_encode($lang->get('new_badge_label'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+                <?php echo (int) (microtime(true) * 1000); ?>
+            ) : { html: () => '', refresh: () => {} };
+        </script>
+        <?php
     }
     if ($menuAdmin === true && $session_user_admin !== 1 && $get['page'] === 'reviews') {
         // Delegated manager on the Recertification page: load only its own JS.

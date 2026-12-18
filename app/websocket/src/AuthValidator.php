@@ -230,12 +230,10 @@ class AuthValidator
         }
 
         $userLogin = (string) $user['login'];
-        $folders = $decoded['allowed_folders'] ?? '';
         $data = [
             'user_id' => $userId,
             'user_login' => $userLogin,
             'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
-            'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
             'is_admin' => (int) $user['admin'] === 1,
             'auth_method' => 'jwt',
             'session_fingerprint' => hash('sha256', $sessionKey),
@@ -243,6 +241,7 @@ class AuthValidator
             'jwt_expires_at' => (int) $decoded['exp'],
             'jwt_id' => (string) ($decoded['jti'] ?? ''),
             'source_token_id' => isset($decoded['source_token_id']) ? (int) $decoded['source_token_id'] : null,
+            'extension_token_id' => isset($decoded['extension_token_id']) ? (int) $decoded['extension_token_id'] : null,
             'permissions' => [
                 'read' => (int) $user['allowed_to_read'] === 1,
                 'create' => (int) $user['allowed_to_create'] === 1,
@@ -310,6 +309,11 @@ class AuthValidator
                     !hash_equals(hash('sha256', (string) $session['key_tempo']), $data['session_fingerprint'])) {
                     return false;
                 }
+                if (isset($data['extension_token_id'])) {
+                    require_once $this->rootPath . '/app/sources/api_device_credentials.php';
+                    return $data['source_token_id'] === null
+                        && \apiExtensionSessionSourceAllowed((int) $data['user_id'], $data['extension_token_id']);
+                }
                 if ($data['source_token_id'] !== null) {
                     require_once $this->rootPath . '/app/sources/api_device_credentials.php';
                     $settings = \apiDeviceCurrentSettings((new ConfigManager())->getAllSettings());
@@ -329,7 +333,7 @@ class AuthValidator
             }
         }
 
-        return $data['source_token_id'] === null && $legacyKey !== ''
+        return $data['source_token_id'] === null && !isset($data['extension_token_id']) && $legacyKey !== ''
             && hash_equals(hash('sha256', $legacyKey), $data['session_fingerprint']);
     }
 
@@ -401,11 +405,7 @@ class AuthValidator
             \prefixTable('misc'),
             'enable_pf_feature'
         );
-        $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
-        if (($userData['auth_method'] ?? null) === 'jwt') {
-            return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
-        }
-        return $folders;
+        return \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
     }
 
     /** Filter item IDs against the same user and role restrictions used by the item APIs. */

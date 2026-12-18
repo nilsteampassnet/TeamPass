@@ -3070,17 +3070,18 @@ case 'save_sending_statistics':
             break;
         }
 
-        //update.
-        DB::debugMode(false);
-        DB::update(
-            prefixTable('api'),
-            array(
-                $post_field => $post_value,
-            ),
-            'increment_id = %i',
-            (int) $post_increment_id
+        // Same accounts as the ones listed in Settings > API > Users: never an administrator,
+        // who has no access to items.
+        DB::query(
+            'UPDATE ' . prefixTable('api') . ' AS a
+            INNER JOIN ' . prefixTable('users') . ' AS u ON a.user_id = u.id
+            SET a.%l = %s
+            WHERE a.increment_id = %i AND u.admin = %i',
+            $post_field,
+            $post_value,
+            (int) $post_increment_id,
+            0
         );
-        DB::debugMode(false);
         //log
         logEvents($SETTINGS, 'system', 'api_user_readonly', (string) $session->get('user-id'), $session->get('user-login'));
 
@@ -3663,6 +3664,44 @@ case 'get_system_health':
         array_merge(array('error' => false), $systemHealth),
         'encode'
     );
+    break;
+
+// ========================================
+// DASHBOARD: LIFT MAINTENANCE MODE
+// ========================================
+
+case 'admin_dashboard_disable_maintenance':
+    if (!is_string($post_key) || !hash_equals((string) $session->get('key'), $post_key)) {
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('key_is_not_correct')], 'encode');
+        break;
+    }
+    if ((int) $session->get('user-admin') !== 1) {
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
+        break;
+    }
+    require_once __DIR__ . '/admin_dashboard.functions.php';
+    // A restore, its verifications or a running backup impose maintenance: checked here,
+    // not only by the disabled button of the page.
+    if (adminDashboardMaintenanceState()['lock'] !== '') {
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('admin_dashboard_maintenance_refused')], 'encode');
+        break;
+    }
+    DB::update(
+        prefixTable('misc'),
+        ['valeur' => '0', 'updated_at' => time()],
+        'type = %s AND intitule = %s',
+        'admin',
+        'maintenance_mode'
+    );
+    ConfigManager::invalidateCache();
+    logEvents(
+        $SETTINGS,
+        'admin_action',
+        'maintenance_mode_disabled',
+        (string) $session->get('user-id'),
+        (string) $session->get('user-login')
+    );
+    echo prepareExchangedData(['error' => false], 'encode');
     break;
 
 // ========================================

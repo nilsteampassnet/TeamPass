@@ -68,6 +68,17 @@ Every save and every reset is recorded in **Utilities → Logs**, administration
 
 ---
 
+## Common layout
+
+Every email is wrapped in the same card: a `TeamPass` header, the subject as the title (without a
+leading `TEAMPASS - ` or `[Teampass]`), the body, and a footer asking not to reply, with a link to
+the instance. A template only holds the body: do not repeat the title or that notice in it.
+
+Inline `style` attributes are not supported in a body: the sending filter treats them as unsafe and
+the recipient would receive the HTML source as text.
+
+The **Preview** button shows the body alone. Use the test email to see the full layout.
+
 ## The list of emails
 
 Placeholders in **Required** must stay in the body.

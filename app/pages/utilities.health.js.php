@@ -123,6 +123,7 @@ var TP_HEALTH_L10N = {
     file_permissions_unsupported: "<?php echo addslashes($lang->get('health_file_permissions_unsupported')); ?>",
     file_permissions_remediation_unsupported: "<?php echo addslashes($lang->get('health_file_permissions_remediation_unsupported')); ?>",
     file_permissions_no_commands: "<?php echo addslashes($lang->get('health_file_permissions_no_commands')); ?>",
+    file_permissions_no_issues: <?php echo json_encode($lang->get('health_file_permissions_no_issues'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
     file_permissions_actual_mode: "<?php echo addslashes($lang->get('health_file_permissions_actual_mode')); ?>",
     file_permissions_expected: "<?php echo addslashes($lang->get('health_file_permissions_expected')); ?>",
     file_permissions_affected: "<?php echo addslashes($lang->get('health_file_permissions_affected')); ?>",
@@ -1189,9 +1190,12 @@ function tpLoadFileIntegrityIssues() {
             );
             $('#health-file-integrity-cleanup-copy-btn').prop('disabled', cleanupPlan === '');
             var permissionsPlan = Array.isArray(data.permissions_plan) ? data.permissions_plan.join('\n') : '';
-            $('#health-file-permissions-command').text(
-                permissionsPlan || TP_HEALTH_L10N.file_permissions_no_commands
-            );
+            var noPermissionsPlanMessage = {
+                clean: TP_HEALTH_L10N.file_permissions_no_issues,
+                unsupported: TP_HEALTH_L10N.file_permissions_remediation_unsupported,
+                scan_unsupported: TP_HEALTH_L10N.file_permissions_unsupported
+            }[data.permissions_state] || TP_HEALTH_L10N.file_permissions_no_commands;
+            $('#health-file-permissions-command').text(permissionsPlan || noPermissionsPlanMessage);
             $('#health-file-permissions-copy-btn').prop('disabled', permissionsPlan === '');
 
             var total = Number(page.total || 0);

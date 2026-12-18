@@ -298,6 +298,96 @@
                 }
             }
         },
+        "/item/summaries": {
+            "get": {
+                "operationId": "itemSummaries",
+                "summary": "Browse readable items without opening them",
+                "description": "Supply folders or a non-blank label, or both for their intersection. Only active, readable items with a stored password and a sharekey are counted, ordered by decoded label then ID. Unknown and inaccessible folders are ignored. Send each supported parameter at most once in the query string, with no request body. Empty pairs and unknown parameters are ignored. Use decimal integers without signs or leading zeros. Treat query strings and labels as confidential.",
+                "parameters": [
+                    {
+                        "name": "folders",
+                        "in": "query",
+                        "description": "Positive decimal IDs separated by commas, optionally enclosed in brackets. No recursion.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "example": "12,34"
+                    },
+                    {
+                        "name": "label",
+                        "in": "query",
+                        "description": "Literal substring of the displayed label, ignoring case and accents. Percent and underscore are ordinary characters.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 500,
+                            "default": 50
+                        }
+                    },
+                    {
+                        "name": "offset",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "default": 0
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Page of item summaries, possibly empty. X-Total-Count counts all visible matches before pagination.",
+                        "headers": {
+                            "X-Total-Count": {
+                                "$ref": "#/components/headers/X-Total-Count"
+                            },
+                            "Cache-Control": {
+                                "schema": {
+                                    "type": "string",
+                                    "const": "no-store"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/ItemListEntry"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "405": {
+                        "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    }
+                }
+            }
+        },
         "/item/inFolders": {
             "get": {
                 "operationId": "itemInFolders",
@@ -2514,6 +2604,35 @@
                     },
                     "error": {
                         "type": "string"
+                    }
+                }
+            },
+            "ItemListEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "folder_id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "label": {
+                        "type": "string",
+                        "description": "Plain display text. Escape for the rendering context."
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Current item revision, zero before the first tracked change."
                     }
                 }
             },

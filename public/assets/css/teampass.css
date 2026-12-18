@@ -135,6 +135,8 @@
 .list-item-clicktoshow.d-inline-flex {
     max-width: 100%;
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
 }
 
 /*
@@ -148,8 +150,17 @@
     display: none;
 }
 
+/* A long label ends with an ellipsis; the description preview shrinks first. */
 .list-item-row-description {
     margin-left: 0.1rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.list-item-clicktoshow > .text-truncate {
+    flex-shrink: 100;
 }
 
 .list-item-row-description-extend {
@@ -173,10 +184,17 @@
     color: #adb5bd !important;
 }
 
+/*
+ * Hover actions take their own space at the end of the row instead of being
+ * drawn over the label (#5535). "order" keeps them after the folder name of a
+ * search result. The "hidden" class still wins (display: none !important).
+ */
 .list-item-actions {
-    position: absolute;
-    top: 8px;
-    right: 0px;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    order: 1;
+    margin-left: 0.5rem;
     color:#c4c4c4;
 }
 

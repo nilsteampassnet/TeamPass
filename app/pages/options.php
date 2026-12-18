@@ -1471,6 +1471,18 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="new recent badge display knowledge base">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_show_new_badge'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_show_new_badge_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='show_new_badge' data-toggle-on='<?php echo $showNewBadge ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='show_new_badge_input' value='<?php echo (int) $showNewBadge; ?>' />
+                            </div>
+                        </div>
+
                         <div class='row mb-2 option' data-keywords="display tree counter">
                             <div class='col-10'>
                                 <?php echo $lang->get('show_item_data'); ?>
@@ -1860,7 +1872,18 @@ if (isset($SETTINGS['show_description']) === true && (int) $SETTINGS['show_descr
                                 <div class='toggle toggle-modern' id='enable_pf_feature' data-toggle-on='<?php echo isset($SETTINGS['enable_pf_feature']) === true && (int) $SETTINGS['enable_pf_feature'] === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='enable_pf_feature_input' value='<?php echo isset($SETTINGS['enable_pf_feature']) && (int) $SETTINGS['enable_pf_feature'] === 1 ? 1 : 0; ?>' />
                             </div>
                         </div>
-                        
+
+                        <div class='row mb-2 option' data-keywords="folder personal payment card">
+                            <div class='col-10'>
+                                <?php echo htmlspecialchars($lang->get('payment_cards_enable'), ENT_QUOTES, 'UTF-8'); ?>
+                                <small class='form-text text-muted'><?php echo htmlspecialchars($lang->get('payment_cards_enable_help'), ENT_QUOTES, 'UTF-8'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $paymentCardsEnabled = (int) ($SETTINGS['enable_payment_cards'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='enable_payment_cards' data-toggle-on='<?php echo $paymentCardsEnabled ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='enable_payment_cards_input' value='<?php echo (int) $paymentCardsEnabled; ?>'>
+                            </div>
+                        </div>
                     </div>
                 </div>
                     </div>

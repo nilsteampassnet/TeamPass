@@ -945,6 +945,7 @@ function loadSystemHealth() {
                 if (data.websocket) {
                     updateWebSocketUI(data.websocket)
                 }
+                showInstanceStatus(data)
             }
         }
     );
@@ -980,10 +981,10 @@ function loadExtensionLicenceInfo() {
 
             // Helper: show promotional block (server offline, unreachable, or no licence for this key)
             const showPromo = () => {
-                $block.removeClass('small').addClass('small text-light').html(
-                    '<?php echo addslashes($lang->get('extension_promo_text')); ?>'
-                    + '<br><a href="https://documentation.teampass.net/#/misc/extension" target="_blank" class="ml-1">'
-                    + '<?php echo addslashes($lang->get('learn_more')); ?> <i class="fas fa-external-link-alt fa-xs"></i>'
+                $block.html(
+                    '<div>' + <?php echo json_encode($lang->get('extension_promo_text')); ?> + '</div>'
+                    + '<a href="https://documentation.teampass.net/#/misc/extension" target="_blank" rel="noopener noreferrer">'
+                    + <?php echo json_encode($lang->get('learn_more')); ?> + ' <i class="fas fa-external-link-alt fa-xs"></i>'
                     + '</a>'
                 )
             }
@@ -1000,51 +1001,42 @@ function loadExtensionLicenceInfo() {
                 return
             }
 
-            // Server status line (online only)
-            const versionHtml = data.server_version
-                ? ' (' + $('<span>').text(data.server_version).html() + ')'
-                : ''
+            const text = value => $('<span>').text(value).html()
+            let html = ''
 
-            let html = '<span>'
-                + '<i class="fas fa-circle text-success mr-1"></i>'
-                + '<?php echo $lang->get('licence_server'); ?>: <strong><?php echo $lang->get('online'); ?></strong>'
-                + versionHtml
-                + '</span>'
+            // Seats used against the quota, the figure an administrator looks for
+            if (data.max_users > 0) {
+                const share = Math.min(100, Math.round(data.consumed * 100 / data.max_users))
+                const barClass = share >= 100 ? 'bg-danger' : (share >= 80 ? 'bg-warning' : 'bg-success')
 
-            // Consumption, expiration and progress bar (only when server is online and info available)
-            if (data.server_online && data.max_users > 0) {
-                const badgeClass = data.licence_status === 'VALID' ? 'success' : 'warning'
-
-                // Status badge + users ratio
-                html += '<br><span class="badge badge-' + badgeClass + ' mr-1">'
-                    + $('<span>').text(data.licence_status).html()
-                    + '</span>'
+                html += '<div class="tp-hero-value">' + text(data.consumed) + ' / ' + text(data.max_users)
+                    + ' <small><?php echo $lang->get('users'); ?></small> '
+                    + '<span class="badge badge-' + (data.licence_status === 'VALID' ? 'success' : 'warning') + '">'
+                    + text(data.licence_status) + '</span>'
 
                 // A trial is not a subscription: it stops on the day it expires, with no
                 // 15-day tolerance, so it must be told apart at a glance.
                 if (data.trial === true) {
-                    html += '<span class="badge badge-info mr-1">'
-                        + '<?php echo $lang->get('licence_trial_badge'); ?></span>'
+                    html += ' <span class="badge badge-info"><?php echo $lang->get('licence_trial_badge'); ?></span>'
                 }
 
-                html += '<i class="fas fa-users mr-1"></i>'
-                    + data.consumed + ' / ' + data.max_users + ' <?php echo $lang->get('users'); ?>'
+                html += '</div><div class="progress tp-hero-progress"><div class="progress-bar ' + barClass
+                    + '" style="width:' + share + '%"></div></div>'
 
-                // Expiration date
                 if (data.expiration_display) {
-                    const expiryClass = data.trial_expiring_soon === true ? ' class="text-warning"' : ''
-                    html += '<br><span' + expiryClass + '>'
+                    html += '<div' + (data.trial_expiring_soon === true ? ' class="text-warning font-weight-bold"' : '') + '>'
                         + '<i class="fas fa-calendar-alt mr-1"></i>'
-                        + '<?php echo $lang->get('valid_until'); ?>: <strong>'
-                        + $('<span>').text(data.expiration_display).html()
-                        + '</strong>'
+                        + '<?php echo $lang->get('valid_until'); ?>: <strong>' + text(data.expiration_display) + '</strong>'
                     if (data.trial_expiring_soon === true && data.days_left !== null) {
-                        html += ' (' + $('<span>').text(data.days_left).html()
-                            + ' <?php echo $lang->get('days'); ?>)'
+                        html += ' (' + text(data.days_left) + ' <?php echo $lang->get('days'); ?>)'
                     }
-                    html += '</span>'
+                    html += '</div>'
                 }
             }
+
+            const serverVersion = data.server_version ? ' (' + text(data.server_version) + ')' : ''
+            html += '<div class="tp-hero-muted"><i class="fas fa-circle text-success mr-1"></i>'
+                + '<?php echo $lang->get('licence_server'); ?>: <?php echo $lang->get('online'); ?>' + serverVersion + '</div>'
 
             $block.html(html)
         }
@@ -2035,6 +2027,75 @@ const displayedProgressPercent = displayedTotalUsers > 0
 }
 
 // ===================================
+// INSTANCE STATUS AND MAINTENANCE
+// ===================================
+const INSTANCE_STATUS = <?php echo json_encode([
+    'ok' => $lang->get('admin_dashboard_all_ok'),
+    'toCheck' => $lang->get('admin_dashboard_to_check'),
+    'encryption' => $lang->get('health_encryption'),
+    'cron' => $lang->get('health_cron'),
+    'websocket' => $lang->get('websocket'),
+    'fileIntegrity' => $lang->get('health_file_integrity'),
+    'maintenanceRefused' => $lang->get('admin_dashboard_maintenance_refused'),
+], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>;
+
+/**
+ * Sum up in the top block what the health check reports as broken, with a link to each.
+ *
+ * @param {object} data - get_system_health answer
+ * @return {void}
+ */
+function showInstanceStatus(data) {
+    const problems = []
+    const add = (label, detail, url) => problems.push({label: label, detail: detail, url: url})
+    if (data.encryption.status === 'danger') {
+        add(INSTANCE_STATUS.encryption, data.encryption.text, 'index.php?page=utilities.health')
+    }
+    if (data.cron.status === 'danger' || data.cron.status === 'warning') {
+        add(INSTANCE_STATUS.cron, data.cron.tooltip || data.cron.text, 'index.php?page=tasks#settings')
+    }
+    if (data.websocket && data.websocket.enabled && !data.websocket.running) {
+        add(INSTANCE_STATUS.websocket, data.websocket.text, 'index.php?page=utilities.health')
+    }
+    const integrity = data.file_integrity || {}
+    if (integrity.status === 'danger' || integrity.status === 'error') {
+        add(INSTANCE_STATUS.fileIntegrity, integrity.last_error || '', 'index.php?page=utilities.health#health-file-integrity')
+    }
+
+    const list = $('#tp-instance-problems').empty()
+    problems.forEach(problem => {
+        $('<li>').append($('<a>', {href: problem.url, title: problem.detail}).text(problem.label)).appendTo(list)
+    })
+    $('#tp-instance-status').empty()
+        .toggleClass('text-warning', problems.length > 0)
+        .append($('<i>', {'class': 'mr-1 fas ' + (problems.length ? 'fa-triangle-exclamation' : 'fa-circle-check'), 'aria-hidden': 'true'}))
+        .append(document.createTextNode(problems.length
+            ? INSTANCE_STATUS.toCheck.replace('#count#', problems.length)
+            : INSTANCE_STATUS.ok))
+}
+
+$(document).on('click', '#tp-maintenance-confirm', function() {
+    const button = $(this).prop('disabled', true)
+    const refused = () => {
+        button.prop('disabled', false)
+        $('#tp-maintenance-modal').modal('hide')
+        showErrorToast(INSTANCE_STATUS.maintenanceRefused)
+    }
+    $.post('sources/admin.queries.php', {
+        type: 'admin_dashboard_disable_maintenance',
+        key: '<?php echo $session->get('key'); ?>'
+    }).done(function(raw) {
+        try {
+            const data = prepareExchangedData(raw, 'decode', '<?php echo $session->get('key'); ?>')
+            if (data.error !== false) throw new Error('refused')
+            window.location.reload()
+        } catch (e) {
+            refused()
+        }
+    }).fail(refused)
+})
+
+// ===================================
 // DOCUMENT READY
 // ===================================
 
@@ -2093,7 +2154,6 @@ function refreshAdminNoticesState() {
 
     if (remaining === 0) {
         $('#admin-notices-column').remove()
-        $('#admin-health-column').removeClass('col-lg-5').addClass('col-lg-12')
         $('#health-maintenance')
             .removeClass('badge-danger badge-warning badge-info badge-secondary')
             .addClass('badge-success')

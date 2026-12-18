@@ -617,7 +617,6 @@ return array(
     'Composer\\XdebugHandler\\PhpConfig' => $vendorDir . '/composer/xdebug-handler/src/PhpConfig.php',
     'Composer\\XdebugHandler\\Process' => $vendorDir . '/composer/xdebug-handler/src/Process.php',
     'Composer\\XdebugHandler\\Status' => $vendorDir . '/composer/xdebug-handler/src/Status.php',
-    'Composer\\XdebugHandler\\XdebugHandler' => $vendorDir . '/composer/xdebug-handler/src/XdebugHandler.php',
     'Cose\\Algorithm\\Algorithm' => $vendorDir . '/web-auth/cose-lib/src/Algorithm/Algorithm.php',
     'Cose\\Algorithm\\ContentEncryption\\A128CCM_16_128' => $vendorDir . '/web-auth/cose-lib/src/Algorithm/ContentEncryption/A128CCM_16_128.php',
     'Cose\\Algorithm\\ContentEncryption\\A128CCM_16_64' => $vendorDir . '/web-auth/cose-lib/src/Algorithm/ContentEncryption/A128CCM_16_64.php',

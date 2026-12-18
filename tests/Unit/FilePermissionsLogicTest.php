@@ -57,6 +57,21 @@ class FilePermissionsLogicTest extends TestCase
         rmdir($testRoot);
     }
 
+    public function testRemediationStateTellsWhyNoCommandIsProposed(): void
+    {
+        $report = array('has_result' => true, 'scan_supported' => true, 'remediation_supported' => false,
+            'counts' => array('issues' => 0));
+
+        self::assertSame('clean', tpFilePermissionsRemediationState($report));
+        $report['counts']['issues'] = 2;
+        self::assertSame('unsupported', tpFilePermissionsRemediationState($report));
+        $report['remediation_supported'] = true;
+        self::assertSame('unavailable', tpFilePermissionsRemediationState($report));
+        $report['scan_supported'] = false;
+        self::assertSame('scan_unsupported', tpFilePermissionsRemediationState($report));
+        self::assertSame('unavailable', tpFilePermissionsRemediationState(array()));
+    }
+
     public function testCommonDistributionFamiliesAreDetectedWithoutGuessingExoticOnes(): void
     {
         $ubuntu = tpFilePermissionsDetectPlatform(

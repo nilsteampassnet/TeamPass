@@ -99,6 +99,10 @@ try {
     DB::query('ALTER TABLE ' . prefixTable('users') . ' DROP INDEX oauth2_identity, DROP COLUMN oauth2_identity');
     // The 3.2.4 script also aligns the current private keys of the accounts (#5494).
     (new ReflectionMethod(DatabaseInstaller::class, 'user_private_keys'))->invoke($installer);
+    // It also lets a role grant root-level folder creation (#5513): start from a table without the column.
+    (new ReflectionMethod(DatabaseInstaller::class, 'roles_title'))->invoke($installer);
+    $freshRoleColumns = DB::query('SHOW COLUMNS FROM ' . prefixTable('roles_title'));
+    DB::query('ALTER TABLE ' . prefixTable('roles_title') . ' DROP COLUMN can_create_root_folder');
     DB::query('CREATE TABLE ' . prefixTable('misc') . ' (type VARCHAR(50), intitule VARCHAR(100), valeur MEDIUMTEXT,
         is_encrypted TINYINT DEFAULT 0, UNIQUE KEY settings_key (type, intitule))');
     $oldSecret = cryption('retained-synthetic-smtp-password', '', 'encrypt')['string'];
@@ -118,6 +122,7 @@ try {
     emailTokenExpect(preg_match('/\A[a-f0-9]{32}\z/', $revision) === 1, 'Missing configuration revision');
     emailTokenExpect($freshColumns === DB::query('SHOW COLUMNS FROM ' . prefixTable('email_oauth_state')), 'Fresh and upgrade schemas differ');
     emailTokenExpect($freshQueueColumns === DB::query('SHOW COLUMNS FROM ' . prefixTable('background_tasks')), 'Fresh and upgrade queue schemas differ');
+    emailTokenExpect($freshRoleColumns === DB::query('SHOW COLUMNS FROM ' . prefixTable('roles_title')), 'Fresh and upgrade role schemas differ');
     emailTokenExpect($freshSharingColumns === DB::query('SHOW COLUMNS FROM ' . prefixTable('secure_send_email')), 'Fresh and upgrade sharing delivery schemas differ');
     emailTokenExpect($freshAuditColumns === DB::query('SHOW FULL COLUMNS FROM %b', $auditTable), 'Fresh and upgraded Secure Send audit schemas differ');
     $upgradedAudit = DB::queryFirstRow('SELECT * FROM %b', $auditTable);
@@ -280,7 +285,7 @@ try {
     echo "OAuth2 identity binding: install, migration, replay and linking default checks passed.\n";
     echo "Secure Send invitations: cancellation, claims, rollback and retained outcomes passed.\n";
 } finally {
-    foreach (['secure_send_attachments', 'secure_send_email', 'secure_send_audit', 'email_oauth_state', 'emails', 'misc', 'background_subtasks', 'background_tasks', 'user_private_keys', 'users'] as $table) {
+    foreach (['secure_send_attachments', 'secure_send_email', 'secure_send_audit', 'email_oauth_state', 'emails', 'misc', 'background_subtasks', 'background_tasks', 'user_private_keys', 'users', 'roles_title'] as $table) {
         DB::query('DROP TABLE IF EXISTS ' . prefixTable($table));
     }
     DB::disconnect();

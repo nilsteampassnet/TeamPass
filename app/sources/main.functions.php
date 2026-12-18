@@ -1738,10 +1738,21 @@ function securityPostureUserRoleIds(int $userId, bool $fresh = false): array
 function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
-        return $cache[$userId];
+    if ($liveSettings !== null) {
+        return securityPostureReadFolderScope($userId, $liveSettings)['folders'];
     }
 
+    return $cache[$userId] ??= securityPostureReadFolderScope($userId, null)['folders'];
+}
+
+/**
+ * Resolve folder grants and the caller's personal tree in one pass.
+ * Supplying settings requests fresh role membership for a live access check.
+ *
+ * @return array{folders: int[], personal: int[]} Intersect personal IDs with the grants before use.
+ */
+function securityPostureReadFolderScope(int $userId, ?array $liveSettings): array
+{
     loadClasses('DB');
 
     $directGrantFolders = array_map(
@@ -1790,25 +1801,24 @@ function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = 
 
     $allPersonalFolders = getPersonalFolderIdsWithDescendants();
     if ($liveSettings !== null) {
-        return itemAccessScopeFolderIds(
+        $folders = itemAccessScopeFolderIds(
             array_merge($directGrantFolders, $roleGrantFolders),
             $ownPersonalFolders,
             $deniedFolders,
             array_diff($allPersonalFolders, $ownPersonalFolders)
         );
+    } else {
+        $folders = securityPostureResolveAuthorizedFolders(
+            $directGrantFolders,
+            $roleGrantFolders,
+            $deniedFolders,
+            $ownPersonalFolders,
+            // Use containment even for personal descendants missing the personal_folder flag.
+            $allPersonalFolders
+        );
     }
 
-    $cache[$userId] = securityPostureResolveAuthorizedFolders(
-        $directGrantFolders,
-        $roleGrantFolders,
-        $deniedFolders,
-        $ownPersonalFolders,
-        // Containment, not the flag: a personal sub-folder whose personal_folder was never
-        // written would survive the subtraction and stay authorized through a role grant.
-        $allPersonalFolders
-    );
-
-    return $cache[$userId];
+    return ['folders' => $folders, 'personal' => $ownPersonalFolders];
 }
 
 /**
@@ -2957,34 +2967,46 @@ function securityScoreCompute(int $userId): array
 }
 
 /**
- * Returns the email body.
+ * Returns the email body wrapped in the layout shared by all TeamPass emails.
  *
- * @param string $textMail Text for the email
+ * @param string $textMail  Text for the email
+ * @param string $subject   Subject, shown as the title of the message
+ * @param string $recipient Recipient list, used to pick the language of the footer
+ * @param string $language  Fallback language of the footer
  */
-function emailBody(string $textMail): string
+function emailBody(string $textMail, string $subject = '', string $recipient = '', string $language = 'english'): string
 {
-    return '<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.=
-    w3.org/TR/html4/loose.dtd"><html>
-    <head><title>Email Template</title>
-    <style type="text/css">
-    body { background-color: #f0f0f0; padding: 10px 0; margin:0 0 10px =0; }
-    </style></head>
-    <body style="-ms-text-size-adjust: none; size-adjust: none; margin: 0; padding: 10px 0; background-color: #f0f0f0;" bgcolor="#f0f0f0" leftmargin="0" topmargin="0" marginwidth="0" marginheight="0">
-    <table border="0" width="100%" height="100%" cellpadding="0" cellspacing="0" bgcolor="#f0f0f0" style="border-spacing: 0;">
-    <tr><td style="border-collapse: collapse;"><br>
-        <table border="0" width="100%" cellpadding="0" cellspacing="0" bgcolor="#17357c" style="border-spacing: 0; margin-bottom: 25px;">
-        <tr><td style="border-collapse: collapse; padding: 11px 20px;">
-            <div style="max-width:150px; max-height:34px; color:#f0f0f0; font-weight:bold;">Teampass</div>
-        </td></tr></table></td>
-    </tr>
-    <tr><td align="center" valign="top" bgcolor="#f0f0f0" style="border-collapse: collapse; background-color: #f0f0f0;">
-        <table width="600" cellpadding="0" cellspacing="0" border="0" class="container" bgcolor="#ffffff" style="border-spacing: 0; border-bottom: 1px solid #e0e0e0; box-shadow: 0 0 3px #ddd; color: #434343; font-family: Helvetica, Verdana, sans-serif;">
-        <tr><td class="container-padding" align="left" valign="top" bgcolor="#ffffff" style="border-collapse: collapse; border-left: 1px solid #e0e0e0; background-color: #ffffff; padding-left: 30px; padding-right: 30px; text-align: left;">
-        <br>' .
-        $textMail .
-        '<br><br></td></tr></table>
-    </td></tr></table>
-    <br></body></html>';
+    require_once __DIR__ . '/email_layout_logic.php';
+
+    $footer = '';
+    $instanceUrl = '';
+    try {
+        $settings = (new ConfigManager())->getAllSettings();
+        foreach (['email_server_url', 'cpassman_url'] as $setting) {
+            $url = trim((string) ($settings[$setting] ?? ''));
+            if (preg_match('~^https?://~i', $url) === 1 && parse_url($url, PHP_URL_USER) === null) {
+                $instanceUrl = $url;
+                break;
+            }
+        }
+
+        // The footer follows the recipient's own language when it can be told apart
+        if ($recipient !== '' && str_contains($recipient, ',') === false) {
+            $languages = DB::queryFirstColumn(
+                'SELECT DISTINCT user_language FROM ' . prefixTable('users') . ' WHERE email = %s',
+                $recipient
+            );
+            if (count($languages) === 1 && empty($languages[0]) === false && $languages[0] !== '0') {
+                $language = (string) $languages[0];
+            }
+        }
+        $footer = (string) (new Language($language))->get('email_layout_footer');
+    } catch (Throwable $error) {
+        // A decoration must never prevent the message from leaving.
+        error_log('Email layout context failure: ' . get_class($error));
+    }
+
+    return emailLayoutRender($textMail, $subject, $footer, $instanceUrl);
 }
 
 /**
@@ -10339,53 +10361,54 @@ function purgeUnnecessaryKeysForUser(int $user_id=0)
     // Load class DB
     loadClasses('DB');
 
+    // The owner of a personal item is the owner of the personal tree holding it, never its creator:
+    // an item moved into a personal folder keeps the at_creation entry of whoever created it, and
+    // narrowing by creator deleted the owner's own sharekey (#5493). Nothing is removed from an
+    // item on which the owner holds no key, as another holder may be the last way to recover it.
     $personalItems = DB::queryFirstColumn(
-        'SELECT id
+        'SELECT i.id
         FROM ' . prefixTable('items') . ' AS i
-        INNER JOIN ' . prefixTable('log_items') . ' AS li ON li.id_item = i.id
-        WHERE i.perso = 1 AND li.action = "at_creation" AND li.id_user IN (%i, '.TP_USER_ID.')',
-        $user_id
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON n.id = i.id_tree
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS r ON n.nleft BETWEEN r.nleft AND r.nright
+        INNER JOIN ' . prefixTable('sharekeys_items') . ' AS sk ON sk.object_id = i.id AND sk.user_id = %i AND sk.share_key != ""
+        WHERE i.perso = 1 AND r.parent_id = 0 AND r.personal_folder = 1 AND r.title = %s',
+        $user_id,
+        (string) $user_id
     );
     if (count($personalItems) > 0) {
+        $keep = [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID];
         // Item keys
         DB::delete(
             prefixTable('sharekeys_items'),
             'object_id IN %li AND user_id NOT IN %ls',
             $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
+            $keep
         );
-        // Files keys — object_id references files.id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_files') . '
-            WHERE object_id IN (SELECT id FROM ' . prefixTable('files') . ' WHERE id_item IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
-        // Fields keys — object_id references categories_items.id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_fields') . '
-            WHERE object_id IN (SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
-        // Logs keys — object_id references log_items.increment_id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_logs') . '
-            WHERE object_id IN (SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
-        // Passkey keys — object_id references webauthn_credentials.id, never the item id
-        DB::query(
-            'DELETE FROM ' . prefixTable('sharekeys_webauthn') . '
-            WHERE object_id IN (SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id IN %li)
-            AND user_id NOT IN %ls',
-            $personalItems,
-            [$user_id, TP_USER_ID, API_USER_ID, OTV_USER_ID, SSH_USER_ID]
-        );
+        // Keys of the attached objects. Each table is keyed by its own object id, never the item id.
+        // A foreign key is removed only from an object on which the owner holds a key too: holding
+        // the item key does not prove the owner can read every field, file or passkey of it.
+        $attachedObjects = [
+            'sharekeys_files' => 'SELECT id FROM ' . prefixTable('files') . ' WHERE id_item IN %li',
+            'sharekeys_fields' => 'SELECT id FROM ' . prefixTable('categories_items') . ' WHERE item_id IN %li',
+            'sharekeys_logs' => 'SELECT increment_id FROM ' . prefixTable('log_items') . ' WHERE id_item IN %li',
+            'sharekeys_webauthn' => 'SELECT id FROM ' . prefixTable('webauthn_credentials') . ' WHERE item_id IN %li',
+        ];
+        foreach ($attachedObjects as $sharekeysTable => $objectsQuery) {
+            $ownerObjects = DB::queryFirstColumn(
+                'SELECT object_id FROM ' . prefixTable($sharekeysTable) . '
+                WHERE user_id = %i AND share_key != "" AND object_id IN (' . $objectsQuery . ')',
+                $user_id,
+                $personalItems
+            );
+            if (count($ownerObjects) > 0) {
+                DB::delete(
+                    prefixTable($sharekeysTable),
+                    'object_id IN %li AND user_id NOT IN %ls',
+                    $ownerObjects,
+                    $keep
+                );
+            }
+        }
     }
 }
 
@@ -11345,6 +11368,12 @@ function checkAndMigratePersonalItems($userId, $privateKeyDecrypted, $passwordCl
         return;
     }
     
+    // A sign-in can go through without the private key (re-encryption dialog pending, keys being
+    // generated...). Nothing can be migrated then: wait for a sign-in that holds the key (#5493).
+    if (empty($privateKeyDecrypted) === true) {
+        return;
+    }
+
     // 4. Check if migration task already exists and is pending
     $existingTask = DB::queryFirstRow(
         "SELECT increment_id, status FROM ".prefixTable('background_tasks')."

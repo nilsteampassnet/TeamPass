@@ -65,7 +65,7 @@ The daemon rechecks the backing session before handling application requests, du
 
 ## Event delivery
 
-Folder and item events use the live HTTP grants, explicit denials, personal-folder boundaries and item restrictions. REST tokens also constrain the folder scope. Subscriptions and presence are reconciled after a permission change.
+Folder and item events use the live HTTP grants, explicit denials, personal-folder boundaries and item restrictions. REST tokens also require API read permission. Subscriptions and presence are reconciled after a permission change.
 
 The poller uses a database advisory lock to coordinate daemons. Web requests can enqueue events while the daemon checks permissions and sends messages. The daemon checks each session once per batch and groups item checks per user across the batch. Permission snapshots expire at the end of the batch and are refreshed for a user when a permission event is processed.
 
@@ -103,7 +103,7 @@ An event waits until all its recipients have been checked. A statement failure d
 | `item_created` | New item saved | `item_id`, `folder_id`, `label`, `created_by` |
 | `item_updated` | Item modified | `item_id`, `folder_id`, `label`, `updated_by` |
 | `item_deleted` | Item deleted | `item_id`, `folder_id`, `label`, `deleted_by` |
-| `item_copied` | Copy operation | `item_id`, `new_item_id`, `folder_id`, `copied_by` |
+| `item_copied` | Copy operation (never the source item id) | `new_item_id`, `folder_id`, `copied_by` |
 
 **Edition lock events** (target: `folder`):
 

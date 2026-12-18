@@ -817,30 +817,12 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
     /**
-     * Copy text to clipboard with fallback for non-HTTPS contexts.
-     * @param {string} text
-     * @returns {Promise<void>}
+     * Copy through the shared helper and report a rejected write to the caller.
      */
-    function copyToClipboard(text) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            return navigator.clipboard.writeText(text)
+    async function copyToClipboard(text, clearAfter = 0) {
+        if (await tpClipboardCopy(text, clearAfter) === false) {
+            throw new Error('Clipboard unavailable');
         }
-        return new Promise(function(resolve, reject) {
-            try {
-                const ta = document.createElement('textarea')
-                ta.value = text
-                ta.style.position = 'fixed'
-                ta.style.opacity = '0'
-                document.body.appendChild(ta)
-                ta.focus()
-                ta.select()
-                document.execCommand('copy')
-                document.body.removeChild(ta)
-                resolve()
-            } catch (e) {
-                reject(e)
-            }
-        })
     }
 
     /**
@@ -1020,6 +1002,11 @@ require __DIR__ . '/icon.picker.js.php';
         console.log(store.get('teampassUser'))
     }
 
+    const paymentCards = window.tpPaymentCards?.attach(document.getElementById('payment-cards-modal'));
+    const deliverFolderNodes = (parent, nodes, callback) => {
+        callback(paymentCards ? paymentCards.withNode(parent, nodes) : nodes);
+    };
+
     // Build tree
     $('#jstree').jstree({
         'core': {
@@ -1056,7 +1043,7 @@ require __DIR__ . '/icon.picker.js.php';
                             try {
                                 var cached = JSON.parse(localStorage.getItem('tp_tree_data'))
                                 if (cached) {
-                                    callback(cached)
+                                    deliverFolderNodes(node.id, cached, callback)
                                     return
                                 }
                             } catch(e) {}
@@ -1074,7 +1061,7 @@ require __DIR__ . '/icon.picker.js.php';
                                         localStorage.setItem('tp_tree_version', resp.version || '')
                                         localStorage.setItem('tp_tree_data', JSON.stringify(treeData))
                                     } catch(e) {}
-                                    callback(treeData)
+                                    deliverFolderNodes(node.id, treeData, callback)
                                 }
                             })
                         } else if (response && response.tree) {
@@ -1083,10 +1070,10 @@ require __DIR__ . '/icon.picker.js.php';
                                 localStorage.setItem('tp_tree_version', response.version || '')
                                 localStorage.setItem('tp_tree_data', JSON.stringify(response.tree))
                             } catch(e) {}
-                            callback(response.tree)
+                            deliverFolderNodes(node.id, response.tree, callback)
                         } else {
                             // Fallback for unexpected response format (raw array)
-                            callback(response)
+                            deliverFolderNodes(node.id, response, callback)
                         }
                     },
                     error: function() {
@@ -1094,7 +1081,7 @@ require __DIR__ . '/icon.picker.js.php';
                         try {
                             var cached = JSON.parse(localStorage.getItem('tp_tree_data'))
                             if (cached) {
-                                callback(cached)
+                                deliverFolderNodes(node.id, cached, callback)
                                 return
                             }
                         } catch(e) {}
@@ -1121,6 +1108,14 @@ require __DIR__ . '/icon.picker.js.php';
     })
     // On node select
     .bind('select_node.jstree', function(e, data) {
+        if (paymentCards && data.node.id === paymentCards.nodeId) {
+            data.instance.deselect_node(data.node, true);
+            if (previousSelectedFolder > 0) {
+                data.instance.select_node('li_' + previousSelectedFolder, true, true);
+            }
+            paymentCards.open();
+            return;
+        }
         if (debugJavascript === true) console.log('JSTREE BIND');
         selectedFolder = $('#jstree').jstree('get_selected', true)[0]
         selectedFolderId = parseInt(selectedFolder.id.split('_')[1]);
@@ -1182,6 +1177,9 @@ require __DIR__ . '/icon.picker.js.php';
     // Search in tree
     .bind('search.jstree', function(e, data) {
         if (data.nodes.length == 1) {
+            if (paymentCards && data.nodes[0].id === paymentCards.nodeId) {
+                return;
+            }
             //open the folder
             startedItemsListQuery = true;
             ListerItems($('#jstree li>a.jstree-search').attr('id').split('_')[1], '', 0, 0, true);
@@ -6938,6 +6936,7 @@ require __DIR__ . '/icon.picker.js.php';
                     // Show item fa_icon if set
                     (value.fa_icon !== '' ? '<i class="'+htmlEncode(value.fa_icon)+' mr-1 user-fa-icon"></i>' : '') +
                     '<span class="list-item-row-description d-inline-block' + (value.rights === 10 ? ' font-weight-light' : '') + '"><i class="item-favorite-star fa-solid' + ((store.get('teampassApplication').highlightFavorites === 1 && value.is_favourited === 1) ? ' fa-star mr-1' : '') + '"></i>' + htmlEncode(value.label) + '</span>' +
+                    newBadges.html(value.new_badge_expires_at) +
                     (value.rights === 10 ? '' : description) +
                     '<span class="list-item-row-description-extend"></span>' +
                     '</span>' +
@@ -6957,6 +6956,7 @@ require __DIR__ . '/icon.picker.js.php';
         });
 
         insertItemListRows(document.getElementById('teampass_items_list'), $newRows[0].rows);
+        newBadges.refresh();
 
         // Show tooltips
         $('.infotip').tooltip();
@@ -7186,11 +7186,9 @@ require __DIR__ . '/icon.picker.js.php';
                         return;
                     }
 
-                    // Copy the password to the clipboard
-                    await copyToClipboard(password);
+                    const clipboardDuration = Math.max(0, parseInt(store.get('teampassSettings')?.clipboard_life_duration, 10) || 0);
+                    await copyToClipboard(password, clipboardDuration);
 
-                    // User notifications
-                    const clipboardDuration = parseInt(store.get('teampassSettings').clipboard_life_duration) || 0;
                     if (clipboardDuration === 0) {
                         toastr.info('<?php echo $lang->get("copy_to_clipboard"); ?>', '', {
                             timeOut: 2000,
@@ -7198,28 +7196,10 @@ require __DIR__ . '/icon.picker.js.php';
                             progressBar: true
                         });
                     } else {
-                        toastr.warning('<?php echo $lang->get("clipboard_will_be_cleared"); ?>', '', {
+                        toastr.warning(<?php echo json_encode($lang->get('clipboard_will_be_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, '', {
                             timeOut: clipboardDuration * 1000,
                             progressBar: true
                         });
-
-                        // Clear the clipboard content after a delay
-                        const cleaner = new ClipboardCleaner(clipboardDuration);
-                        cleaner.scheduleClearing(
-                            () => {
-                                const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'));
-                                if (clipboardStatus.status === 'unsafe') {
-                                    return;                                        
-                                }
-                                toastr.success('<?php echo $lang->get("clipboard_cleared"); ?>', '', {
-                                    timeOut: 2000,
-                                    positionClass: 'toast-bottom-right'
-                                });
-                            },
-                            (error) => {
-                                return;
-                            }
-                        );
                     }
                 } catch (error) {
                     toastr.error('<?php echo $lang->get("clipboard_error"); ?>', '', {
@@ -8198,12 +8178,10 @@ require __DIR__ . '/icon.picker.js.php';
                                     return;
                                 }
 
-                                // Copy to clipboard
-                                await copyToClipboard(password);
+                                const clipboardDuration = Math.max(0, parseInt(store.get('teampassSettings')?.clipboard_life_duration, 10) || 0);
+                                await copyToClipboard(password, clipboardDuration);
                                 markItemViewCopied(this);
 
-                                // Notification for the user
-                                const clipboardDuration = parseInt(store.get('teampassSettings').clipboard_life_duration) || 0;
                                 if (clipboardDuration === 0) {
                                     toastr.info('<?php echo $lang->get("copy_to_clipboard"); ?>', '', {
                                         timeOut: 2000,
@@ -8211,28 +8189,10 @@ require __DIR__ . '/icon.picker.js.php';
                                         progressBar: true
                                     });
                                 } else {
-                                    toastr.warning('<?php echo $lang->get("clipboard_will_be_cleared"); ?>', '', {
+                                    toastr.warning(<?php echo json_encode($lang->get('clipboard_will_be_cleared'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>, '', {
                                         timeOut: clipboardDuration * 1000,
                                         progressBar: true
                                     });
-
-                                    // Clear the clipboard content after a delay
-                                    const cleaner = new ClipboardCleaner(clipboardDuration);
-                                    cleaner.scheduleClearing(
-                                        () => {
-                                            const clipboardStatus = JSON.parse(localStorage.getItem('clipboardStatus'));
-                                            if (clipboardStatus.status === 'unsafe') {
-                                                return;                                        
-                                            }
-                                            toastr.success('<?php echo $lang->get("clipboard_cleared"); ?>', '', {
-                                                timeOut: 2000,
-                                                positionClass: 'toast-bottom-right'
-                                            });
-                                        },
-                                        (error) => {
-                                            console.error('Error clearing clipboard:', error);
-                                        }
-                                    );
                                 }
                             } catch (error) {
                                 toastr.error('<?php echo $lang->get("clipboard_error"); ?>', '', {

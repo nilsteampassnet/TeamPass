@@ -65,20 +65,34 @@ class ItemModel
      * @param bool $showItem Kept for caller compatibility — access is now logged on every path
      * @param integer $offset Pagination offset — only applied when a limit is set
      * @param array $sqlParams Values bound to the placeholders in $sqlExtra, in order
+     * @param array|null $settings Request settings when available
      *
      * @return array
      */
-    public function getItems(string $sqlExtra, int $limit, string $userPrivateKey, int $userId, bool $showItem = false, int $offset = 0, array $sqlParams = []): array
-    {
+    public function getItems(
+        string $sqlExtra,
+        int $limit,
+        string $userPrivateKey,
+        int $userId,
+        bool $showItem = false,
+        int $offset = 0,
+        array $sqlParams = [],
+        ?array $settings = null
+    ): array {
         // Fetch user's public key (migration-aware decryption) once.
         $userPublicKey = '';
         $userRoles = '';
         $userKeyRow = DB::queryFirstRow(
-            'SELECT public_key FROM ' . prefixTable('users') . ' WHERE id = %i',
+            'SELECT public_key, admin FROM ' . prefixTable('users') . ' WHERE id = %i',
             $userId
         );
         if ($userKeyRow !== null) {
             $userPublicKey = (string) $userKeyRow['public_key'];
+        }
+        // Administrators never read item content: stop before any sharekey is opened.
+        // This is the payload choke point of item/get, item/inFolders and item/changes.
+        if ((int) ($userKeyRow['admin'] ?? 0) === 1) {
+            return [];
         }
         // Roles (field visibility) live in the dedicated users_roles table; the
         // ';'-separated 'fonction_id' exposed elsewhere (api/index.php, core.php) is a
@@ -92,9 +106,8 @@ class ItemModel
         $userRoles = $userRolesRow !== null ? (string) ($userRolesRow['fonction_id'] ?? '') : '';
 
         // Load settings once to know whether custom fields are enabled
-        $configManager = new ConfigManager();
-        $SETTINGS = $configManager->getAllSettings();
-        $itemExtraFields = isset($SETTINGS['item_extra_fields']) && (int) $SETTINGS['item_extra_fields'] === 1;
+        $settings ??= (new ConfigManager())->getAllSettings();
+        $itemExtraFields = (int) ($settings['item_extra_fields'] ?? 0) === 1;
 
         // Item-level restriction (items.restricted_to / restriction_to_roles). Applied here
         // rather than in each controller because every API read path funnels through this
@@ -2611,6 +2624,10 @@ class ItemModel
 
             if (is_array($moveContext) === false && $hasGeneralUpdate === true) {
                 updateCacheTable('update_value', $itemId, (int) $userData['id']);
+                // A restriction change can remove access to the item. Invalidate the
+                // folder without disclosing item metadata, including to the author's other sessions.
+                emitItemEvent('updated', $itemId, (int) $currentItem['id_tree'], (string) $label,
+                    (string) $userData['username'], invalidateFolderOnly: true);
             }
 
             $revisionMetadata = getItemRevisionMetadata($itemId);

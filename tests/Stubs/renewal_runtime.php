@@ -169,7 +169,8 @@ function newRequest(): string
     $code = substr($checks, strpos($checks, 'class PerformChecks'));
     $functions = source('app/sources/main.functions.php');
     foreach (['getPersonalFolderIdsWithDescendants', 'getOwnPersonalFolderIds', 'securityPostureUserRoleIds',
-        'securityPostureAuthorizedFolderIds', 'securityPostureItemAccessSql', 'renewalItemDueAt', 'renewalItemStatus', 'renewalEligibleItemSql', 'renewalApplicablePeriodSql'] as $name) {
+        'securityPostureReadFolderScope', 'securityPostureAuthorizedFolderIds', 'securityPostureItemAccessSql',
+        'renewalItemDueAt', 'renewalItemStatus', 'renewalEligibleItemSql', 'renewalApplicablePeriodSql'] as $name) {
         $code .= "\n" . declaration($functions, $name);
     }
     foreach (['laprNormalizeHostname', 'laprClassifySelfTarget', 'laprGetItemRelations'] as $name) {

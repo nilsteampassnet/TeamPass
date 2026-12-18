@@ -331,14 +331,12 @@ function tpUpgradeCliPreflight(array $plan, array $SETTINGS, string $schemaLevel
         || (str_contains($grants, 'CREATE') && str_contains($grants, 'ALTER') && str_contains($grants, 'DROP') && str_contains($grants, 'INDEX'));
     $add('db_privileges', $grantsOk ? 'ok' : 'warning', $grantsOk ? 'Database privileges allow schema changes' : 'CREATE, ALTER, DROP and INDEX privileges not detected (they may come from a role)');
 
-    $installDir = dirname(__DIR__, 2) . '/public/install';
-    $missingFiles = [];
-    foreach ($plan as $step) {
-        if (is_file($installDir . '/' . $step['file']) === false) {
-            $missingFiles[$step['file']] = true;
-        }
-    }
-    $add('plan_files', $missingFiles === [] ? 'ok' : 'error', $missingFiles === [] ? 'Upgrade scripts present' : 'Missing in public/install: ' . implode(', ', array_keys($missingFiles)));
+    $missingFiles = tpUpgradeCliUnavailableInstallFiles($plan, dirname(__DIR__, 2) . '/public/install');
+    $add(
+        'plan_files',
+        $missingFiles === [] ? 'ok' : 'error',
+        $missingFiles === [] ? 'Upgrade scripts present' : tpUpgradeCliInstallFilesMessage($missingFiles, TP_VERSION . '.' . TP_VERSION_MINOR, is_dir(dirname(__DIR__, 2) . '/.git'))
+    );
 
     $paths = tpUpgradeCliPaths();
     // The pre-upgrade backup goes to storage/onthefly, created by the run when it is missing.

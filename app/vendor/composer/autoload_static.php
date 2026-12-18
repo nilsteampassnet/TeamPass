@@ -1350,7 +1350,6 @@ class ComposerStaticInite3f3ee27f81ca21f7bd7499d7b935c11
         'Composer\\XdebugHandler\\PhpConfig' => __DIR__ . '/..' . '/composer/xdebug-handler/src/PhpConfig.php',
         'Composer\\XdebugHandler\\Process' => __DIR__ . '/..' . '/composer/xdebug-handler/src/Process.php',
         'Composer\\XdebugHandler\\Status' => __DIR__ . '/..' . '/composer/xdebug-handler/src/Status.php',
-        'Composer\\XdebugHandler\\XdebugHandler' => __DIR__ . '/..' . '/composer/xdebug-handler/src/XdebugHandler.php',
         'Cose\\Algorithm\\Algorithm' => __DIR__ . '/..' . '/web-auth/cose-lib/src/Algorithm/Algorithm.php',
         'Cose\\Algorithm\\ContentEncryption\\A128CCM_16_128' => __DIR__ . '/..' . '/web-auth/cose-lib/src/Algorithm/ContentEncryption/A128CCM_16_128.php',
         'Cose\\Algorithm\\ContentEncryption\\A128CCM_16_64' => __DIR__ . '/..' . '/web-auth/cose-lib/src/Algorithm/ContentEncryption/A128CCM_16_64.php',

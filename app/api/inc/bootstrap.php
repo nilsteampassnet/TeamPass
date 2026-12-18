@@ -56,13 +56,24 @@ require API_ROOT_PATH . "/Model/FolderAccessModel.php";
  *
  * @param array $actions
  * @param array $userData
+ * @param array $settings Current request configuration
  * @return void
  */
-function itemAction(array $actions, array $userData): void
+function itemAction(array $actions, array $userData, array $settings): void
 {
     $isAttachmentAction = in_array($actions[0], ['attachments', 'attachment'], true);
-    if ($isAttachmentAction && count($actions) !== 1) {
+    if (($isAttachmentAction || $actions[0] === 'summaries') && count($actions) !== 1) {
         errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
+        return;
+    }
+
+    // Administrators manage the vault but never access item content, as on the web: their
+    // folder list is a visibility list, and holding a sharekey is not an authorization.
+    if ((int) ($userData['is_admin'] ?? 0) === 1) {
+        errorHdl(
+            'HTTP/1.1 403 Forbidden',
+            json_encode(['error' => 'Access denied: administrators have no access to items'])
+        );
         return;
     }
 
@@ -76,7 +87,7 @@ function itemAction(array $actions, array $userData): void
     }
     // Perform the action
     require API_ROOT_PATH . "/Controller/Api/ItemController.php";
-    $objFeedController = new ItemController();
+    $objFeedController = new ItemController($settings);
     $strMethodName = $actions[0] . 'Action';
     $objFeedController->{$strMethodName}($userData);
 }
@@ -254,7 +265,7 @@ function checkUSerCRUDRights($userData, $actionToPerform): bool
 {
     if ($actionToPerform === 'create' && $userData['allowed_to_create'] === 1) {
         return true;
-    } elseif (in_array($actionToPerform, ['read', 'get', 'inFolders', 'findByUrl', 'getOtp', 'allTags', 'changes', 'listFolders', 'writableFolders']) === true && $userData['allowed_to_read'] === 1) {
+    } elseif (in_array($actionToPerform, ['read', 'get', 'inFolders', 'summaries', 'findByUrl', 'getOtp', 'allTags', 'changes', 'listFolders', 'writableFolders']) === true && $userData['allowed_to_read'] === 1) {
         return true;
     } elseif ($actionToPerform === 'update' && $userData['allowed_to_update'] === 1) {
         return true;
