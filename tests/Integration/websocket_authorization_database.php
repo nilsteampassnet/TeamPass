@@ -59,7 +59,8 @@ function loadClasses(string $className): void {}
 function loadFolderScopeQueries(): void
 {
     $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/main.functions.php'));
-    foreach (['securityPostureUserRoleIds', 'securityPostureAuthorizedFolderIds', 'securityPostureEditableFolderIds',
+    foreach (['securityPostureUserRoleIds', 'securityPostureReadFolderScope',
+        'securityPostureAuthorizedFolderIds', 'securityPostureEditableFolderIds',
         'resolveFolderAccessTypes', 'resolveFolderAccessTypesByFolder',
         'getOwnPersonalFolderIds', 'getPersonalFolderIdsWithDescendants'] as $name) {
         $start = strpos($source, 'function ' . $name . '(');
