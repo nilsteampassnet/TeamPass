@@ -64,6 +64,7 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
     $sessionKey = DB::queryFirstField('SELECT encrypted_private_key FROM %b WHERE user_id = 42', prefixTable('api_sessions'));
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
     $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7]];
+    attachmentCheck($list($reader, 'folders=10&&_=123&label=mail&', 1) === $expected, 'Cache buster changed the result');
     attachmentCheck($list($reader, 'folders=10,30,999&label=mail', 1) === $expected, 'Mixed folder intersection');
     attachmentCheck($list($reader, 'folders=30,999&label=mail', 0) === [], 'Denied filter widened');
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => $sessionKey], 'user_id = 42');

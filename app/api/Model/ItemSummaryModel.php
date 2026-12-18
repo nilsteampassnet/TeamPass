@@ -25,9 +25,14 @@ final class ItemSummaryModel
         foreach (explode('&', $query) as $pair) {
             $parts = explode('=', $pair, 2);
             $name = urldecode($parts[0]);
-            if (!isset($parts[1]) || !in_array($name, ['folders', 'label', 'limit', 'offset'], true)
-                || isset($params[$name]) || preg_match('/%(?![0-9a-f]{2})/i', $pair)) {
-                throw new InvalidArgumentException('Expected unique folders, label, limit or offset parameters.');
+            // Ignore empty pairs and unrelated options such as a cache buster.
+            // Array notation on a known filter must not silently widen the query.
+            $field = explode('[', $name, 2)[0];
+            if (!in_array($field, ['folders', 'label', 'limit', 'offset'], true)) {
+                continue;
+            }
+            if ($field !== $name || !isset($parts[1]) || isset($params[$name]) || preg_match('/%(?![0-9a-f]{2})/i', $parts[1])) {
+                throw new InvalidArgumentException('Supply each filter or pagination parameter once as a single value.');
             }
             $params[$name] = urldecode($parts[1]);
         }
@@ -59,6 +64,12 @@ final class ItemSummaryModel
         ];
     }
 
+    /**
+     * Accept unsigned decimal digits without leading zeros, signs or whitespace.
+     * A single zero is valid when the inclusive bounds allow it.
+     *
+     * @throws InvalidArgumentException For a non-canonical or out-of-range value.
+     */
     private static function integer(string $value, int $min, int $max, string $field): int
     {
         $number = (int) $value;

@@ -248,9 +248,11 @@ or a label search on `item/get`. Both can return decrypted secrets and log each 
 | `offset` | Number of visible matches to skip, default 0. |
 
 Send a GET request without a body. Supply at least one filter in the query string.
-When both are present the label must match within a listed folder. Use each parameter
-once and write integers in decimal without signs or leading zeros. Other methods
-return `405` with `Allow: GET`. A request body, unknown parameters, malformed lists, empty filters and
+When both are present the label must match within a listed folder. Empty pairs and
+unknown parameters such as `_=123` are ignored. Use each supported parameter once
+and write integers in decimal without signs or leading zeros. Other methods
+return `405` with `Allow: GET`. A request body, repeated filters, array keys such as
+`folders[]`, malformed lists, empty filters and
 out-of-range pagination return `400`. A missing, expired or revoked token returns `401`,
 missing API read permission returns `403` and rate limiting returns `429` with `Retry-After`.
 

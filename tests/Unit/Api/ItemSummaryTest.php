@@ -25,6 +25,21 @@ final class ItemSummaryTest extends TestCase
             ItemSummaryModel::parseQuery('folders=%5B12,%204%5D&label=R%26D+%25_%2B%26amp%3B&limit=500&offset=20'));
         self::assertSame(['folders' => [], 'label' => '0', 'limit' => 1, 'offset' => 0],
             ItemSummaryModel::parseQuery('label=0&limit=1&offset=0'));
+        self::assertSame(ItemSummaryModel::parseQuery('label=x&folders=12'),
+            ItemSummaryModel::parseQuery('&&_=123&label=x&&folders=12&debug&_=456&'));
+    }
+
+    /** A cache buster alone cannot authorize an unfiltered listing. */
+    public function testMissingFilterMessage(): void
+    {
+        foreach (['', '&', '_=123&limit=50&'] as $query) {
+            try {
+                ItemSummaryModel::parseQuery($query);
+                self::fail('A filter is required');
+            } catch (InvalidArgumentException $exception) {
+                self::assertSame('Provide folders or a label.', $exception->getMessage());
+            }
+        }
     }
 
     /** A malformed filter must never silently select more data. */
@@ -35,7 +50,8 @@ final class ItemSummaryTest extends TestCase
             'folders=', 'folders=[]', 'folders=[1,]', 'folders=1,,2', 'folders=1,2.5', 'folders=1,-2',
             'folders=0', 'folders=1e2', 'folders=1,2]', 'folders[]=1', 'folders=1&label=',
             'folders=01', 'label=x&limit=050', 'label=x&offset=00', 'label=x&offset=%2B1',
-            'folders=1&folders=2', 'label=x&%6Cabel=y', 'label[]=x', 'label=x&folder=2',
+            'folders=1&folders=2', 'label=x&%6Cabel=y', 'label[]=x', 'label=x&folders%5B%5D=2',
+            'folders=1&label', 'label=x&limit=1&limit=2', 'label=x&offset=1&_=1&offset=2',
             'label=x&folders=[bad]', 'label=x&limit=0', 'folders=1&limit=501', 'label=x&limit=',
             'label=x&offset=-1', 'label=x&offset=1.0', 'label=x&offset=' . PHP_INT_MAX . '0',
             'label=x&folders=' . PHP_INT_MAX . '0',
