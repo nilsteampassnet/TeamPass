@@ -62,6 +62,8 @@ class WebSocketServer
         $queryString = $conn->httpRequest->getUri()->getQuery();
         parse_str($queryString, $params);
         $token = isset($params['token']) && is_string($params['token']) ? $params['token'] : '';
+        $authorization = $conn->httpRequest->getHeader('Authorization');
+        $conn->httpRequest = $conn->httpRequest->withoutHeader('Authorization');
 
         // Reject IPs that have exceeded the failed-auth rate limit
         $remoteIp = $conn->remoteAddress ?? '';
@@ -80,16 +82,28 @@ class WebSocketServer
             return;
         }
 
-        // Extract cookies from HTTP headers
+        // Record only the presence of a Bearer scheme in authentication diagnostics.
+        $hasBearer = (bool) preg_grep('/(?:^|,)\s*Bearer(?:\s|,|$)/i', $authorization);
         $cookies = $this->extractCookies($conn);
 
         try {
-            $userData = $token === '' ? null : $this->authValidator->validateFromToken($token);
-            if ($userData === null && $token !== '') {
-                $userData = $this->authValidator->validateFromJwt($token);
-            }
-            if ($userData === null && !empty($cookies['PHPSESSID'])) {
-                $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
+            $userData = null;
+            // SSO proxies may add their own Bearer header to a browser reconnect.
+            if ($token === '' && $hasBearer) {
+                // An invalid or ambiguous Bearer request must not fall back to another identity.
+                if (count($authorization) === 1
+                    && preg_match('/^Bearer +([^\s,]+)$/iD', $authorization[0], $matches) === 1
+                ) {
+                    $userData = $this->authValidator->validateFromJwt($matches[1]);
+                }
+            } else {
+                if ($token !== '') {
+                    $userData = $this->authValidator->validateFromToken($token)
+                        ?? $this->authValidator->validateFromJwt($token);
+                }
+                if ($userData === null && !empty($cookies['PHPSESSID'])) {
+                    $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
+                }
             }
         } catch (\Throwable $exception) {
             $this->logger->exception('WebSocket authentication unavailable', $exception, ['resourceId' => $conn->resourceId]);
@@ -105,6 +119,7 @@ class WebSocketServer
             $this->logger->warning('Authentication failed', [
                 'resourceId' => $conn->resourceId,
                 'has_token' => !empty($params['token']),
+                'has_bearer' => $hasBearer,
                 'has_session' => !empty($cookies['PHPSESSID']),
             ]);
 
