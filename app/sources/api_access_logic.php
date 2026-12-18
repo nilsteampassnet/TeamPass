@@ -40,18 +40,20 @@ declare(strict_types=1);
  *
  * Closed unless an administrator opted in (Settings > API > Users). Only the account creation
  * paths use it: rebuilding a missing row of an existing account never grants anything.
- * Delete is never granted by default.
+ * Delete is never granted by default. An administrator account is never opened: administrators
+ * have no access to items.
  *
  * @param array<string, mixed> $SETTINGS Teampass settings
+ * @param bool                 $isAdmin  The new account is an administrator
  *
  * @return array{enabled: int, allowed_to_read: int, allowed_to_create: int, allowed_to_update: int}
  */
-function apiNewUserAccess(array $SETTINGS): array
+function apiNewUserAccess(array $SETTINGS, bool $isAdmin = false): array
 {
     $isOn = static function (string $name) use ($SETTINGS): bool {
         return (int) ($SETTINGS[$name] ?? 0) === 1;
     };
-    $enabled = $isOn('api_enabled_for_new_users');
+    $enabled = $isAdmin === false && $isOn('api_enabled_for_new_users');
 
     return [
         'enabled' => (int) $enabled,

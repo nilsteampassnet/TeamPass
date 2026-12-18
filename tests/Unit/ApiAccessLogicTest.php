@@ -35,6 +35,18 @@ class ApiAccessLogicTest extends TestCase
         );
     }
 
+    public function testOptInNeverOpensAnAdministratorAccount(): void
+    {
+        $access = apiNewUserAccess(
+            ['api_enabled_for_new_users' => '1', 'api_new_users_can_create' => '1', 'api_new_users_can_update' => '1'],
+            true
+        );
+
+        self::assertSame(0, $access['enabled']);
+        self::assertSame(0, $access['allowed_to_create']);
+        self::assertSame(0, $access['allowed_to_update']);
+    }
+
     public function testBulkChangeRefusesOtherColumnsAndValues(): void
     {
         self::assertSame(['field' => 'enabled', 'value' => 1], apiBulkAccessChange('enabled', '1'));
@@ -48,7 +60,7 @@ class ApiAccessLogicTest extends TestCase
     {
         $root = dirname(__DIR__, 2) . '/app/sources/';
         $uses = static function (string $file) use ($root): int {
-            return substr_count((string) file_get_contents($root . $file), 'apiNewUserAccess($SETTINGS)');
+            return substr_count((string) file_get_contents($root . $file), 'apiNewUserAccess($SETTINGS');
         };
 
         self::assertSame(1, $uses('identify.php'));

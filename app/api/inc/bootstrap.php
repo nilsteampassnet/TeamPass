@@ -67,6 +67,16 @@ function itemAction(array $actions, array $userData, array $settings): void
         return;
     }
 
+    // Administrators manage the vault but never access item content, as on the web: their
+    // folder list is a visibility list, and holding a sharekey is not an authorization.
+    if ((int) ($userData['is_admin'] ?? 0) === 1) {
+        errorHdl(
+            'HTTP/1.1 403 Forbidden',
+            json_encode(['error' => 'Access denied: administrators have no access to items'])
+        );
+        return;
+    }
+
     // Attachment methods apply their own method-specific GET/POST permissions.
     if (!$isAttachmentAction && checkUSerCRUDRights($userData, $actions[0]) === false) {
         errorHdl(
