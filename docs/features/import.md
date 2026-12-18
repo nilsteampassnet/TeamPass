@@ -136,3 +136,7 @@ Every import is tracked. The **Import follow-up** panel at the bottom of the Imp
 * the **date** of the import.
 
 The panel refreshes automatically when an import completes, and can be refreshed manually with the refresh button.
+
+### Unfinished imports
+
+Between the analysis of a file (CSV or another password manager) and the creation of the items, the rows are kept in a staging table. Passwords are encrypted there with the instance key. The rows are deleted when the import completes. If the import is not finished, the background tasks delete them after 24 hours; start the import again from the file. An upgrade also empties the staging table.

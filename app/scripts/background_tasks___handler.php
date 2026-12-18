@@ -35,6 +35,7 @@ require_once __DIR__.'/../sources/main.functions.php';
 require_once __DIR__ . '/../sources/backup.functions.php';
 require_once __DIR__ . '/../sources/lapr.functions.php';
 require_once __DIR__ . '/../sources/secure_send_email.php';
+require_once __DIR__ . '/../sources/import_staging_logic.php';
 require_once __DIR__ . '/taskLogger.php';
 require_once __DIR__ . '/backgroundTaskLock.php';
 
@@ -1603,6 +1604,7 @@ class BackgroundTasksHandler {
         $this->handleKbTokensExpiration();
         $this->cleanOldFinishedTasks();
         $this->cleanOldImportFiles();
+        $this->cleanAbandonedImportRows();
         $this->cleanLAPRMaintenance();
     }
 
@@ -1891,6 +1893,21 @@ class BackgroundTasksHandler {
                 "TeamPass Background Task: Critical error in cleanOldImportFiles(): " . $e->getMessage(),
                 'INFO'
             );
+        }
+    }
+
+    /**
+     * Purge the rows staged by imports the user never finished.
+     *
+     * @return void
+     */
+    private function cleanAbandonedImportRows(): void
+    {
+        try {
+            $purged = importStagingPurgeAbandoned();
+            if (LOG_TASKS=== true) $this->logger->log('Abandoned import rows purged: ' . $purged, 'INFO');
+        } catch (Exception $e) {
+            if (LOG_TASKS=== true) $this->logger->log('Abandoned import rows not purged: ' . $e->getMessage(), 'ERROR');
         }
     }
 
