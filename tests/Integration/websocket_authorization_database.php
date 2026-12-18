@@ -186,6 +186,44 @@ try {
     $logger = new Logger($testLog, 'error');
     $handler = new MessageHandler($connections, $limiter, $logger, $auth);
     $server = new WebSocketServer($connections, $auth, $handler, $limiter, $logger, []);
+    $open = static function (array $headers, string $query = '') use ($server): AuthorizationTestSocket {
+        $client = new AuthorizationTestSocket([]);
+        $client->resourceId = 19;
+        $client->httpRequest = new Request('GET', 'https://localhost/ws' . $query, $headers);
+        $server->onOpen($client);
+        check(!$client->httpRequest->hasHeader('Authorization'), 'An upgrade retained the authorization header.');
+        if (!$client->closed) {
+            $server->onClose($client);
+        }
+        return $client;
+    };
+    $basic = ['Authorization' => 'Basic ' . base64_encode('proxy:fixture')];
+    $browser = $open($basic, '?token=' . rawurlencode($reconnectToken));
+    check($browser->messages[0]['type'] === 'connected' && $browser->userData['auth_method'] === 'ws_token',
+        'A proxy header blocked a web reconnect token.');
+    $jwtHeader = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180,
+        'key_tempo' => $apiLogin], $signingKey, 'HS256');
+    $apiClient = $open(['Authorization' => 'bEaReR ' . $jwtHeader]);
+    check($apiClient->messages[0]['type'] === 'connected' && $apiClient->userData['auth_method'] === 'jwt',
+        'The daemon did not accept a valid Bearer credential.');
+    $sessionId = bin2hex(random_bytes(16));
+    $sessionFile = (session_save_path() ?: sys_get_temp_dir()) . '/sess_' . $sessionId;
+    file_put_contents($sessionFile, '_sf2_attributes|' . serialize(['user-id' => 6, 'key' => $shortLogin]));
+    try {
+        $cookie = ['Cookie' => 'PHPSESSID=' . $sessionId];
+        $browser = $open($basic + $cookie);
+        check($browser->messages[0]['type'] === 'connected' && $browser->userData['auth_method'] === 'session',
+            'A proxy header blocked the session cookie.');
+        foreach (['Bearer', 'Bearer invalid', ['Bearer ' . $jwtHeader, 'Bearer ' . $jwtHeader]] as $invalid) {
+            $client = $open(['Authorization' => $invalid] + $cookie);
+            check($client->closed && $client->messages[0]['error_code'] === 'auth_failed', 'An invalid Bearer used the cookie.');
+        }
+        $mixed = $open(['Authorization' => 'Bearer ' . $jwtHeader], '?token=' . rawurlencode($reconnectToken));
+        check($mixed->closed && $mixed->messages[0]['error_code'] === 'auth_failed', 'Mixed credentials were accepted.');
+    } finally {
+        unlink($sessionFile);
+    }
+
     $socket = new AuthorizationTestSocket($webSocketUser);
     $connections->addConnection(6, $socket);
     $snapshot = $handler->handle($socket, ['action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => 21]]);

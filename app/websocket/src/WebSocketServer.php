@@ -62,6 +62,8 @@ class WebSocketServer
         $queryString = $conn->httpRequest->getUri()->getQuery();
         parse_str($queryString, $params);
         $token = isset($params['token']) && is_string($params['token']) ? $params['token'] : '';
+        $authorization = $conn->httpRequest->getHeader('Authorization');
+        $conn->httpRequest = $conn->httpRequest->withoutHeader('Authorization');
 
         // Reject IPs that have exceeded the failed-auth rate limit
         $remoteIp = $conn->remoteAddress ?? '';
@@ -84,12 +86,23 @@ class WebSocketServer
         $cookies = $this->extractCookies($conn);
 
         try {
-            $userData = $token === '' ? null : $this->authValidator->validateFromToken($token);
-            if ($userData === null && $token !== '') {
-                $userData = $this->authValidator->validateFromJwt($token);
-            }
-            if ($userData === null && !empty($cookies['PHPSESSID'])) {
-                $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
+            $userData = null;
+            // Basic and other proxy credentials do not authenticate a TeamPass client.
+            if (preg_grep('/(?:^|,)\s*Bearer(?:\s|,|$)/i', $authorization)) {
+                // An invalid or ambiguous Bearer request must not fall back to another identity.
+                if (count($authorization) === 1 && !array_key_exists('token', $params)
+                    && preg_match('/^Bearer +([^\s,]+)$/iD', $authorization[0], $matches) === 1
+                ) {
+                    $userData = $this->authValidator->validateFromJwt($matches[1]);
+                }
+            } else {
+                if ($token !== '') {
+                    $userData = $this->authValidator->validateFromToken($token)
+                        ?? $this->authValidator->validateFromJwt($token);
+                }
+                if ($userData === null && !empty($cookies['PHPSESSID'])) {
+                    $userData = $this->authValidator->validateFromSession($cookies['PHPSESSID']);
+                }
             }
         } catch (\Throwable $exception) {
             $this->logger->exception('WebSocket authentication unavailable', $exception, ['resourceId' => $conn->resourceId]);
