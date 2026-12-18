@@ -294,6 +294,11 @@ the feature. `Cache-Control: no-store` does not prevent access logging.
 
 > 📋 Returns a list of items belonging to the provided folders (taking into account the user access rights)
 
+**Compatibility note.** Lists and totals now omit inactive items (`inactif = 1`),
+items in missing or unreadable folders and personal items outside the caller's own
+personal tree. The server rechecks folder access on each request. An entry in
+`restricted_items_list` cannot restore access to a folder.
+
 | Info | Description |
 | ---- | ----------- |
 | **Endpoint** | `item/inFolders` |
@@ -342,6 +347,12 @@ curl -X GET "https://your-teampass.com/api/index.php/item/inFolders?folders=[1,2
 
 > 📋 Returns the item definition based upon its ID (taking into account the user access rights)
 
+**Compatibility note.** ID lookups and searches by label or description now omit
+inactive items (`inactif = 1`), items in missing or unreadable folders and personal
+items outside the caller's own personal tree. A cached grant or an entry in
+`restricted_items_list` cannot override current folder permissions. An ID lookup
+returns `200` with `[]` when the item is no longer visible. Search totals also exclude it.
+
 | Info | Description |
 | ---- | ----------- |
 | **Endpoint** | `item/get` |
@@ -352,8 +363,8 @@ curl -X GET "https://your-teampass.com/api/index.php/item/inFolders?folders=[1,2
 
 **Response (success):**
 ```json
-{
-  "id": 2053,
+[{
+  "id": 2052,
   "revision": 4127,
   "revision_changed_at": 1787563378,
   "label": "new object for #3500 v3",
@@ -369,7 +380,7 @@ curl -X GET "https://your-teampass.com/api/index.php/item/inFolders?folders=[1,2
   "id_tree": 670,
   "folder_label": "MACHINES",
   "path": "issue3317>issue 3325>ITI 2>PROD"
-}
+}]
 ```
 
 **Response Fields:**
