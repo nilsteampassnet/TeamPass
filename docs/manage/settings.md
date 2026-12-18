@@ -63,7 +63,7 @@ General behaviour and defaults.
 
 | Option | Description |
 |--------|-------------|
-| **Maintenance mode** | When enabled, only administrators can log in. Use during upgrades or maintenance |
+| **Maintenance mode** | When enabled, only administrators can log in. Use during upgrades or maintenance. While it is on, administrators see an indicator in the top bar of every page and a banner on the dashboard with a button to turn it off; the button is unavailable while a restore or a backup imposes the maintenance |
 | **Default session expiration** | Session duration in minutes for a standard user (default: 60) |
 | **Maximum session expiration** | Hard cap on session duration regardless of user activity |
 | **Timezone** | Server timezone used for dates, logs, and scheduled tasks |

@@ -139,6 +139,8 @@ Every `/authorize*` call inserts a row in `teampass_api_sessions` keyed by the J
 - Signing key: `api_jwt_secret` in `teampass_misc` (256-bit hex, lazy-generated on first use — **distinct from DB password**)
 - Expiry: `api_token_duration` **minutes** (configurable in Settings → API, default 60). The server computes `exp = now + duration * 60`. The claim is carried in the JWT payload as the raw number so clients can compute `token_expiry = issue_time + api_token_duration * 60 * 1000` ms.
 - Standard claims: `iss` (instance `cpassman_url`), `aud` (`teampass-api`), `iat`, `nbf`, `jti` (random 128-bit). `iss`/`aud` are validated only when present so pre-3.2.1 tokens keep working until expiry. Decode leeway: 60s.
+- Administrators get `403` on every `/api/item/*` route: `itemAction()` (`app/api/inc/bootstrap.php`) refuses them before the controller is loaded. A new item endpoint must go through it.
+- A session opened with an extension PAT carries `extension_token_id` (a paired device carries `source_token_id`); the PAT and its gates are rechecked on every request and by the WebSocket daemon (`apiExtensionSessionSourceAllowed()`).
 - Key claims: `id`, `username`, `exp`, `key_tempo`, `is_admin`, `is_manager`, `allowed_to_create`, `allowed_to_read`, `allowed_to_update`, `allowed_to_delete`, `folders_list`
 
 **Per-request revalidation:** `api/index.php` re-reads `disabled`/`deleted_at`/`api.enabled` and overrides `is_admin`, `is_manager` and the 4 CRUD claims from the DB on every request — disabling a user or revoking API rights takes effect immediately, not at token expiry. It also sets `is_read_only` from `users.read_only`, which is **not** a JWT claim; a consumer must treat a missing value as read-only (fail closed).
