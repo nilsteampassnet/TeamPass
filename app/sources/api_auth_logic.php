@@ -107,6 +107,22 @@ function apiAuthAccountRefusalReason(?array $userInfo, bool $tokenPath, bool $to
 }
 
 /**
+ * Apply the extension PAT policy both at login and while a session is active.
+ *
+ * @param array<string,mixed>|null $userInfo Current account and API status
+ * @param array<string,mixed> $settings Current authentication settings
+ * @return string Empty when allowed, otherwise the refusal reason
+ */
+function apiExtensionTokenRefusalReason(?array $userInfo, array $settings): string
+{
+    $allAuthTypes = (int) ($settings['extension_token_all_auth_types'] ?? 0) === 1;
+    if (!$allAuthTypes && (int) ($settings['oauth2_api_enabled'] ?? 0) !== 1) {
+        return 'api_extension_tokens_disabled';
+    }
+    return apiAuthAccountRefusalReason($userInfo, true, $allAuthTypes);
+}
+
+/**
  * Name the reason a submitted password does not match the stored hash.
  *
  * The API compares with the hash TeamPass keeps locally and never contacts the directory. For an

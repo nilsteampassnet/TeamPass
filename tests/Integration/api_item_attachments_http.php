@@ -238,9 +238,11 @@ function attachmentTables(): array
     return [
         'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT,
             updated_at INT, UNIQUE KEY (type, intitule)',
-        'users' => 'id INT PRIMARY KEY, login VARCHAR(100), admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
+        'users' => 'id INT PRIMARY KEY, login VARCHAR(100), auth_type VARCHAR(16) DEFAULT "local",
+            admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL',
+        'api_tokens' => 'id INT PRIMARY KEY, user_id INT, expires_at INT NULL',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
@@ -283,7 +285,7 @@ function attachmentTables(): array
 }
 
 /** Seed a real RSA-backed API session and sign a synthetic bearer token. */
-function attachmentToken(int $id, string $signingKey, string $folders): string
+function attachmentToken(int $id, string $signingKey, string $folders, ?int $extensionTokenId = null): string
 {
     static $pairs = [];
     $pair = $pairs[$id] ??= CryptoManager::generateRSAKeyPair(1024);
@@ -299,7 +301,7 @@ function attachmentToken(int $id, string $signingKey, string $folders): string
     return JWT::encode([
         'id' => $id, 'username' => 'attachment-test-' . $id, 'jti' => $jti, 'key_tempo' => $keyTempo,
         'exp' => time() + 1800, 'aud' => 'teampass-api', 'folders_list' => $folders,
-    ], $signingKey, 'HS256');
+    ] + ($extensionTokenId === null ? [] : ['extension_token_id' => $extensionTokenId]), $signingKey, 'HS256');
 }
 
 $work = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'tp-attachments-http-' . bin2hex(random_bytes(8));
@@ -378,6 +380,14 @@ try {
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
+    // The pre-pairing schema revokes a PAT by deleting its row.
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'extension_token_all_auth_types', 'valeur' => 1]);
+    DB::insert(prefixTable('api_tokens'), ['id' => 91, 'user_id' => 41]);
+    $extension = attachmentToken(41, $signingKey, '10', 91);
+    attachmentExpect(200, attachmentRequest($base, 'GET', $route . '101', $extension), 'Active extension PAT');
+    DB::delete(prefixTable('api_tokens'), 'id = %i', 91);
+    attachmentExpect(401, attachmentRequest($base, 'GET', $route . '101', $extension), 'Deleted extension PAT');
+    attachmentExpect(200, attachmentRequest($base, 'GET', $route . '101', $writer), 'Independent password session');
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);

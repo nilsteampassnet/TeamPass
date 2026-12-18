@@ -31,6 +31,34 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/api_device_logic.php';
 
+/**
+ * Recheck the originating extension PAT without reading the token or wrapped key.
+ *
+ * @param int $userId Authenticated user
+ * @param int $tokenId Issuing extension PAT
+ * @return bool Whether the session still has an active source
+ */
+function apiExtensionSessionSourceAllowed(int $userId, int $tokenId): bool
+{
+    $settings = apiDeviceCurrentSettings([]);
+    if ($tokenId <= 0 || (int) $settings['api'] !== 1) {
+        return false;
+    }
+    // Older installations revoke an extension PAT by deleting its row.
+    $source = DB::queryFirstRow(
+        'SELECT u.auth_type, u.disabled, a.enabled AS api_enabled, t.expires_at
+         FROM ' . prefixTable('api_tokens') . ' t
+         INNER JOIN ' . prefixTable('users') . ' u ON u.id = t.user_id
+         INNER JOIN ' . prefixTable('api') . ' a ON a.user_id = u.id
+         WHERE t.id = %i AND t.user_id = %i AND u.deleted_at IS NULL'
+        . (apiDeviceSchemaReady($settings) ? " AND t.purpose = 'legacy' AND t.revoked_at IS NULL" : ''),
+        $tokenId, $userId
+    );
+    return $source !== null
+        && ($source['expires_at'] === null || (int) $source['expires_at'] > time())
+        && apiExtensionTokenRefusalReason($source, $settings) === '';
+}
+
 /** Read decisive policy without the shared configuration cache. */
 function apiDeviceCurrentSettings(array $settings): array
 {

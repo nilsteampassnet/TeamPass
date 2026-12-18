@@ -105,7 +105,7 @@ final class AuthorizationTestSocket implements ConnectionInterface
 
 $schema = [
     'users' => 'id INT PRIMARY KEY, login VARCHAR(100), name VARCHAR(100), lastname VARCHAR(100), admin TINYINT,
-        read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, personal_folder TINYINT DEFAULT 0,
+        read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, personal_folder TINYINT DEFAULT 0, auth_type VARCHAR(16) DEFAULT "local",
         deleted_at INT NULL, key_tempo VARCHAR(100), session_end INT',
     'websocket_tokens' => 'id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, token VARCHAR(64) UNIQUE, expires_at DATETIME, used TINYINT',
     'users_groups' => 'user_id INT, group_id INT',
@@ -120,6 +120,7 @@ $schema = [
     'api' => 'user_id INT, session_key VARCHAR(100), enabled TINYINT, allowed_to_read TINYINT,
         allowed_to_create TINYINT, allowed_to_update TINYINT, allowed_to_delete TINYINT',
     'api_sessions' => 'jti VARCHAR(100), user_id INT, key_tempo VARCHAR(100), expires_at INT, revoked_at INT NULL',
+    'api_tokens' => 'id INT PRIMARY KEY, user_id INT, expires_at INT NULL, purpose VARCHAR(32), revoked_at INT NULL',
     'kb' => 'id INT PRIMARY KEY, author_id INT, anyone_can_modify TINYINT, deleted_at INT NULL',
     'websocket_events' => 'id INT PRIMARY KEY AUTO_INCREMENT, event_type VARCHAR(32), target_type VARCHAR(32),
         target_id INT, payload TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -166,6 +167,24 @@ try {
     DB::insert(prefixTable('api'), ['user_id' => 6, 'enabled' => 1, 'allowed_to_read' => 1]);
     DB::insert(prefixTable('api_sessions'), ['jti' => 'fixture', 'user_id' => 6, 'key_tempo' => $apiLogin, 'expires_at' => time() + 180]);
     $auth = new AuthValidator(dirname(__DIR__, 2));
+
+    foreach (['api' => 1, 'device_pairing_schema' => 3, 'extension_token_all_auth_types' => 1] as $setting => $value) {
+        DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $setting, 'valeur' => $value]);
+    }
+    DB::insert(prefixTable('api_tokens'), ['id' => 91, 'user_id' => 6, 'purpose' => 'legacy']);
+    $patJwt = JWT::encode(['id' => 6, 'aud' => 'teampass-api', 'jti' => 'fixture', 'exp' => time() + 180,
+        'key_tempo' => $apiLogin, 'extension_token_id' => 91], $signingKey, 'HS256');
+    $pat = $auth->validateFromJwt($patJwt);
+    check($pat !== null && $auth->isConnectionAuthorized($pat), 'A valid extension session was rejected.');
+    DB::update(prefixTable('misc'), ['valeur' => 0], 'intitule = %s', 'extension_token_all_auth_types');
+    check(!$auth->isConnectionAuthorized($pat), 'A change in extension policy was ignored.');
+    DB::update(prefixTable('misc'), ['valeur' => 1], 'intitule = %s', 'extension_token_all_auth_types');
+    DB::update(prefixTable('api_tokens'), ['expires_at' => time()], 'id = %i', 91);
+    check(!$auth->isConnectionAuthorized($pat), 'An expired PAT retained delivery.');
+    DB::update(prefixTable('api_tokens'), ['expires_at' => null, 'revoked_at' => time()], 'id = %i', 91);
+    check(!$auth->isConnectionAuthorized($pat), 'A revoked PAT retained delivery.');
+    DB::delete(prefixTable('api_tokens'), 'id = %i', 91);
+    check($auth->validateFromJwt($patJwt) === null && !$auth->isConnectionAuthorized($pat), 'A deleted PAT retained access.');
 
     $user = webSocketActiveHttpUser(6);
     check($user !== null, 'The fixture HTTP session should be usable.');
