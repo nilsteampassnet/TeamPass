@@ -604,7 +604,7 @@ try {
     DB::delete(prefixTable('nested_tree'), 'id = %i', 22);
 
     DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 42, 'timestamp' => time()]);
-    [, , $lockHeaders] = attachmentExpect(409, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
+    [, , $lockHeaders] = attachmentExpect(423, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
     attachmentCheck(stripos($lockHeaders, 'Retry-After:') !== false, 'Edit conflict lacks Retry-After');
     DB::delete(prefixTable('items_edition'), 'item_id = %i', 104);
     [$first, $second] = [
@@ -859,6 +859,27 @@ try {
     DB::insert(prefixTable('cache'), ['id' => 115]);
     $lastEvent = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', prefixTable('websocket_events'));
     $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit'])];
+    // A newer expired lease must not mask a live editor. A matching revision is insufficient.
+    DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 42, 'timestamp' => time()]);
+    DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 41, 'timestamp' => time() - 600]);
+    $updateRoute = '/api/index.php/v1/item/update';
+    $deleteRoute = '/api/index.php/v1/item/delete?id=115';
+    DB::update(prefixTable('api'), ['allowed_to_delete' => 1], 'user_id = %i', 41);
+    attachmentExpect(403, attachmentRequest($base, 'PUT', $updateRoute, $reader, null, $edit), 'Denied before lock check');
+    attachmentExpect(200, attachmentRequest($base, 'GET', $route . '115', $writer), 'Read during edit');
+    [, $problem] = attachmentExpect(423, attachmentRequest($base, 'PUT', $updateRoute, $writer, null, $edit), 'Web edit');
+    $problem = json_decode($problem, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(($problem['code'] ?? '') === 'item_locked' && $problem['status'] === 423
+        && array_diff(array_keys($problem), ['type', 'title', 'status', 'detail', 'error', 'code']) === [],
+        'Unexpected lock error metadata');
+    attachmentExpect(423, attachmentRequest($base, 'DELETE', $deleteRoute, $writer, 'locked-delete'), 'Reserved delete');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id = 115 AND revision = 0 AND inactif = 0 AND label = %s',
+        prefixTable('items'), 'Before edit') === 1
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE id_item = 115', prefixTable('log_items'))
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE item_id = 115', prefixTable('items_revisions'))
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE increment_id > %i', prefixTable('websocket_events'), $lastEvent),
+        'A denied write changed the item, journal, audit or event queue');
+    DB::update(prefixTable('items_edition'), ['timestamp' => time() - 600], 'item_id = %i', 115);
     attachmentExpect(200, attachmentRequest($base, 'PUT', '/api/index.php/v1/item/update', $writer, null, $edit),
         'Update via the item API');
     $events = DB::query('SELECT event_type, target_type, target_id, payload FROM %b WHERE increment_id > %i',

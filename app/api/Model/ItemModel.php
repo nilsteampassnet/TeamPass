@@ -33,6 +33,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 use voku\helper\AntiXSS;
 
 require_once __DIR__ . '/../../sources/renewal_logic.php';
+require_once __DIR__ . '/ItemEditionModel.php';
 
 class ItemModel
 {
@@ -2001,6 +2002,22 @@ class ItemModel
                 ];
             }
 
+            // The folder or restriction may have changed while waiting for the web editor guard.
+            $access = new FolderAccessModel();
+            $folderId = (int) $currentItem['id_tree'];
+            if (!$access->canAccessItemInFolder($userData, $folderId, $itemId)
+                || !$access->satisfiesItemRestriction($itemId, (int) $userData['id'], true)
+                || !$access->canEditInFolder($folderId, (int) $userData['id'])) {
+                return [
+                    'error' => true,
+                    'error_message' => 'Access denied to this item',
+                    'error_header' => 'HTTP/1.1 403 Forbidden',
+                ];
+            }
+            if (ItemEditionModel::blocksWrite($itemId)) {
+                return ItemEditionModel::locked();
+            }
+
             // Optimistic concurrency. A client that edited offline sends the revision its
             // edit was based on; if the server has moved on since, the write is refused
             // rather than silently overwriting whatever changed in the meantime.
@@ -2752,6 +2769,11 @@ class ItemModel
                     'error_message' => 'Access denied: you are not allowed to delete this item',
                     'error_header' => 'HTTP/1.1 403 Forbidden',
                 ];
+            }
+
+            if (ItemEditionModel::blocksWrite($itemId)) {
+                DB::rollback();
+                return ItemEditionModel::locked();
             }
 
             if ($expectedRevision !== null && $expectedRevision !== (int) ($currentItem['revision'] ?? 0)) {

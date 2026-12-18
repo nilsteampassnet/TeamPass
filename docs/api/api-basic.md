@@ -946,6 +946,7 @@ administrator to run the encryption keys repair task.
 | 403 | Update permission denied or access denied — including a folder granted as `R`, `NE` or `NDNE` (check `can_edit` on [`folder/writableFolders`](#writable-folders)). A move (`folder_id`) is also refused without the delete right on the item's current folder (`ND`, `NDNE` — check `can_delete`) or without the edit right on the target folder (`R`, `NE`, `NDNE` — check `can_edit`) — see [Moving an item](#update-item-move) |
 | 404 | Item not found |
 | 405 | HTTP method not supported (only `PUT` is accepted) |
+| 423 | An editor holds a live reservation (`code: item_locked`). Wait for release and recheck the revision. |
 | 409 | The supplied `revision` no longer matches the item — someone changed it since; resolve the conflict instead of retrying blindly. Also returned when the item was moved or re-encrypted by another request while this move was being prepared, which is a plain retry |
 | 422 | Validation failed: a personal → shared move combined with another field, or one of the item's encryption keys could not be recovered — including the current password on a password update (the item is left untouched; retry while keys are still being distributed) |
 | 500 | Server error |
@@ -1024,6 +1025,7 @@ The revision/date pair is the delete tombstone subsequently returned by `GET /it
 | 404 | Item not found |
 | 405 | HTTP method not supported (must be DELETE) |
 | 409 | Stale revision, LAPR protection, key/request conflict, or identical request still processing |
+| 423 | An editor holds a live reservation (`code: item_locked`). Reads remain available. |
 | 500 | Server error |
 
 **Example:**

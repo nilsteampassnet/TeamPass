@@ -37,6 +37,7 @@ use TeampassClasses\Language\Language;
 
 require_once API_ROOT_PATH . '/../sources/webauthn.functions.php';
 require_once API_ROOT_PATH . '/../sources/webauthn_login_logic.php';
+require_once __DIR__ . '/ItemEditionModel.php';
 
 class WebauthnModel
 {
@@ -76,6 +77,10 @@ class WebauthnModel
                 return $this->error(422, self::OWN_INSTANCE_ERROR);
             }
 
+            $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($guard === null) {
+                return $this->error(409, 'Another operation on this item is in progress.');
+            }
             DB::startTransaction();
             $transactionStarted = true;
 
@@ -92,6 +97,10 @@ class WebauthnModel
             if ($this->canEditItem($userData, $folderId, $itemId) === false) {
                 DB::rollback();
                 return $this->error(403, 'Access denied: you are not allowed to edit this item');
+            }
+            if (ItemEditionModel::blocksWrite($itemId)) {
+                DB::rollback();
+                return ItemEditionModel::locked();
             }
 
             // excludeCredentials: the relying party lists the credentials the account already has.
@@ -458,6 +467,16 @@ class WebauthnModel
         try {
             $SETTINGS = (new ConfigManager())->getAllSettings();
 
+            $parentId = (int) DB::queryFirstField(
+                'SELECT item_id FROM ' . prefixTable('webauthn_credentials') . ' WHERE id = %i', $credentialRowId
+            );
+            if ($parentId === 0) {
+                return $this->error(404, 'Passkey not found');
+            }
+            $guard = EditionLockGuard::acquire('items_edition', $parentId, 2);
+            if ($guard === null) {
+                return $this->error(409, 'Another operation on this item is in progress.');
+            }
             DB::startTransaction();
             $transactionStarted = true;
 
@@ -469,7 +488,7 @@ class WebauthnModel
                 FOR UPDATE',
                 $credentialRowId
             );
-            if ($credential === null || $credential['deleted_at'] !== null) {
+            if ($credential === null || $credential['deleted_at'] !== null || (int) $credential['item_id'] !== $parentId) {
                 DB::rollback();
                 return $this->error(404, 'Passkey not found');
             }
@@ -479,6 +498,10 @@ class WebauthnModel
             if ($this->canEditItem($userData, $folderId, $itemId) === false) {
                 DB::rollback();
                 return $this->error(403, 'Access denied: you are not allowed to edit this item');
+            }
+            if (ItemEditionModel::blocksWrite($itemId)) {
+                DB::rollback();
+                return ItemEditionModel::locked();
             }
 
             DB::delete(prefixTable('sharekeys_webauthn'), 'object_id = %i', $credentialRowId);

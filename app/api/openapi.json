@@ -1031,6 +1031,9 @@
                             }
                         }
                     },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
+                    },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
                     },
@@ -1215,6 +1218,9 @@
                     "422": {
                         "$ref": "#/components/responses/UnprocessableEntity"
                     },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
+                    },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
                     },
@@ -1310,6 +1316,9 @@
                     },
                     "500": {
                         "$ref": "#/components/responses/InternalError"
+                    },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
                     },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
@@ -1713,6 +1722,9 @@
                     "422": {
                         "$ref": "#/components/responses/UnprocessableEntity"
                     },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
+                    },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
                     },
@@ -1898,6 +1910,9 @@
                     },
                     "405": {
                         "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
                     },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
@@ -4998,6 +5013,19 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "ItemLocked": {
+                "description": "An active editor holds the item. The write was refused before changing the item. The problem code is item_locked.",
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "allOf": [
+                                { "$ref": "#/components/schemas/Problem" },
+                                { "type": "object", "required": ["code"], "properties": { "code": { "const": "item_locked" } } }
+                            ]
                         }
                     }
                 }
