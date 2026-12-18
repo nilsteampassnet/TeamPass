@@ -82,13 +82,14 @@ class WebSocketServer
             return;
         }
 
-        // Extract cookies from HTTP headers
+        // Record only the presence of a Bearer scheme in authentication diagnostics.
+        $hasBearer = (bool) preg_grep('/(?:^|,)\s*Bearer(?:\s|,|$)/i', $authorization);
         $cookies = $this->extractCookies($conn);
 
         try {
             $userData = null;
             // SSO proxies may add their own Bearer header to a browser reconnect.
-            if ($token === '' && preg_grep('/(?:^|,)\s*Bearer(?:\s|,|$)/i', $authorization)) {
+            if ($token === '' && $hasBearer) {
                 // An invalid or ambiguous Bearer request must not fall back to another identity.
                 if (count($authorization) === 1
                     && preg_match('/^Bearer +([^\s,]+)$/iD', $authorization[0], $matches) === 1
@@ -118,6 +119,7 @@ class WebSocketServer
             $this->logger->warning('Authentication failed', [
                 'resourceId' => $conn->resourceId,
                 'has_token' => !empty($params['token']),
+                'has_bearer' => $hasBearer,
                 'has_session' => !empty($cookies['PHPSESSID']),
             ]);
 

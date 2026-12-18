@@ -214,10 +214,19 @@ try {
         $browser = $open($basic + $cookie);
         check($browser->messages[0]['type'] === 'connected' && $browser->userData['auth_method'] === 'session',
             'A proxy header blocked the session cookie.');
+        $logger->setLevel('warning');
         foreach (['Bearer', 'Bearer invalid', ['Bearer ' . $jwtHeader, 'Bearer ' . $jwtHeader]] as $invalid) {
             $client = $open(['Authorization' => $invalid] + $cookie);
             check($client->closed && $client->messages[0]['error_code'] === 'auth_failed', 'An invalid Bearer used the cookie.');
         }
+        $unauthenticated = $open($basic);
+        check($unauthenticated->closed, 'A proxy header alone authenticated a client.');
+        $logger->setLevel('error');
+        $log = (string) file_get_contents($testLog);
+        check(str_contains($log, '"has_bearer":true') && str_contains($log, '"has_bearer":false'),
+            'Authentication diagnostics did not distinguish Bearer from Basic.');
+        check(!str_contains($log, $jwtHeader) && !str_contains($log, $sessionId) && !str_contains($log, $basic['Authorization']),
+            'Authentication diagnostics retained credentials.');
         foreach (['aaa.bbb.ccc', $jwtHeader] as $proxyToken) {
             $mixed = $open(['Authorization' => 'Bearer ' . $proxyToken], '?token=' . rawurlencode($reconnectToken));
             check($mixed->messages[0]['type'] === 'connected' && $mixed->userData['auth_method'] === 'ws_token',
