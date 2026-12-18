@@ -2611,6 +2611,10 @@ class ItemModel
 
             if (is_array($moveContext) === false && $hasGeneralUpdate === true) {
                 updateCacheTable('update_value', $itemId, (int) $userData['id']);
+                // A restriction change can remove access to the item. Invalidate the
+                // folder without disclosing item metadata, including to the author's other sessions.
+                emitItemEvent('updated', $itemId, (int) $currentItem['id_tree'], (string) $label,
+                    (string) $userData['username'], invalidateFolderOnly: true);
             }
 
             $revisionMetadata = getItemRevisionMetadata($itemId);

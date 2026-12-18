@@ -230,12 +230,10 @@ class AuthValidator
         }
 
         $userLogin = (string) $user['login'];
-        $folders = $decoded['allowed_folders'] ?? '';
         $data = [
             'user_id' => $userId,
             'user_login' => $userLogin,
             'user_display_name' => $this->buildUserDisplayName((string) $user['name'], (string) $user['lastname'], $userLogin),
-            'api_accessible_folders' => is_string($folders) ? array_map('intval', explode(',', $folders)) : [],
             'is_admin' => (int) $user['admin'] === 1,
             'auth_method' => 'jwt',
             'session_fingerprint' => hash('sha256', $sessionKey),
@@ -407,11 +405,7 @@ class AuthValidator
             \prefixTable('misc'),
             'enable_pf_feature'
         );
-        $folders = \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
-        if (($userData['auth_method'] ?? null) === 'jwt') {
-            return array_values(array_intersect($folders, $userData['api_accessible_folders'] ?? []));
-        }
-        return $folders;
+        return \securityPostureAuthorizedFolderIds($userId, ['enable_pf_feature' => $personalFoldersEnabled]);
     }
 
     /** Filter item IDs against the same user and role restrictions used by the item APIs. */
