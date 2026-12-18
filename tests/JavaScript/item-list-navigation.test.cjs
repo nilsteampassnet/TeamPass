@@ -70,7 +70,7 @@ function harness() {
   vm.runInContext(source, context)
   return {
     select: id => context.ListerItems(id, '', 0),
-    refresh: () => context.refreshVisibleItems(),
+    refresh: (...args) => context.refreshVisibleItems(...args),
     search: term => context.finishingItemsFind('search_for_items', false, term, 0, 0, context.beginItemListRequest()),
     press: id => events.get('pointerdown')({originalEvent: {pointerId: id, isPrimary: true, button: 0}}),
     release: (id, type = 'pointerup') => events.get('pointerup pointercancel blur')({type, originalEvent: {pointerId: id}}),
@@ -87,6 +87,24 @@ function batch(item, next = null) {
     access_level: 70,
   }
 }
+
+test('a late folder refresh cannot render after a session change or replace a search', async () => {
+  const ui = harness()
+  ui.select(10)
+  ui.requests[0].respond(batch('initial'))
+  let current = true
+  await ui.refresh(() => current, 11)
+  assert.equal(ui.requests.length, 1)
+  await ui.refresh(() => current, 10)
+  current = false
+  ui.requests[1].respond(batch('obsolete'))
+  await ui.refresh(() => true, 10)
+  ui.requests[2].respond(batch('fresh'))
+  ui.search('R&D')
+  await ui.refresh(() => true, 10)
+  assert.equal(ui.requests.length, 4)
+  assert.deepEqual(ui.rows, ['initial', 'fresh'])
+})
 
 test('switching folders aborts the old batch and ignores its late success and failure', () => {
   const ui = harness()

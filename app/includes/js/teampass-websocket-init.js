@@ -109,8 +109,8 @@
   // Current folder tracking
   var currentFolderId = null
   var activeItemView = null
-  var attachmentRefreshTimer = null
-  var attachmentRefreshSequence = 0
+  var folderRefreshTimer = null
+  var folderRefreshSequence = 0
   var activeKbView = null
   var kbSubscriptionRequested = false
   var folderSubscription = null
@@ -159,10 +159,10 @@
         updateConnectionStatus(false)
         folderSubscription = null
         kbSubscription = null
-        attachmentRefreshSequence++
-        if (attachmentRefreshTimer !== null) {
-          clearTimeout(attachmentRefreshTimer)
-          attachmentRefreshTimer = null
+        folderRefreshSequence++
+        if (folderRefreshTimer !== null) {
+          clearTimeout(folderRefreshTimer)
+          folderRefreshTimer = null
         }
         if (activeItemView) activeItemView.registration = null
         if (activeKbView) activeKbView.registration = null
@@ -311,24 +311,26 @@
     })
 
     tpWs.on('folder_items_changed', function(data) {
-      var view = activeItemView
       var folderId = Number(data.folder_id)
-      if (!view || folderId !== Number(currentFolderId) || folderId !== Number(view.folderId) ||
-        typeof window.refreshViewedItemAttachments !== 'function') {
-        return
+      if (!Number.isInteger(folderId) || folderId <= 0 || folderId !== currentFolderId) return
+
+      var subscription = folderSubscription
+      var sequence = ++folderRefreshSequence
+      function stillSubscribed() {
+        return folderId === currentFolderId && subscription === folderSubscription
       }
-      var sequence = ++attachmentRefreshSequence
-      function viewIsCurrent() {
-        return activeItemView === view && folderId === Number(currentFolderId) &&
-          sequence === attachmentRefreshSequence && $('.form-item').hasClass('hidden')
+      function folderIsCurrent() {
+        return stillSubscribed() && sequence === folderRefreshSequence
       }
-      if (attachmentRefreshTimer !== null) {
-        clearTimeout(attachmentRefreshTimer)
-      }
-      attachmentRefreshTimer = setTimeout(function() {
-        attachmentRefreshTimer = null
-        if (viewIsCurrent()) {
-          window.refreshViewedItemAttachments(view.itemId, viewIsCurrent)
+      clearTimeout(folderRefreshTimer)
+      folderRefreshTimer = setTimeout(function() {
+        folderRefreshTimer = null
+        if (!folderIsCurrent()) return
+        showNotification('info', L.item_updated, escapeHtml(L.folder_items_changed || 'Items in this folder have changed.'))
+        refreshItemsList(stillSubscribed, folderId)
+        // Editors stop advertising presence. The page knows which item is still open.
+        if (typeof window.refreshOpenFolderItem === 'function') {
+          window.refreshOpenFolderItem(folderId, folderIsCurrent, stillSubscribed)
         }
       }, 150)
     })
@@ -534,6 +536,8 @@
 
     // Session events
     tpWs.on('session_expired', function(data) {
+      folderRefreshSequence++
+      folderSubscription = null
       showNotification('error', L.session_expired, escapeHtml(data.reason || L.please_reconnect))
       setTimeout(function() {
         window.location.href = 'includes/core/logout.php?session_expired=1'
@@ -676,13 +680,11 @@
         var viewedItem = activeItemView && activeItemView.folderId === folderId ? activeItemView : null
         if (viewedItem) sendStartItemView(viewedItem)
         // Check the open card before recording another item detail view.
-        if (restoring && (!$ || !$('.form-item:not(.hidden)').length)) {
-          refreshItemsList()
-          if (viewedItem && typeof window.refreshViewedItemAttachments === 'function') {
-            window.refreshViewedItemAttachments(viewedItem.itemId, function() {
-              return activeItemView === viewedItem && currentFolderId === folderId &&
-                folderSubscription === subscription && (!$ || !$('.form-item:not(.hidden)').length)
-            }, true)
+        if (restoring) {
+          var stillSubscribed = function() { return folderSubscription === subscription }
+          refreshItemsList(stillSubscribed, folderId)
+          if (typeof window.refreshOpenFolderItem === 'function') {
+            window.refreshOpenFolderItem(folderId, stillSubscribed)
           }
         }
       })
@@ -791,10 +793,10 @@
   /**
    * Refresh items list in current view
    */
-  function refreshItemsList() {
+  function refreshItemsList(isCurrent, folderId) {
     // Try to call existing TeamPass refresh function
     if (typeof window.refreshVisibleItems === 'function') {
-      window.refreshVisibleItems()
+      window.refreshVisibleItems(isCurrent, folderId)
     } else if (typeof window.loadItems === 'function') {
       window.loadItems()
     } else if (typeof $ !== 'undefined' && $('#items-list').length) {

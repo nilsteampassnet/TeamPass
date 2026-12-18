@@ -2953,6 +2953,8 @@ return array(
     'ws_item_moved_away' => 'has been moved to another folder by',
     'ws_item_moved_by' => 'moved by',
     'ws_conflict_warning' => 'Edit conflict',
+    'ws_folder_items_changed' => 'Items in this folder have changed.',
+    'ws_item_draft_conflict' => 'This item has changed. Your unsaved edits are still here. Review them before reloading.',
     'ws_item_modified_while_editing' => 'This item was just modified by {USER}. Save or discard your changes before reloading.',
     'ws_status_disabled' => 'Disabled',
     'ws_status_running' => 'Running',

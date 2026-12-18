@@ -4414,6 +4414,8 @@ return array(
     'ws_item_moved_away' => 'a été déplacé vers un autre dossier par',
     'ws_item_moved_by' => 'déplacé par',
     'ws_conflict_warning' => 'Conflit de modification',
+    'ws_folder_items_changed' => 'Le contenu de ce dossier a changé.',
+    'ws_item_draft_conflict' => 'Cette fiche a changé. Vos modifications en cours sont conservées. Vérifiez-les avant de recharger la fiche.',
     'ws_item_modified_while_editing' => 'Cet élément vient d’être modifié par {USER}. Enregistrez ou abandonnez vos modifications avant de le recharger.',
     'compliance_report_load_error' => 'Impossible de générer le rapport.',
     'compliance_report_secure_send' => 'Gouvernance des partages Secure Send',
