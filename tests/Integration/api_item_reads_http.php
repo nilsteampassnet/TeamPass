@@ -1,0 +1,213 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+/** Exercise item reads in the disposable HTTP fixture of api_item_attachments_http.php. */
+function checkItemReads(
+    string $base,
+    string $reader,
+    string $writer,
+    string $readOnly,
+    string $administrator,
+    string $serverLog
+): void {
+    $password = bin2hex(random_bytes(12));
+    // Fit the fixture's short RSA keys.
+    $cipher = doDataEncryption($password, bin2hex(random_bytes(16)));
+    $public = DB::queryFirstField('SELECT public_key FROM %b WHERE id = 42', prefixTable('users'));
+    DB::insert(prefixTable('items'), [
+        'id' => 201, 'id_tree' => 10, 'label' => 'Mailbox', 'revision' => 7,
+        'pw' => $cipher['encrypted'], 'pw_iv' => $cipher['meta'], 'description' => 'Demo inbox',
+    ]);
+    DB::insert(prefixTable('sharekeys_items'), [
+        'object_id' => 201, 'user_id' => 42, 'share_key' => encryptUserObjectKey($cipher['objectKey'], $public),
+    ]);
+
+    $route = '/api/index.php/v1/item/summaries';
+    $list = static function (string $token, string $query, int $total) use ($base, $route): array {
+        [, $body, $headers] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '?' . $query, $token), 'Browse');
+        attachmentCheck(preg_match('/^X-Total-Count: ' . $total . '\r?$/mi', $headers) === 1, 'Wrong visible count');
+        attachmentCheck(stripos($headers, 'Cache-Control: no-store') !== false, 'Labels must not be cached');
+        $rows = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        attachmentCheck(array_is_list($rows), 'Expected a JSON array');
+        foreach ($rows as $row) {
+            attachmentCheck(array_keys($row) === ['id', 'folder_id', 'label', 'revision'], 'Unexpected summary fields');
+        }
+        return $rows;
+    };
+    $target = $route . '?folders=10';
+    attachmentExpect(401, attachmentRequest($base, 'GET', $target), 'Anonymous browse');
+    attachmentExpect(405, attachmentRequest($base, 'POST', $target, $reader), 'Unsupported method');
+    $override = attachmentRequest($base, 'POST', $target, $reader);
+    curl_setopt($override, CURLOPT_HTTPHEADER, ['Authorization: Bearer ' . $reader, 'X-HTTP-Method-Override: GET']);
+    [, , $headers] = attachmentExpect(405, $override, 'POST with method override');
+    attachmentCheck(preg_match('/^Allow: GET\r?$/mi', $headers) === 1, 'Missing allowed method');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target, $reader, null,
+        ['content_type' => 'application/json', 'body' => '{"label":"no matches"}']), 'Ignored body filter');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target . '&%66olders=30', $reader), 'Repeated filter');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target . ',bad&label=Mailbox', $reader), 'Invalid folder filter');
+    DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = 42');
+    attachmentExpect(403, attachmentRequest($base, 'GET', $target, $reader), 'Read permission revoked');
+    DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = 42');
+    DB::update(prefixTable('api_sessions'), ['revoked_at' => time()], 'user_id = 42');
+    attachmentExpect(401, attachmentRequest($base, 'GET', $target, $reader), 'Revoked session');
+    DB::update(prefixTable('api_sessions'), ['revoked_at' => null, 'expires_at' => time() - 10], 'user_id = 42');
+    attachmentExpect(401, attachmentRequest($base, 'GET', $target, $reader), 'Expired session');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 1800], 'user_id = 42');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'api_rate_limit_per_minute', 'valeur' => '1']);
+    $list($reader, 'folders=10', 1);
+    [, , $headers] = attachmentExpect(429, attachmentRequest($base, 'GET', $target, $reader), 'Rate limit');
+    attachmentCheck(stripos($headers, 'Retry-After:') !== false, 'Missing retry delay');
+    DB::delete(prefixTable('misc'), 'intitule = %s', 'api_rate_limit_per_minute');
+
+    $sessionKey = DB::queryFirstField('SELECT encrypted_private_key FROM %b WHERE user_id = 42', prefixTable('api_sessions'));
+    DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
+    $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7]];
+    attachmentCheck($list($reader, 'folders=10&&_=123&label=mail&', 1) === $expected, 'Cache buster changed the result');
+    attachmentCheck($list($reader, 'folders=10,30,999&label=mail', 1) === $expected, 'Mixed folder intersection');
+    attachmentCheck($list($reader, 'folders=30,999&label=mail', 0) === [], 'Denied filter widened');
+    DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => $sessionKey], 'user_id = 42');
+
+    $open = static function () use ($base, $reader): array {
+        [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', '/api/index.php/v1/item/get?id=201', $reader), 'Open item');
+        return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    };
+    $fullReads = ['inFolders?folders=10', 'get?label=Mailbox', 'get?description=inbox&like=1'];
+    foreach (['inFolders?folders[]=10', 'get?id[]=201', 'get?label[]=Mailbox', 'get?description[]=inbox'] as $invalid) {
+        attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $invalid, $reader),
+            'Unexpected array filter');
+    }
+    // The cached folder list and the sharekey both survive the change.
+    $cached = DB::queryFirstField(
+        'SELECT folders FROM %b WHERE user_id = 42 AND COALESCE(invalidated_at, 0) <= timestamp',
+        prefixTable('cache_tree')
+    );
+    attachmentCheck(json_decode($cached, true) === [10], 'Expected a populated folder cache');
+    DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 42, 'group_id' => 10]);
+    attachmentCheck($open() === [], 'Explicit denial ignored on item/get');
+    attachmentCheck($list($reader, 'label=mail', 0) === [], 'Denied folder still visible');
+    foreach ($fullReads as $fullRead) {
+        [, $body, $headers] = attachmentExpect(200,
+            attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $fullRead, $reader), 'Recheck cached access');
+        attachmentCheck($body === '[]' && preg_match('/^X-Total-Count: 0\r?$/mi', $headers) === 1,
+            'Full read or total did not respect current permissions');
+    }
+    DB::delete(prefixTable('users_groups_forbidden'), 'user_id = 42 AND group_id = 10');
+    DB::delete(prefixTable('users_roles'), 'user_id = 42 AND role_id = 2');
+    attachmentCheck($open() === [], 'Removed role still grants access on item/get');
+    attachmentCheck($list($reader, 'folders=10', 0) === [], 'Removed role still counted');
+    // Control case: the router must also exclude the item after a cache rebuild.
+    DB::update(prefixTable('cache_tree'), ['timestamp' => 1, 'invalidated_at' => 2], 'user_id = 42');
+    attachmentCheck($open() === [], 'Removed role still grants access after invalidation');
+    DB::delete(prefixTable('cache_tree'), 'user_id = 42');
+    DB::insert(prefixTable('users_roles'), ['user_id' => 42, 'role_id' => 2, 'source' => 'ad']);
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201', prefixTable('log_items')),
+        'A denied read was audited as a disclosure');
+    attachmentCheck(($open()[0]['pwd'] ?? null) === $password, 'Authorized detail must still decrypt');
+    attachmentCheck(($open()[0]['pwd'] ?? null) === $password, 'Repeated detail must still decrypt');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
+        prefixTable('log_items'), 'at_shown') === 1, 'Missing detail audit');
+    foreach ($fullReads as $fullRead) {
+        DB::delete(prefixTable('log_items'), 'id_item = 201');
+        [, $body] = attachmentExpect(200,
+            attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $fullRead, $reader), 'Legacy full read');
+        attachmentCheck((json_decode($body, true)[0]['pwd'] ?? null) === $password, 'Legacy read lost its password');
+        attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
+            prefixTable('log_items'), 'at_shown') === 1, 'Legacy read lost its disclosure audit');
+    }
+
+    // Simulate an incomplete schema upgrade on the disposable database only.
+    DB::query('ALTER TABLE %b RENAME COLUMN revision TO saved_revision', prefixTable('items'));
+    try {
+        foreach (['get' => 'label=Mailbox', 'inFolders' => 'folders=10', 'summaries' => 'folders=10'] as $action => $query) {
+            [, $body] = attachmentExpect(500,
+                attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $action . '?' . $query, $reader), 'Schema error');
+            attachmentCheck(!str_contains($body, 'revision') && !str_contains($body, 'Mailbox'),
+                'Internal diagnostic reached the client');
+            $log = file_get_contents($serverLog);
+            attachmentCheck(preg_match('/ItemController::' . $action . 'Action failed: .*Unknown column .*revision.*$/mi',
+                $log, $match) === 1, 'Missing server diagnostic for ' . $action);
+            attachmentCheck(!str_contains($match[0], 'Mailbox') && !str_contains($match[0], $password),
+                'Read failure logged item data');
+        }
+    } finally {
+        DB::query('ALTER TABLE %b RENAME COLUMN saved_revision TO revision', prefixTable('items'));
+    }
+
+    // Deliberately unreadable ciphertext and legacy key material. No summary may attempt recovery.
+    $add = static function (int $id, string $label, int $folder, array $users, array $extra = []): void {
+        DB::insert(prefixTable('items'), $extra + [
+            'id' => $id, 'label' => $label, 'id_tree' => $folder, 'pw' => 'opaque', 'description' => 'hidden-note',
+        ]);
+        foreach ($users as $user) {
+            DB::insert(prefixTable('sharekeys_items'), [
+                'object_id' => $id, 'user_id' => $user, 'share_key' => 'opaque-key', 'encryption_version' => 1,
+            ]);
+        }
+    };
+    $add(202, 'R&amp;D O&#039;Brien &quot;&lt;100%_&gt;&quot; R&eacute;sum&eacute;', 10, [42, 45]);
+    $add(203, 'Mailbox', 10, [42], ['restricted_to' => '41']);
+    $add(204, 'Mailbox', 10, [42], ['deleted_at' => time()]);
+    $add(205, 'Mailbox', 10, [42], ['inactif' => 1]);
+    $add(206, 'Mailbox', 10, []);
+    $add(207, 'Mailbox', 21, [41, 42], ['perso' => 1]);
+    $add(208, 'Mailbox', 10, [42], ['perso' => 1]);
+    $add(209, 'Mailbox', 10, [42, 45], ['restricted_to' => '45']);
+    $add(211, 'Mailbox', 10, [42], ['pw' => '']);
+    DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 209, 'role_id' => 2]);
+    DB::insert(prefixTable('items_otp'), ['item_id' => 202, 'secret' => 'opaque']);
+    DB::insert(prefixTable('categories_items'), ['id' => 202, 'item_id' => 202, 'encryption_type' => 'encrypted']);
+    attachmentCheck(array_column($list($reader, 'folders=10&limit=2&offset=1', 3), 'id') === [209, 202],
+        'The page must use display order and skip hidden rows');
+    foreach (['R&D', "O'Brien", '"<100%_>"', 'resume', '%', '_'] as $term) {
+        $rows = $list($reader, 'label=' . rawurlencode($term), 1);
+        attachmentCheck($rows[0]['label'] === 'R&D O\'Brien "<100%_>" Résumé', 'Decoded label mismatch');
+    }
+    foreach (['amp', 'quot', 'eacute', 'hidden-note'] as $term) {
+        attachmentCheck($list($reader, 'label=' . $term, 0) === [], 'Matched hidden text');
+    }
+    attachmentCheck(array_column($list($reader, 'label=mail', 2), 'id') === [201, 209], 'Role restriction');
+    attachmentCheck(array_column($list($readOnly, 'label=mail', 1), 'id') === [209], 'Read-only user restriction');
+    attachmentCheck($list($writer, 'folders=20', 0) === [], 'Implicit personal recursion');
+    attachmentCheck(array_column($list($writer, 'folders=21', 1), 'id') === [207], 'Personal descendant');
+    DB::update(prefixTable('users'), ['personal_folder' => 0], 'id = 41');
+    attachmentCheck($list($writer, 'folders=21', 0) === [], 'Disabled personal tree still accessible');
+    DB::update(prefixTable('users'), ['personal_folder' => 1], 'id = 41');
+    DB::update(prefixTable('users'), ['gestionnaire' => 1], 'id = 42');
+    attachmentCheck(array_column($list($reader, 'label=mail', 2), 'id') === [201, 209], 'Manager bypassed a restriction');
+    DB::update(prefixTable('users'), ['gestionnaire' => 0], 'id = 42');
+    $add(210, 'Admin', 10, [44]);
+    DB::delete(prefixTable('users_roles'), 'user_id = 44');
+    attachmentCheck($list($administrator, 'folders=10', 0) === [], 'Administrator inherited folder access');
+    DB::insert(prefixTable('users_roles'), ['user_id' => 44, 'role_id' => 1]);
+
+    foreach (range(301, 380) as $id) {
+        $add($id, 'Repeated', 10, [42]);
+    }
+    $first = $list($reader, 'folders=%5B10,10%5D&label=Repeated', 80);
+    $last = $list($reader, 'label=Repeated&offset=50', 80);
+    attachmentCheck(count($first) === 50 && count($last) === 30
+        && array_column(array_merge($first, $last), 'id') === range(301, 380), 'Unstable or duplicate page');
+    attachmentCheck($list($reader, 'label=Repeated&offset=80', 80) === [], 'Past last page');
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item > 201', prefixTable('log_items')),
+        'Browsing created disclosure events');
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id > 201 AND (revision <> 0 OR viewed_no <> 0)',
+        prefixTable('items')), 'Browsing mutated a revision or view count');
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE object_id > 201 AND (share_key <> %s OR encryption_version <> 1)',
+        prefixTable('sharekeys_items'), 'opaque-key'), 'Browsing migrated a sharekey');
+
+    DB::delete(prefixTable('log_items'), 'id_item >= 201');
+    DB::delete(prefixTable('items_otp'), 'item_id = 202');
+    DB::delete(prefixTable('categories_items'), 'item_id = 202');
+    DB::delete(prefixTable('restriction_to_roles'), 'item_id = 209');
+    DB::delete(prefixTable('sharekeys_items'), 'object_id >= 201');
+    DB::delete(prefixTable('items'), 'id >= 201');
+    echo "Item summary, pagination, read authorization and audit checks passed.\n";
+}

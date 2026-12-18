@@ -305,6 +305,50 @@ class FolderAccessModel
     }
 
     /**
+     * Recheck the router's folder scope against current grants, denials and personal trees.
+     * A cached folder list (including an administrator's tree) is not a content grant.
+     * The caller must also apply getItemRestrictionSqlConstraint() to the item.
+     *
+     * @return array{sql: string, params: array}
+     */
+    public function getLiveItemReadScope(array $userData, array $settings): array
+    {
+        $userId = (int) $userData['id'];
+        $scope = securityPostureReadFolderScope($userId, $settings);
+        $live = $scope['folders'];
+        $folders = array_values(array_intersect($live, $this->normalizeFolderIds($userData['folders_list'] ?? '')));
+        $items = $this->normalizeItemIds($userData['restricted_items_list'] ?? '');
+        if ($live === [] || ($folders === [] && $items === [])) {
+            return ['sql' => ' AND 1 = 0', 'params' => []];
+        }
+
+        $grants = [];
+        $params = [];
+        if ($folders !== []) {
+            $grants[] = 'i.id_tree IN %li_folders';
+            $params['folders'] = $folders;
+        }
+        // A legacy item-specific claim may narrow the visible list, never override a revocation.
+        if ($items !== []) {
+            $grants[] = '(i.id IN %li_items AND i.id_tree IN %li_live)';
+            $params['items'] = $items;
+            $params['live'] = $live;
+        }
+        $sql = ' AND (' . implode(' OR ', $grants) . ')'
+            . $this->getItemFolderSqlConstraint('i.id_tree', $userId)
+            . ' AND EXISTS (SELECT 1 FROM ' . prefixTable('nested_tree') . ' AS folder WHERE folder.id = i.id_tree)'
+            . ' AND i.inactif = 0';
+        $personal = array_values(array_intersect($live, $scope['personal']));
+        if ($personal !== []) {
+            $sql .= ' AND (i.perso = 0 OR i.id_tree IN %li_personal)';
+            $params['personal'] = $personal;
+        } else {
+            $sql .= ' AND i.perso = 0';
+        }
+        return ['sql' => $sql, 'params' => $params];
+    }
+
+    /**
      * Resolve current item rights for an attachment request using live folder grants and restrictions.
      *
      * @return array{read: bool, edit: bool, personal: bool}

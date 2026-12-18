@@ -243,11 +243,13 @@ function attachmentTables(): array
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
+        'api_rate_limit' => 'scope_key VARCHAR(64), window_start INT, hits INT, PRIMARY KEY (scope_key, window_start)',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
             last_used_at INT, expires_at INT, key_tempo VARCHAR(64), session_aes_key TEXT, encrypted_private_key TEXT',
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
             folders TEXT, timestamp INT, invalidated_at INT',
-        'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1, renewal_period INT, personal_folder INT DEFAULT 0',
+        'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
+            renewal_period INT, personal_folder INT DEFAULT 0',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',
@@ -256,7 +258,9 @@ function attachmentTables(): array
         'restriction_to_roles' => 'item_id INT, role_id INT',
         'items' => 'id INT PRIMARY KEY, id_tree INT, label VARCHAR(100), perso INT DEFAULT 0, restricted_to VARCHAR(255) DEFAULT "",
             inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT,
-            description TEXT, login TEXT, url TEXT, created_at INT',
+            pw_iv TEXT, description TEXT, url TEXT, login TEXT, email TEXT, viewed_no INT DEFAULT 0, fa_icon TEXT, favicon_url TEXT,
+            anyone_can_modify INT DEFAULT 0, renewal_period INT DEFAULT 0, created_at INT',
+        'items_otp' => 'item_id INT PRIMARY KEY, secret TEXT, algorithm VARCHAR(12), digits INT, period INT',
         'tags' => 'item_id INT, tag VARCHAR(100)',
         'cache' => 'id INT PRIMARY KEY, label TEXT, description TEXT, tags TEXT, url TEXT, id_tree INT, perso INT,
             restricted_to TEXT, login TEXT, folder TEXT, author INT, renewal_period INT, timestamp INT',
@@ -373,12 +377,17 @@ try {
     }
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 102, 'role_id' => 2]);
     $writer = attachmentToken(41, $signingKey, '10,20,21');
-    $reader = attachmentToken(42, $signingKey, '10');
+    // Current tokens leave the router to populate folders from cache_tree.
+    $reader = attachmentToken(42, $signingKey, '');
     $other = attachmentToken(43, $signingKey, '10');
     $administrator = attachmentToken(44, $signingKey, '10');
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
+    // Share the disposable vault, RSA sessions and real HTTP router with item reads.
+    require_once __DIR__ . '/api_item_reads_http.php';
+    checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);
+
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';

@@ -153,15 +153,39 @@ Every `/authorize*` call inserts a row in `teampass_api_sessions` keyed by the J
 
 All require `Authorization: Bearer <jwt>`.
 
+### `GET /api/item/summaries`
+
+Browse without opening items. Requires `allowed_to_read`. Supply `folders` (comma-separated
+positive IDs, optionally bracketed, no recursion), `label` (literal substring of the
+displayed label, ignoring case and accents), or both for their intersection. Use query
+parameters only. Empty pairs and unknown options are ignored. Duplicate supported
+parameters, malformed filters and missing filters return `400`. Use unsigned decimal
+integers without leading zeros. `limit` defaults to 50 (1–500) and `offset` to 0.
+
+Returns an array of `{ id, folder_id, label, revision }` ordered by decoded label then ID,
+with `Cache-Control: no-store` and `X-Total-Count` before pagination. The same live folder
+and item restrictions as `item/get` apply. Only items with a stored password and a
+non-empty sharekey for the caller qualify. Unknown and inaccessible folders contribute
+no rows. This path does not load private keys, decrypt items, migrate keys or log
+`at_shown`. Keep query strings out of logs. Open the selected item explicitly with
+`item/get?id=…`. Never fall back to automatic full reads on older servers.
+
+---
+
 ### `GET /api/item/get`
 
-Get item(s) by ID or label.
+Get items by ID, label or description.
+
+**Compatibility change.** Reads and search totals now exclude inactive items
+(`inactif = 1`), items in missing or unreadable folders and personal items outside the
+caller's own personal tree. The server rechecks folder permissions even for items in
+`restricted_items_list`. An invisible ID yields `200` and `[]`.
 
 **Params:** `id` (int) OR `label` (string) OR `description` (string), optional `limit` (default 50, max 500) and `offset` (default 0) for searches. Missing all three → `400`.
 
 **Pagination:** label/description searches return `X-Total-Count` (total matches in accessible folders, before per-item sharekey filtering).
 
-**Response:** array of item objects `{ id, revision, revision_changed_at, label, description, login, email, url, password, path, folder_id, folder_label, has_otp, favicon_url, tags, fields }`.
+**Response:** array of full item objects including `id`, `revision`, `revision_changed_at`, `label`, `description`, `login`, `email`, `url`, `pwd`, `path`, `id_tree`, `folder_label`, `totp`, `favicon_url`, `tags` and `fields`.
 
 **`revision`** — monotonic item revision, allocated from the `teampass_items_revisions` journal on every content change (item row, custom fields, tags, attachments, OTP, move, delete, restore). `0` = never changed since the column was introduced. Also returned by `item/inFolders`, `item/findByUrl`, `item/create` and `item/update`. See `architecture-item-revisions.md`.
 
@@ -178,13 +202,18 @@ the current revision in the prunable journal. Returned everywhere `revision` is 
 
 **Item-level restriction:** an item narrowed after creation to a subset of users (`items.restricted_to`) or of roles (`restriction_to_roles`) is **omitted** for a caller outside that subset, exactly like the web refuses to open it. Folder membership and the presence of a sharekey do not express the restriction — narrowing an item never revokes the sharekey an excluded user already holds — so this is a distinct check, enforced at the single read choke point `ItemModel::getItems()` and therefore shared by `item/get`, `item/inFolders` and `item/changes`. The `manager_edit` derogation is **not** honoured: it only ever widened the item card on the web, never the password itself. `X-Total-Count` counts the same predicate.
 
-**LIKE search:** `label` and `description` params trigger a `LIKE %value%` search. The `%` and `_` characters in the input are escaped to prevent LIKE injection.
+**LIKE search:** `label` and `description` use equality by default. Set `like=1` for a substring search. The `%` and `_` characters in the input are escaped.
 
 ---
 
 ### `GET /api/item/inFolders`
 
 Get items in one or more folders.
+
+**Compatibility change.** Lists and totals recheck current folder permissions and
+exclude inactive items (`inactif = 1`), items in missing or unreadable folders and
+personal items outside the caller's own personal tree. An entry in
+`restricted_items_list` cannot override a revoked folder grant.
 
 **Params:** `folders` (comma-separated or JSON array of folder IDs), optional `limit` (default unlimited, max 500) and `offset` (default 0; forces `limit=50` if no limit given). Returns `X-Total-Count`; empty result → `200` + `[]`.
 

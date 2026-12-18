@@ -360,7 +360,8 @@ if (($uri[0] ?? '') === 'devicePairing') {
         // Manage requested action
         itemAction(
             array_slice($uri, 1),
-            $userData['data']
+            $userData['data'],
+            $SETTINGS
         ); 
 
     // action related to FOLDER

@@ -65,11 +65,20 @@ class ItemModel
      * @param bool $showItem Kept for caller compatibility — access is now logged on every path
      * @param integer $offset Pagination offset — only applied when a limit is set
      * @param array $sqlParams Values bound to the placeholders in $sqlExtra, in order
+     * @param array|null $settings Request settings when available
      *
      * @return array
      */
-    public function getItems(string $sqlExtra, int $limit, string $userPrivateKey, int $userId, bool $showItem = false, int $offset = 0, array $sqlParams = []): array
-    {
+    public function getItems(
+        string $sqlExtra,
+        int $limit,
+        string $userPrivateKey,
+        int $userId,
+        bool $showItem = false,
+        int $offset = 0,
+        array $sqlParams = [],
+        ?array $settings = null
+    ): array {
         // Fetch user's public key (migration-aware decryption) once.
         $userPublicKey = '';
         $userRoles = '';
@@ -92,9 +101,8 @@ class ItemModel
         $userRoles = $userRolesRow !== null ? (string) ($userRolesRow['fonction_id'] ?? '') : '';
 
         // Load settings once to know whether custom fields are enabled
-        $configManager = new ConfigManager();
-        $SETTINGS = $configManager->getAllSettings();
-        $itemExtraFields = isset($SETTINGS['item_extra_fields']) && (int) $SETTINGS['item_extra_fields'] === 1;
+        $settings ??= (new ConfigManager())->getAllSettings();
+        $itemExtraFields = (int) ($settings['item_extra_fields'] ?? 0) === 1;
 
         // Item-level restriction (items.restricted_to / restriction_to_roles). Applied here
         // rather than in each controller because every API read path funnels through this

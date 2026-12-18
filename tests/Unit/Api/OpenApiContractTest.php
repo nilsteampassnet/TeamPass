@@ -209,7 +209,7 @@ class OpenApiContractTest extends TestCase
     {
         $spec = $this->getSpec();
 
-        foreach (['/item/get', '/item/inFolders', '/folder/listFolders'] as $path) {
+        foreach (['/item/get', '/item/inFolders', '/item/summaries', '/folder/listFolders'] as $path) {
             $headers = $spec['paths'][$path]['get']['responses']['200']['headers'] ?? [];
             self::assertArrayHasKey(
                 'X-Total-Count',
