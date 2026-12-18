@@ -44,6 +44,7 @@ use TeampassClasses\ImportFormat\ImportFormat;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/import_staging_logic.php';
 
 // init
 loadClasses('DB');
@@ -358,7 +359,8 @@ switch ($inputData['type']) {
             // CLean data
             $label    = cleanInput($row['Label']);
             $login    = cleanInput($row['Login']);
-            $pwd      = $rawPassword; // keep verbatim — never HTML-escape passwords
+            // Keep verbatim (never HTML-escape passwords), encrypted while staged
+            $pwd      = importStagedPasswordEncrypt($rawPassword);
             $url      = cleanInput($row['url']);
             $folder   = cleanInput($row['Folder']);
             $comments = cleanInput($row['Comments']);
@@ -534,7 +536,7 @@ switch ($inputData['type']) {
                 continue;
             }
             $login    = cleanInput($row['login'] ?? '');
-            $pwd      = $rawPassword;
+            $pwd      = importStagedPasswordEncrypt($rawPassword);
             $url      = cleanInput($row['url'] ?? '');
             $comments = cleanInput($row['description'] ?? '');
             $email    = mb_substr(cleanInput($row['email'] ?? ''), 0, 100);
@@ -1067,6 +1069,7 @@ switch ($inputData['type']) {
 
             try {
                 $importId = $item['increment_id']; // Entry ID in items_importations
+                $item['pwd'] = importStagedPasswordDecrypt((string) $item['pwd']);
 
                 // Handle case where password is empty
                 if (($session->has('user-create_item_without_password') &&
