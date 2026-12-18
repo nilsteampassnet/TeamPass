@@ -384,7 +384,7 @@ try {
     [$servers[], $base] = attachmentServer($root, $work);
     // Share the disposable vault, RSA sessions and real HTTP router with item reads.
     require_once __DIR__ . '/api_item_reads_http.php';
-    checkItemReads($base, $reader, $writer, $readOnly, $administrator);
+    checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);
 
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     $route = '/api/index.php/v1/item/attachments?id=';

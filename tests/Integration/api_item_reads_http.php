@@ -10,8 +10,14 @@ declare(strict_types=1);
  */
 
 /** Exercise item reads in the disposable HTTP fixture of api_item_attachments_http.php. */
-function checkItemReads(string $base, string $reader, string $writer, string $readOnly, string $administrator): void
-{
+function checkItemReads(
+    string $base,
+    string $reader,
+    string $writer,
+    string $readOnly,
+    string $administrator,
+    string $serverLog
+): void {
     $password = bin2hex(random_bytes(12));
     // Fit the fixture's short RSA keys.
     $cipher = doDataEncryption($password, bin2hex(random_bytes(16)));
@@ -115,6 +121,24 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
         attachmentCheck((json_decode($body, true)[0]['pwd'] ?? null) === $password, 'Legacy read lost its password');
         attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
             prefixTable('log_items'), 'at_shown') === 1, 'Legacy read lost its disclosure audit');
+    }
+
+    // Simulate an incomplete schema upgrade on the disposable database only.
+    DB::query('ALTER TABLE %b RENAME COLUMN revision TO saved_revision', prefixTable('items'));
+    try {
+        foreach (['get' => 'label=Mailbox', 'inFolders' => 'folders=10', 'summaries' => 'folders=10'] as $action => $query) {
+            [, $body] = attachmentExpect(500,
+                attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $action . '?' . $query, $reader), 'Schema error');
+            attachmentCheck(!str_contains($body, 'revision') && !str_contains($body, 'Mailbox'),
+                'Internal diagnostic reached the client');
+            $log = file_get_contents($serverLog);
+            attachmentCheck(preg_match('/ItemController::' . $action . 'Action failed: .*Unknown column .*revision.*$/mi',
+                $log, $match) === 1, 'Missing server diagnostic for ' . $action);
+            attachmentCheck(!str_contains($match[0], 'Mailbox') && !str_contains($match[0], $password),
+                'Read failure logged item data');
+        }
+    } finally {
+        DB::query('ALTER TABLE %b RENAME COLUMN saved_revision TO revision', prefixTable('items'));
     }
 
     // Deliberately unreadable ciphertext and legacy key material. No summary may attempt recovery.
