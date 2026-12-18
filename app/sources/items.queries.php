@@ -3123,8 +3123,8 @@ switch ($inputData['type']) {
                 'item_copied',
                 'folder',
                 (int) $post_dest_id,
+                // The source item is not sent: a reader of the destination may have no access to it.
                 [
-                    'item_id' => (int) $inputData['itemId'],
                     'new_item_id' => intval($newItemId),
                     'folder_id' => (int) $post_dest_id,
                     'label' => $originalRecord['label'] ?? '',
