@@ -27,9 +27,6 @@ final class ItemAttachmentApiRefusal extends RuntimeException
 /** Implements the JWT attachment operations against the vault's existing file tables. */
 final class ItemAttachmentModel
 {
-    /** Apply the same signed and account folder limits to every live attachment check. */
-    public function __construct(private readonly ?array $folderLimit = null) {}
-
     /** Read the live generation because CLI recovery cannot clear every PHP-FPM settings cache. */
     public function recoveryGeneration(bool $lock = false): string
     {
@@ -63,7 +60,7 @@ final class ItemAttachmentModel
             WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)' . ($lock ? ' FOR UPDATE' : ''),
             $itemId
         );
-        if ($item === null || ($this->folderLimit !== null && !in_array((int) $item['id_tree'], $this->folderLimit, true))) {
+        if ($item === null) {
             throw new ItemAttachmentApiRefusal(404, 'Item not found.');
         }
         $access = (new FolderAccessModel())->getLiveItemAccess($item, $userId, $settings);

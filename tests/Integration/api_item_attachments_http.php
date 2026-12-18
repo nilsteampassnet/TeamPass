@@ -241,7 +241,7 @@ function attachmentTables(): array
         'users' => 'id INT PRIMARY KEY, login VARCHAR(100), admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL',
-        'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_folders TEXT, allowed_to_create INT DEFAULT 1,
+        'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
             last_used_at INT, expires_at INT, key_tempo VARCHAR(64), session_aes_key TEXT, encrypted_private_key TEXT',
@@ -298,7 +298,7 @@ function attachmentToken(int $id, string $signingKey, string $folders): string
     ]);
     return JWT::encode([
         'id' => $id, 'username' => 'attachment-test-' . $id, 'jti' => $jti, 'key_tempo' => $keyTempo,
-        'exp' => time() + 1800, 'aud' => 'teampass-api', 'folders_list' => $folders, 'allowed_folders' => '',
+        'exp' => time() + 1800, 'aud' => 'teampass-api', 'folders_list' => $folders,
     ], $signingKey, 'HS256');
 }
 
@@ -443,9 +443,6 @@ try {
     DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = %i', 42);
     attachmentExpect(403, attachmentRequest($base, 'GET', $target, $reader), 'API permission revoked with the same JWT');
     DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = %i', 42);
-    DB::update(prefixTable('api'), ['allowed_folders' => '20'], 'user_id = %i', 42);
-    attachmentExpect(404, attachmentRequest($base, 'GET', $target, $reader), 'Live folder limit excludes this attachment');
-    DB::update(prefixTable('api'), ['allowed_folders' => null], 'user_id = %i', 42);
     DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 42, 'group_id' => 10]);
     attachmentExpect(404, attachmentRequest($base, 'GET', $target, $reader), 'Explicit folder denial while sharekey exists');
     DB::delete(prefixTable('users_groups_forbidden'), 'user_id = %i', 42);

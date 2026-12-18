@@ -24,7 +24,6 @@
  */
 
 require __DIR__ . "/inc/bootstrap.php";
-require_once __DIR__ . '/Model/ApiFolderScope.php';
 
 if (!isset($SETTINGS) || is_array($SETTINGS) === false) {
     $configManager = new \TeampassClasses\ConfigManager\ConfigManager();
@@ -176,7 +175,7 @@ if (($uri[0] ?? '') === 'devicePairing') {
     $jwtUserId = (int) ($userData['data']['id'] ?? 0);
     $freshUser = $jwtUserId > 0 ? DB::queryFirstRow(
         'SELECT u.disabled, u.admin, u.gestionnaire, u.read_only,
-            a.enabled AS api_enabled, COALESCE(a.allowed_folders, "") AS allowed_folders,
+            a.enabled AS api_enabled,
             a.allowed_to_create, a.allowed_to_read, a.allowed_to_update, a.allowed_to_delete
         FROM ' . prefixTable('users') . ' AS u
         LEFT JOIN ' . prefixTable('api') . ' AS a ON (a.user_id = u.id)
@@ -246,14 +245,6 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
-    if (isset($userData['data']['extension_token_id'])) {
-        require_once __DIR__ . '/../sources/api_device_credentials.php';
-        if (!isset($apiSession) || !apiExtensionSessionSourceAllowed($jwtUserId, (int) $userData['data']['extension_token_id'])) {
-            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
-            exit;
-        }
-    }
-
     if (isset($userData['data']['source_token_id'])) {
         require_once __DIR__ . '/../sources/api_device_credentials.php';
         $SETTINGS = apiDeviceCurrentSettings($SETTINGS);
@@ -270,9 +261,6 @@ if (($uri[0] ?? '') === 'devicePairing') {
             exit;
         }
     }
-
-    // Capture the signed limits before folders_list is populated from the account cache.
-    $folderLimit = ApiFolderScope::limit($userData['data'], $freshUser['allowed_folders']);
 
     // Pin the cache before any permission read or filtering that may write it.
     $folderCacheBuild = beginUserFolderCacheBuild((int) ($userData['data']['id'] ?? 0));
@@ -341,24 +329,10 @@ if (($uri[0] ?? '') === 'devicePairing') {
         $currentFolders = $folderAccessModel->normalizeFolderIds($userData['data']['folders_list'] ?? '');
         $filteredFolders = $folderAccessModel->filterFoldersForUser($currentFolders, $userId);
 
-        if ($filteredFolders !== $currentFolders && empty($jwtStatus['data']['folders_list'])) {
+        if ($filteredFolders !== $currentFolders) {
             cacheTreeUserHandler($userId, json_encode($filteredFolders), $SETTINGS, 'folders', '', $folderCacheBuild);
         }
 
-        // Never write token-specific restrictions back to the shared account cache.
-        // Preserve the management tree for administrators, who have no vault grants.
-        $scope = (int) $freshUser['admin'] === 1
-            ? $folderLimit
-            : ApiFolderScope::liveFolders($userId, $SETTINGS, $folderLimit);
-        if ($scope !== null) {
-            $filteredFolders = array_intersect($filteredFolders, $scope);
-        }
-        if ($folderLimit !== null) {
-            // Legacy single-item grants and root creation cannot override a folder limit.
-            $userData['data']['restricted_items_list'] = '';
-            $userData['data']['user_can_create_root_folder'] = 0;
-        }
-        $userData['data']['api_folder_limit'] = $folderLimit;
         $userData['data']['folders_list'] = implode(',', $filteredFolders);
     }
 
