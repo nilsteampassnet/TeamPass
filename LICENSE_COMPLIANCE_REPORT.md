@@ -1,6 +1,6 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-10 12:48:44
+**Generated:** 2026-12-18 09:04:02
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
@@ -33,9 +33,9 @@
 | ezyang/htmlpurifier | v4.19.1 | LGPL-2.1-or-later | ✅ Compatible |
 | firebase/php-jwt | v7.3.0 | BSD-3-Clause | ✅ Compatible |
 | goodby/csv | 1.3.0 | MIT | ✅ Compatible |
-| guzzlehttp/guzzle | 7.17.5 | MIT | ✅ Compatible |
+| guzzlehttp/guzzle | 7.19.1 | MIT | ✅ Compatible |
 | guzzlehttp/promises | 2.6.2 | MIT | ✅ Compatible |
-| guzzlehttp/psr7 | 2.13.7 | MIT | ✅ Compatible |
+| guzzlehttp/psr7 | 2.13.8 | MIT | ✅ Compatible |
 | hackzilla/password-generator | 1.7.2 | MIT | ✅ Compatible |
 | illuminate/collections | v12.76.0 | MIT | ✅ Compatible |
 | illuminate/conditionable | v12.76.0 | MIT | ✅ Compatible |
@@ -90,12 +90,12 @@
 | spomky-labs/otphp | 11.6.0 | MIT | ✅ Compatible |
 | spomky-labs/pki-framework | 1.6.4 | MIT | ✅ Compatible |
 | symfony/clock | v7.4.21 | MIT | ✅ Compatible |
-| symfony/console | v7.4.26 | MIT | ✅ Compatible |
+| symfony/console | v7.4.27 | MIT | ✅ Compatible |
 | symfony/contracts | v3.8.1 | MIT | ✅ Compatible |
-| symfony/filesystem | v7.4.26 | MIT | ✅ Compatible |
-| symfony/finder | v7.4.26 | MIT | ✅ Compatible |
-| symfony/http-foundation | v7.4.26 | MIT | ✅ Compatible |
-| symfony/mime | v7.4.26 | MIT | ✅ Compatible |
+| symfony/filesystem | v7.4.27 | MIT | ✅ Compatible |
+| symfony/finder | v7.4.27 | MIT | ✅ Compatible |
+| symfony/http-foundation | v7.4.27 | MIT | ✅ Compatible |
+| symfony/mime | v7.4.27 | MIT | ✅ Compatible |
 | symfony/password-hasher | v7.4.25 | MIT | ✅ Compatible |
 | symfony/polyfill-ctype | v1.37.0 | MIT | ✅ Compatible |
 | symfony/polyfill-iconv | v1.43.0 | MIT | ✅ Compatible |
@@ -112,12 +112,12 @@
 | symfony/polyfill-php85 | v1.44.0 | MIT | ✅ Compatible |
 | symfony/polyfill-time | v1.42.0 | MIT | ✅ Compatible |
 | symfony/polyfill-uuid | v1.43.0 | MIT | ✅ Compatible |
-| symfony/process | v7.4.26 | MIT | ✅ Compatible |
-| symfony/property-access | v7.4.26 | MIT | ✅ Compatible |
-| symfony/property-info | v7.4.26 | MIT | ✅ Compatible |
-| symfony/serializer | v7.4.26 | MIT | ✅ Compatible |
-| symfony/string | v7.4.26 | MIT | ✅ Compatible |
-| symfony/translation | v7.4.26 | MIT | ✅ Compatible |
+| symfony/process | v7.4.27 | MIT | ✅ Compatible |
+| symfony/property-access | v7.4.27 | MIT | ✅ Compatible |
+| symfony/property-info | v7.4.27 | MIT | ✅ Compatible |
+| symfony/serializer | v7.4.27 | MIT | ✅ Compatible |
+| symfony/string | v7.4.27 | MIT | ✅ Compatible |
+| symfony/translation | v7.4.27 | MIT | ✅ Compatible |
 | symfony/type-info | v7.4.26 | MIT | ✅ Compatible |
 | symfony/uid | v7.4.26 | MIT | ✅ Compatible |
 | teampassclasses/configmanager | dev-composer-update | GPL-3.0-only | ✅ Compatible |
@@ -191,4 +191,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-10 12:48:44*
+*Auto-generated report - Last updated: 2026-12-18 09:04:02*
