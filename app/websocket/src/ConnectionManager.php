@@ -132,7 +132,7 @@ class ConnectionManager
 
     private function folderScopeKey(array $userData): string
     {
-        return ($userData['auth_method'] ?? null) === 'jwt' ? serialize($userData['api_accessible_folders'] ?? []) : 'web';
+        return ($userData['auth_method'] ?? null) === 'jwt' ? 'jwt' : 'web';
     }
 
     /**
