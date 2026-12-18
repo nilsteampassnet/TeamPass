@@ -79,7 +79,10 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
             'Unexpected array filter');
     }
     // The cached folder list and the sharekey both survive the change.
-    $cached = DB::queryFirstField('SELECT folders FROM %b WHERE user_id = 42', prefixTable('cache_tree'));
+    $cached = DB::queryFirstField(
+        'SELECT folders FROM %b WHERE user_id = 42 AND COALESCE(invalidated_at, 0) <= timestamp',
+        prefixTable('cache_tree')
+    );
     attachmentCheck(json_decode($cached, true) === [10], 'Expected a populated folder cache');
     DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 42, 'group_id' => 10]);
     attachmentCheck($open() === [], 'Explicit denial ignored on item/get');
@@ -94,6 +97,10 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
     DB::delete(prefixTable('users_roles'), 'user_id = 42 AND role_id = 2');
     attachmentCheck($open() === [], 'Removed role still grants access on item/get');
     attachmentCheck($list($reader, 'folders=10', 0) === [], 'Removed role still counted');
+    // Control case: the router must also exclude the item after a cache rebuild.
+    DB::update(prefixTable('cache_tree'), ['timestamp' => 1, 'invalidated_at' => 2], 'user_id = 42');
+    attachmentCheck($open() === [], 'Removed role still grants access after invalidation');
+    DB::delete(prefixTable('cache_tree'), 'user_id = 42');
     DB::insert(prefixTable('users_roles'), ['user_id' => 42, 'role_id' => 2, 'source' => 'ad']);
     attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201', prefixTable('log_items')),
         'A denied read was audited as a disclosure');
@@ -146,6 +153,9 @@ function checkItemReads(string $base, string $reader, string $writer, string $re
     attachmentCheck(array_column($list($readOnly, 'label=mail', 1), 'id') === [209], 'Read-only user restriction');
     attachmentCheck($list($writer, 'folders=20', 0) === [], 'Implicit personal recursion');
     attachmentCheck(array_column($list($writer, 'folders=21', 1), 'id') === [207], 'Personal descendant');
+    DB::update(prefixTable('users'), ['personal_folder' => 0], 'id = 41');
+    attachmentCheck($list($writer, 'folders=21', 0) === [], 'Disabled personal tree still accessible');
+    DB::update(prefixTable('users'), ['personal_folder' => 1], 'id = 41');
     DB::update(prefixTable('users'), ['gestionnaire' => 1], 'id = 42');
     attachmentCheck(array_column($list($reader, 'label=mail', 2), 'id') === [201, 209], 'Manager bypassed a restriction');
     DB::update(prefixTable('users'), ['gestionnaire' => 0], 'id = 42');

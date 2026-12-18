@@ -1738,10 +1738,21 @@ function securityPostureUserRoleIds(int $userId, bool $fresh = false): array
 function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = null): array
 {
     static $cache = [];
-    if ($liveSettings === null && array_key_exists($userId, $cache) === true) {
-        return $cache[$userId];
+    if ($liveSettings !== null) {
+        return securityPostureReadFolderScope($userId, $liveSettings)['folders'];
     }
 
+    return $cache[$userId] ??= securityPostureReadFolderScope($userId, null)['folders'];
+}
+
+/**
+ * Resolve folder grants and the caller's personal tree in one pass.
+ * Supplying settings requests fresh role membership for a live access check.
+ *
+ * @return array{folders: int[], personal: int[]} Intersect personal IDs with the grants before use.
+ */
+function securityPostureReadFolderScope(int $userId, ?array $liveSettings): array
+{
     loadClasses('DB');
 
     $directGrantFolders = array_map(
@@ -1790,25 +1801,24 @@ function securityPostureAuthorizedFolderIds(int $userId, ?array $liveSettings = 
 
     $allPersonalFolders = getPersonalFolderIdsWithDescendants();
     if ($liveSettings !== null) {
-        return itemAccessScopeFolderIds(
+        $folders = itemAccessScopeFolderIds(
             array_merge($directGrantFolders, $roleGrantFolders),
             $ownPersonalFolders,
             $deniedFolders,
             array_diff($allPersonalFolders, $ownPersonalFolders)
         );
+    } else {
+        $folders = securityPostureResolveAuthorizedFolders(
+            $directGrantFolders,
+            $roleGrantFolders,
+            $deniedFolders,
+            $ownPersonalFolders,
+            // Use containment even for personal descendants missing the personal_folder flag.
+            $allPersonalFolders
+        );
     }
 
-    $cache[$userId] = securityPostureResolveAuthorizedFolders(
-        $directGrantFolders,
-        $roleGrantFolders,
-        $deniedFolders,
-        $ownPersonalFolders,
-        // Containment, not the flag: a personal sub-folder whose personal_folder was never
-        // written would survive the subtraction and stay authorized through a role grant.
-        $allPersonalFolders
-    );
-
-    return $cache[$userId];
+    return ['folders' => $folders, 'personal' => $ownPersonalFolders];
 }
 
 /**

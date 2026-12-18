@@ -86,11 +86,11 @@ final class ItemSummaryModel
      * @param array{folders: int[], label: string, limit: int, offset: int} $query
      * @return array{rows: array, total: int}
      */
-    public function getSummaries(array $userData, array $query): array
+    public function getSummaries(array $userData, array $query, array $settings): array
     {
         $access = new FolderAccessModel();
         $userId = (int) $userData['id'];
-        $scope = $access->getLiveItemReadScope($userData);
+        $scope = $access->getLiveItemReadScope($userData, $settings);
         $sql = 'SELECT i.id, i.id_tree, i.label, i.revision
             FROM ' . prefixTable('items') . ' AS i
             WHERE i.deleted_at IS NULL AND i.pw <> \'\'

@@ -311,11 +311,11 @@ class FolderAccessModel
      *
      * @return array{sql: string, params: array}
      */
-    public function getLiveItemReadScope(array $userData): array
+    public function getLiveItemReadScope(array $userData, array $settings): array
     {
         $userId = (int) $userData['id'];
-        $settings = (new \TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
-        $live = securityPostureAuthorizedFolderIds($userId, $settings);
+        $scope = securityPostureReadFolderScope($userId, $settings);
+        $live = $scope['folders'];
         $folders = array_values(array_intersect($live, $this->normalizeFolderIds($userData['folders_list'] ?? '')));
         $items = $this->normalizeItemIds($userData['restricted_items_list'] ?? '');
         if ($live === [] || ($folders === [] && $items === [])) {
@@ -338,7 +338,7 @@ class FolderAccessModel
             . $this->getItemFolderSqlConstraint('i.id_tree', $userId)
             . ' AND EXISTS (SELECT 1 FROM ' . prefixTable('nested_tree') . ' AS folder WHERE folder.id = i.id_tree)'
             . ' AND i.inactif = 0';
-        $personal = array_values(array_intersect($live, getOwnPersonalFolderIds($userId)));
+        $personal = array_values(array_intersect($live, $scope['personal']));
         if ($personal !== []) {
             $sql .= ' AND (i.perso = 0 OR i.id_tree IN %li_personal)';
             $params['personal'] = $personal;

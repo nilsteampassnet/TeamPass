@@ -33,6 +33,11 @@ require_once __DIR__ . '/../../Model/ItemSummaryModel.php';
 
 class ItemController extends BaseController
 {
+    /** Reuse the router's settings for folder access and item hydration. */
+    public function __construct(private readonly array $settings = [])
+    {
+    }
+
     /** List readable item labels without disclosing or auditing item secrets. */
     public function summariesAction(array $userData): void
     {
@@ -55,7 +60,7 @@ class ItemController extends BaseController
         }
 
         try {
-            $page = (new ItemSummaryModel())->getSummaries($userData, $query);
+            $page = (new ItemSummaryModel())->getSummaries($userData, $query, $this->settings);
             $this->sendOutput(json_encode($page['rows'], JSON_THROW_ON_ERROR), [
                 'Content-Type: application/json',
                 'X-Total-Count: ' . $page['total'],
@@ -448,10 +453,12 @@ class ItemController extends BaseController
                     $strErrorDesc = 'Invalid session or user keys not found';
                     $strErrorHeader = 'HTTP/1.1 401 Unauthorized';
                 } else {
-                    $scope = $folderAccessModel->getLiveItemReadScope($userData);
+                    $scope = $folderAccessModel->getLiveItemReadScope($userData, $this->settings);
                     $sqlExtra = 'WHERE i.deleted_at IS NULL AND i.id_tree IN %li_requested' . $scope['sql'];
                     $sqlParams = [['requested' => $foldersList] + $scope['params']];
-                    $arrItems = $itemModel->getItems($sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset, $sqlParams);
+                    $arrItems = $itemModel->getItems(
+                        $sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset, $sqlParams, $this->settings
+                    );
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
                     $responseData = json_encode($arrItems);
                     $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
@@ -773,10 +780,12 @@ class ItemController extends BaseController
                     $strErrorDesc = 'Invalid session or user keys not found';
                     $strErrorHeader = 'HTTP/1.1 401 Unauthorized';
                 } else {
-                    $scope = (new FolderAccessModel())->getLiveItemReadScope($userData);
+                    $scope = (new FolderAccessModel())->getLiveItemReadScope($userData, $this->settings);
                     $sqlExtra .= $scope['sql'];
                     $sqlParams = [$filter + $scope['params']];
-                    $arrItems = $itemModel->getItems($sqlExtra, $sqlLimit, $userPrivateKey, $userData['id'], $showItem, $sqlOffset, $sqlParams);
+                    $arrItems = $itemModel->getItems(
+                        $sqlExtra, $sqlLimit, $userPrivateKey, $userData['id'], $showItem, $sqlOffset, $sqlParams, $this->settings
+                    );
                     $responseData = json_encode($arrItems);
                     // Pagination contract only applies to searches (a get-by-id is a single resource)
                     if ($showItem === false) {

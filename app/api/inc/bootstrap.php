@@ -56,9 +56,10 @@ require API_ROOT_PATH . "/Model/FolderAccessModel.php";
  *
  * @param array $actions
  * @param array $userData
+ * @param array $settings Current request configuration
  * @return void
  */
-function itemAction(array $actions, array $userData): void
+function itemAction(array $actions, array $userData, array $settings): void
 {
     $isAttachmentAction = in_array($actions[0], ['attachments', 'attachment'], true);
     if (($isAttachmentAction || $actions[0] === 'summaries') && count($actions) !== 1) {
@@ -76,7 +77,7 @@ function itemAction(array $actions, array $userData): void
     }
     // Perform the action
     require API_ROOT_PATH . "/Controller/Api/ItemController.php";
-    $objFeedController = new ItemController();
+    $objFeedController = new ItemController($settings);
     $strMethodName = $actions[0] . 'Action';
     $objFeedController->{$strMethodName}($userData);
 }
