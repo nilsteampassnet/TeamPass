@@ -85,7 +85,7 @@ final class AdminItemAccessBoundaryTest extends TestCase
         $refusal = strpos($body, "\$userData['is_admin']");
         self::assertIsInt($refusal, 'itemAction() must refuse administrators');
         // Before the controller is even loaded, attachments and every other action alike.
-        self::assertLessThan(strpos($body, 'new ItemController()'), $refusal);
+        self::assertLessThan(strpos($body, 'new ItemController('), $refusal);
         self::assertLessThan(strpos($body, 'checkUSerCRUDRights('), $refusal);
     }
 
