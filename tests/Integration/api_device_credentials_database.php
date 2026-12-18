@@ -105,9 +105,12 @@ if (($argv[1] ?? '') === 'worker') {
     while (microtime(true) < $input['start']) {
         usleep(1000);
     }
-    $result = $input['operation'] === 'revoke'
-        ? apiDeviceRevokeCredential(42, $input['tokenId'])
-        : apiDeviceAuthenticate(42, $input['tokenId'], $input['settings'], 'deviceFixtureIssue');
+    $result = match ($input['operation']) {
+        'revoke' => apiDeviceRevokeCredential(42, $input['tokenId']),
+        'authenticate' => apiDeviceAuthenticate(42, $input['tokenId'], $input['settings'], 'deviceFixtureIssue'),
+        'extension-login' => apiExtensionStoreSession(['user_id' => 42, 'jti' => bin2hex(random_bytes(16))], $input['tokenId']),
+        'extension-revoke' => apiExtensionRevokeToken(42, $input['tokenId'], $input['settings']),
+    };
     echo json_encode($result, JSON_THROW_ON_ERROR);
     exit;
 }
@@ -129,6 +132,7 @@ try {
     DB::insert(prefixTable('api_tokens'), ['user_id' => 42, 'purpose' => 'external_device']);
     $id = (int) DB::insertId();
     deviceCheck(apiDeviceAuthenticate(42, $id, $settings, 'deviceFixtureIssue') !== null, 'Allowed credential refused');
+    deviceCheck(!apiExtensionRevokeToken(42, $id, $settings), 'Extension revocation deleted a device credential');
     DB::update(prefixTable('misc'), ['valeur' => '0'], 'intitule = %s', 'extension_token_all_auth_types');
     deviceCheck(apiDeviceAuthenticate(42, $id, $settings, 'deviceFixtureIssue') !== null, 'Local device depended on the extension policy');
     DB::update(prefixTable('misc'), ['valeur' => '1'], 'intitule = %s', 'extension_token_all_auth_types');
@@ -160,7 +164,26 @@ try {
         deviceCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('api_tokens') . ' WHERE id = %i AND revoked_at IS NULL', $id) === 0, 'Revoked credential remained active');
         deviceCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('api_sessions') . ' WHERE source_token_id = %i AND revoked_at IS NULL', $id) === 0, 'Authentication published an unrevoked session after revocation');
     }
-    echo "OK: source validation, fresh policy, disabled-feature revocation, audit rollback and five authentication/revocation races\n";
+    DB::insert(prefixTable('api_tokens'), ['user_id' => 42, 'purpose' => 'legacy']);
+    $patId = (int) DB::insertId();
+    $session = ['user_id' => 42, 'jti' => bin2hex(random_bytes(16))];
+    deviceCheck(apiExtensionStoreSession($session, $patId), 'An active extension PAT could not open a session');
+    DB::query('RENAME TABLE ' . prefixTable('api_sessions') . ' TO ' . prefixTable('api_sessions_unavailable'));
+    try {
+        apiExtensionRevokeToken(42, $patId, $settings);
+        deviceCheck(false, 'Revocation succeeded without closing sessions');
+    } catch (MeekroDBException $e) {
+        deviceCheck((int) $e->getCode() === 1146, 'Unexpected revocation failure');
+    } finally {
+        DB::query('RENAME TABLE ' . prefixTable('api_sessions_unavailable') . ' TO ' . prefixTable('api_sessions'));
+    }
+    deviceCheck(apiExtensionSessionSourceAllowed(42, $patId), 'Failed session closure did not roll back PAT deletion');
+    $results = deviceConcurrent(['extension-login', 'extension-revoke', 'extension-login'], $patId, $settings);
+    deviceCheck($results[1] === true, 'Concurrent PAT revocation failed');
+    deviceCheck(!apiExtensionStoreSession($session, $patId), 'A late login reopened a deleted PAT');
+    deviceCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('api_sessions')
+        . ' WHERE source_token_id = %i AND revoked_at IS NULL', $patId) === 0, 'Concurrent login left a PAT session open');
+    echo "OK: device and extension session validation, rollback and concurrent revocation\n";
 } finally {
     foreach ($tables as $table) {
         DB::query('DROP TABLE IF EXISTS ' . prefixTable($table));

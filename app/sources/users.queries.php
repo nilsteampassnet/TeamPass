@@ -332,8 +332,9 @@ if (null !== $post_type) {
                         echo prepareExchangedData(array('error' => false), 'encode');
                         break;
                     }
-                    DB::delete(prefixTable('api_tokens'), 'id = %i AND user_id = %i', $tokenId, $userId);
-                    logEvents($SETTINGS, 'user_mngt', 'at_extension_token_revoked', (string) $userId, (string) $session->get('user-login'), (string) $tokenId);
+                    if (apiExtensionRevokeToken($userId, $tokenId, $SETTINGS)) {
+                        logEvents($SETTINGS, 'user_mngt', 'at_extension_token_revoked', (string) $userId, (string) $session->get('user-login'), (string) $tokenId);
+                    }
                 }
                 echo prepareExchangedData(array('error' => false), 'encode');
                 break;

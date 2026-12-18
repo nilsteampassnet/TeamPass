@@ -59,6 +59,64 @@ function apiExtensionSessionSourceAllowed(int $userId, int $tokenId): bool
         && apiExtensionTokenRefusalReason($source, $settings) === '';
 }
 
+/**
+ * Serialize the session insert with PAT deletion, without holding locks during key unwrap.
+ *
+ * @param array<string,mixed> $session New API session
+ * @param int $tokenId Issuing extension PAT
+ * @return bool Whether the PAT was still active when the session was stored
+ */
+function apiExtensionStoreSession(array $session, int $tokenId): bool
+{
+    DB::startTransaction();
+    try {
+        $source = DB::queryFirstRow(
+            'SELECT expires_at FROM ' . prefixTable('api_tokens') . '
+             WHERE id = %i AND user_id = %i AND purpose = %s AND revoked_at IS NULL FOR UPDATE',
+            $tokenId, $session['user_id'], 'legacy'
+        );
+        if ($source === null || ($source['expires_at'] !== null && (int) $source['expires_at'] <= time())) {
+            DB::rollback();
+            return false;
+        }
+        $session['source_token_id'] = $tokenId;
+        DB::insert(prefixTable('api_sessions'), $session);
+        DB::commit();
+        return true;
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+}
+
+/**
+ * Delete an owned extension PAT and close its linked sessions together.
+ *
+ * @param int $userId Current user
+ * @param int $tokenId Extension PAT to revoke
+ * @param array<string,mixed> $settings Installation settings
+ * @return bool Whether an owned PAT was deleted
+ */
+function apiExtensionRevokeToken(int $userId, int $tokenId, array $settings): bool
+{
+    $linked = apiDeviceSchemaReady($settings);
+    DB::startTransaction();
+    try {
+        DB::delete(prefixTable('api_tokens'),
+            'id = %i AND user_id = %i' . ($linked ? " AND purpose = 'legacy'" : ''),
+            $tokenId, $userId);
+        $deleted = DB::affectedRows() === 1;
+        if ($deleted && $linked) {
+            apiRevokeTokenSessions($userId, $tokenId);
+        }
+        DB::commit();
+        return $deleted;
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+}
+
 /** Read decisive policy without the shared configuration cache. */
 function apiDeviceCurrentSettings(array $settings): array
 {
@@ -208,11 +266,23 @@ function apiDeviceAdminList(int $actorId, int $ownerId = 0, int $offset = 0, str
     return ['devices' => $rows, 'has_more' => $hasMore];
 }
 
-/** Revoke inside the caller's transaction, after locking the user and credential. */
-function apiDeviceRevokeLockedCredential(int $userId, int $tokenId): void
+/**
+ * Close API sessions while the caller holds the originating credential lock.
+ *
+ * @param int $userId Credential owner
+ * @param int $tokenId Originating credential
+ * @return void
+ */
+function apiRevokeTokenSessions(int $userId, int $tokenId): void
 {
     DB::update(prefixTable('api_sessions'), ['revoked_at' => time()],
         'user_id = %i AND source_token_id = %i AND revoked_at IS NULL', $userId, $tokenId);
+}
+
+/** Revoke inside the caller's transaction, after locking the user and credential. */
+function apiDeviceRevokeLockedCredential(int $userId, int $tokenId): void
+{
+    apiRevokeTokenSessions($userId, $tokenId);
     // Keep the hash as a possession-proof tombstone, while destroying provisioning material.
     DB::update(prefixTable('api_tokens'), ['revoked_at' => time(), 'wrapped_private_key' => '', 'salt' => '', 'pairing_id' => null],
         'id = %i AND user_id = %i AND purpose = %s AND revoked_at IS NULL', $tokenId, $userId, 'external_device');

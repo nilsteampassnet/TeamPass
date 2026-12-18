@@ -342,10 +342,17 @@ class AuthModel
             'created_at' => $issuedAt,
             'expires_at' => $expiresAt,
         ];
-        if ($sourceTokenId !== null) {
-            $apiSession['source_token_id'] = $sourceTokenId;
+        if ($extensionTokenId !== null && apiDeviceSchemaReady($SETTINGS)) {
+            // Share the database link only. The JWT keeps the extension policy.
+            if (!apiExtensionStoreSession($apiSession, $extensionTokenId)) {
+                throw new ApiTokenKeyException('api_invalid_token');
+            }
+        } else {
+            if ($sourceTokenId !== null) {
+                $apiSession['source_token_id'] = $sourceTokenId;
+            }
+            DB::insert(prefixTable('api_sessions'), $apiSession);
         }
-        DB::insert(prefixTable('api_sessions'), $apiSession);
 
         // Opportunistic cleanup: drop sessions expired for more than 24 hours
         DB::delete(prefixTable('api_sessions'), 'expires_at < %i', $issuedAt - 86400);
