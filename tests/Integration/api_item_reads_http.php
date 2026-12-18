@@ -185,7 +185,7 @@ function checkItemReads(
     DB::update(prefixTable('users'), ['gestionnaire' => 0], 'id = 42');
     $add(210, 'Admin', 10, [44]);
     DB::delete(prefixTable('users_roles'), 'user_id = 44');
-    attachmentCheck($list($administrator, 'folders=10', 0) === [], 'Administrator inherited folder access');
+    attachmentExpect(403, attachmentRequest($base, 'GET', $target, $administrator), 'Administrator browse');
     DB::insert(prefixTable('users_roles'), ['user_id' => 44, 'role_id' => 1]);
 
     foreach (range(301, 380) as $id) {
