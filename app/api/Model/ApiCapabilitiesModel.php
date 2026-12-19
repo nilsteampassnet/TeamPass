@@ -9,7 +9,7 @@ declare(strict_types=1);
  * See <https://www.gnu.org/licenses/>.
  */
 
-require_once __DIR__ . '/../Controller/Api/ItemController.php';
+require_once __DIR__ . '/ItemSummaryModel.php';
 require_once __DIR__ . '/../../sources/secure_send_api_logic.php';
 require_once __DIR__ . '/../../sources/offline_vault_api_logic.php';
 require_once __DIR__ . '/../../sources/api_device_logic.php';
@@ -21,7 +21,7 @@ final class ApiCapabilitiesModel
      * Resolve global eligibility from the same settings, grants and policies as the routes.
      * Never merge the settings, JWT, or a full policy into the public response.
      */
-    public static function resolve(array $settings, array $user): array
+    public static function resolve(array $settings, array $user, bool $leases): array
     {
         $items = (int) $user['is_admin'] !== 1;
         $read = $items && checkUSerCRUDRights($user, 'get');
@@ -37,8 +37,6 @@ final class ApiCapabilitiesModel
         $sendCreate = checkSecureSendCRUDRights($user, 'create');
         $offline = offlineVaultApiPolicy($settings, $user);
         $offlinePolicy = checkOfflineVaultRights($user, 'policy');
-        // Optional REST actions may be shipped independently of a TeamPass version change.
-        $leases = method_exists(ItemController::class, 'leaseAction');
         $canLease = $leases && $update;
 
         return [

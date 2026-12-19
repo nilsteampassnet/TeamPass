@@ -41,7 +41,7 @@ final class ApiCapabilitiesTest extends TestCase
             foreach (['create', 'read', 'update', 'delete'] as $bit => $operation) {
                 $user['allowed_to_' . $operation] = ($bits >> $bit) & 1;
             }
-            $body = ApiCapabilitiesModel::resolve($settings, $user);
+            $body = ApiCapabilitiesModel::resolve($settings, $user, true);
             $p = $body['permissions'];
             foreach (['create', 'read', 'update', 'delete'] as $operation) {
                 self::assertSame((bool) $user['allowed_to_' . $operation], $p['items'][$operation]);
@@ -60,7 +60,7 @@ final class ApiCapabilitiesTest extends TestCase
             self::assertSame($update, $p['custom_fields']['update']);
             self::assertSame($update, $body['limits']['attachment_max_bytes'] !== null);
             self::assertSame((bool) ($bits & 5), $p['restrictions']['roles']);
-            self::assertSame($body['supported']['item_leases'] && $update, $p['item_leases']['acquire']);
+            self::assertSame($update, $p['item_leases']['acquire']);
         }
     }
 
@@ -70,7 +70,8 @@ final class ApiCapabilitiesTest extends TestCase
         $settings = ['api' => 1, 'device_pairing_enabled' => 1, 'device_pairing_schema' => 2,
             'offline_vault_enabled' => 1, 'offline_vault_roles' => '[5]', 'offline_sync_window_days' => 0,
             'restricted_to_roles' => 1, 'secure_send_allow_notes' => 1, 'otv_is_enabled' => 1];
-        $body = ApiCapabilitiesModel::resolve($settings, self::USER);
+        $body = ApiCapabilitiesModel::resolve($settings, self::USER, false);
+        self::assertNotContains(true, $body['permissions']['item_leases']);
         self::assertTrue($body['supported']['passkeys']);
         self::assertFalse($body['enabled']['passkeys']);
         self::assertFalse($body['enabled']['device_pairing']);
@@ -85,13 +86,14 @@ final class ApiCapabilitiesTest extends TestCase
         $settings['secure_send_api_enabled'] = 1;
         $settings['offline_vault_roles'] = '[4]';
         $settings['device_pairing_schema'] = 3;
-        $admin = ApiCapabilitiesModel::resolve($settings, ['is_admin' => 1] + self::USER);
+        $admin = ApiCapabilitiesModel::resolve($settings, ['is_admin' => 1] + self::USER, true);
+        self::assertNotContains(true, $admin['permissions']['item_leases']);
         self::assertTrue($admin['enabled']['device_pairing']);
         self::assertNotContains(true, $admin['permissions']['items']);
         self::assertFalse($admin['permissions']['secure_send']['create_item']);
         self::assertTrue($admin['permissions']['secure_send']['create_note']);
         self::assertFalse($admin['permissions']['offline_vault']['allowed']);
-        $reader = ApiCapabilitiesModel::resolve($settings, ['is_read_only' => 1] + self::USER);
+        $reader = ApiCapabilitiesModel::resolve($settings, ['is_read_only' => 1] + self::USER, true);
         self::assertTrue($reader['permissions']['offline_vault']['allowed']);
         self::assertSame($admin['supported'], $reader['supported']);
         self::assertSame($admin['enabled'], $reader['enabled']);
@@ -105,10 +107,17 @@ final class ApiCapabilitiesTest extends TestCase
         self::assertSame([['bearerAuth' => []]], $operation['security'] ?? $spec['security']);
         self::assertSame('#/components/schemas/ApiCapabilities', $operation['responses']['200']['content']['application/json']['schema']['$ref']);
         $body = ApiCapabilitiesModel::resolve(['browser_extension_key' => 'private-test-value', 'api_jwt_secret' => 'private-test-value'],
-            ['email' => 'private-test-value', 'jti' => 'private-test-value'] + self::USER);
+            ['email' => 'private-test-value', 'jti' => 'private-test-value'] + self::USER, false);
         self::assertStringNotContainsString('private-test-value', json_encode($body, JSON_THROW_ON_ERROR));
         self::assertSame($spec['info']['version'], $body['api_version']);
-        self::assertSame(isset($spec['paths']['/item/lease']['post']), $body['supported']['item_leases']);
+        foreach ([
+            'item_summaries' => '/item/summaries', 'folder_permissions' => '/folder/writableFolders',
+            'incremental_sync' => '/item/changes', 'attachments' => '/item/attachment',
+            'totp' => '/item/getOtp', 'passkeys' => '/webauthn/list', 'secure_send' => '/secureSend/policy',
+            'offline_vault' => '/offlineVault/policy', 'device_pairing' => '/devicePairing/capabilities',
+        ] as $feature => $path) {
+            self::assertSame(isset($spec['paths'][$path]['get']), $body['supported'][$feature], $path);
+        }
         $this->checkSchema($spec['components']['schemas']['ApiCapabilities'], $body);
     }
 

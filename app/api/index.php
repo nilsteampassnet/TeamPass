@@ -281,7 +281,6 @@ if (($uri[0] ?? '') === 'devicePairing') {
     // Discovery needs the verified session and current grants, never the folder tree or user keys.
     if ($isDiscovery) {
         require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
-        $misc = new MiscController();
         if (count($uri) !== 2) {
             errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
         } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
@@ -289,7 +288,7 @@ if (($uri[0] ?? '') === 'devicePairing') {
         } elseif (!isset($apiSession)) {
             errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
         } else {
-            $misc->capabilitiesAction($userData['data'], $SETTINGS);
+            (new MiscController())->capabilitiesAction($userData['data'], $SETTINGS);
         }
         exit;
     }

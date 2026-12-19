@@ -35,6 +35,11 @@ function checkApiCapabilities(string $base, string $signingKey, string $writer, 
     attachmentCheck(stripos($headers, 'Allow: GET') !== false, 'Missing Allow header');
     attachmentExpect(404, attachmentRequest($base, 'GET', $route . '/extra', $writer), 'Extra path');
     $before = $get($writer);
+    [, $document] = attachmentExpect(200, attachmentRequest($base, 'GET', '/api/index.php/v1/openapi.json'), 'Published API');
+    $paths = json_decode($document, true, 512, JSON_THROW_ON_ERROR)['paths'];
+    attachmentCheck($before['supported']['item_leases'] === isset($paths['/item/lease']['post'])
+        && $before['permissions']['item_leases']['acquire'] === $before['supported']['item_leases'],
+        'Reservation support differs from the installed API');
     [, $legacy] = attachmentExpect(200, attachmentRequest($base, 'GET', '/api/index.php/misc/capabilities', $writer), 'Legacy URL');
     attachmentCheck(json_decode($legacy, true, 512, JSON_THROW_ON_ERROR) === $before, 'Legacy URL drift');
     attachmentCheck($before['permissions']['items']['summaries'] && !$before['enabled']['custom_fields']
