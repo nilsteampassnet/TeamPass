@@ -118,11 +118,11 @@ final class ItemSummaryModel
      *
      * @return array{sql: string, params: array}
      */
-    public static function readScope(array $userData, array $settings): array
+    public static function readScope(array $userData, array $settings, bool $refreshCachedFolders = false): array
     {
         $access = new FolderAccessModel();
         $userId = (int) $userData['id'];
-        $scope = $access->getLiveItemReadScope($userData, $settings);
+        $scope = $access->getLiveItemReadScope($userData, $settings, $refreshCachedFolders);
         return [
             'sql' => 'i.deleted_at IS NULL AND i.pw <> \'\'
                 AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk

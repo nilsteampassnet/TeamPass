@@ -845,6 +845,18 @@ class ItemController extends BaseController
     public function changesAction(array $userData): void
     {
         $request = symfonyRequest::createFromGlobals();
+        require_once __DIR__ . '/../../Model/ItemSummarySyncModel.php';
+        try {
+            $summary = itemSummarySyncQuery((string) $request->server->get('QUERY_STRING', ''));
+        } catch (InvalidArgumentException $e) {
+            header('Cache-Control: no-store');
+            $this->sendProblem(400, $e->getMessage());
+            return;
+        }
+        if ($summary !== null) {
+            $this->summaryChanges($request, $userData, $summary);
+            return;
+        }
 
         if (strtoupper($request->getMethod()) !== 'GET') {
             $this->sendProblemFromHeader(
@@ -857,6 +869,10 @@ class ItemController extends BaseController
 
         $arrQueryStringParams = $this->getQueryStringParams();
 
+        if (array_key_exists('mode', $arrQueryStringParams) || array_key_exists('cursor', $arrQueryStringParams)) {
+            $this->sendProblem(400, 'Supply synchronization options in the query string only.');
+            return;
+        }
         if (isset($arrQueryStringParams['since']) === false) {
             $this->sendProblem(400, 'Parameter since is mandatory');
             return;
@@ -988,6 +1004,29 @@ class ItemController extends BaseController
         }
     }
     //end changesAction()
+
+    /** Keep catalogue requests separate from all session key loading and item hydration. */
+    private function summaryChanges(symfonyRequest $request, array $userData, array $query): void
+    {
+        header('Cache-Control: no-store');
+        if ($request->getRealMethod() !== 'GET') {
+            $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
+            return;
+        }
+        if (fread($request->getContent(true), 1) !== '') {
+            $this->sendProblem(400, 'Supply synchronization options in the query string only.');
+            return;
+        }
+        try {
+            $page = (new ItemSummarySyncModel())->page($userData, $this->settings, $query['cursor'], $query['limit']);
+            $this->sendOutput(json_encode($page, JSON_THROW_ON_ERROR), ['Content-Type: application/json']);
+        } catch (ItemSummarySyncRefusal $e) {
+            $this->sendProblem($e->getCode(), $e->getMessage());
+        } catch (Throwable $e) {
+            self::logReadFailure(__METHOD__, $e);
+            $this->sendProblem(500, 'Something went wrong. Please contact support.');
+        }
+    }
 
     /**
      * Find items by URL

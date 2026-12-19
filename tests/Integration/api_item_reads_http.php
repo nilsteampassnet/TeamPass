@@ -123,6 +123,25 @@ function checkItemReads(
             prefixTable('log_items'), 'at_shown') === 1, 'Legacy read lost its disclosure audit');
     }
 
+    // The historical changes path must still open and audit a delivered item.
+    DB::delete(prefixTable('log_items'), 'id_item = 201');
+    DB::insert(prefixTable('items_revisions'), [
+        'revision' => 7, 'item_id' => 201, 'folder_id' => 10, 'previous_folder_id' => 0,
+        'action' => 'updated', 'changed_at' => 123456,
+    ]);
+    $changes = '/api/index.php/v1/item/changes?since=';
+    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '0', $reader), 'Initial full sync');
+    $initial = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck($initial['full_sync_required'] && $initial['cursor'] === 7 && !$initial['changed'], 'Historical baseline changed');
+    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '6&limit=1', $reader), 'Full changes');
+    $delta = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(($delta['changed'][0]['pwd'] ?? null) === $password && $delta['changed'][0]['revision_changed_at'] === 123456
+        && $delta['has_more'] && $delta['cursor'] === 7 && !$delta['full_sync_required'] && !isset($delta['mode']),
+        'Historical delta behavior changed');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
+        prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
+    DB::delete(prefixTable('items_revisions'), 'item_id = 201');
+
     // Simulate an incomplete schema upgrade on the disposable database only.
     DB::query('ALTER TABLE %b RENAME COLUMN revision TO saved_revision', prefixTable('items'));
     try {

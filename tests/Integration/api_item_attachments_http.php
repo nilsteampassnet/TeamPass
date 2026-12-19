@@ -435,6 +435,8 @@ try {
     checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);
 
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
+    require_once __DIR__ . '/api_item_summary_sync_http.php';
+    checkItemSummarySync($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';

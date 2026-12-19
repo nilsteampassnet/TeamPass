@@ -275,6 +275,9 @@ if (($uri[0] ?? '') === 'devicePairing') {
     // Pin the cache before any permission read or filtering that may write it.
     $folderCacheBuild = beginUserFolderCacheBuild((int) ($userData['data']['id'] ?? 0));
 
+    // A cached list can lag a new grant. Preserve explicit limits on older tokens.
+    $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
+        && empty($userData['data']['restricted_items_list']);
     // Populate folders_list from cache_tree (was removed from JWT to reduce token size).
     // On cache miss or invalidation, rebuild from DB and refresh the cache.
     if (empty($userData['data']['folders_list'])) {
