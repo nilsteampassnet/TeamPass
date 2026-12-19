@@ -69,6 +69,8 @@ function checkItemSummarySync(
     attachmentExpect(405, attachmentRequest($base, 'POST', $route, $reader), 'Unsupported sync method');
     attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/changes?cursor=unknown', $reader),
         'Missing mode and since');
+    attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/changes?mode=unknown&since=0', $reader),
+        'Unknown mode selected the historical feed');
     attachmentExpect(401, attachmentRequest($base, 'GET', $route), 'Anonymous sync');
     attachmentExpect(403, attachmentRequest($base, 'GET', $route, $administrator), 'Admin sync');
     DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = 42');
@@ -116,6 +118,20 @@ function checkItemSummarySync(
     attachmentCheck(in_array(505, array_column($page(null, 200, $writer)['changed'], 'id'), true), 'Owner personal folder missing');
     attachmentCheck(in_array(507, array_column($page(null, 200, $readOnly)['changed'], 'id'), true), 'Read-only catalogue');
     attachmentCheck($page($first['cursor'], 2, $writer)['full_sync_required'], 'Cross-account cursor accepted');
+    // Fail after the membership insert but before the next cursor can be committed.
+    $trigger = prefixTable('fail_catalogue_update');
+    DB::query("CREATE TRIGGER %b BEFORE UPDATE ON %b FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'catalogue rollback'",
+        $trigger, prefixTable('api_catalogues'));
+    try {
+        [, $failure] = attachmentExpect(500, attachmentRequest($base, 'GET', $route . '&cursor=' . $first['cursor'], $reader),
+            'Failed page acknowledgement');
+        attachmentCheck(!str_contains($failure, 'catalogue rollback') && !str_contains($failure, $first['cursor']),
+            'Database details leaked on failure');
+        attachmentCheck(!(int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogue_items')),
+            'Failed acknowledgement advanced membership');
+    } finally {
+        DB::query('DROP TRIGGER %b', $trigger);
+    }
     $independent = [];
     $otherCursor = $drain($independent);
     $cache = array_column($first['changed'], null, 'id');
@@ -267,9 +283,15 @@ function checkItemSummarySync(
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'offline_sync_window_days', 'valeur' => '0']);
     attachmentCheck(!$page($cursor)['full_sync_required'], 'Unlimited window rejected an established catalogue');
     DB::delete(prefixTable('misc'), 'intitule = %s', 'offline_sync_window_days');
+    $change(508, ['label' => 'Pruned']);
+    $retained = $change(508, ['label' => 'Retained']);
+    DB::delete(prefixTable('items_revisions'), 'item_id >= 501 AND revision < %i', $retained);
+    attachmentCheck($page($cursor)['full_sync_required'], 'Pruned journal gap accepted');
+    $oldest = $page()['cursor'];
     for ($i = 0; $i < 17; ++$i) {
         $page();
     }
+    attachmentCheck($page($oldest)['full_sync_required'], 'Evicted catalogue reused');
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE user_id = 42',
         prefixTable('api_catalogues')) === 16, 'Unbounded catalogue allocation');
 
