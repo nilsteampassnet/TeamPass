@@ -242,6 +242,18 @@ class OpenApiContractTest extends TestCase
         self::assertStringContainsString('$intSuccessStatus = 201;', $folderController);
     }
 
+    public function testExtensionPinRequirementMatchesRuntimeResponse(): void
+    {
+        $schema = $this->getSpec()['components']['responses']['JwtToken']['content']['application/json']['schema'];
+
+        self::assertSame('boolean', $schema['properties']['extension_pin_required']['type'] ?? null);
+        self::assertContains('extension_pin_required', $schema['required']);
+        self::assertStringContainsString(
+            "'extension_pin_required' => \$this->isExtensionPinRequired(",
+            (string) file_get_contents(__DIR__ . '/../../../app/api/Model/AuthModel.php')
+        );
+    }
+
     public function testServerVersionFieldsMatchRuntimeResponses(): void
     {
         $spec = $this->getSpec();

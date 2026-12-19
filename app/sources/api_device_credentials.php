@@ -137,8 +137,8 @@ function apiDeviceCurrentSettings(array $settings): array
  * Serialize device authentication with revocation. Lock order: user, then credential.
  * The callback must issue the JWT and its source-linked session on this connection.
  *
- * @param callable(array,array):(array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}) $issue JWT issuer
- * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}|null Authentication result
+ * @param callable(array,array):(array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}) $issue JWT issuer
+ * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}|null Authentication result
  */
 function apiDeviceAuthenticate(int $userId, int $tokenId, array $settings, callable $issue): ?array
 {

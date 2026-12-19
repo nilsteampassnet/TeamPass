@@ -145,6 +145,25 @@ if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'items_importations`') === f
     exit();
 }
 
+// PIN of the browser extension: optional until an administrator requires it, per user or for new
+// accounts. INSERT IGNORE: a replay never overrides that choice.
+$res = addColumnIfNotExist(
+    $pre . 'api',
+    'extension_pin_required',
+    "INT(1) NOT NULL DEFAULT '0' AFTER `allowed_to_delete`"
+);
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field extension_pin_required to table api: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'api_new_users_pin_required', '0')"
+);
+ConfigManager::invalidateCache();
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

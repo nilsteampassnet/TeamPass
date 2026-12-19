@@ -104,7 +104,8 @@ This directive defines the limit on the allowed size of an HTTP request-header f
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "teampass_version": "3.2.1.2",
   "teampass_version_major": "3.2.1",
-  "teampass_version_minor": "2"
+  "teampass_version_minor": "2",
+  "extension_pin_required": false
 }
 ```
 
@@ -116,6 +117,7 @@ This directive defines the limit on the allowed size of an HTTP request-header f
 | `teampass_version` | string | Complete server release, `<major>.<minor>.<patch>.<revision>` |
 | `teampass_version_major` | string | Base server version, `<major>.<minor>.<patch>` |
 | `teampass_version_minor` | string | Final release revision component |
+| `extension_pin_required` | boolean | The administrator requires this user to protect the browser extension with a PIN. Applied by the extension; other clients can ignore it. Since 3.2.5.2 |
 
 > The three `teampass_version*` fields are returned in the **response body**, not as JWT claims: the token stays a pure credential, and a server upgraded during a token's lifetime reports its new version at the next authentication rather than at token expiry. A long-lived client that needs to refresh the value without re-authenticating can read the same three fields from `misc/refreshExtensionSettings`.
 
@@ -168,13 +170,14 @@ OAuth2/SSO users have no usable password (their stored credential is a hash of t
 
 > The `token` must be a 64-character hexadecimal string (`^[a-f0-9]{64}$`). Credentials must be sent in the body — query-string credentials are rejected with `400`.
 
-**Response (success):** identical in shape to [`authorize`](#authorize) — the JWT plus the three server version fields.
+**Response (success):** identical in shape to [`authorize`](#authorize) — the JWT, the three server version fields and `extension_pin_required`.
 ```json
 {
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
   "teampass_version": "3.2.1.2",
   "teampass_version_major": "3.2.1",
-  "teampass_version_minor": "2"
+  "teampass_version_minor": "2",
+  "extension_pin_required": false
 }
 ```
 

@@ -4422,7 +4422,8 @@
                                 "token",
                                 "teampass_version",
                                 "teampass_version_major",
-                                "teampass_version_minor"
+                                "teampass_version_minor",
+                                "extension_pin_required"
                             ],
                             "properties": {
                                 "token": {
@@ -4445,6 +4446,11 @@
                                     "description": "Final TeamPass release revision component returned in the response body.",
                                     "pattern": "^\\d+$",
                                     "example": "2"
+                                },
+                                "extension_pin_required": {
+                                    "type": "boolean",
+                                    "description": "The administrator requires this user to protect the browser extension with a PIN. Applied by the extension; other API clients can ignore it.",
+                                    "example": false
                                 }
                             }
                         }

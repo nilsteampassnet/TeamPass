@@ -127,6 +127,14 @@ a file** — if the extension still does not answer it reveals the download butt
 - New accounts get API access only when `api_enabled_for_new_users` is on
   (`apiNewUserAccess()`, account creation paths only — rebuilding a missing key grants nothing).
 
+## Required PIN
+
+`api.extension_pin_required` (per user, bulk menu, `api_new_users_pin_required` for new accounts)
+travels in the **response body** of `authorize` / `authorizeToken`, never as a JWT claim, so a
+change applies at the next authentication. The extension enforces it (its vault counts as locked
+until the PIN exists, and the lock cannot be turned off); the server never sees the PIN and cannot
+verify it. Do not present it as a server-side control.
+
 ---
 
 ## Universal PAT and the two gates

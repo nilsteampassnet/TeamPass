@@ -43,10 +43,13 @@ declare(strict_types=1);
  * Delete is never granted by default. An administrator account is never opened: administrators
  * have no access to items.
  *
+ * The PIN of the browser extension is a restriction, not a right: it is set even when the access
+ * stays closed, so that it already applies the day an administrator opens it.
+ *
  * @param array<string, mixed> $SETTINGS Teampass settings
  * @param bool                 $isAdmin  The new account is an administrator
  *
- * @return array{enabled: int, allowed_to_read: int, allowed_to_create: int, allowed_to_update: int}
+ * @return array{enabled: int, allowed_to_read: int, allowed_to_create: int, allowed_to_update: int, extension_pin_required: int}
  */
 function apiNewUserAccess(array $SETTINGS, bool $isAdmin = false): array
 {
@@ -60,13 +63,14 @@ function apiNewUserAccess(array $SETTINGS, bool $isAdmin = false): array
         'allowed_to_read' => 1,
         'allowed_to_create' => (int) ($enabled && $isOn('api_new_users_can_create')),
         'allowed_to_update' => (int) ($enabled && $isOn('api_new_users_can_update')),
+        'extension_pin_required' => (int) $isOn('api_new_users_pin_required'),
     ];
 }
 
 /**
  * Validate a change applied to every user of the API users table.
  *
- * The column name ends up in the query: only these three may be changed in bulk.
+ * The column name ends up in the query: only these columns may be changed in bulk.
  *
  * @param mixed $field Requested column
  * @param mixed $value Requested value
@@ -75,7 +79,7 @@ function apiNewUserAccess(array $SETTINGS, bool $isAdmin = false): array
  */
 function apiBulkAccessChange($field, $value): ?array
 {
-    if (in_array($field, ['enabled', 'allowed_to_create', 'allowed_to_update'], true) === false
+    if (in_array($field, ['enabled', 'allowed_to_create', 'allowed_to_update', 'extension_pin_required'], true) === false
         || in_array($value, [0, 1, '0', '1'], true) === false
     ) {
         return null;

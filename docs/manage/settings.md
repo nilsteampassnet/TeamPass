@@ -164,6 +164,7 @@ Options governing the REST API and the clients built on it (browser extension, m
 | **Enable API access for new users** (`api_enabled_for_new_users`) | Accounts created from now on (manual, LDAP, OAuth2, directory import) get API access, with the read right. Existing accounts are not changed: use **Apply to all users** on the *Users* tab. Default: off |
 | **New users can create items through the API** (`api_new_users_can_create`) | Adds the create right to those new accounts, needed to save credentials from the browser extension. Default: off |
 | **New users can update items through the API** (`api_new_users_can_update`) | Adds the update right to those new accounts. Default: off |
+| **New users must protect the browser extension with a PIN** (`api_new_users_pin_required`) | New accounts have to create a PIN in the browser extension before it gives access to their passwords. Existing accounts are not changed: use **Apply to all users** on the *Users* tab. Default: off. See [Requiring a PIN](../misc/extension.md#requiring-a-pin) |
 
 The *Browser Extension* tab also generates the files that [deploy the extension to managed computers](../misc/extension.md#deploying-to-a-fleet).
 

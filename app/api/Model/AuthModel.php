@@ -144,7 +144,7 @@ class AuthModel
      *
      * @param string $login Username
      * @param string $token Extension token (64 hex chars) generated in the web profile
-     * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}
+     * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}
      */
     public function getUserAuthByToken(string $login, string $token): array
     {
@@ -235,7 +235,7 @@ class AuthModel
 
     /**
      * Unwrap an already-validated PAT and issue a source-linked JWT for external devices.
-     * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}
+     * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}
      */
     private function authenticateTokenRow(array $row, array $userInfo, string $token, array $SETTINGS, ?int $sourceTokenId = null): array
     {
@@ -278,7 +278,7 @@ class AuthModel
      * @param array<string,mixed> $SETTINGS        Application settings
      * @param int|null $sourceTokenId External device credential, if applicable
      * @param int|null $extensionTokenId Extension PAT, if applicable
-     * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}
+     * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}
      */
     private function issueJwtForUser(
         array $userInfo,
@@ -445,9 +445,28 @@ class AuthModel
             'teampass_version' => TP_VERSION . '.' . TP_VERSION_MINOR,
             'teampass_version_major' => TP_VERSION,
             'teampass_version_minor' => TP_VERSION_MINOR,
+            // Same reason: the extension must learn a change at its next authentication.
+            'extension_pin_required' => $this->isExtensionPinRequired((int) $userInfo['id']),
         ]);
     }
     //end issueJwtForUser
+
+    /**
+     * Must this user protect the browser extension with a PIN (Settings > API > Users)?
+     *
+     * The extension applies it: the PIN never leaves the computer, so the server cannot check it.
+     *
+     * @param int $userId User id
+     * @return bool
+     */
+    private function isExtensionPinRequired(int $userId): bool
+    {
+        // SELECT *: the column is missing until the database upgrade has run, and API
+        // authentication must keep working meanwhile.
+        $row = DB::queryFirstRow('SELECT * FROM ' . prefixTable('api') . ' WHERE user_id = %i', $userId);
+
+        return (int) ($row['extension_pin_required'] ?? 0) === 1;
+    }
 
     /**
      * Return the client IP address for bruteforce tracking.
