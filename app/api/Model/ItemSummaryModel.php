@@ -14,6 +14,8 @@ require_once __DIR__ . '/../../sources/stored_text_search.php';
 /** Navigation metadata only. Never hydrate an Item or load session keys on this path. */
 final class ItemSummaryModel
 {
+    public const MAX_PAGE_SIZE = 500;
+
     /**
      * Parse the original query before PHP or Symfony can collapse duplicate filters.
      *
@@ -59,7 +61,7 @@ final class ItemSummaryModel
         return [
             'folders' => array_values($folders),
             'label' => $label,
-            'limit' => self::integer($params['limit'] ?? '50', 1, 500, 'limit'),
+            'limit' => self::integer($params['limit'] ?? '50', 1, self::MAX_PAGE_SIZE, 'limit'),
             'offset' => self::integer($params['offset'] ?? '0', 0, PHP_INT_MAX, 'offset'),
         ];
     }

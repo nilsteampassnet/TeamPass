@@ -68,7 +68,7 @@ header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, A
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
-header('X-Api-Version: 1');
+header('X-Api-Version: ' . BaseController::API_VERSION);
 if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }

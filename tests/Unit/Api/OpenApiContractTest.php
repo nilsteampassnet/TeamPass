@@ -80,6 +80,13 @@ class OpenApiContractTest extends TestCase
         self::assertArrayHasKey('securitySchemes', $spec['components'] ?? []);
     }
 
+    /** The advertised REST version must match the published contract. */
+    public function testRestVersionMatchesOpenApi(): void
+    {
+        require_once __DIR__ . '/../../../app/api/Controller/Api/BaseController.php';
+        self::assertSame($this->getSpec()['info']['version'], BaseController::API_VERSION);
+    }
+
     /** The optional policy has the same range and omission semantics as the API model. */
     public function testItemRenewalContract(): void
     {

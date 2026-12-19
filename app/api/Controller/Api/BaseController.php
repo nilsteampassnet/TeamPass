@@ -28,6 +28,9 @@ use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 
 class BaseController
 {
+    /** REST contract version shared by response headers and discovery. */
+    public const API_VERSION = '1';
+
     /**
      * Standard reason phrases for the HTTP status codes used by the API (RFC 9110).
      */
