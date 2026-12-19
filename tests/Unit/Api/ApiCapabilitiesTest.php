@@ -66,10 +66,10 @@ final class ApiCapabilitiesTest extends TestCase
         '/devicePairing/consume' => 'device_pairing',
     ];
 
-    /** Features carried by item members or by the WebSocket server, without a route of their own. */
+    /** Features carried by item members, a route option or the WebSocket server, without a route of their own. */
     private const FEATURES_WITHOUT_ROUTE = [
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
-        'optimistic_concurrency', 'websocket', 'websocket_bearer',
+        'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
     ];
 
     protected function setUp(): void
@@ -167,6 +167,8 @@ final class ApiCapabilitiesTest extends TestCase
         ] as $feature => $path) {
             self::assertSame(isset($spec['paths'][$path]['get']), $body['supported'][$feature], $path);
         }
+        $changes = array_column($spec['paths']['/item/changes']['get']['parameters'], null, 'name');
+        self::assertSame(in_array('summary', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['summary_sync']);
         $this->checkSchema($spec['components']['schemas']['ApiCapabilities'], $body);
     }
 

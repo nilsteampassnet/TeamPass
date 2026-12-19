@@ -4168,7 +4168,7 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
                             "items": { "type": "boolean" },
                             "item_summaries": { "type": "boolean" },
@@ -4186,6 +4186,7 @@
                             "item_revisions": { "type": "boolean" },
                             "optimistic_concurrency": { "type": "boolean" },
                             "incremental_sync": { "type": "boolean" },
+                            "summary_sync": { "type": "boolean", "description": "item/changes accepts mode=summary" },
                             "item_leases": { "type": "boolean" },
                             "websocket": { "type": "boolean" },
                             "websocket_bearer": { "type": "boolean" },

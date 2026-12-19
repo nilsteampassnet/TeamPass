@@ -262,7 +262,7 @@ Get current TOTP code for an item.
 
 ### `GET /api/item/changes`
 
-**Catalogue protocol.** Use `mode=summary` without `since` or `generation`. Start
+**Catalogue protocol.** Announced by `supported.summary_sync` in `misc/capabilities`. Use `mode=summary` without `since` or `generation`. Start
 without `cursor`, then send the last opaque cursor with every page and poll.
 Never retry as a full read. A server unaware of the mode rejects the missing
 `since`. The client commits the cursor with its page and follows `has_more`,

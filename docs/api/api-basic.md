@@ -1075,8 +1075,8 @@ curl -X GET "https://your-teampass.com/api/index.php/item/allTags" \
 ### Synchronize a metadata catalogue {#item-summary-sync}
 
 Use this protocol to browse a local catalogue without opening items. Check that
-`GET /api/v1/openapi.json` lists `summary` in the `mode` parameter of
-`/item/changes` before enabling it. An older server may ignore unknown options.
+`supported.summary_sync` is `true` in [`misc/capabilities`](#capabilities) before
+enabling it. An older server may ignore unknown options.
 **Never include `since` or `generation` in a catalogue request.** Never fall back
 to a full item read automatically. Use [item/summaries](#item-summaries) for
 interactive searches and open an item explicitly with `item/get`.

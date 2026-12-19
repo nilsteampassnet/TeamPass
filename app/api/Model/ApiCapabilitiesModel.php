@@ -60,6 +60,7 @@ final class ApiCapabilitiesModel
                 'item_revisions' => true,
                 'optimistic_concurrency' => true,
                 'incremental_sync' => true,
+                'summary_sync' => true,
                 'item_leases' => $leases,
                 'websocket' => true,
                 'websocket_bearer' => true,
