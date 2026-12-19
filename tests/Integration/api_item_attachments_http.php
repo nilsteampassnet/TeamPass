@@ -959,6 +959,9 @@ try {
     $payload = json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
         'API edit invalidation exposed item or author metadata');
+
+    require_once __DIR__ . '/api_read_only_account_http.php';
+    checkReadOnlyAccount($base, $signingKey, $readOnly, $writer);
     checkLeaseRevocation($base, $signingKey);
 } catch (Throwable $e) {
     foreach ($servers as $server) {
