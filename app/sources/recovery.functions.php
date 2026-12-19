@@ -475,7 +475,8 @@ function tpRecoveryRun(string $id, int $verificationTimeout = 1800): array
             }
             $tables = array_column($db->query('SHOW TABLES')->fetch_all(MYSQLI_NUM), 0);
             foreach (['api_sessions', 'api_tokens', 'device_pairings', 'tokens', 'websocket_tokens', 'websocket_connections',
-                'background_subtasks', 'background_tasks', 'api_idempotency'] as $ephemeral) {
+                'background_subtasks', 'background_tasks', 'api_idempotency',
+                'api_catalogue_items', 'api_catalogues'] as $ephemeral) {
                 if (in_array($prefix . $ephemeral, $tables, true)) {
                     $db->query('DELETE FROM `' . $prefix . $ephemeral . '`');
                 }

@@ -333,7 +333,8 @@ function performStep5() {
         { id: 'check85', action: 'device_pairings' },
         { id: 'check86', action: 'secure_send_email' },
         { id: 'check87', action: 'secure_send_attachments' },
-        { id: 'check88', action: 'payment_cards' }
+        { id: 'check88', action: 'payment_cards' },
+        { id: 'check89', action: 'api_catalogues' }
     ];
     
     let errorOccurred = false; // Variable to track errors

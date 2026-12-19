@@ -145,6 +145,19 @@ if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'items_importations`') === f
     exit();
 }
 
+require_once TEAMPASS_ROOT . '/app/sources/item_summary_sync_schema.php';
+try {
+    foreach (itemSummarySyncSchema($pre) as $catalogueSql) {
+        if (mysqli_query($db_link, $catalogueSql) === false) {
+            throw new RuntimeException('Catalogue setup failed.');
+        }
+    }
+} catch (InvalidArgumentException | RuntimeException) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to install API catalogue synchronization."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,
