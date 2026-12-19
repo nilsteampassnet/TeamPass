@@ -56,16 +56,22 @@ final class ItemSummarySyncModel
             $catalogue = null;
         } else {
             $catalogue = DB::queryFirstRow(
-                'SELECT * FROM %b WHERE user_id = %i AND (cursor_hash = %s OR next_hash = %s) FOR UPDATE',
+                'SELECT id, generation, touched_at, next_hash, pending_json, position_json
+                 FROM %b WHERE user_id = %i AND (cursor_hash = %s OR next_hash = %s) FOR UPDATE',
                 $table, $userId, $digest, $digest
             );
         }
 
         $this->checkSession($user);
-        $generation = (string) DB::queryFirstField(
-            'SELECT valeur FROM %b WHERE type = %s AND intitule = %s',
-            prefixTable('misc'), 'admin', 'recovery_generation'
+        // The folder feature and recovery generation belong to the same snapshot
+        // as the account and its grants, even when the settings cache is warm.
+        $liveSettings = DB::query(
+            'SELECT intitule, valeur FROM %b WHERE type = %s AND intitule IN %ls',
+            prefixTable('misc'), 'admin', ['recovery_generation', 'enable_pf_feature', 'offline_sync_window_days']
         );
+        $liveSettings = array_column($liveSettings, 'valeur', 'intitule');
+        $settings['enable_pf_feature'] = $liveSettings['enable_pf_feature'] ?? 0;
+        $generation = (string) ($liveSettings['recovery_generation'] ?? '');
         $bounds = (new ItemModel())->getRevisionBounds();
         $now = time();
         if ($catalogue === null) {
@@ -75,6 +81,7 @@ final class ItemSummarySyncModel
             $id = $this->allocate($userId, $generation, $now);
             $position = [
                 'initial' => true, 'after' => 0,
+                'nonce' => bin2hex(random_bytes(16)),
                 'ceiling' => (int) DB::queryFirstField('SELECT MAX(id) FROM %b', prefixTable('items')),
                 'since' => $bounds['max'], 'through' => null,
             ];
@@ -83,7 +90,7 @@ final class ItemSummarySyncModel
             $acknowledge = hash_equals($catalogue['next_hash'], (string) $digest);
             $state = json_decode($acknowledge ? $catalogue['pending_json'] : $catalogue['position_json'], true, 16, JSON_THROW_ON_ERROR);
             $position = $state['position'];
-            $cutoff = offlineSyncPruneCutoff(offlineSyncResolveWindowDays($settings['offline_sync_window_days'] ?? null), $now);
+            $cutoff = offlineSyncPruneCutoff(offlineSyncResolveWindowDays($liveSettings['offline_sync_window_days'] ?? null), $now);
             if (itemSummarySyncExpired($position['since'], $bounds, $generation, $catalogue, $cutoff)) {
                 return self::resetPage();
             }
@@ -98,13 +105,13 @@ final class ItemSummarySyncModel
         [$rows, $drops, $more] = $this->scan($scope, $next, $bounds['max'], $limit);
         $changed = $upserts = [];
         foreach ($rows as $row) {
-            $changed[] = ItemSummaryModel::serialize($row) + ['revision_changed_at' => itemRevisionMetadataFromRow($row)['revision_changed_at']];
+            $changed[] = ItemSummaryModel::serialize($row) + itemRevisionMetadataFromRow($row);
             $upserts[(int) $row['id']] = $row['fingerprint'];
         }
 
         $pending = json_encode(['position' => $next, 'upserts' => $upserts, 'drops' => $drops], JSON_THROW_ON_ERROR);
-        // An identical retry yields the same successor. A different page replaces
-        // the outstanding offer, so a stale response can never acknowledge it.
+        // The nonce keeps journal positions opaque. Identical retries return
+        // the same successor. A changed offer invalidates the stale receipt.
         $successor = 'sc1_' . hash('sha256', ($cursor ?? random_bytes(32)) . $pending);
         DB::update($table, [
             'touched_at' => $now, 'cursor_hash' => $digest, 'next_hash' => hash('sha256', $successor),
@@ -237,32 +244,44 @@ final class ItemSummarySyncModel
             $position['since'] = $position['through'];
         }
 
-        // Permissions, delayed sharekeys and commits with an earlier sequence
-        // number need not produce a new journal entry. Check both directions.
-        $drops = array_map('intval', DB::queryFirstColumn(
+        // A broad grant or revocation can span many pages. Seek over the
+        // acknowledged prefix, then verify the entire set once before completion
+        // to catch concurrent changes behind either seek position.
+        $dropping = $position['drop_after'] ?? 0;
+        $adding = $position['add_after'] ?? 0;
+        $params['dropAfter'] = $dropping;
+        $params['addAfter'] = $adding;
+        $drops = $adding > 0 ? [] : array_map('intval', DB::queryFirstColumn(
             'SELECT k.item_id FROM ' . $known . ' k
              LEFT JOIN ' . $items . ' i ON i.id = k.item_id AND ' . $visible . '
-             WHERE k.catalogue_id = %i_catalogue AND i.id IS NULL
+             WHERE k.catalogue_id = %i_catalogue AND k.item_id > %i_dropAfter AND i.id IS NULL
              ORDER BY k.item_id LIMIT %i_size',
             $params
         ));
         if (count($drops) === $limit) {
+            $position['drop_after'] = end($drops);
             return [[], $drops, true];
         }
         $params['size'] -= count($drops);
         $rows = DB::query(
             'SELECT ' . self::COLUMNS . ' FROM ' . $items . ' i
              LEFT JOIN ' . $known . ' k ON k.catalogue_id = %i_catalogue AND k.item_id = i.id
-             WHERE ' . $visible . ' AND (k.item_id IS NULL OR k.fingerprint <> CAST(' . self::FINGERPRINT . ' AS BINARY))
+             WHERE i.id > %i_addAfter AND ' . $visible . '
+               AND (k.item_id IS NULL OR k.fingerprint <> CAST(' . self::FINGERPRINT . ' AS BINARY))
              ORDER BY i.id LIMIT %i_size',
             $params
         );
-        $more = count($rows) === $params['size'];
-        if (!$more) {
-            $position['initial'] = false;
-            $position['through'] = null;
+        if (count($rows) === $params['size']) {
+            $position['add_after'] = (int) end($rows)['id'];
+            return [$rows, $drops, true];
         }
-        return [$rows, $drops, $more];
+        if ($adding > 0 || $dropping > 0) {
+            unset($position['add_after'], $position['drop_after']);
+            return [$rows, $drops, true];
+        }
+        $position['initial'] = false;
+        $position['through'] = null;
+        return [$rows, $drops, false];
     }
 }
 

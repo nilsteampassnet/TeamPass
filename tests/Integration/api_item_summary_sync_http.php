@@ -226,9 +226,21 @@ function checkItemSummarySync(
     // readable in another folder without a journal entry or cache invalidation.
     DB::insert(prefixTable('nested_tree'), ['id' => 80, 'parent_id' => 0, 'title' => 'Grant', 'nleft' => 9, 'nright' => 10]);
     $add(509, 80);
+    $add(510, 80);
+    $add(511, 80);
     DB::insert(prefixTable('users_groups'), ['user_id' => 42, 'group_id' => 80]);
-    $cursor = $drain($cache, $cursor);
-    attachmentCheck(isset($cache[509]), 'New folder hidden behind a warm cache');
+    $grant = $page($cursor, 2);
+    attachmentCheck(array_column($grant['changed'], 'id') === [509, 510] && $grant['has_more'],
+        'New folder hidden behind a warm cache');
+    foreach ($grant['changed'] as $entry) {
+        $cache[$entry['id']] = $entry;
+    }
+    // Both changes are behind the keyset of the next page, with no journal row.
+    DB::update(prefixTable('items'), ['label' => 'Behind'], 'id = 509');
+    DB::update(prefixTable('items'), ['restricted_to' => '41'], 'id = 510');
+    $cursor = $drain($cache, $grant['cursor']);
+    attachmentCheck($cache[509]['label'] === 'Behind' && !isset($cache[510]) && isset($cache[511]),
+        'Final verification missed a concurrent change behind the seek position');
     $change(506, ['id_tree' => 80], 'moved', 10);
     $cursor = $drain($cache, $cursor);
     attachmentCheck($cache[506]['folder_id'] === 80, 'Visible move missed');
@@ -252,6 +264,9 @@ function checkItemSummarySync(
     DB::delete(prefixTable('misc'), 'intitule = %s', 'recovery_generation');
     DB::update(prefixTable('api_catalogues'), ['touched_at' => 1], 'user_id = 42');
     attachmentCheck($page($cursor)['full_sync_required'], 'Expired catalogue reused');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'offline_sync_window_days', 'valeur' => '0']);
+    attachmentCheck(!$page($cursor)['full_sync_required'], 'Unlimited window rejected an established catalogue');
+    DB::delete(prefixTable('misc'), 'intitule = %s', 'offline_sync_window_days');
     for ($i = 0; $i < 17; ++$i) {
         $page();
     }
