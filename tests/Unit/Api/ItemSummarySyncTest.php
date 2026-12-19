@@ -72,4 +72,29 @@ final class ItemSummarySyncTest extends TestCase
             self::assertStringNotContainsString($forbidden, $model);
         }
     }
+
+    /** Clients discover summary support on the operation, before sending a cursor. */
+    public function testClosedOpenApiContract(): void
+    {
+        $api = json_decode(file_get_contents(__DIR__ . '/../../../app/api/openapi.json'), true, 512, JSON_THROW_ON_ERROR);
+        $operation = $api['paths']['/item/changes']['get'];
+        $parameters = array_column($operation['parameters'], null, 'name');
+        self::assertSame(['summary'], $parameters['mode']['schema']['enum']);
+        self::assertFalse($parameters['since']['required']);
+        self::assertSame(ITEM_REVISION_MAX_LIMIT, $parameters['limit']['schema']['maximum']);
+        self::assertSame(ITEM_REVISION_DEFAULT_LIMIT, $parameters['limit']['schema']['default']);
+        $options = $operation['responses']['200']['content']['application/json']['schema']['oneOf'];
+        self::assertSame(['#/components/schemas/ItemChangesResponse', '#/components/schemas/ItemSummarySyncResponse'],
+            array_column($options, '$ref'));
+        $schemas = $api['components']['schemas'];
+        foreach ([
+            'ItemSummarySyncEntry' => ['id', 'folder_id', 'label', 'revision', 'revision_changed_at'],
+            'ItemSummarySyncRemoval' => ['id'],
+            'ItemSummarySyncResponse' => ['mode', 'phase', 'cursor', 'has_more', 'full_sync_required', 'changed', 'removed'],
+        ] as $type => $fields) {
+            self::assertFalse($schemas[$type]['additionalProperties']);
+            self::assertSame($fields, array_keys($schemas[$type]['properties']));
+            self::assertSame($fields, $schemas[$type]['required']);
+        }
+    }
 }

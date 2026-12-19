@@ -13,6 +13,7 @@
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
    - [Browse item summaries](#item-summaries)
+   - [Synchronize a metadata catalogue](#item-summary-sync)
    - [List items in folders](#list-items-folders)
    - [Get item by ID](#get-item-id)
    - [Search by label](#get-item-label)
@@ -1021,6 +1022,77 @@ curl -X GET "https://your-teampass.com/api/index.php/item/allTags" \
 
 ---
 
+### Synchronize a metadata catalogue {#item-summary-sync}
+
+Use this protocol to browse a local catalogue without opening items. Check that
+`GET /api/v1/openapi.json` lists `summary` in the `mode` parameter of
+`/item/changes` before enabling it. An older server may ignore unknown options.
+**Never include `since` or `generation` in a catalogue request.** Never fall back
+to a full item read automatically. Use [item/summaries](#item-summaries) for
+interactive searches and open an item explicitly with `item/get`.
+
+Start a new catalogue with a current Bearer session and API read permission.
+Send the parameters once each, in the query string of a GET without a body.
+
+```http
+GET /api/v1/item/changes?mode=summary&limit=200
+Authorization: Bearer YOUR_JWT_TOKEN
+```
+
+For subsequent pages and later polls, include `mode=summary&cursor=YOUR_SAVED_CURSOR`.
+The optional decimal `limit` ranges from 1 to 1000 and defaults to 200. It bounds
+initial entries, journal entries before deduplication, or reconciliation results.
+There is no offset, search filter, folder filter or total count.
+
+Example response during a later poll (the cursor is illustrative).
+
+```json
+{
+  "mode": "summary",
+  "phase": "delta",
+  "cursor": "sc1_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "has_more": false,
+  "full_sync_required": false,
+  "changed": [
+    {"id": 27, "folder_id": 4, "label": "R&D", "revision": 103, "revision_changed_at": 1797652800}
+  ],
+  "removed": [{"id": 19}]
+}
+```
+
+1. Build an empty temporary catalogue during `phase: initial`. Pages start in ID
+   order and include items at revision zero. The server then catches up with
+   concurrent changes and checks current visibility. A label is plain display
+   text. Escape it for HTML. The timestamp is Unix UTC seconds or null.
+2. Replace entries by ID from `changed` and erase IDs in `removed`. Apply even
+   same-revision changes. A removal means the ID previously delivered to this
+   catalogue must disappear, including after a move, loss of access or deletion.
+   The server discloses no further details about it.
+3. Save the edits and the opaque cursor **atomically**. Sending the cursor
+   acknowledges that page. Continue while `has_more` is true, even for empty
+   pages. Publish the initial catalogue only after the first false value.
+   Subsequent polls use the same cursor chain and report `phase: delta`.
+4. Allow one outstanding request per catalogue. After a lost response retry with
+   the last saved cursor. Rights are checked again, so the replacement page can
+   differ. Ignore late responses. A lost first response can be restarted without
+   a cursor. WebSocket events may trigger a poll. Also poll after reconnecting.
+5. On `full_sync_required: true`, the cursor is null and both lists are empty.
+   Discard the catalogue and start again without a cursor. This includes stale,
+   foreign or evicted cursors, recovery and an expired synchronization window.
+   An account can keep up to 16 independent catalogues. A new one replaces the
+   least recently used at capacity. Never share cursors across catalogues.
+
+Malformed options return 400. On 401 or 403 stop serving cached entries until
+authorized and reconciled. Respect `Retry-After` on 429. After a server error
+keep the last saved cursor. A client cannot learn about a revocation while
+disconnected. Treat labels as confidential, protect local storage, and omit
+query strings from logs. HTTP responses use `Cache-Control: no-store`.
+
+The server stores per-catalogue IDs, fingerprints and progress, including one
+unacknowledged page. Apply the 3.2.5 database upgrade before use. Inactive
+catalogues expire with the offline synchronization window (0 disables expiry).
+Account purge and database recovery clear the corresponding state.
+
 ### Synchronize a cache {#item-changes}
 
 > 🔄 Returns what changed since a given revision — the endpoint an offline client polls instead of re-downloading the whole vault
@@ -1030,7 +1102,7 @@ curl -X GET "https://your-teampass.com/api/index.php/item/allTags" \
 | **Endpoint** | `item/changes` |
 | **Method** | GET |
 | **URL** | `<Teampass URL>/api/index.php/item/changes` |
-| **Parameters** | `since` (required), `limit` (optional) |
+| **Parameters** | `since` (required for full items), `generation`, `limit` |
 | **Headers** | `Authorization: Bearer <token>` |
 
 **Parameters:**
@@ -1038,12 +1110,14 @@ curl -X GET "https://your-teampass.com/api/index.php/item/allTags" \
 | Parameter | Type | Required | Description |
 | --------- | ---- | -------- | ----------- |
 | `since` | integer | Yes | Cursor returned by the previous call, exclusive. `0` on a first synchronization. |
+| `generation` | string | After recovery | Save it with the cursor after rebuilding. Omit it while empty. A missing or mismatched recovery generation requires a rebuild. |
 | `limit` | integer | No | Journal entries scanned in one call. Default 200, maximum 1000. |
 
 **Response (success):**
 ```json
 {
   "cursor": 12345,
+  "generation": "",
   "has_more": false,
   "full_sync_required": false,
   "changed": [
@@ -1060,6 +1134,7 @@ curl -X GET "https://your-teampass.com/api/index.php/item/allTags" \
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `cursor` | integer | Store it and send it as `since` on the next call |
+| `generation` | string | Empty before recovery, otherwise 32 lowercase hexadecimal characters |
 | `has_more` | boolean | More changes are waiting — call again with the returned cursor |
 | `full_sync_required` | boolean | The cursor cannot be served: rebuild the cache and adopt the returned cursor |
 | `changed` | array | Items to upsert, same shape as `item/get` |
