@@ -25,7 +25,8 @@ namespace {
             self::$operations[] = [$sql, $args];
             return $sql === 'SHOW TABLES' ? array_map(static fn ($table): array => ['name' => 'fixture_' . $table],
                 ['users', 'misc', 'api', 'api_sessions', 'api_tokens', 'device_pairings', 'tokens', 'websocket_tokens',
-                    'websocket_connections', 'background_subtasks', 'background_tasks', 'api_idempotency']) : [];
+                    'websocket_connections', 'background_subtasks', 'background_tasks', 'api_idempotency',
+                    'api_catalogues', 'api_catalogue_items']) : [];
         }
         /** Record configuration invalidations. */
         public static function update(string $table, array $values, string $where, ...$args): int {

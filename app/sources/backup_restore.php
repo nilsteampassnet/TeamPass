@@ -303,7 +303,8 @@ function tpBackupInvalidateRestoredState(): void
     DB::startTransaction();
     try {
         foreach (['api_sessions', 'api_tokens', 'device_pairings', 'tokens', 'websocket_tokens',
-            'websocket_connections', 'background_subtasks', 'background_tasks', 'api_idempotency'] as $table) {
+            'websocket_connections', 'background_subtasks', 'background_tasks', 'api_idempotency',
+            'api_catalogue_items', 'api_catalogues'] as $table) {
             if (in_array(prefixTable($table), $tables, true)) {
                 DB::query('DELETE FROM %b', prefixTable($table));
             }
