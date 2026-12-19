@@ -43,7 +43,7 @@ final class ItemEditionModel
             if (isset($lease['session_expires_at'])) {
                 $remaining = min($remaining, $lease['session_expires_at'] - $now);
             }
-            $retryAfter = max(1, $retryAfter ?? 0, $remaining);
+            $retryAfter = max(1, $retryAfter ?? 0, (int) $remaining);
         }
         return $active !== [];
     }
