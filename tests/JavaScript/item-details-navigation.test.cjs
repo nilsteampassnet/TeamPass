@@ -37,7 +37,7 @@ function harness(deepLink = null) {
     return {fail: reject => { request.reject = reject }}
   }
   const context = vm.createContext({
-    $, debugJavascript: false,
+    $, window: {}, debugJavascript: false,
     showItemOnPageLoad: deepLink?.itemId !== undefined,
     itemIdToShow: deepLink?.itemId,
     itemActionOnLoad: deepLink?.action,
@@ -87,6 +87,8 @@ function harness(deepLink = null) {
   const flush = () => new Promise(resolve => setImmediate(resolve))
   return {
     open: id => context.Details(id, 'show', true),
+    refresh: current => context.Details(10, 'show', true, current),
+    expire: () => { context.window.tpWsSessionExpired = true },
     checkDeleteFrom: entry => {
       const start = page.lastIndexOf('            $.when(', page.indexOf(entry))
       const end = page.indexOf('\n            });', start)
@@ -135,6 +137,21 @@ test('opening a folder without an item leaves the details closed', () => {
   const ui = harness({})
   assert.deepEqual(ui.requests, [])
   assert.equal(ui.state(), null)
+})
+
+test('a socket drop does not strand a pending card refresh, but expiry discards the response', async () => {
+  for (const expired of [false, true]) {
+    const ui = harness()
+    let connected = true
+    ui.refresh(() => connected)
+    connected = false
+    await ui.allow(ui.requests[0])
+    assert.equal(ui.requests[1].type, 'show_details_item')
+    if (expired) ui.expire()
+    ui.requests[1].respond(null)
+    assert.equal(ui.closed(), expired ? 0 : 1)
+    assert.equal(ui.errors.length, expired ? 0 : 1)
+  }
 })
 
 test('closing while checking access prevents the details request', async () => {

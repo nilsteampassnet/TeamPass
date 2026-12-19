@@ -330,7 +330,7 @@
         refreshItemsList(stillSubscribed, folderId)
         // Editors stop advertising presence. The page knows which item is still open.
         if (typeof window.refreshOpenFolderItem === 'function') {
-          window.refreshOpenFolderItem(folderId, folderIsCurrent, stillSubscribed)
+          window.refreshOpenFolderItem(folderId, folderIsCurrent)
         }
       }, 150)
     })
@@ -536,6 +536,7 @@
 
     // Session events
     tpWs.on('session_expired', function(data) {
+      window.tpWsSessionExpired = true
       folderRefreshSequence++
       folderSubscription = null
       showNotification('error', L.session_expired, escapeHtml(data.reason || L.please_reconnect))

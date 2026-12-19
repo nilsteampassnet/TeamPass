@@ -69,6 +69,7 @@ function harness() {
   })
   vm.runInContext(source, context)
   return {
+    expire: () => { context.window.tpWsSessionExpired = true },
     select: id => context.ListerItems(id, '', 0),
     refresh: (...args) => context.refreshVisibleItems(...args),
     search: term => context.finishingItemsFind('search_for_items', false, term, 0, 0, context.beginItemListRequest()),
@@ -88,19 +89,43 @@ function batch(item, next = null) {
   }
 }
 
-test('a late folder refresh cannot render after a session change or replace a search', async () => {
+test('a disconnected socket cannot blank or truncate a refresh already started over HTTP', async () => {
   const ui = harness()
   ui.select(10)
   ui.requests[0].respond(batch('initial'))
-  let current = true
-  await ui.refresh(() => current, 11)
-  assert.equal(ui.requests.length, 1)
-  await ui.refresh(() => current, 10)
-  current = false
-  ui.requests[1].respond(batch('obsolete'))
+  let connected = true
+  await ui.refresh(() => connected, 10)
+  connected = false
+  await ui.requests[1].respond(batch('first', 18))
+  await ui.requests[2].respond(batch('second'))
+  assert.deepEqual(ui.rows, ['initial', 'first', 'second'])
+  assert.deepEqual(ui.completed, [10, 10])
+  await ui.refresh(() => connected, 10)
+  assert.equal(ui.requests.length, 3)
+})
+
+test('an expired session discards the pending response and stops pagination', async () => {
+  const ui = harness()
+  ui.select(10)
+  ui.requests[0].respond(batch('initial'))
   await ui.refresh(() => true, 10)
-  ui.requests[2].respond(batch('fresh'))
+  ui.expire()
+  await ui.requests[1].respond(batch('obsolete', 18))
+  assert.equal(ui.requests.length, 2)
+  assert.deepEqual(ui.rows, ['initial'])
+})
+
+test('a refresh cannot replace a search or target another folder', async () => {
+  const ui = harness()
+  ui.select(10)
+  ui.requests[0].respond(batch('initial'))
+  await ui.refresh(() => true, 11)
+  assert.equal(ui.requests.length, 1)
+  await ui.refresh(() => true, 10)
+  ui.requests[1].respond(batch('fresh'))
+  await ui.refresh(() => true, 10)
   ui.search('R&D')
+  ui.requests[2].respond(batch('obsolete'))
   await ui.refresh(() => true, 10)
   assert.equal(ui.requests.length, 4)
   assert.deepEqual(ui.rows, ['initial', 'fresh'])
