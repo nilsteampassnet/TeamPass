@@ -27,13 +27,25 @@ final class ItemEditionModel
     }
 
     /** Hold the item guard through the last write. Never downgrade a stale token to an unreserved edit. */
-    public static function blocksWrite(int $itemId, array $userData): bool
+    public static function blocksWrite(int $itemId, array $userData, ?int &$retryAfter = null): bool
     {
+        $retryAfter = null;
         $active = activeEditionLocks('items_edition', 'item_id', $itemId);
-        if ($active === []) {
-            return isset($userData['item_lease_hash']);
+        if (isset($userData['item_lease_hash'])) {
+            // Waiting cannot make a missing, expired or foreign token valid.
+            return count($active) !== 1 || !self::owns($active[0], $userData);
         }
-        return count($active) !== 1 || !self::owns($active[0], $userData);
+
+        // All browser tabs must release the item. An API lease also ends with its session.
+        $now = time();
+        foreach ($active as $lease) {
+            $remaining = getEditionLockHeartbeatTimeout() - abs($now - (int) $lease['timestamp']);
+            if (isset($lease['session_expires_at'])) {
+                $remaining = min($remaining, $lease['session_expires_at'] - $now);
+            }
+            $retryAfter = max(1, $retryAfter ?? 0, $remaining);
+        }
+        return $active !== [];
     }
 
     /** Complete a successful save while the same guard still excludes another editor. */

@@ -607,9 +607,17 @@ try {
     attachmentExpect(404, attachmentRequest($base, 'GET', $route . '103', $writer), 'Ambiguous personal ownership');
     DB::delete(prefixTable('nested_tree'), 'id = %i', 22);
 
-    DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 42, 'timestamp' => time()]);
+    // A second tab with an older heartbeat must not shorten the remaining delay.
+    $deadline = time() + 73;
+    foreach ([$deadline, $deadline - 40] as $expiry) {
+        DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 41,
+            'timestamp' => $expiry - getEditionLockHeartbeatTimeout()]);
+    }
+    $beforeUpload = time();
     [, , $lockHeaders] = attachmentExpect(423, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
-    attachmentCheck(stripos($lockHeaders, 'Retry-After:') !== false, 'Edit conflict lacks Retry-After');
+    attachmentCheck(preg_match('/^Retry-After: (\d+)\r?$/mi', $lockHeaders, $delay) === 1
+        && (int) $delay[1] >= $deadline - time() && (int) $delay[1] <= $deadline - $beforeUpload,
+        'A same-account browser edit must report the longest remaining heartbeat');
     DB::delete(prefixTable('items_edition'), 'item_id = %i', 104);
     [$first, $second] = [
         attachmentRequest($base, 'POST', $route . '104', $writer, 'same-time', $file),

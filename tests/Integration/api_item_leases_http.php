@@ -94,8 +94,21 @@ function checkItemLeases(
     $request(423, 'DELETE', $reader, $token);
     $request(423, 'DELETE', $writer, str_repeat('0', 64));
     $request(200, 'PUT', $writer, $token);
-    attachmentExpect(423, attachmentRequest($base, 'POST', '/api/index.php/v1/item/attachments?id=116',
+    $upload = '/api/index.php/v1/item/attachments?id=116';
+    $deadline = time() + 59;
+    DB::update(prefixTable('api_sessions'), ['expires_at' => $deadline], 'id = %i', $row['api_session_id']);
+    $beforeUpload = time();
+    [, , $headers] = attachmentExpect(423, attachmentRequest($base, 'POST', $upload,
         $second, 'competing-upload', $file, $generation), 'Competing upload');
+    attachmentCheck(preg_match('/^Retry-After: (\d+)\r?$/mi', $headers, $delay) === 1
+        && (int) $delay[1] >= $deadline - time() && (int) $delay[1] <= $deadline - $beforeUpload,
+        'Upload retry delay must respect the session deadline');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 1800], 'id = %i', $row['api_session_id']);
+    foreach ([$second, $writer] as $client) {
+        [, , $headers] = attachmentExpect(423, attachmentRequest($base, 'POST', $upload, $client,
+            'invalid-upload', $file, $generation, $client === $second ? $token : str_repeat('0', 64)), 'Invalid lease');
+        attachmentCheck(stripos($headers, 'Retry-After:') === false, 'Invalid token suggested retry');
+    }
     attachmentCheck(!DB::queryFirstField('SELECT 1 FROM %b WHERE id_item = 116', prefixTable('files')),
         'A refused upload persisted an attachment');
     attachmentExpect(423, attachmentRequest($base, 'PUT', $update, $second, null, $edit, lease: $token), 'Other session');
@@ -130,6 +143,9 @@ function checkItemLeases(
     $token = $request(200, 'POST', $writer)['token'];
     DB::update(prefixTable('items_edition'), ['timestamp' => time() - 600], 'item_id = %i', 116);
     $request(423, 'PUT', $writer, $token);
+    [, , $headers] = attachmentExpect(423, attachmentRequest($base, 'POST', $upload, $writer,
+        'expired-upload', $file, $generation, $token), 'Expired lease');
+    attachmentCheck(stripos($headers, 'Retry-After:') === false, 'Expired token suggested retry');
     $token = $request(200, 'POST', $writer)['token'];
     DB::update(prefixTable('api'), ['allowed_to_delete' => 1], 'user_id = %i', 41);
     $delete = '/api/index.php/v1/item/delete?id=116';

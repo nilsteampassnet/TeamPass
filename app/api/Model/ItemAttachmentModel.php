@@ -405,8 +405,8 @@ final class ItemAttachmentModel
     /** Refuse a reserved item or one with pending processing before publishing the file. */
     private function requireAvailableEditor(int $itemId, array $userData): void
     {
-        if (ItemEditionModel::blocksWrite($itemId, $userData)) {
-            throw new ItemAttachmentApiRefusal(423, ItemEditionModel::locked()['error_message'], 1);
+        if (ItemEditionModel::blocksWrite($itemId, $userData, $retryAfter)) {
+            throw new ItemAttachmentApiRefusal(423, ItemEditionModel::locked()['error_message'], $retryAfter);
         }
         if (DB::queryFirstField(
             'SELECT 1 FROM ' . prefixTable('background_tasks') . '

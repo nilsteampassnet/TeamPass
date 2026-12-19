@@ -5189,7 +5189,13 @@
                 }
             },
             "ItemLocked": {
-                "description": "An active editor holds the item. The write was refused before changing the item. The problem code is item_locked.",
+                "description": "An active editor holds the item or the supplied reservation is invalid. The write was refused before changing the item. The problem code is item_locked.",
+                "headers": {
+                    "Retry-After": {
+                        "description": "Only for attachment uploads blocked by a live editor without a supplied lease token. Seconds remaining unless renewed or released early.",
+                        "schema": { "type": "integer", "minimum": 1 }
+                    }
+                },
                 "content": {
                     "application/problem+json": {
                         "schema": {

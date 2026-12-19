@@ -79,26 +79,27 @@ function releaseApiSessionLeases(int $userId, int $sessionId): void
 }
 
 /** Recheck revocation and edit rights when another operation encounters an API lease. */
-function apiItemLeaseIsLive(array $lease): bool
+function apiItemLeaseSessionExpiry(array $lease): ?int
 {
     $userId = (int) $lease['user_id'];
     $itemId = (int) $lease['item_id'];
     $item = DB::queryFirstRow('SELECT id, id_tree, perso FROM %l WHERE id = %i AND inactif = 0
         AND (deleted_at IS NULL OR deleted_at = 0)', prefixTable('items'), $itemId);
-    if ($item !== null && DB::queryFirstField(
-        'SELECT 1 FROM %l s JOIN %l a ON a.user_id = s.user_id
+    $expiresAt = $item === null ? null : DB::queryFirstField(
+        'SELECT s.expires_at FROM %l s JOIN %l a ON a.user_id = s.user_id
          WHERE s.id = %i AND s.user_id = %i AND s.revoked_at IS NULL AND s.expires_at > %i
          AND a.enabled = 1 AND a.allowed_to_update = 1',
         prefixTable('api_sessions'), prefixTable('api'), (int) $lease['api_session_id'], $userId, time()
-    )) {
+    );
+    if ($expiresAt !== null) {
         require_once __DIR__ . '/../api/Model/FolderAccessModel.php';
         $settings = (new \TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
         if ((int) ($settings['api'] ?? 0) === 1 && (new FolderAccessModel())->getLiveItemAccess($item, $userId, $settings)['edit']) {
-            return true;
+            return (int) $expiresAt;
         }
     }
     stopApiItemLease($itemId, (int) $lease['increment_id'], $userId, (int) ($item['id_tree'] ?? 0));
-    return false;
+    return null;
 }
 
 /** List unexpired leases under the object mutex. */
@@ -114,9 +115,17 @@ function activeEditionLocks(string $table, string $objectColumn, int $objectId):
         $now - $timeout,
         $now + $timeout
     );
-    return array_values(array_filter($leases, static fn(array $lease): bool =>
-        !isset($lease['api_session_id']) || apiItemLeaseIsLive($lease)
-    ));
+    foreach ($leases as $index => $lease) {
+        if (isset($lease['api_session_id'])) {
+            $expiresAt = apiItemLeaseSessionExpiry($lease);
+            if ($expiresAt === null) {
+                unset($leases[$index]);
+            } else {
+                $leases[$index]['session_expires_at'] = $expiresAt;
+            }
+        }
+    }
+    return array_values($leases);
 }
 
 /** An API session cannot share a browser lease, even for the same account. */
