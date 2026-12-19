@@ -27,7 +27,23 @@ use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 
 class MiscController extends BaseController
 {
+    /** Return the authenticated caller's global capabilities without opening the vault. */
+    public function capabilitiesAction(array $userData, array $settings): void
+    {
+        if (symfonyRequest::createFromGlobals()->getMethod() !== 'GET') {
+            $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
+            return;
+        }
 
+        try {
+            require_once API_ROOT_PATH . '/Model/ApiCapabilitiesModel.php';
+            $body = ApiCapabilitiesModel::resolve($settings, $userData);
+            $this->sendOutput(json_encode($body, JSON_THROW_ON_ERROR), ['Content-Type: application/json', $this->statusLine(200)]);
+        } catch (Throwable $e) {
+            error_log('[API] Capability discovery failed (' . get_class($e) . ')');
+            $this->sendProblem(500, 'An internal error occurred. Please contact support.');
+        }
+    }
 
     public function refreshExtensionSettingsAction()
     {
