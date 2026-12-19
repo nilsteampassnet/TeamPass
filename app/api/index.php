@@ -68,7 +68,7 @@ header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, A
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
-header('X-Api-Version: 1');
+header('X-Api-Version: ' . BaseController::API_VERSION);
 if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
@@ -111,6 +111,12 @@ $base = new BaseController();
 $uri = $base->getUriSegments();
 if (!is_array($uri)) {
     $uri = [$uri];  // ensure $uril is table
+}
+
+// Match the case-insensitive PHP action dispatch, including on error paths.
+$isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
+if ($isDiscovery) {
+    header('Cache-Control: no-store');
 }
 
 // Prepare DB password
@@ -270,6 +276,21 @@ if (($uri[0] ?? '') === 'devicePairing') {
             errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
             exit;
         }
+    }
+
+    // Discovery needs the verified session and current grants, never the folder tree or user keys.
+    if ($isDiscovery) {
+        require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
+        if (count($uri) !== 2) {
+            errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
+        } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
+            errorHdl('HTTP/1.1 503 Service Unavailable', json_encode(['error' => 'API usage is not allowed']));
+        } elseif (!isset($apiSession)) {
+            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
+        } else {
+            (new MiscController())->capabilitiesAction($userData['data'], $SETTINGS);
+        }
+        exit;
     }
 
     // Pin the cache before any permission read or filtering that may write it.

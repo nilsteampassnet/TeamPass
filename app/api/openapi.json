@@ -1582,6 +1582,51 @@
                 }
             }
         },
+        "/misc/capabilities": {
+            "get": {
+                "operationId": "miscCapabilities",
+                "summary": "Discover features and global permissions for the current API session",
+                "description": "Requires a current Bearer session. No item read permission is required. Use folder/writableFolders, secureSend/policy and offlineVault/policy for details. Discovery never authorizes an operation.",
+                "responses": {
+                    "200": {
+                        "description": "Global capabilities for this session. Never cache or reuse across accounts.",
+                        "headers": {
+                            "Cache-Control": {
+                                "schema": {
+                                    "type": "string",
+                                    "const": "no-store"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiCapabilities"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/HttpsRequired"
+                    },
+                    "405": {
+                        "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ApiDisabled"
+                    }
+                }
+            }
+        },
         "/misc/refreshExtensionSettings": {
             "get": {
                 "operationId": "miscRefreshExtensionSettings",
@@ -3939,6 +3984,230 @@
                     "poll_interval": {
                         "type": "integer",
                         "const": 2
+                    }
+                }
+            },
+            "ApiCapabilities": {
+                "type": "object",
+                "required": ["teampass_version", "api_version", "capabilities_version", "supported", "enabled", "permissions", "limits", "policies"],
+                "properties": {
+                    "teampass_version": {
+                        "type": "string",
+                        "description": "Installed TeamPass release."
+                    },
+                    "api_version": {
+                        "type": "string",
+                        "description": "REST version, matching X-Api-Version."
+                    },
+                    "capabilities_version": {
+                        "type": "integer",
+                        "const": 1,
+                        "description": "Discovery contract version. Ignore unknown members."
+                    },
+                    "supported": {
+                        "type": "object",
+                        "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
+                        "required": ["items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "properties": {
+                            "items": { "type": "boolean" },
+                            "item_summaries": { "type": "boolean" },
+                            "folders": { "type": "boolean" },
+                            "folder_permissions": { "type": "boolean" },
+                            "totp": { "type": "boolean" },
+                            "passkeys": { "type": "boolean" },
+                            "attachments": { "type": "boolean" },
+                            "attachment_upload": { "type": "boolean" },
+                            "custom_fields": { "type": "boolean" },
+                            "user_restrictions": { "type": "boolean" },
+                            "role_restrictions": { "type": "boolean" },
+                            "secure_send": { "type": "boolean" },
+                            "offline_vault": { "type": "boolean" },
+                            "item_revisions": { "type": "boolean" },
+                            "optimistic_concurrency": { "type": "boolean" },
+                            "incremental_sync": { "type": "boolean" },
+                            "item_leases": { "type": "boolean" },
+                            "websocket": { "type": "boolean" },
+                            "websocket_bearer": { "type": "boolean" },
+                            "device_pairing": { "type": "boolean" }
+                        }
+                    },
+                    "enabled": {
+                        "type": "object",
+                        "description": "Instance switches. Secure Send switches apply to creation. Device pairing also requires HTTPS.",
+                        "required": ["passkeys", "custom_fields", "user_restrictions", "role_restrictions", "secure_send_create", "secure_send_notes", "offline_vault", "websocket", "device_pairing"],
+                        "properties": {
+                            "passkeys": { "type": "boolean" },
+                            "custom_fields": { "type": "boolean" },
+                            "user_restrictions": { "type": "boolean" },
+                            "role_restrictions": { "type": "boolean" },
+                            "secure_send_create": { "type": "boolean" },
+                            "secure_send_notes": { "type": "boolean" },
+                            "offline_vault": { "type": "boolean" },
+                            "websocket": { "type": "boolean" },
+                            "device_pairing": { "type": "boolean" }
+                        }
+                    },
+                    "permissions": {
+                        "type": "object",
+                        "description": "Global eligibility for this session. A positive flag never grants access to a specific object. Check folder rights and handle refusals on every operation. TOTP configuration and restrictions require create or update on the corresponding operation.",
+                        "required": ["items", "folders", "totp", "passkeys", "attachments", "custom_fields", "restrictions", "secure_send", "offline_vault", "synchronization", "item_leases", "websocket"],
+                        "properties": {
+                            "items": {
+                                "type": "object",
+                                "required": ["read", "summaries", "create", "update", "delete"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "summaries": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "update": { "type": "boolean" },
+                                    "delete": { "type": "boolean" }
+                                }
+                            },
+                            "folders": {
+                                "type": "object",
+                                "required": ["read", "create", "update", "delete"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "update": { "type": "boolean" },
+                                    "delete": { "type": "boolean" }
+                                }
+                            },
+                            "totp": {
+                                "type": "object",
+                                "required": ["generate", "configure"],
+                                "properties": {
+                                    "generate": { "type": "boolean" },
+                                    "configure": { "type": "boolean" }
+                                }
+                            },
+                            "passkeys": {
+                                "type": "object",
+                                "required": ["list", "assert", "create", "delete"],
+                                "properties": {
+                                    "list": { "type": "boolean" },
+                                    "assert": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "delete": { "type": "boolean" }
+                                }
+                            },
+                            "attachments": {
+                                "type": "object",
+                                "required": ["list", "download", "upload"],
+                                "properties": {
+                                    "list": { "type": "boolean" },
+                                    "download": { "type": "boolean" },
+                                    "upload": { "type": "boolean" }
+                                }
+                            },
+                            "custom_fields": {
+                                "type": "object",
+                                "required": ["read", "create", "update"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "update": { "type": "boolean" }
+                                }
+                            },
+                            "restrictions": {
+                                "type": "object",
+                                "required": ["users", "roles"],
+                                "properties": {
+                                    "users": { "type": "boolean" },
+                                    "roles": { "type": "boolean" }
+                                }
+                            },
+                            "secure_send": {
+                                "type": "object",
+                                "required": ["create_item", "create_note", "list", "revoke"],
+                                "properties": {
+                                    "create_item": { "type": "boolean" },
+                                    "create_note": { "type": "boolean" },
+                                    "list": { "type": "boolean" },
+                                    "revoke": { "type": "boolean" }
+                                }
+                            },
+                            "offline_vault": {
+                                "type": "object",
+                                "required": ["allowed"],
+                                "properties": {
+                                    "allowed": { "type": "boolean" }
+                                }
+                            },
+                            "synchronization": {
+                                "type": "object",
+                                "required": ["changes"],
+                                "properties": {
+                                    "changes": { "type": "boolean" }
+                                }
+                            },
+                            "item_leases": {
+                                "type": "object",
+                                "required": ["acquire", "renew", "release"],
+                                "properties": {
+                                    "acquire": { "type": "boolean" },
+                                    "renew": { "type": "boolean" },
+                                    "release": { "type": "boolean" }
+                                }
+                            },
+                            "websocket": {
+                                "type": "object",
+                                "required": ["item_events"],
+                                "properties": {
+                                    "item_events": { "type": "boolean" }
+                                }
+                            }
+                        }
+                    },
+                    "limits": {
+                        "type": "object",
+                        "description": "Null when unavailable or inapplicable to the caller.",
+                        "required": ["requests_per_minute", "attachment_max_bytes", "item_summaries_max_page_size", "changes_default_page_size", "changes_max_page_size", "sync_window_days", "password_max_length"],
+                        "properties": {
+                            "requests_per_minute": {
+                                "type": "integer",
+                                "description": "Per user and per IP. Zero disables throttling."
+                            },
+                            "attachment_max_bytes": {
+                                "type": ["integer", "null"],
+                                "description": "Effective TeamPass and PHP limit per upload. A proxy may impose a lower limit."
+                            },
+                            "item_summaries_max_page_size": {
+                                "type": ["integer", "null"],
+                                "description": "Maximum number of summaries per page."
+                            },
+                            "changes_default_page_size": {
+                                "type": ["integer", "null"],
+                                "description": "Default number of changes per page."
+                            },
+                            "changes_max_page_size": {
+                                "type": ["integer", "null"],
+                                "description": "Maximum number of changes per page."
+                            },
+                            "sync_window_days": {
+                                "type": ["integer", "null"],
+                                "description": "Journal window in days. Zero means no time-based pruning. This does not grant offline storage."
+                            },
+                            "password_max_length": {
+                                "type": ["integer", "null"],
+                                "description": "Configured maximum item password length in bytes."
+                            }
+                        }
+                    },
+                    "policies": {
+                        "type": "object",
+                        "description": "Policy flags indicate access to the dedicated policy routes. Idempotency and revision flags describe protocol support, independent of grants.",
+                        "required": ["https_required", "offline_vault_policy", "secure_send_policy", "item_create_idempotency", "item_delete_idempotency", "attachment_upload_idempotency", "revision_check_on_update", "revision_check_on_delete"],
+                        "properties": {
+                            "https_required": { "type": "boolean" },
+                            "offline_vault_policy": { "type": "boolean" },
+                            "secure_send_policy": { "type": "boolean" },
+                            "item_create_idempotency": { "type": "boolean" },
+                            "item_delete_idempotency": { "type": "boolean" },
+                            "attachment_upload_idempotency": { "type": "boolean" },
+                            "revision_check_on_update": { "type": "boolean" },
+                            "revision_check_on_delete": { "type": "boolean" }
+                        }
                     }
                 }
             },
