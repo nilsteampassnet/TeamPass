@@ -41,9 +41,12 @@ final class BackupRestoreStateTest extends TestCase
                 $userCredentialsReset = $operation[1] === ['fixture_users', '', '0'];
             }
         }
-        foreach (['api_tokens', 'api_sessions', 'device_pairings', 'background_tasks', 'api_idempotency', 'tokens'] as $table) {
+        foreach (['api_tokens', 'api_sessions', 'device_pairings', 'background_tasks', 'api_idempotency', 'tokens',
+            'api_catalogue_items', 'api_catalogues'] as $table) {
             self::assertContains('fixture_' . $table, $deleted);
         }
+        self::assertLessThan(array_search('fixture_api_catalogues', $deleted, true),
+            array_search('fixture_api_catalogue_items', $deleted, true));
         self::assertSame(['settings', '0'], $settings['bck_scheduled_enabled']);
         self::assertSame(['settings', '0'], $settings['bck_externalized_enabled']);
         self::assertSame(['admin', '1'], $settings['maintenance_mode']);

@@ -262,12 +262,25 @@ Get current TOTP code for an item.
 
 ### `GET /api/item/changes`
 
+**Catalogue protocol.** Use `mode=summary` without `since` or `generation`. Start
+without `cursor`, then send the last opaque cursor with every page and poll.
+Never retry as a full read. A server unaware of the mode rejects the missing
+`since`. The client commits the cursor with its page and follows `has_more`,
+including empty pages. A reset requires a fresh catalogue. See
+[the protocol and error handling](../../docs/api/api-basic.md#item-summary-sync).
+The closed summary entry adds nullable `revision_changed_at` to the four browse
+fields. Only acknowledged IDs can appear in `removed`, without a reason.
+The controller dispatches before any private key retrieval. The catalogue
+requires an active API session and the same read permissions as summaries.
+
+**Full items (mode omitted).**
+
 Delta feed for offline clients (mobile vault). Answers "what must I apply since revision N".
 
 **Params:** `since` (int, **required**, exclusive; `0` on a first sync), `limit` (default 200, max 1000).
 
 **Generation support is required for every offline client.** Send `generation`
-(32 lowercase hexadecimal characters after recovery, empty before the first recovery)
+(32 lowercase hexadecimal characters after recovery, omit the parameter before the first recovery)
 adopted from the full-sync response on every delta request. Every response includes the current generation
 (empty before the first recovery). A missing/mismatched generation or a cursor
 beyond the current journal forces a full sync, including when the restored

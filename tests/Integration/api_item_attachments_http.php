@@ -369,6 +369,29 @@ try {
         $tables[] = $name;
     }
 
+    require_once $root . '/app/sources/item_summary_sync_schema.php';
+    foreach (itemSummarySyncSchema(DB_PREFIX) as $index => $sql) {
+        DB::query($sql);
+        $tables[] = ['api_catalogues', 'api_catalogue_items'][$index];
+    }
+    // Replaying the migration must preserve state. Purging the account must remove both levels.
+    DB::insert(prefixTable('users'), ['id' => 999, 'login' => 'catalogue-fixture']);
+    DB::insert(prefixTable('api_catalogues'), [
+        'user_id' => 999, 'generation' => '', 'touched_at' => time(), 'next_hash' => str_repeat('a', 64),
+        'position_json' => '{}', 'pending_json' => '{}',
+    ]);
+    DB::insert(prefixTable('api_catalogue_items'), [
+        'catalogue_id' => DB::insertId(), 'item_id' => 1, 'fingerprint' => str_repeat('b', 64),
+    ]);
+    foreach (itemSummarySyncSchema(DB_PREFIX) as $sql) {
+        DB::query($sql);
+    }
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogue_items')) === 1,
+        'Migration lost catalogue membership');
+    DB::delete(prefixTable('users'), 'id = 999');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogue_items')) === 0,
+        'Account purge left catalogue membership behind');
+
     $signingKey = bin2hex(random_bytes(32));
     foreach ([
         'api' => '1', 'api_jwt_secret' => $signingKey, 'enable_pf_feature' => '1', 'upload_maxfilesize' => '1mb',
@@ -415,6 +438,8 @@ try {
     checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);
 
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
+    require_once __DIR__ . '/api_item_summary_sync_http.php';
+    checkItemSummarySync($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';

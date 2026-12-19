@@ -316,12 +316,14 @@ class FolderAccessModel
      *
      * @return array{sql: string, params: array}
      */
-    public function getLiveItemReadScope(array $userData, array $settings): array
+    public function getLiveItemReadScope(array $userData, array $settings, bool $refreshCachedFolders = false): array
     {
         $userId = (int) $userData['id'];
         $scope = securityPostureReadFolderScope($userId, $settings);
         $live = $scope['folders'];
-        $folders = array_values(array_intersect($live, $this->normalizeFolderIds($userData['folders_list'] ?? '')));
+        $folders = $refreshCachedFolders && ($userData['folders_from_cache'] ?? false) === true
+            ? $live
+            : array_values(array_intersect($live, $this->normalizeFolderIds($userData['folders_list'] ?? '')));
         $items = $this->normalizeItemIds($userData['restricted_items_list'] ?? '');
         if ($live === [] || ($folders === [] && $items === [])) {
             return ['sql' => ' AND 1 = 0', 'params' => []];

@@ -69,6 +69,16 @@ $prunedRevisions = pruneItemRevisionsJournal(
 );
 $prunedIdempotencyRecords = pruneApiIdempotencyRecords();
 
+// Drop inactive catalogues in bounded batches. Their membership rows cascade.
+$catalogueCutoff = offlineSyncPruneCutoff(offlineSyncResolveWindowDays($SETTINGS['offline_sync_window_days'] ?? null), time());
+if ($catalogueCutoff !== null) {
+    try {
+        DB::query('DELETE FROM ' . prefixTable('api_catalogues') . ' WHERE touched_at < %i ORDER BY touched_at LIMIT 100', $catalogueCutoff);
+    } catch (Throwable $e) {
+        error_log('[Maintenance] API catalogue cleanup failed');
+    }
+}
+
 try {
     devicePairingPurge($SETTINGS);
 } catch (Throwable $e) {

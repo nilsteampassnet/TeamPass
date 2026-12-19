@@ -82,6 +82,19 @@ if ($db_link) {
 
 //--->BEGIN 3.2.5
 
+require_once TEAMPASS_ROOT . '/app/sources/item_summary_sync_schema.php';
+try {
+    foreach (itemSummarySyncSchema($pre) as $catalogueSql) {
+        if (mysqli_query($db_link, $catalogueSql) === false) {
+            throw new RuntimeException('Catalogue setup failed.');
+        }
+    }
+} catch (InvalidArgumentException | RuntimeException) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to install API catalogue synchronization."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Each upgrade_run script is replayed on every upgrade.
 require_once TEAMPASS_ROOT . '/app/sources/payment_cards_logic.php';
 try {

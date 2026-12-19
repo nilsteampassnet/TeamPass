@@ -2537,6 +2537,15 @@ class DatabaseInstaller
         );
     }
 
+    /** Install the optional metadata synchronization state after users. */
+    private function api_catalogues(): void
+    {
+        require_once TEAMPASS_ROOT . '/app/sources/item_summary_sync_schema.php';
+        foreach (itemSummarySyncSchema($this->inputData['tablePrefix']) as $sql) {
+            DB::query($sql);
+        }
+    }
+
     // Create table api_idempotency
     private function api_idempotency()
     {

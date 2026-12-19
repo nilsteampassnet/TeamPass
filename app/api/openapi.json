@@ -579,18 +579,50 @@
         "/item/changes": {
             "get": {
                 "operationId": "itemChanges",
-                "summary": "Changes to apply to a client cache since a revision",
-                "description": "Delta feed for offline clients. Returns the items that changed after the given revision, and the ones the client must drop. Cursor based: store the returned cursor and pass it as `since` on the next call, repeating while `has_more` is true. A `full_sync_required` of true means the cursor cannot be served — read the vault through item/inFolders and adopt the returned cursor. Start there on a first synchronization, with `since=0`.",
+                "summary": "Synchronize full items or a metadata-only catalogue",
+                "description": "Choose one protocol. Full items require since (start at 0, rebuild with item/inFolders when requested). For metadata send mode=summary on every GET, omit since and generation, and start without cursor. Save each page and its opaque cursor atomically. Follow has_more even for empty pages. On full_sync_required discard the catalogue and restart without cursor. No body or automatic fallback to full items.",
                 "parameters": [
+                    {
+                        "name": "mode",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "summary"
+                            ]
+                        },
+                        "description": "Omit for full items. Summary mode requires a current API session and returns only readable metadata."
+                    },
                     {
                         "name": "since",
                         "in": "query",
-                        "required": true,
+                        "required": false,
                         "schema": {
                             "type": "integer",
                             "minimum": 0
                         },
-                        "description": "Cursor returned by the previous call, exclusive. 0 on a first synchronization."
+                        "description": "Required only for full items. Exclusive numeric cursor, initially 0."
+                    },
+                    {
+                        "name": "generation",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{32}$"
+                        },
+                        "description": "Full items only. Send the non-empty generation received at rebuild."
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^sc1_[a-f0-9]{64}$"
+                        },
+                        "description": "Summary only. Omit for a new catalogue. Presenting the returned cursor acknowledges its page."
                     },
                     {
                         "name": "limit",
@@ -602,63 +634,32 @@
                             "maximum": 1000,
                             "default": 200
                         },
-                        "description": "Maximum journal entries scanned in one call."
+                        "description": "Maximum journal rows before deduplication, or catalogue entries during initialization and reconciliation."
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "Changes since the given revision",
+                        "description": "Full item changes or a metadata-only page.",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "cursor": {
-                                            "type": "integer",
-                                            "description": "Cursor to store and send as `since` on the next call."
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ItemChangesResponse"
                                         },
-                                        "has_more": {
-                                            "type": "boolean",
-                                            "description": "More changes are waiting: call again with the returned cursor."
-                                        },
-                                        "full_sync_required": {
-                                            "type": "boolean",
-                                            "description": "The cursor cannot be served. Rebuild the cache and adopt the returned cursor."
-                                        },
-                                        "changed": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/components/schemas/Item"
-                                            }
-                                        },
-                                        "removed": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "object",
-                                                "properties": {
-                                                    "id": {
-                                                        "type": "integer"
-                                                    },
-                                                    "revision": {
-                                                        "type": "integer"
-                                                    },
-                                                    "revision_changed_at": {
-                                                        "type": "integer",
-                                                        "description": "Unix UTC timestamp in seconds of the winning journal revision."
-                                                    },
-                                                    "reason": {
-                                                        "type": "string",
-                                                        "enum": [
-                                                            "deleted",
-                                                            "purged",
-                                                            "out_of_scope"
-                                                        ],
-                                                        "description": "deleted: soft deleted. purged: permanently removed. out_of_scope: still exists but no longer readable by the caller."
-                                                    }
-                                                }
-                                            }
+                                        {
+                                            "$ref": "#/components/schemas/ItemSummarySyncResponse"
                                         }
-                                    }
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Cache-Control": {
+                                "description": "Always no-store for summary mode.",
+                                "schema": {
+                                    "type": "string",
+                                    "const": "no-store"
                                 }
                             }
                         }
@@ -2649,6 +2650,166 @@
                     },
                     "error": {
                         "type": "string"
+                    }
+                }
+            },
+            "ItemChangesResponse": {
+                "type": "object",
+                "properties": {
+                    "cursor": {
+                        "type": "integer",
+                        "description": "Cursor to store and send as `since` on the next call."
+                    },
+                    "has_more": {
+                        "type": "boolean",
+                        "description": "More changes are waiting: call again with the returned cursor."
+                    },
+                    "full_sync_required": {
+                        "type": "boolean",
+                        "description": "The cursor cannot be served. Rebuild the cache and adopt the returned cursor."
+                    },
+                    "changed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Item"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "integer"
+                                },
+                                "revision": {
+                                    "type": "integer"
+                                },
+                                "revision_changed_at": {
+                                    "type": "integer",
+                                    "description": "Unix UTC timestamp in seconds of the winning journal revision."
+                                },
+                                "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                        "deleted",
+                                        "purged",
+                                        "out_of_scope"
+                                    ],
+                                    "description": "deleted: soft deleted. purged: permanently removed. out_of_scope: still exists but no longer readable by the caller."
+                                }
+                            }
+                        }
+                    },
+                    "generation": {
+                        "type": "string",
+                        "pattern": "^(?:[a-f0-9]{32})?$",
+                        "description": "Empty before recovery. Omit an empty generation on subsequent requests."
+                    }
+                },
+                "required": [
+                    "cursor",
+                    "generation",
+                    "has_more",
+                    "full_sync_required",
+                    "changed",
+                    "removed"
+                ]
+            },
+            "ItemSummarySyncEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision",
+                    "revision_changed_at"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "folder_id": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "revision_changed_at": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Unix UTC seconds, null when unavailable."
+                    }
+                }
+            },
+            "ItemSummarySyncRemoval": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "ItemSummarySyncResponse": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "mode",
+                    "phase",
+                    "cursor",
+                    "has_more",
+                    "full_sync_required",
+                    "changed",
+                    "removed"
+                ],
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "const": "summary"
+                    },
+                    "phase": {
+                        "type": "string",
+                        "enum": [
+                            "initial",
+                            "delta"
+                        ]
+                    },
+                    "cursor": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "pattern": "^sc1_[a-f0-9]{64}$",
+                        "description": "Null only when a rebuild is required."
+                    },
+                    "has_more": {
+                        "type": "boolean"
+                    },
+                    "full_sync_required": {
+                        "type": "boolean"
+                    },
+                    "changed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemSummarySyncEntry"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemSummarySyncRemoval"
+                        }
                     }
                 }
             },
