@@ -35,7 +35,11 @@ function checkExtensionTokens(string $base, string $signingKey, string $resource
             'content_type' => 'application/json',
             'body' => json_encode(['login' => 'attachment-test-43', 'token' => $token], JSON_THROW_ON_ERROR),
         ]), 'Extension PAT login');
-        $jwt = json_decode($response, true, 512, JSON_THROW_ON_ERROR)['token'];
+        $login = json_decode($response, true, 512, JSON_THROW_ON_ERROR);
+        attachmentCheck($login['teampass_version'] === TP_VERSION . '.' . TP_VERSION_MINOR
+            && $login['teampass_version_major'] === TP_VERSION && $login['teampass_version_minor'] === TP_VERSION_MINOR,
+            'Extension login version changed');
+        $jwt = $login['token'];
         $claims = JWT::decode($jwt, new Key($signingKey, 'HS256'));
         attachmentCheck(($claims->extension_token_id ?? null) === $id && !isset($claims->source_token_id),
             'Extension login did not identify its PAT or issued a device JWT');
@@ -46,7 +50,18 @@ function checkExtensionTokens(string $base, string $signingKey, string $resource
     // Installations without device pairing revoke an extension PAT by deleting its row.
     [$id, $token] = $createPat();
     $jwt = $login($id, $token);
+    $discovery = '/api/index.php/v1/misc/capabilities';
+    $refresh = '/api/index.php/v1/misc/refreshExtensionSettings';
+    [, $original] = attachmentExpect(200, attachmentRequest($base, 'GET', $refresh, $jwt), 'Extension settings');
+    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $discovery, $jwt), 'Extension discovery');
+    [, $refreshed] = attachmentExpect(200, attachmentRequest($base, 'POST', $refresh, $jwt), 'Extension refresh');
+    $extension = json_decode($original, true, 512, JSON_THROW_ON_ERROR);
+    $capabilities = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck($original === $refreshed && isset($extension['extension_key'], $extension['extension_fqdn'], $extension['extension_url'])
+        && $extension['teampass_version'] === $capabilities['teampass_version']
+        && !isset($capabilities['extension_key']), 'Extension configuration contract changed');
     attachmentCheck(apiExtensionRevokeToken(43, $id, []), 'Legacy PAT deletion failed');
+    attachmentExpect(401, attachmentRequest($base, 'GET', $discovery, $jwt), 'Discovery after PAT deletion');
     attachmentExpect(401, attachmentRequest($base, 'GET', $resource, $jwt), 'Deleted extension PAT');
 
     // On the current schema the profile can close every session issued by one PAT.
@@ -66,8 +81,12 @@ function checkExtensionTokens(string $base, string $signingKey, string $resource
     attachmentCheck(!apiExtensionRevokeToken(41, $id, $settings) && $active() === 2, 'Another user revoked the PAT');
     attachmentCheck(apiExtensionRevokeToken(43, $id, $settings) && $active() === 0, 'Revoked PAT sessions stayed active');
     foreach ([$first, $second] as $revoked) {
+        attachmentExpect(401, attachmentRequest($base, 'GET', $discovery, $revoked), 'Discovery after PAT revocation');
         attachmentExpect(401, attachmentRequest($base, 'GET', $resource, $revoked), 'Revoked extension session');
     }
     attachmentExpect(200, attachmentRequest($base, 'GET', $resource, $other), 'Independent extension PAT');
+    attachmentExpect(200, attachmentRequest($base, 'POST', '/api/index.php/v1/auth/logout', $other), 'Extension logout');
+    attachmentExpect(401, attachmentRequest($base, 'GET', $discovery, $other), 'Discovery after logout');
+    attachmentExpect(200, attachmentRequest($base, 'GET', $discovery, $independentSession), 'Independent discovery session');
     attachmentExpect(200, attachmentRequest($base, 'GET', $resource, $independentSession), 'Independent password session');
 }

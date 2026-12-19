@@ -407,6 +407,9 @@ try {
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
+    require_once __DIR__ . '/api_capabilities_http.php';
+    checkApiCapabilities($base, $signingKey, $writer, $administrator, $readOnly);
+
     // Share the disposable vault, RSA sessions and real HTTP router with item reads.
     require_once __DIR__ . '/api_item_reads_http.php';
     checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);

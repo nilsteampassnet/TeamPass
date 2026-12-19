@@ -60,15 +60,20 @@ function checkItemReads(
     attachmentExpect(401, attachmentRequest($base, 'GET', $target, $reader), 'Revoked session');
     DB::update(prefixTable('api_sessions'), ['revoked_at' => null, 'expires_at' => time() - 10], 'user_id = 42');
     attachmentExpect(401, attachmentRequest($base, 'GET', $target, $reader), 'Expired session');
+    $discovery = '/api/index.php/v1/misc/capabilities';
+    attachmentExpect(401, attachmentRequest($base, 'GET', $discovery, $reader), 'Expired discovery session');
     DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 1800], 'user_id = 42');
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'api_rate_limit_per_minute', 'valeur' => '1']);
     $list($reader, 'folders=10', 1);
     [, , $headers] = attachmentExpect(429, attachmentRequest($base, 'GET', $target, $reader), 'Rate limit');
     attachmentCheck(stripos($headers, 'Retry-After:') !== false, 'Missing retry delay');
+    [, , $headers] = attachmentExpect(429, attachmentRequest($base, 'GET', $discovery, $reader), 'Shared discovery quota');
+    attachmentCheck(stripos($headers, 'Retry-After:') !== false, 'Missing discovery retry delay');
     DB::delete(prefixTable('misc'), 'intitule = %s', 'api_rate_limit_per_minute');
 
     $sessionKey = DB::queryFirstField('SELECT encrypted_private_key FROM %b WHERE user_id = 42', prefixTable('api_sessions'));
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
+    attachmentExpect(200, attachmentRequest($base, 'GET', $discovery, $reader), 'Discovery without private key');
     $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7]];
     attachmentCheck($list($reader, 'folders=10&&_=123&label=mail&', 1) === $expected, 'Cache buster changed the result');
     attachmentCheck($list($reader, 'folders=10,30,999&label=mail', 1) === $expected, 'Mixed folder intersection');
