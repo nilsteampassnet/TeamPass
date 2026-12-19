@@ -844,6 +844,16 @@ It requires a current API session, the update permission and edit access to the 
 Readers can still open the item. Another browser tab or API session cannot use an API
 reservation, even if it belongs to the same account.
 
+**Compatibility.** A browser tab editing an item blocks API writes even from the
+same account. If the tab closes without releasing its reservation, the block can
+last until the heartbeat timeout (normally five minutes after the last heartbeat).
+Clients must now handle HTTP `423` (`item_locked`) on `PUT /item/update`,
+`DELETE /item/delete`, `POST /webauthn/create` and `DELETE /webauthn/delete`.
+For `POST /item/attachments`, a live editor previously caused `409` and now causes
+`423`. An upload without a lease token receives `Retry-After` in seconds while an
+editor holds the item. A renewal can extend that delay. An invalid or expired
+token gets no retry hint because waiting cannot make it valid.
+
 1. Send `POST /api/v1/item/lease?id=123`. The response contains an opaque `token`,
    the current `revision` and an `expires_at` Unix timestamp. Compare the revision
    with the one you opened before editing.
@@ -851,7 +861,9 @@ reservation, even if it belongs to the same account.
    Bearer session. Never put it in a URL or log. Renew before the deadline with
    `PUT /api/v1/item/lease?id=123`. The token stays the same.
 3. Include the header when updating or deleting the item, uploading an attachment,
-   or adding or deleting a passkey. Each successful write consumes the reservation.
+   or adding or deleting a passkey. Discard the token after a successful write.
+   If releasing the reservation fails after an update, the saved revision is still
+   returned and the reservation can remain until expiry. Do not repeat the save.
    Include the original `revision` on update or delete. A stale revision still returns
    `409` and leaves the reservation available for conflict resolution.
 4. To cancel, send `DELETE /api/v1/item/lease?id=123` with the header. Logout and
@@ -1767,6 +1779,7 @@ All API endpoints may return the following standard HTTP error codes:
 | 405 | HTTP method not supported (the `Allow` header lists the supported one) |
 | 409 | Conflict (stale `revision`, idempotency key reused or still processing) |
 | 422 | Validation failed |
+| 423 | Item reserved for editing or invalid edit reservation (`item_locked`) |
 | 429 | Rate limit exceeded (`Retry-After` header) |
 | 500 | Internal server error |
 | 503 | API disabled in TeamPass settings |
