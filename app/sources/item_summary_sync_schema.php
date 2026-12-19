@@ -13,7 +13,8 @@ declare(strict_types=1);
  * Shared installer and upgrade definitions. A catalogue only records acknowledged
  * membership and a single outstanding page of IDs and fingerprints.
  *
- * @return list<string> Parent table first.
+ * @return string[] Parent table first.
+ * @phpstan-return list<string>
  */
 function itemSummarySyncSchema(string $prefix): array
 {

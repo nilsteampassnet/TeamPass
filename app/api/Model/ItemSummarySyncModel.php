@@ -190,7 +190,8 @@ final class ItemSummarySyncModel
      * and reconcile membership, even if the interval is empty. Limit counts
      * journal rows before deduplication, or catalogue entries outside the journal.
      *
-     * @return array{array, list<int>, bool} Upserts, drops, more work.
+     * @return array Upserts, dropped item IDs and whether more work remains.
+     * @phpstan-return array{array, list<int>, bool}
      */
     private function scan(array $scope, array &$position, int $max, int $limit): array
     {
