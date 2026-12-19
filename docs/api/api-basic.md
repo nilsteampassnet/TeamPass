@@ -22,6 +22,7 @@
    - [Search by URL](#find-item-url)
    - [Get OTP code](#get-otp)
    - [Create an item](#create-item)
+   - [Reserve an item for editing](#item-lease)
    - [Update an item](#update-item)
      - [Moving an item](#update-item-move)
    - [Delete an item](#delete-item)
@@ -836,6 +837,46 @@ secret or custom-field values.
 
 ---
 
+### Reserve an item for editing {#item-lease}
+
+The API and the browser share the same edit reservations. A reservation is optional.
+It requires a current API session, the update permission and edit access to the item.
+Readers can still open the item. Another browser tab or API session cannot use an API
+reservation, even if it belongs to the same account.
+
+**Compatibility.** A browser tab editing an item blocks API writes even from the
+same account. If the tab closes without releasing its reservation, the block can
+last until the heartbeat timeout (normally five minutes after the last heartbeat).
+Clients must now handle HTTP `423` (`item_locked`) on `PUT /item/update`,
+`DELETE /item/delete`, `POST /webauthn/create` and `DELETE /webauthn/delete`.
+For `POST /item/attachments`, a live editor previously caused `409` and now causes
+`423`. An upload without a lease token receives `Retry-After` in seconds while an
+editor holds the item. A renewal can extend that delay. An invalid or expired
+token gets no retry hint because waiting cannot make it valid.
+
+1. Send `POST /api/v1/item/lease?id=123`. The response contains an opaque `token`,
+   the current `revision` and an `expires_at` Unix timestamp. Compare the revision
+   with the one you opened before editing.
+2. Keep the token in memory and send it as `X-TeamPass-Item-Lease` with the same
+   Bearer session. Never put it in a URL or log. Renew before the deadline with
+   `PUT /api/v1/item/lease?id=123`. The token stays the same.
+3. Include the header when updating or deleting the item, uploading an attachment,
+   or adding or deleting a passkey. Discard the token after a successful write.
+   If releasing the reservation fails after an update, the saved revision is still
+   returned and the reservation can remain until expiry. Do not repeat the save.
+   Include the original `revision` on update or delete. A stale revision still returns
+   `409` and leaves the reservation available for conflict resolution.
+4. To cancel, send `DELETE /api/v1/item/lease?id=123` with the header. Logout and
+   session revocation invalidate the reservation. Access is checked again on use.
+   Without renewal the reservation expires after the web heartbeat timeout (normally
+   five minutes) or when the session expires, whichever comes first.
+
+A competing editor or an invalid reservation returns `423` with `code` set to
+`item_locked`. A busy short-lived database guard returns `409`. After a lost
+acquisition response, wait for expiry and acquire again. After a lost save response,
+reconcile the current revision or replay an eligible idempotent request before
+resuming edits. Never retry by silently dropping a lease header.
+
 ### Update an item {#update-item}
 
 > 📋 Updates an existing item based upon provided parameters and item ID
@@ -946,6 +987,7 @@ administrator to run the encryption keys repair task.
 | 403 | Update permission denied or access denied — including a folder granted as `R`, `NE` or `NDNE` (check `can_edit` on [`folder/writableFolders`](#writable-folders)). A move (`folder_id`) is also refused without the delete right on the item's current folder (`ND`, `NDNE` — check `can_delete`) or without the edit right on the target folder (`R`, `NE`, `NDNE` — check `can_edit`) — see [Moving an item](#update-item-move) |
 | 404 | Item not found |
 | 405 | HTTP method not supported (only `PUT` is accepted) |
+| 423 | An editor holds a live reservation (`code: item_locked`). Wait for release and recheck the revision. |
 | 409 | The supplied `revision` no longer matches the item — someone changed it since; resolve the conflict instead of retrying blindly. Also returned when the item was moved or re-encrypted by another request while this move was being prepared, which is a plain retry |
 | 422 | Validation failed: a personal → shared move combined with another field, or one of the item's encryption keys could not be recovered — including the current password on a password update (the item is left untouched; retry while keys are still being distributed) |
 | 500 | Server error |
@@ -1024,6 +1066,7 @@ The revision/date pair is the delete tombstone subsequently returned by `GET /it
 | 404 | Item not found |
 | 405 | HTTP method not supported (must be DELETE) |
 | 409 | Stale revision, LAPR protection, key/request conflict, or identical request still processing |
+| 423 | An editor holds a live reservation (`code: item_locked`). Reads remain available. |
 | 500 | Server error |
 
 **Example:**
@@ -1736,6 +1779,7 @@ All API endpoints may return the following standard HTTP error codes:
 | 405 | HTTP method not supported (the `Allow` header lists the supported one) |
 | 409 | Conflict (stale `revision`, idempotency key reused or still processing) |
 | 422 | Validation failed |
+| 423 | Item reserved for editing or invalid edit reservation (`item_locked`) |
 | 429 | Rate limit exceeded (`Retry-After` header) |
 | 500 | Internal server error |
 | 503 | API disabled in TeamPass settings |

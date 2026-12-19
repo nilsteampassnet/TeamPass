@@ -47,6 +47,7 @@ class BaseController
         413 => 'Content Too Large',
         415 => 'Unsupported Media Type',
         422 => 'Unprocessable Entity',
+        423 => 'Locked',
         429 => 'Too Many Requests',
         500 => 'Internal Server Error',
         503 => 'Service Unavailable',
@@ -106,6 +107,9 @@ class BaseController
      */
     protected function sendProblem(int $status, string $detail, array $extraHeaders = [], array $extraMembers = []): void
     {
+        if ($status === 423) {
+            $extraMembers['code'] = 'item_locked';
+        }
         $this->sendOutput(
             json_encode([
                 'type' => 'about:blank',

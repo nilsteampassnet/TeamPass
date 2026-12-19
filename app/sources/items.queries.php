@@ -6184,7 +6184,7 @@ switch ($inputData['type']) {
 
         $credentialItemId = (int) $credential['item_id'];
         $passkeyGuard = EditionLockGuard::acquire('items_edition', $credentialItemId, 2);
-        if ($passkeyGuard === null) {
+        if ($passkeyGuard === null || webEditorBlocked($credentialItemId, (int) $session->get('user-id'))) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
             break;
         }
@@ -8779,20 +8779,6 @@ function getItemRestrictedUsersList(int $itemId, int $userId): bool
 }
 
 /**
- * Returns the edition lock heartbeat expiry delay in seconds.
- *
- * Uses the EDITION_LOCK_HEARTBEAT_TIMEOUT constant when defined; defaults to 300 s.
- *
- * @return int Expiry delay in seconds (always > 0)
- */
-function getEditionLockHeartbeatTimeout(): int
-{
-    return defined('EDITION_LOCK_HEARTBEAT_TIMEOUT')
-        ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT
-        : 300;
-}
-
-/**
  * Returns the most recent edition lock row for an item, or null if none exists.
  *
  * @param int $itemId Item ID to look up
@@ -8818,7 +8804,7 @@ function getLatestItemEditionLock(int $itemId): ?array
  * Returns ['allowed' => false, 'reason' => string] otherwise, with an optional 'delay' key
  * (seconds remaining) when the item is locked by another user.
  *
- * Possible reasons: 'invalid', 'missing', 'locked_by_other_user', 'missing_active_lock'.
+ * Possible reasons: 'invalid', 'locked_by_other_user', 'missing_active_lock'.
  *
  * @param int $itemId Item ID
  * @param int $userId Current user ID
@@ -8831,36 +8817,10 @@ function getItemEditionLockSaveStatus(int $itemId, int $userId, int $leaseId = 0
         return ['allowed' => false, 'reason' => 'invalid'];
     }
 
-    $locks = DB::query(
-        'SELECT timestamp, user_id, increment_id
-         FROM ' . prefixTable('items_edition') . '
-         WHERE item_id = %i
-         ORDER BY increment_id DESC',
-        $itemId
-    );
-    if (count($locks) === 0) {
-        return ['allowed' => false, 'reason' => 'missing'];
-    }
-
-    $now = time();
-    $timeout = getEditionLockHeartbeatTimeout();
-    $active = [];
-
-    foreach ($locks as $lock) {
-        $elapsed = abs($now - (int) $lock['timestamp']);
-        if ($elapsed > $timeout) {
-            continue;
-        }
-
-        if ((int) $lock['user_id'] !== $userId) {
-            return [
-                'allowed' => false,
-                'reason' => 'locked_by_other_user',
-                'delay' => max(0, $timeout - $elapsed),
-            ];
-        }
-
-        $active[] = $lock;
+    $active = activeEditionLocks('items_edition', 'item_id', $itemId);
+    $delay = webEditorConflictDelay($active, $userId);
+    if ($delay !== null) {
+        return ['allowed' => false, 'reason' => 'locked_by_other_user', 'delay' => $delay];
     }
 
     $selectedLease = findEditorLease($active, $userId, $leaseId);
@@ -8894,14 +8854,12 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
     }
 
     $now = time();
-    $lastLock = getLatestItemEditionLock($itemId);
-
     $active = activeEditionLocks('items_edition', 'item_id', $itemId);
-    foreach ($active as $lease) {
-        if ((int) $lease['user_id'] !== $userId) {
-            return ['status' => true, 'delay' => max(0, getEditionLockHeartbeatTimeout() - abs($now - (int) $lease['timestamp']))];
-        }
+    $delay = webEditorConflictDelay($active, $userId);
+    if ($delay !== null) {
+        return ['status' => true, 'delay' => $delay];
     }
+    $lastLock = getLatestItemEditionLock($itemId);
 
     if ($active !== []) {
         if ($actionType !== 'edit') {

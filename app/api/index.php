@@ -63,7 +63,7 @@ if ($corsOriginsRaw === '') {
 header('Content-Type: application/json; charset=UTF-8');
 header('Access-Control-Allow-Methods: POST, GET, PUT, DELETE');
 header('Access-Control-Max-Age: 3600');
-header('Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, Idempotency-Key, X-Attachment-Name, X-TeamPass-Recovery-Generation');
+header('Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, Idempotency-Key, X-TeamPass-Item-Lease, X-Attachment-Name, X-TeamPass-Recovery-Generation');
 header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
@@ -371,6 +371,11 @@ if (($uri[0] ?? '') === 'devicePairing') {
     }
 
 
+
+    // Only the digest crosses the transport boundary. An explicit stale header must fail closed.
+    $userData['data']['item_lease_hash'] = isset($_SERVER['HTTP_X_TEAMPASS_ITEM_LEASE'])
+        ? hash('sha256', (string) $_SERVER['HTTP_X_TEAMPASS_ITEM_LEASE'])
+        : null;
 
     // define the position of controller in $uri
     $controller = $uri[0] ?? '';

@@ -51,7 +51,7 @@ All error responses use `Content-Type: application/problem+json`:
 { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "<message>", "error": "<message>" }
 ```
 
-The legacy `error` member duplicates `detail` and is kept for backward compatibility (browser extension, scripts) for one major version. Extension members go through the 4th parameter of `BaseController::sendProblem()` (`$extraMembers`), which can never override the standard ones — the Secure Send endpoints use it for their `reason` code. Status lines use standard reason phrases only. `405` responses carry an `Allow:` header listing the supported methods. Empty collections return `200` + `[]` (never a 204 with a body). Exposed headers for browser clients: `Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow`.
+The legacy `error` member duplicates `detail` and is kept for backward compatibility (browser extension, scripts) for one major version. Extension members go through the 4th parameter of `BaseController::sendProblem()` (`$extraMembers`), which can never override the standard ones — the Secure Send endpoints use it for their `reason` code. Status lines use standard reason phrases only. `405` responses carry an `Allow:` header listing the supported methods. Empty collections return `200` + `[]` (never a 204 with a body). Exposed headers for browser clients: `Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation`.
 
 ---
 
@@ -162,6 +162,28 @@ Every `/authorize*` call inserts a row in `teampass_api_sessions` keyed by the J
 ## Item Endpoints
 
 All require `Authorization: Bearer <jwt>`.
+
+### `POST`, `PUT`, `DELETE /api/v1/item/lease?id=…`
+
+An optional reservation requires a live API session, update permission and current
+edit access. POST returns `token`, `revision` and `expires_at` (Unix seconds).
+Keep the opaque token in memory. Send it only in `X-TeamPass-Item-Lease` with
+the same Bearer session on PUT to renew, DELETE to cancel or a write to that item.
+Never put the token in URLs or logs. Treat the lease as consumed after a successful write.
+If post-update cleanup fails, the save still succeeds and the lease can remain until expiry.
+Logout, revocation and expiry invalidate it. If the acquisition response is lost,
+wait for expiry before acquiring again.
+
+An editing browser tab blocks API writes even from the same account. A crashed
+tab can hold the reservation for the heartbeat timeout (normally five minutes).
+Two API logins of that account also have separate ownership. Reads remain available.
+
+A live editor or invalid lease returns `423` with `code` set to `item_locked` on
+`/item/lease`, `/item/update`, `/item/delete`, attachment uploads and
+`/webauthn/create` or `/webauthn/delete`. A blocked upload without a token includes
+`Retry-After` in seconds. Never discard an invalid token and retry implicitly.
+Keep the original revision on update and delete. Stale revisions and a busy
+short-lived database guard still return `409`.
 
 ### `GET /api/item/summaries`
 
