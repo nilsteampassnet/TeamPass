@@ -17,7 +17,8 @@ test('a folder refresh checks access and revision without opening unrelated item
   const updates = []
   let editing = false
   let current = true
-  const $ = () => ({ hasClass: () => !editing })
+  let cardOpen = true
+  const $ = selector => ({ hasClass: () => selector === '.form-item' ? !editing : !cardOpen })
   $.post = (_url, request, reply) => {
     assert.equal(request.type, 'refreshItemAttachments')
     assert.equal(request.id, 7)
@@ -38,7 +39,16 @@ test('a folder refresh checks access and revision without opening unrelated item
   refresh()
   state.itemDetailsState = { itemId: 7, folderId: 3, revision: '11' }
   refresh(4)
+  // Cancelling a pencil edit can leave the last revision in memory.
+  cardOpen = false
+  refresh()
   assert.equal(callbacks.length, 0)
+  editing = true
+  refresh()
+  editing = false
+  callbacks.shift()({ item_revision: '12' })
+  assert.deepEqual(updates, [])
+  cardOpen = true
   refresh()
   callbacks.shift()({ item_revision: '11', attachments: [{}] })
   refresh()

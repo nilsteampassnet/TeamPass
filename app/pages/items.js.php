@@ -2463,6 +2463,8 @@ require __DIR__ . '/icon.picker.js.php';
         }
         // Only hide navigation buttons when no item details panel is open
         if ($('#items-details-container').hasClass('hidden')) {
+            // Cancelling a list edit also invalidates pending attachment checks.
+            if (cancelItemForm) itemDetailsState = null;
             $('.but-prev-item, .but-next-item').addClass('hidden');
         }
     });
@@ -10757,21 +10759,22 @@ require __DIR__ . '/icon.picker.js.php';
 
         window.refreshOpenFolderItem = function(folderId, viewIsCurrent, stillSubscribed = viewIsCurrent) {
             const details = itemDetailsState;
-            if (!details || details.folderId !== folderId || !details.itemId) return;
+            const viewIsOpen = () => !$('.form-item').hasClass('hidden') || !$('#items-details-container').hasClass('hidden');
+            if (!details || details.folderId !== folderId || !details.itemId || !viewIsOpen()) return;
             const itemId = details.itemId;
             $.post('sources/items.queries.php', {
                 type: 'refreshItemAttachments',
                 id: itemId,
                 key: '<?php echo $session->get('key'); ?>'
             }, function(response) {
-                if (!viewIsCurrent() || details !== itemDetailsState) {
+                if (!viewIsCurrent() || details !== itemDetailsState || !viewIsOpen()) {
                     return;
                 }
                 const data = decodeQueryReturn(response, '<?php echo $session->get('key'); ?>',
                     'items.queries.php', 'refreshItemAttachments');
                 if (data?.view_unavailable === true) {
                     closeItemDetailsCard(true);
-                    toastr.warning(<?php echo json_encode($lang->get('error_not_allowed_to'), JSON_HEX_TAG); ?>);
+                    toastr.warning(<?php echo json_encode($lang->get('ws_item_unavailable'), JSON_HEX_TAG); ?>);
                     return;
                 }
                 if (!data || data.error) {
