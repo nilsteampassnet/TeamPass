@@ -2646,8 +2646,13 @@ class ItemModel
                     (string) $userData['username'], invalidateFolderOnly: true);
             }
 
-            ItemEditionModel::finishWrite($itemId, $sourceFolderId, $userData);
             $revisionMetadata = getItemRevisionMetadata($itemId);
+            try {
+                ItemEditionModel::finishWrite($itemId, $sourceFolderId, $userData);
+            } catch (Throwable) {
+                // The update is already committed. Let the lease expire rather than inviting a duplicate write.
+                error_log('TeamPass could not release an API edit lease after a successful item update.');
+            }
 
             // Success response
             return [

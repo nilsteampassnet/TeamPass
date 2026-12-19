@@ -116,6 +116,31 @@ function checkItemLeases(
     $other = ['content_type' => 'application/json', 'body' => json_encode(['id' => 117, 'label' => 'Other'])];
     attachmentExpect(423, attachmentRequest($base, 'PUT', $update, $writer, null, $other, lease: $token), 'Wrong item');
     attachmentExpect(200, attachmentRequest($base, 'PUT', $update, $writer, null, $other), 'Independent item');
+    // A post-save cleanup failure must not invite the client to repeat a completed update.
+    [, $reservation] = attachmentExpect(200, attachmentRequest($base, 'POST', '/api/index.php/v1/item/lease?id=117',
+        $writer), 'Reserve independent item');
+    $reserved = json_decode($reservation, true, 512, JSON_THROW_ON_ERROR);
+    $change = ['content_type' => 'application/json', 'body' => json_encode([
+        'id' => 117, 'label' => 'Committed', 'revision' => $reserved['revision'],
+    ])];
+    $trigger = prefixTable('lease_release_fault');
+    DB::query("CREATE TRIGGER %b BEFORE DELETE ON %b FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'release fault'",
+        $trigger, prefixTable('items_edition'));
+    try {
+        [, $saved] = attachmentExpect(200, attachmentRequest($base, 'PUT', $update, $writer, null,
+            $change, lease: $reserved['token']), 'Committed update despite lease release failure');
+    } finally {
+        DB::query('DROP TRIGGER %b', $trigger);
+    }
+    $result = json_decode($saved, true, 512, JSON_THROW_ON_ERROR);
+    $stored = DB::queryFirstRow('SELECT label, revision FROM %b WHERE id = 117', prefixTable('items'));
+    attachmentCheck($result['error'] === false && $stored['label'] === 'Committed'
+        && (int) $stored['revision'] === (int) $result['revision'] && $result['revision'] > $reserved['revision']
+        && !str_contains($saved, 'release fault'), 'Update did not return the saved revision');
+    attachmentExpect(423, attachmentRequest($base, 'PUT', $update, $second, null, $change), 'Lease still held');
+    DB::update(prefixTable('items_edition'), ['timestamp' => time() - 600], 'item_id = %i', 117);
+    attachmentExpect(409, attachmentRequest($base, 'PUT', $update, $second, null, $change), 'Stale after cleanup timeout');
+
     $request(200, 'DELETE', $writer, $token);
     attachmentExpect(423, attachmentRequest($base, 'PUT', $update, $writer, null, $edit, lease: $token), 'Released lease');
     $token = $request(200, 'POST', $writer)['token'];
