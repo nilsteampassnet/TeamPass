@@ -31,6 +31,12 @@ GET /api/v2/item/get       # unknown version → 404 "Unknown route"
 
 All responses include `X-Api-Version: 1`.
 
+**Authenticated discovery** — `GET /api/v1/misc/capabilities` runs after session,
+source-token and CRUD checks and before building the folder cache. Keep its explicit
+allow-list in `ApiCapabilitiesModel` in sync with OpenAPI and the actual permission
+predicates. The flags describe global eligibility only. Never return credentials,
+settings arrays, role lists or object data. The extension settings route stays independent.
+
 **OpenAPI contract:** `GET /api/v1/openapi.json` serves the machine-readable OpenAPI 3.1 spec (static file `app/api/openapi.json`, no JWT required, gated by the global `api` setting). The sentinel test `tests/Unit/Api/OpenApiContractTest.php` keeps the spec and the controllers in sync (every documented path ↔ a `*Action` method).
 
 ---

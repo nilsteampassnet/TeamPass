@@ -9,6 +9,7 @@
    - [Teampass Setup](#teampass-setup)
    - [Request Structure](#request-structure)
 2. [Authentication](#authentication)
+   - [Discover server capabilities](#capabilities)
    - [Get JWT Token](#authorize)
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
@@ -77,6 +78,46 @@ This directive defines the limit on the allowed size of an HTTP request-header f
 ---
 
 ## Authentication {#authentication}
+
+### Discover server capabilities {#capabilities}
+
+After signing in, send `GET /api/v1/misc/capabilities` with the current Bearer JWT.
+The unversioned path also works. No parameters or item read grant are needed.
+The request uses the normal API quota and requires a current API session.
+The existing sign-in responses and both methods of `misc/refreshExtensionSettings`
+remain available to the browser extension without a discovery request.
+
+The response carries `teampass_version`, `api_version` (the `X-Api-Version` value)
+and `capabilities_version` (integer `1`). Use the flags directly instead of comparing
+release numbers. The complete response is defined in `ApiCapabilities` in
+`GET /api/v1/openapi.json`.
+
+| Member | How to use it |
+|---|---|
+| `supported` | Check which features the installed API implements, including item summaries, revisions, optional edit reservations and incremental sync. |
+| `enabled` | Check instance switches. For example, a server can implement passkeys with its provider turned off. |
+| `permissions` | Check the current caller's global eligibility for each action. A false flag rules it out. A true flag still requires authorization on the target. |
+| `limits` | Check request and page limits, byte limits and the sync window. Null indicates an unavailable or inapplicable limit. Zero means no rate limit or no time-based journal pruning, respectively. |
+| `policies` | Check access to detailed policies and which write operations support idempotency or revision preconditions. |
+
+For example, show an upload action only when `permissions.attachments.upload`
+is true and the target allows editing. Use `folder/writableFolders` for folder rights.
+Personal folders, account restrictions, item restrictions, active editors and stale
+revisions can still affect an operation. Always handle a refusal from the target route.
+
+- Use `secureSend/policy` for creation options. Listing and revoking owned links
+  have separate flags and can remain available when creation is disabled.
+- Check `offlineVault/policy` before storing data locally. Access to `item/changes`
+  alone never authorizes offline storage. Follow `full_sync_required` on that route.
+- WebSocket flags describe configuration and eligibility. The connection and
+  subscription still have to succeed. Reconcile missed changes after reconnecting.
+
+The response uses `Cache-Control: no-store`. Refresh after signing in again or when
+permissions change. Ignore unknown members and treat missing capabilities as unavailable.
+On an older server returning `404`, check its OpenAPI document for route support only.
+Keep automatic browsing disabled if summaries are absent. A full item read can disclose
+secrets and record an audit event. Handle `401` as a session failure, respect `403`,
+honor `Retry-After` on `429` and defer discovery on service errors.
 
 ### Get JWT Token {#authorize}
 
