@@ -255,7 +255,7 @@ function attachmentTables(): array
             token_hash CHAR(64) UNIQUE, wrapped_private_key TEXT, salt CHAR(32)',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             value TEXT, allowed_folders TEXT, encrypted_private_key TEXT, session_key_salt CHAR(32),
-            session_key VARCHAR(64), session_aes_key TEXT, timestamp INT,
+            session_key VARCHAR(64), session_aes_key TEXT, timestamp VARCHAR(50),
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
         'api_rate_limit' => 'scope_key VARCHAR(64), window_start INT, hits INT, PRIMARY KEY (scope_key, window_start)',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
@@ -905,6 +905,7 @@ try {
     $payload = json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
         'API edit invalidation exposed item or author metadata');
+    checkLeaseRevocation($base, $signingKey);
 } catch (Throwable $e) {
     foreach ($servers as $server) {
         fwrite(STDERR, (string) file_get_contents($server['errors']));

@@ -30,6 +30,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/api_device_logic.php';
+require_once __DIR__ . '/edition_lock.functions.php';
 
 /**
  * Recheck the originating extension PAT without reading the token or wrapped key.
@@ -277,6 +278,7 @@ function apiRevokeTokenSessions(int $userId, int $tokenId): void
 {
     DB::update(prefixTable('api_sessions'), ['revoked_at' => time()],
         'user_id = %i AND source_token_id = %i AND revoked_at IS NULL', $userId, $tokenId);
+    releaseApiSessionLeases($userId, sourceTokenId: $tokenId);
 }
 
 /** Revoke inside the caller's transaction, after locking the user and credential. */

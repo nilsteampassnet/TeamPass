@@ -182,3 +182,68 @@ function checkItemLeases(
         ['item_edition_started', 'item_edition_stopped']);
     attachmentCheck(count($events) >= 8 && !str_contains(implode('', $events), $token), 'Missing or unsafe editor events');
 }
+
+/** Revocation must clean up exactly the affected editors, within the caller's transaction. */
+function checkLeaseRevocation(string $base, string $signingKey): void
+{
+    $leases = prefixTable('items_edition');
+    $sessions = prefixTable('api_sessions');
+    $events = prefixTable('websocket_events');
+    $start = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', $events);
+    $stopped = static function () use ($events, $start): array {
+        $payloads = DB::queryFirstColumn('SELECT payload FROM %b WHERE event_type = %s AND increment_id > %i',
+            $events, 'item_edition_stopped', $start);
+        $ids = array_map(static fn ($payload) => json_decode($payload, true, 512, JSON_THROW_ON_ERROR)['item_id'], $payloads);
+        sort($ids);
+        return array_values(array_intersect($ids, range(118, 124)));
+    };
+    $remaining = static fn (): array => array_map('intval', DB::queryFirstColumn(
+        'SELECT item_id FROM %b WHERE item_id BETWEEN 118 AND 124 ORDER BY item_id', $leases
+    ));
+    foreach ([118 => 51, 119 => 51, 120 => 52, 121 => null, 122 => 53, 123 => 53] as $id => $source) {
+        DB::insert(prefixTable('items'), ['id' => $id, 'id_tree' => 10, 'label' => 'Revocation fixture']);
+        $jwt = attachmentToken(41, $signingKey, '10');
+        attachmentExpect(200, attachmentRequest($base, 'POST', '/api/index.php/v1/item/lease?id=' . $id, $jwt),
+            'Acquire before revocation');
+        $sessionId = DB::queryFirstField('SELECT api_session_id FROM %b WHERE item_id = %i', $leases, $id);
+        DB::update($sessions, ['source_token_id' => $source], 'id = %i', $sessionId);
+    }
+    DB::insert($leases, ['item_id' => 124, 'user_id' => 41, 'timestamp' => time()]);
+    DB::startTransaction();
+    apiRevokeTokenSessions(41, 51);
+    attachmentCheck($remaining() === [120, 121, 122, 123, 124] && $stopped() === [118, 119], 'Wrong credential scope');
+    DB::rollback();
+    attachmentCheck($remaining() === range(118, 124) && $stopped() === [], 'Rollback lost editors or emitted events');
+    apiRevokeTokenSessions(41, 51);
+    apiRevokeTokenSessions(41, 51);
+    attachmentCheck($remaining() === [120, 121, 122, 123, 124] && $stopped() === [118, 119], 'Duplicate release events');
+
+    // One failed cleanup must not undo the revocation or skip the other editor.
+    $trigger = prefixTable('revoke_fault');
+    DB::query("CREATE TRIGGER %b BEFORE DELETE ON %b FOR EACH ROW BEGIN IF OLD.item_id = 122 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'cleanup fault'; END IF; END", $trigger, $leases);
+    try {
+        DB::startTransaction();
+        apiRevokeTokenSessions(41, 53);
+        DB::commit();
+    } finally {
+        DB::query('DROP TRIGGER %b', $trigger);
+    }
+    attachmentCheck(!DB::queryFirstField('SELECT 1 FROM %b WHERE source_token_id = 53 AND revoked_at IS NULL', $sessions)
+        && $remaining() === [120, 121, 122, 124] && $stopped() === [118, 119, 123], 'Cleanup failure affected credential revocation');
+    attachmentExpect(401, attachmentRequest($base, 'POST', '/api/index.php/v1/item/lease?id=123', $jwt), 'Revoked session');
+
+    // A competing save owns its mutex on a different connection. Cleanup must not wait for it.
+    $other = new MeekroDB();
+    $mutex = 'tp-edition-' . substr(hash('sha256', DB::$dbName . ':' . $leases . ':120'), 0, 48);
+    attachmentCheck((int) $other->queryFirstField('SELECT GET_LOCK(%s, 0)', $mutex) === 1, 'Cannot lock competing save');
+    try {
+        attachmentCheck(EditionLockGuard::acquire('items_edition', 120) === null, 'The fixture used a different mutex');
+        tpInvalidateUserApiSession(41);
+        attachmentCheck($remaining() === [120, 124] && $stopped() === [118, 119, 121, 122, 123], 'Account revocation ignored mutex or browser');
+    } finally {
+        $other->queryFirstField('SELECT RELEASE_LOCK(%s)', $mutex);
+    }
+    attachmentCheck(!webEditorBlocked(120, 42) && $remaining() === [124] && $stopped() === range(118, 123),
+        'A busy revoked lease survived the next access');
+}

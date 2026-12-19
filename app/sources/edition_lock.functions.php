@@ -56,25 +56,44 @@ function stopApiItemLease(int $itemId, int $leaseId, int $userId, int $folderId)
     }
 }
 
-/** Revocation is authoritative even when a busy item must be cleaned on its next access. */
-function releaseApiSessionLeases(int $userId, int $sessionId): void
+/**
+ * Release editors of revoked sessions only, optionally scoped to a login or issuing credential.
+ * Leave transaction ownership to the caller. A busy editor is rechecked on its next access.
+ */
+function releaseApiSessionLeases(int $userId, ?int $sessionId = null, ?int $sourceTokenId = null): void
 {
     try {
-        $items = DB::query(
-            'SELECT increment_id, item_id FROM %l WHERE user_id = %i AND api_session_id = %i',
-            prefixTable('items_edition'), $userId, $sessionId
-        );
-        foreach ($items as $item) {
+        $sql = 'SELECT e.increment_id, e.item_id FROM %l e
+                JOIN %l s ON s.id = e.api_session_id AND s.user_id = e.user_id
+                WHERE e.user_id = %i AND s.revoked_at IS NOT NULL';
+        $params = [prefixTable('items_edition'), prefixTable('api_sessions'), $userId];
+        if ($sessionId !== null) {
+            $sql .= ' AND s.id = %i';
+            $params[] = $sessionId;
+        }
+        if ($sourceTokenId !== null) {
+            $sql .= ' AND s.source_token_id = %i';
+            $params[] = $sourceTokenId;
+        }
+        $items = DB::query($sql . ' ORDER BY e.item_id', ...$params);
+    } catch (Throwable) {
+        error_log('TeamPass deferred API editor cleanup.');
+        return;
+    }
+
+    foreach ($items as $item) {
+        try {
             $itemId = (int) $item['item_id'];
             $guard = EditionLockGuard::acquire('items_edition', $itemId);
             if ($guard !== null) {
                 $folderId = (int) DB::queryFirstField('SELECT id_tree FROM %l WHERE id = %i', prefixTable('items'), $itemId);
                 stopApiItemLease($itemId, (int) $item['increment_id'], $userId, $folderId);
-                unset($guard);
             }
+        } catch (Throwable) {
+            error_log('TeamPass deferred API editor cleanup.');
+        } finally {
+            unset($guard);
         }
-    } catch (Throwable) {
-        error_log('TeamPass deferred API editor cleanup.');
     }
 }
 
