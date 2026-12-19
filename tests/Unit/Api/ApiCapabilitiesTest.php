@@ -23,6 +23,55 @@ final class ApiCapabilitiesTest extends TestCase
         'allowed_to_create' => 1, 'allowed_to_read' => 1, 'allowed_to_update' => 1, 'allowed_to_delete' => 1,
     ];
 
+    /** Feature announced for each published route. Null: session, account or discovery plumbing. */
+    private const ROUTE_FEATURES = [
+        '/authorize' => null,
+        '/authorizeToken' => null,
+        '/auth/logout' => null,
+        '/user/list' => null,
+        '/misc/capabilities' => null,
+        '/misc/refreshExtensionSettings' => null,
+        '/openapi.json' => null,
+        '/item/get' => 'items',
+        '/item/inFolders' => 'items',
+        '/item/findByUrl' => 'items',
+        '/item/allTags' => 'items',
+        '/item/create' => 'items',
+        '/item/update' => 'items',
+        '/item/delete' => 'items',
+        '/item/summaries' => 'item_summaries',
+        '/item/getOtp' => 'totp',
+        '/item/changes' => 'incremental_sync',
+        '/item/attachments' => 'attachment_upload',
+        '/item/attachment' => 'attachments',
+        '/item/lease' => 'item_leases',
+        '/folder/listFolders' => 'folders',
+        '/folder/writableFolders' => 'folder_permissions',
+        '/folder/create' => 'folders',
+        '/folder/update' => 'folders',
+        '/folder/delete' => 'folders',
+        '/webauthn/create' => 'passkeys',
+        '/webauthn/list' => 'passkeys',
+        '/webauthn/assert' => 'passkeys',
+        '/webauthn/delete' => 'passkeys',
+        '/offlineVault/policy' => 'offline_vault',
+        '/secureSend/policy' => 'secure_send',
+        '/secureSend/create' => 'secure_send',
+        '/secureSend/list' => 'secure_send',
+        '/secureSend/revoke' => 'secure_send',
+        '/devicePairing/capabilities' => 'device_pairing',
+        '/devicePairing/credentialStatus' => 'device_pairing',
+        '/devicePairing/claim' => 'device_pairing',
+        '/devicePairing/status' => 'device_pairing',
+        '/devicePairing/consume' => 'device_pairing',
+    ];
+
+    /** Features carried by item members or by the WebSocket server, without a route of their own. */
+    private const FEATURES_WITHOUT_ROUTE = [
+        'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
+        'optimistic_concurrency', 'websocket', 'websocket_bearer',
+    ];
+
     protected function setUp(): void
     {
         define('TEAMPASS_FUNCTIONS_ONLY', true);
@@ -119,6 +168,29 @@ final class ApiCapabilitiesTest extends TestCase
             self::assertSame(isset($spec['paths'][$path]['get']), $body['supported'][$feature], $path);
         }
         $this->checkSchema($spec['components']['schemas']['ApiCapabilities'], $body);
+    }
+
+    /** A new route must be mapped to an advertised feature, or explicitly to none. */
+    public function testEveryRouteIsMappedToAFeature(): void
+    {
+        $spec = json_decode(file_get_contents(__DIR__ . '/../../../app/api/openapi.json'), true, 512, JSON_THROW_ON_ERROR);
+        $routes = self::ROUTE_FEATURES;
+        // Reservations are optional: discovery announces them from the method the router dispatches to.
+        require_once __DIR__ . '/../../../app/api/Controller/Api/ItemController.php';
+        $leases = in_array('leaseAction', get_class_methods(ItemController::class), true);
+        self::assertSame(isset($spec['paths']['/item/lease']), $leases, 'The lease route and its discovery probe differ');
+        if (!$leases) {
+            unset($routes['/item/lease']);
+        }
+        self::assertEqualsCanonicalizing(
+            array_keys($spec['paths']),
+            array_keys($routes),
+            'Map the route in ROUTE_FEATURES and announce a new feature in ApiCapabilitiesModel'
+        );
+
+        $supported = ApiCapabilitiesModel::resolve([], self::USER, $leases)['supported'];
+        $announced = array_merge(array_filter(array_values(self::ROUTE_FEATURES)), self::FEATURES_WITHOUT_ROUTE);
+        self::assertEqualsCanonicalizing(array_keys($supported), array_values(array_unique($announced)));
     }
 
     private function checkSchema(array $schema, array $body): void

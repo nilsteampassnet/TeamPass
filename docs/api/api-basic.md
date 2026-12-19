@@ -84,6 +84,8 @@ This directive defines the limit on the allowed size of an HTTP request-header f
 After signing in, send `GET /api/v1/misc/capabilities` with the current Bearer JWT.
 The unversioned path also works. No parameters or item read grant are needed.
 The request uses the normal API quota and requires a current API session.
+A token issued before TeamPass recorded API sessions gets a `401` here, even if other
+routes still accept it until it expires (24 hours at most). Sign in again to use discovery.
 The existing sign-in responses and both methods of `misc/refreshExtensionSettings`
 remain available to the browser extension without a discovery request.
 
@@ -104,6 +106,10 @@ For example, show an upload action only when `permissions.attachments.upload`
 is true and the target allows editing. Use `folder/writableFolders` for folder rights.
 Personal folders, account restrictions, item restrictions, active editors and stale
 revisions can still affect an operation. Always handle a refusal from the target route.
+
+The flags follow the API rights of the account, not its read-only status. For example,
+`permissions.attachments.upload` can be true for a read-only account, although uploads
+to shared items are refused.
 
 - Use `secureSend/policy` for creation options. Listing and revoking owned links
   have separate flags and can remain available when creation is disabled.
