@@ -33,10 +33,10 @@ function itemSummarySyncQuery(string $raw): ?array
         }
         $params[$field] = urldecode($parts[1] ?? '');
     }
-    if (!isset($params['mode']) && !isset($params['cursor'])) {
+    if (!isset($params['mode'])) {
         return null;
     }
-    if ($invalid || ($params['mode'] ?? '') !== 'summary' || array_diff(array_keys($params), ['mode', 'cursor', 'limit'])) {
+    if ($invalid || $params['mode'] !== 'summary' || array_diff(array_keys($params), ['mode', 'cursor', 'limit'])) {
         throw new InvalidArgumentException('Use mode=summary with optional cursor and limit only.');
     }
     $cursor = $params['cursor'] ?? null;

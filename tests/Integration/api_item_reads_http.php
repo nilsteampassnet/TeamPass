@@ -133,7 +133,7 @@ function checkItemReads(
     [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '0', $reader), 'Initial full sync');
     $initial = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($initial['full_sync_required'] && $initial['cursor'] === 7 && !$initial['changed'], 'Historical baseline changed');
-    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '6&limit=1', $reader), 'Full changes');
+    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '6&limit=1&cursor=ignored', $reader), 'Full changes');
     $delta = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck(($delta['changed'][0]['pwd'] ?? null) === $password && $delta['changed'][0]['revision_changed_at'] === 123456
         && $delta['has_more'] && $delta['cursor'] === 7 && !$delta['full_sync_required'] && !isset($delta['mode']),

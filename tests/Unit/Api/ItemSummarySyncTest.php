@@ -21,6 +21,7 @@ final class ItemSummarySyncTest extends TestCase
     {
         self::assertNull(itemSummarySyncQuery('since=23&limit=-4&generation=old'));
         self::assertNull(itemSummarySyncQuery('since=0&limit=1&limit=2'));
+        self::assertNull(itemSummarySyncQuery('since=5&cursor=ignored'));
         self::assertSame(['cursor' => null, 'limit' => 200], itemSummarySyncQuery('_=1&&%6dode=summary&'));
         $cursor = 'sc1_' . str_repeat('a', 64);
         self::assertSame(['cursor' => $cursor, 'limit' => 1000],
@@ -30,7 +31,7 @@ final class ItemSummarySyncTest extends TestCase
     /** Ambiguous options must never select a full item response. */
     public static function invalidOptions(): iterable
     {
-        foreach (['mode', 'mode=', 'mode=Summary', 'mode=detail&since=1', 'cursor=x', 'mode[]=summary',
+        foreach (['mode', 'mode=', 'mode=Summary', 'mode=detail&since=1', 'mode[]=summary',
             'mode=summary&mode=summary', 'mode=summary&%6dode=other', 'mode=summary&since=0',
             'mode=summary&limit=1&limit=1', 'mode=summary&cursor=1', 'mode=summary&offset=0',
             'mode=summary&cursor[]=x', 'mode=summary&generation=bad', 'mode=summary&label=test'] as $query) {

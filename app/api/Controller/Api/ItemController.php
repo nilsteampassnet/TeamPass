@@ -869,7 +869,7 @@ class ItemController extends BaseController
 
         $arrQueryStringParams = $this->getQueryStringParams();
 
-        if (array_key_exists('mode', $arrQueryStringParams) || array_key_exists('cursor', $arrQueryStringParams)) {
+        if (array_key_exists('mode', $arrQueryStringParams)) {
             $this->sendProblem(400, 'Supply synchronization options in the query string only.');
             return;
         }

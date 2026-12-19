@@ -67,6 +67,8 @@ function checkItemSummarySync(
     attachmentExpect(400, attachmentRequest($base, 'GET', $route, $reader, null,
         ['content_type' => 'application/json', 'body' => '{"since":0}']), 'Body replaced metadata mode');
     attachmentExpect(405, attachmentRequest($base, 'POST', $route, $reader), 'Unsupported sync method');
+    attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/changes?cursor=unknown', $reader),
+        'Missing mode and since');
     attachmentExpect(401, attachmentRequest($base, 'GET', $route), 'Anonymous sync');
     attachmentExpect(403, attachmentRequest($base, 'GET', $route, $administrator), 'Admin sync');
     DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = 42');
