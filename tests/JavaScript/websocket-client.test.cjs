@@ -412,8 +412,8 @@ test('recovery subscribes once to the folder selected offline and the KB', async
   window.refreshVisibleItems = () => listRefreshes++
   window.refreshItemDetails = () => assert.fail('Recovery must not record a new item view')
   let verifyCard
-  window.refreshViewedItemAttachments = (id, current, checkRevision) => {
-    verifyCard = { id, current, checkRevision }
+  window.refreshOpenFolderItem = (folderId, current) => {
+    verifyCard = { folderId, current }
   }
   sockets[0].open()
   sockets[0].receive({ type: 'connected' })
@@ -441,8 +441,7 @@ test('recovery subscribes once to the folder selected offline and the KB', async
   assert.deepEqual(socket.sent.slice(2).map(message => message.action), ['start_item_view', 'start_kb_view'])
   assert.ok(pageEvents.includes('teampass:kb:refresh'))
   assert.equal(listRefreshes, 1)
-  assert.equal(verifyCard.id, 55)
-  assert.equal(verifyCard.checkRevision, true)
+  assert.equal(verifyCard.folderId, 8)
   assert.equal(verifyCard.current(), true)
   window.tpWsStartKbView(9)
   window.tpWsSubscribeToFolder('8')
