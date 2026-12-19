@@ -7385,8 +7385,18 @@ require __DIR__ . '/icon.picker.js.php';
             otpRequest.folderId = Number(itemTreeId);
         }
 
+        function detailsRequestIsCurrent() {
+            if (otpRequest !== itemDetailsState || window.tpWsSessionExpired) return false;
+            // Folder navigation can leave the same card open even after its subscription changed.
+            if (isCurrent && Number(store.get('teampassApplication')?.selectedFolder) !== Number(itemTreeId)) {
+                closeItemDetailsCard();
+                return false;
+            }
+            return true;
+        }
+
         function failItemDetailsLoad(message) {
-            if (otpRequest !== itemDetailsState || window.tpWsSessionExpired) return;
+            if (!detailsRequestIsCurrent()) return;
             if (actionType === 'edit') releaseOpenItemEditor(itemId);
             closeItemDetailsCard();
             toastr.remove();
@@ -7405,7 +7415,7 @@ require __DIR__ . '/icon.picker.js.php';
             checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType, requestedLeaseId)
         ).then(function(retData) {
             const leaseId = Number(retData.edition_lease_id) || 0;
-            if (otpRequest !== itemDetailsState || window.tpWsSessionExpired) {
+            if (!detailsRequestIsCurrent()) {
                 if (leaseId > 0 && leaseId !== editionLeaseId) sendItemEditionRelease(itemId, leaseId, true);
                 return;
             }
@@ -7550,7 +7560,7 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
-                    if (otpRequest !== itemDetailsState || window.tpWsSessionExpired) return;
+                    if (!detailsRequestIsCurrent()) return;
                     //decrypt data
                     try {
                         data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
