@@ -88,16 +88,11 @@ final class ItemSummaryModel
      */
     public function getSummaries(array $userData, array $query, array $settings): array
     {
-        $access = new FolderAccessModel();
-        $userId = (int) $userData['id'];
-        $scope = $access->getLiveItemReadScope($userData, $settings);
+        $scope = self::readScope($userData, $settings);
         $sql = 'SELECT i.id, i.id_tree, i.label, i.revision
             FROM ' . prefixTable('items') . ' AS i
-            WHERE i.deleted_at IS NULL AND i.pw <> \'\'
-            AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk
-                WHERE sk.object_id = i.id AND sk.user_id = %i_user AND sk.share_key <> \'\')'
-            . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId);
-        $params = ['user' => $userId] + $scope['params'];
+            WHERE ' . $scope['sql'];
+        $params = $scope['params'];
         if ($query['folders'] !== []) {
             $sql .= ' AND i.id_tree IN %li_requested';
             $params['requested'] = $query['folders'];
@@ -115,6 +110,26 @@ final class ItemSummaryModel
             project: static fn (array $row): array => storedTextSearchSortRow($row, 'label')
         );
         return ['rows' => array_map(self::serialize(...), $page['rows']), 'total' => $page['total']];
+    }
+
+    /**
+     * Resolve the complete visibility predicate once for an item metadata read (alias i).
+     * A non-empty sharekey is a readiness check, never a grant.
+     *
+     * @return array{sql: string, params: array}
+     */
+    public static function readScope(array $userData, array $settings): array
+    {
+        $access = new FolderAccessModel();
+        $userId = (int) $userData['id'];
+        $scope = $access->getLiveItemReadScope($userData, $settings);
+        return [
+            'sql' => 'i.deleted_at IS NULL AND i.pw <> \'\'
+                AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk
+                    WHERE sk.object_id = i.id AND sk.user_id = %i_user AND sk.share_key <> \'\')'
+                . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId),
+            'params' => ['user' => $userId] + $scope['params'],
+        ];
     }
 
     /** Project only the fields in the closed ItemListEntry schema. */
