@@ -646,6 +646,13 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                     }
                 }
             }
+        }).on('select2:open', function() {
+            // Select2 attaches the dropdown to the document after opening the control.
+            window.setTimeout(() => {
+                if ($(this).next('.select2').hasClass('select2-container--open')) {
+                    document.querySelector('.select2-container--open .select2-search__field')?.focus()
+                }
+            }, 0)
         })
     }
     facetSelect2('#logs-user', 'user_options', logMessages.facetUser)
