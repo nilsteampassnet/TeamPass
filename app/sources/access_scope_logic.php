@@ -73,7 +73,8 @@ function accessScopeFolders(array $rows, array $personal, array $levels, string 
  * catalogue commits this position when the client acknowledges its successor.
  * The nonce keeps item references local to one catalogue, even on one account.
  *
- * @return list<array{ref: string}> References to remove from the local catalogue.
+ * @return array References to remove from the local catalogue.
+ * @phpstan-return list<array{ref: string}>
  */
 function accessScopeReferences(
     array &$next,
