@@ -1249,6 +1249,15 @@ revisions are allocated for permission changes. The final comparison still
 checks the visible set in both directions, including on an idle poll. The
 lightweight state endpoint alone cannot replace this comparison.
 
+TeamPass recovery rotates the generation and clears catalogues. Scope cursors
+also check the journal bounds and a server-side fingerprint of the last
+processed revision while it is retained. A replaced entry triggers a reset
+even if the journal has already grown past the cursor. Normal pruning through
+the cursor is allowed. A database copy that restores the same generation,
+catalogue and journal entry cannot be distinguished from the original.
+Use the TeamPass recovery procedure for restores. After an out-of-band
+replacement, invalidate old catalogues before resuming synchronization.
+
 ### Synchronize a cache {#item-changes}
 
 > 🔄 Returns what changed since a given revision — the endpoint an offline client polls instead of re-downloading the whole vault

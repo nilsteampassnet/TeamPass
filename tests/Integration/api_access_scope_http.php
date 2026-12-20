@@ -202,6 +202,20 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     attachmentCheck($page($restored['cursor'])['full_sync_required']
         && accessStateRequest($base, $reader)['generation'] !== $state['generation'], 'Recovery did not reset scope');
     DB::delete(prefixTable('misc'), 'intitule = %s', 'recovery_generation');
+    // Replace the journal and reuse a sequence number before the next poll.
+    $revision = (int) DB::queryFirstField('SELECT MAX(revision) FROM %b', prefixTable('items_revisions'));
+    attachmentCheck($revision > 0, 'Missing journal fixture');
+    DB::delete(prefixTable('items_revisions'), 'item_id = 601');
+    attachmentCheck($page($restored['cursor'])['full_sync_required'], 'Journal rollback missed');
+    foreach ([$revision, $revision + 1] as $number) {
+        DB::insert(prefixTable('items_revisions'), [
+            'revision' => $number, 'item_id' => 603, 'folder_id' => 10, 'previous_folder_id' => 0,
+            'action' => 'created', 'changed_by' => 41, 'changed_at' => time(),
+        ]);
+    }
+    attachmentCheck($page($restored['cursor'])['full_sync_required'], 'Reused journal sequence missed');
+    DB::delete(prefixTable('items_revisions'), 'revision = %i', $revision);
+    attachmentCheck(!$page($restored['cursor'])['full_sync_required'], 'Valid pruning boundary rejected');
     DB::update(prefixTable('roles_values'), ['type' => 'NE'], 'role_id = 2');
     DB::delete(prefixTable('users_groups'), 'user_id = 42 AND group_id = 80');
     DB::delete(prefixTable('nested_tree'), 'id = 80');

@@ -112,6 +112,13 @@ final class ItemSummarySyncModel
                 || itemSummarySyncExpired($position['since'], $bounds, $generation, $catalogue, $cutoff)) {
                 return self::resetPage($scoped);
             }
+            // A reset journal can already have grown past the old cursor. Check
+            // the retained row before accepting an outstanding receipt. Pruning
+            // exactly through the cursor remains a valid retention boundary.
+            if ($scoped && $position['since'] > 0 && $position['since'] >= $bounds['min']
+                && ($position['anchor'] ?? null) !== $this->journalAnchor($position['since'], $key)) {
+                return self::resetPage(true);
+            }
             if ($acknowledge) {
                 $this->applyPage($id, $state['upserts'], $state['drops']);
             }
@@ -129,6 +136,9 @@ final class ItemSummarySyncModel
 
         $extra = [];
         if ($scoped) {
+            if ($next['since'] > 0 && (!isset($next['anchor']) || $next['since'] !== $position['since'])) {
+                $next['anchor'] = $this->journalAnchor($next['since'], $key);
+            }
             // The final comparison and the tags describe the same snapshot. No tag
             // is published until the catalogue has verified both directions.
             $snapshot = $more ? null : $access->snapshot($user, $account, false, $key);
@@ -149,6 +159,16 @@ final class ItemSummarySyncModel
             'cursor' => $successor, 'has_more' => $more, 'full_sync_required' => false,
             'changed' => $changed,
         ] + ($scoped ? $extra : ['removed' => array_map(static fn (int $id): array => ['id' => $id], $drops)]);
+    }
+
+    /** Bind a position to one immutable journal entry without persisting its contents. */
+    private function journalAnchor(int $revision, string $key): string
+    {
+        $row = DB::queryFirstRow(
+            'SELECT revision, item_id, folder_id, previous_folder_id, action, changed_by, changed_at
+             FROM %b WHERE revision = %i', prefixTable('items_revisions'), $revision
+        );
+        return accessScopeTag($key, 'journal', [$row]);
     }
 
     /** Validate the current session reference without reading encrypted session material. */
