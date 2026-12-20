@@ -38,7 +38,9 @@ function checkItemReads(
         $rows = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         attachmentCheck(array_is_list($rows), 'Expected a JSON array');
         foreach ($rows as $row) {
-            attachmentCheck(array_keys($row) === ['id', 'folder_id', 'label', 'revision'], 'Unexpected summary fields');
+            attachmentCheck(array_keys($row) === ['id', 'folder_id', 'label', 'revision', 'login', 'url', 'has_otp',
+                'favicon_url', 'fa_icon'],
+                'Unexpected summary fields');
         }
         return $rows;
     };
@@ -74,7 +76,8 @@ function checkItemReads(
     $sessionKey = DB::queryFirstField('SELECT encrypted_private_key FROM %b WHERE user_id = 42', prefixTable('api_sessions'));
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
     attachmentExpect(200, attachmentRequest($base, 'GET', $discovery, $reader), 'Discovery without private key');
-    $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7]];
+    $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7,
+        'login' => '', 'url' => '', 'has_otp' => 0, 'favicon_url' => '', 'fa_icon' => '']];
     attachmentCheck($list($reader, 'folders=10&&_=123&label=mail&', 1) === $expected, 'Cache buster changed the result');
     attachmentCheck($list($reader, 'folders=10,30,999&label=mail', 1) === $expected, 'Mixed folder intersection');
     attachmentCheck($list($reader, 'folders=30,999&label=mail', 0) === [], 'Denied filter widened');
@@ -176,7 +179,9 @@ function checkItemReads(
             ]);
         }
     };
-    $add(202, 'R&amp;D O&#039;Brien &quot;&lt;100%_&gt;&quot; R&eacute;sum&eacute;', 10, [42, 45]);
+    $add(202, 'R&amp;D O&#039;Brien &quot;&lt;100%_&gt;&quot; R&eacute;sum&eacute;', 10, [42, 45],
+        ['login' => 'o&#039;brien', 'url' => 'https://example.test/?a=1&amp;b=2',
+            'favicon_url' => 'https://example.test/i.png', 'fa_icon' => 'fa-solid fa-key']);
     $add(203, 'Mailbox', 10, [42], ['restricted_to' => '41']);
     $add(204, 'Mailbox', 10, [42], ['deleted_at' => time()]);
     $add(205, 'Mailbox', 10, [42], ['inactif' => 1]);
@@ -186,7 +191,8 @@ function checkItemReads(
     $add(209, 'Mailbox', 10, [42, 45], ['restricted_to' => '45']);
     $add(211, 'Mailbox', 10, [42], ['pw' => '']);
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 209, 'role_id' => 2]);
-    DB::insert(prefixTable('items_otp'), ['item_id' => 202, 'secret' => 'opaque']);
+    DB::insert(prefixTable('items_otp'), ['item_id' => 202, 'secret' => 'opaque', 'enabled' => 1]);
+    DB::insert(prefixTable('items_otp'), ['item_id' => 209, 'secret' => 'opaque', 'enabled' => 0]);
     DB::insert(prefixTable('categories_items'), ['id' => 202, 'item_id' => 202, 'encryption_type' => 'encrypted']);
     attachmentCheck(array_column($list($reader, 'folders=10&limit=2&offset=1', 3), 'id') === [209, 202],
         'The page must use display order and skip hidden rows');
@@ -194,7 +200,13 @@ function checkItemReads(
         $rows = $list($reader, 'label=' . rawurlencode($term), 1);
         attachmentCheck($rows[0]['label'] === 'R&D O\'Brien "<100%_>" Résumé', 'Decoded label mismatch');
     }
-    foreach (['amp', 'quot', 'eacute', 'hidden-note'] as $term) {
+    attachmentCheck(array_slice(array_values($rows[0]), 4)
+        === ["o'brien", 'https://example.test/?a=1&b=2', 1, 'https://example.test/i.png', 'fa-solid fa-key'],
+        'Wrong card metadata');
+    $disabled = array_column($list($reader, 'label=mail', 2), null, 'id')[209];
+    attachmentCheck([$disabled['login'], $disabled['url'], $disabled['has_otp']] === ['', '', 0],
+        'Missing metadata or a disabled one-time code');
+    foreach (['amp', 'quot', 'eacute', 'hidden-note', 'example.test'] as $term) {
         attachmentCheck($list($reader, 'label=' . $term, 0) === [], 'Matched hidden text');
     }
     attachmentCheck(array_column($list($reader, 'label=mail', 2), 'id') === [201, 209], 'Role restriction');
@@ -228,7 +240,7 @@ function checkItemReads(
         prefixTable('sharekeys_items'), 'opaque-key'), 'Browsing migrated a sharekey');
 
     DB::delete(prefixTable('log_items'), 'id_item >= 201');
-    DB::delete(prefixTable('items_otp'), 'item_id = 202');
+    DB::delete(prefixTable('items_otp'), 'item_id IN (202, 209)');
     DB::delete(prefixTable('categories_items'), 'item_id = 202');
     DB::delete(prefixTable('restriction_to_roles'), 'item_id = 209');
     DB::delete(prefixTable('sharekeys_items'), 'object_id >= 201');

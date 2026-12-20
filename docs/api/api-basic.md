@@ -322,7 +322,7 @@ Content-Type: application/json
 Cache-Control: no-store
 X-Total-Count: 1
 
-[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7}]
+[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7,"login":"demo","url":"https://mail.example.com","has_otp":1,"favicon_url":"","fa_icon":"fa-solid fa-envelope"}]
 ~~~
 
 Only active, readable items with a stored password and a sharekey for the caller qualify.
@@ -332,7 +332,12 @@ display label then ID. `X-Total-Count` covers all visible matches. A search with
 returns `[]` and zero. An offset past the last match returns `[]` with the original total.
 Pages reflect current permissions and data on each request.
 
-`label` is plain text. Render it as text, escaping it for the output context.
+All text fields are plain text. Render them as text, escaping them for the output context,
+and check the scheme of `url` and `favicon_url` before using them. `login`, `url`,
+`favicon_url` and `fa_icon` are empty when the item has none. `has_otp` is `1` when a
+one-time code is enabled on the item, else `0`. TeamPass 3.2.5.1 only sends `id`,
+`folder_id`, `label` and `revision`. A server that answers
+[`misc/capabilities`](#capabilities) sends every field. The `label` filter never searches them.
 `revision` is the integer item revision and can be zero before the first tracked change.
 Browsing does not decrypt secrets, migrate keys or record an `at_shown` event.
 A sharekey can exist even if the item cannot be decrypted. Only call
@@ -340,7 +345,7 @@ A sharekey can exist even if the item cannot be decrypted. Only call
 checks access again, may return all secrets and retains the normal disclosure audit.
 If access fails or the item is absent, discard the selection and refresh the list.
 
-**Protect search terms and labels.** Use HTTPS and disable query-string logging on the
+**Protect search terms and summaries.** Use HTTPS and disable query-string logging on the
 client, web server, reverse proxies and monitoring services. For example, log the path
 with Nginx `$uri` or Apache `%U` and omit the full request line, query string, authorization
 header and response body. Verify this with a synthetic search at each hop before enabling

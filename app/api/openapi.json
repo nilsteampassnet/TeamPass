@@ -3006,7 +3006,12 @@
                     "id",
                     "folder_id",
                     "label",
-                    "revision"
+                    "revision",
+                    "login",
+                    "url",
+                    "has_otp",
+                    "favicon_url",
+                    "fa_icon"
                 ],
                 "properties": {
                     "id": {
@@ -3025,6 +3030,30 @@
                         "type": "integer",
                         "minimum": 0,
                         "description": "Current item revision, zero before the first tracked change."
+                    },
+                    "login": {
+                        "type": "string",
+                        "description": "Plain display text, empty when the item has none. Escape for the rendering context. Added in 3.2.5.2."
+                    },
+                    "url": {
+                        "type": "string",
+                        "description": "Plain text, empty when the item has none. Check the scheme before opening it. Added in 3.2.5.2."
+                    },
+                    "has_otp": {
+                        "type": "integer",
+                        "enum": [
+                            0,
+                            1
+                        ],
+                        "description": "1 when a one-time code is enabled on the item. Added in 3.2.5.2."
+                    },
+                    "favicon_url": {
+                        "type": "string",
+                        "description": "Address of the item picture, empty when there is none. Added in 3.2.5.2."
+                    },
+                    "fa_icon": {
+                        "type": "string",
+                        "description": "Font Awesome classes chosen for the item, empty when there are none. Added in 3.2.5.2."
                     }
                 }
             },

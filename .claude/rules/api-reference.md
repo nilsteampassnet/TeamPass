@@ -194,7 +194,7 @@ parameters only. Empty pairs and unknown options are ignored. Duplicate supporte
 parameters, malformed filters and missing filters return `400`. Use unsigned decimal
 integers without leading zeros. `limit` defaults to 50 (1–500) and `offset` to 0.
 
-Returns an array of `{ id, folder_id, label, revision }` ordered by decoded label then ID,
+Returns an array of `{ id, folder_id, label, revision, login, url, has_otp, favicon_url, fa_icon }` ordered by decoded label then ID,
 with `Cache-Control: no-store` and `X-Total-Count` before pagination. The same live folder
 and item restrictions as `item/get` apply. Only items with a stored password and a
 non-empty sharekey for the caller qualify. Unknown and inaccessible folders contribute
@@ -290,8 +290,9 @@ Never retry as a full read. A server unaware of the mode rejects the missing
 `since`. The client commits the cursor with its page and follows `has_more`,
 including empty pages. A reset requires a fresh catalogue. See
 [the protocol and error handling](../../docs/api/api-basic.md#item-summary-sync).
-The closed summary entry adds nullable `revision_changed_at` to the four browse
-fields. Only acknowledged IDs can appear in `removed`, without a reason.
+The closed summary entry has `id`, `folder_id`, `label`, `revision` and nullable
+`revision_changed_at`, not the other fields of `item/summaries`
+(the catalogue fingerprints do not cover them). Only acknowledged IDs can appear in `removed`, without a reason.
 The controller dispatches before any private key retrieval. The catalogue
 requires an active API session and the same read permissions as summaries.
 

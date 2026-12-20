@@ -91,7 +91,9 @@ final class ItemSummaryModel
     public function getSummaries(array $userData, array $query, array $settings): array
     {
         $scope = self::readScope($userData, $settings);
-        $sql = 'SELECT i.id, i.id_tree, i.label, i.revision
+        $sql = 'SELECT i.id, i.id_tree, i.label, i.revision, i.login, i.url, i.favicon_url, i.fa_icon,
+                EXISTS (SELECT 1 FROM ' . prefixTable('items_otp') . ' AS o
+                    WHERE o.item_id = i.id AND o.enabled = 1) AS has_otp
             FROM ' . prefixTable('items') . ' AS i
             WHERE ' . $scope['sql'];
         $params = $scope['params'];
@@ -111,7 +113,7 @@ final class ItemSummaryModel
             'storedTextSearchCompareRows',
             project: static fn (array $row): array => storedTextSearchSortRow($row, 'label')
         );
-        return ['rows' => array_map(self::serialize(...), $page['rows']), 'total' => $page['total']];
+        return ['rows' => array_map(self::serializeListEntry(...), $page['rows']), 'total' => $page['total']];
     }
 
     /**
@@ -134,7 +136,7 @@ final class ItemSummaryModel
         ];
     }
 
-    /** Project only the fields in the closed ItemListEntry schema. */
+    /** Project the fields shared with the catalogue entries of ItemSummarySyncModel. */
     public static function serialize(array $row): array
     {
         return [
@@ -142,6 +144,21 @@ final class ItemSummaryModel
             'folder_id' => (int) $row['id_tree'],
             'label' => storedTextSearchDecode((string) $row['label']),
             'revision' => (int) $row['revision'],
+        ];
+    }
+
+    /**
+     * Project only the fields in the closed ItemListEntry schema. The catalogue does
+     * not carry the additions: its fingerprints do not cover them.
+     */
+    public static function serializeListEntry(array $row): array
+    {
+        return self::serialize($row) + [
+            'login' => storedTextSearchDecode((string) $row['login']),
+            'url' => storedTextSearchDecode((string) $row['url']),
+            'has_otp' => (int) $row['has_otp'],
+            'favicon_url' => storedTextSearchDecode((string) $row['favicon_url']),
+            'fa_icon' => storedTextSearchDecode((string) $row['fa_icon']),
         ];
     }
 }
