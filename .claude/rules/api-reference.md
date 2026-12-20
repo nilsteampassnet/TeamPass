@@ -282,7 +282,22 @@ Get current TOTP code for an item.
 
 ---
 
+### `GET /api/sync/state`
+
+Advertised by `supported.sync_state` and `permissions.synchronization.state`.
+Compare the last `state_tag` using `previous`. Use `include=folders` for the
+authorized tree. Resolve live grants without populating the folder cache.
+An unchanged tag still requires item reconciliation because an individual
+restriction or a late sharekey can change visibility independently.
+
 ### `GET /api/item/changes`
+
+**Access tracking.** With `supported.scope_sync`, use `mode=scope` and its own
+`ac1_` cursor chain. Follow the catalogue acknowledgement rules below.
+Each readable entry includes a catalogue-local `ref`. Removals carry only that
+reference. Derive the completed cycle's `state` in the same snapshot as the
+final visibility comparison. Revalidate the session and grants after acquiring
+the catalogue lock. See [access change tracking](../../docs/api/api-basic.md#scope-sync).
 
 **Catalogue protocol.** Announced by `supported.summary_sync` in `misc/capabilities`. Use `mode=summary` without `since` or `generation`. Start
 without `cursor`, then send the last opaque cursor with every page and poll.
