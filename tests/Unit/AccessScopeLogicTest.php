@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../app/sources/access_scope_logic.php';
+require_once __DIR__ . '/../../app/sources/stored_text_search.php';
+
+final class AccessScopeLogicTest extends TestCase
+{
+    /** A comparison tag can be sent independently of the projection. */
+    public function testStateOptions(): void
+    {
+        $tag = str_repeat('a', 64);
+        self::assertSame(['folders' => false, 'previous' => null], accessScopeQuery(''));
+        self::assertSame(['folders' => true, 'previous' => $tag], accessScopeQuery('previous=' . $tag . '&include=folders'));
+        $this->expectException(InvalidArgumentException::class);
+        accessScopeQuery('previous=' . $tag . '&%70revious=' . $tag);
+    }
+
+    /** Tags use distinct account keys and purpose labels. */
+    public function testTagSeparation(): void
+    {
+        $value = [[1, 'W'], [2, 'R']];
+        $tag = accessScopeTag('a', 'folders', $value);
+        self::assertSame($tag, accessScopeTag('a', 'folders', $value));
+        self::assertNotSame($tag, accessScopeTag('b', 'folders', $value));
+        self::assertNotSame($tag, accessScopeTag('a', 'permissions', $value));
+        self::assertNotSame($tag, accessScopeTag('a', 'folders', array_reverse($value)));
+    }
+
+    /** Return plain labels and only links within the authorized projection. */
+    public function testProjection(): void
+    {
+        $rows = [
+            ['id' => '5', 'parent_id' => 3, 'deletion_protected' => 0, 'title' => 'R&amp;D &lt;O&#039;Brien&gt; &quot;QA&quot;'],
+            ['id' => '6', 'parent_id' => 5, 'deletion_protected' => 1, 'title' => 'A &amp;amp; B'],
+        ];
+        $folders = accessScopeFolders($rows, [], [5 => 'ND', 6 => 'R'], 'user');
+        self::assertSame([null, 5], array_column($folders, 'parent_id'));
+        self::assertSame(['R&D <O\'Brien> "QA"', 'A &amp; B'], array_column($folders, 'label'));
+        self::assertSame(['ND', 'R'], array_column($folders, 'access_type'));
+        self::assertSame([false, true], array_column($folders, 'deletion_protected'));
+    }
+}

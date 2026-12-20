@@ -288,6 +288,30 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 
 > **Administrator accounts are refused.** Since 3.2.5.1 every `item/*` endpoint answers `403` to an administrator, as the web interface does: administrators manage the vault but never open shared items. Use a non-administrator account for integrations. Administrators keep the endpoints meant for them, such as `user/list`.
 
+### Check permissions and folders {#sync-state}
+
+When `supported.sync_state` and `permissions.synchronization.state` are true,
+use `GET /api/v1/sync/state` with a current Bearer session. The response has
+`state_version` 1 and opaque tags scoped to this account and installation.
+Compare tags only for equality. They never authorize a read or a write.
+
+| Field | When it changes |
+|---|---|
+| `generation` | Recovery or replacement of the instance secret. Discard the old catalogue. |
+| `permissions_tag` | Roles, effective folder grants, account or API privileges, or applicable policy change. Refresh capabilities and check the offline policy again. |
+| `folders_tag` | The authorized folder projection changes, including empty folders. |
+| `state_tag` | Any of the above changes. Save it with the corresponding local state. |
+
+Send the last `state_tag` as `previous`. The server sets `reconciliation_required`
+when the tag is absent or different. **Always synchronize items separately**.
+This lightweight request does not scan items. An individual restriction or a
+newly available sharekey can change visibility while all these tags stay equal.
+
+Add `include=folders` to receive `folders` in tree order in the same snapshot.
+An inaccessible parent is represented by a null parent ID. Treat labels as plain
+text. The folder access type precedes account, API and object-specific checks.
+Do not treat it as permission to edit, move or delete an object.
+
 ### Browse item summaries {#item-summaries}
 
 Use `GET /api/v1/item/summaries` to populate a folder or search box in a browser extension

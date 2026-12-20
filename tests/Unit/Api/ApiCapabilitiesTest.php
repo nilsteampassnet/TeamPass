@@ -42,6 +42,7 @@ final class ApiCapabilitiesTest extends TestCase
         '/item/summaries' => 'item_summaries',
         '/item/getOtp' => 'totp',
         '/item/changes' => 'incremental_sync',
+        '/sync/state' => 'sync_state',
         '/item/attachments' => 'attachment_upload',
         '/item/attachment' => 'attachments',
         '/item/lease' => 'item_leases',
@@ -103,6 +104,7 @@ final class ApiCapabilitiesTest extends TestCase
             self::assertSame($read, $p['passkeys']['assert']);
             self::assertSame($read, $p['websocket']['item_events']);
             self::assertSame($read, $p['synchronization']['changes']);
+            self::assertSame($read, $p['synchronization']['state']);
             self::assertSame($read, $p['offline_vault']['allowed']);
             self::assertSame($update, $p['passkeys']['delete']);
             self::assertSame($update, $p['attachments']['upload']);
