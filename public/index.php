@@ -1853,6 +1853,7 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             kb_viewed_by: <?php echo json_encode($lang->get('kb_viewed_by')); ?>,
             item_reloading: <?php echo json_encode($lang->get('ws_item_reloading')); ?>,
             conflict_warning: <?php echo json_encode($lang->get('ws_conflict_warning'), JSON_HEX_TAG); ?>,
+            folder_items_changed: <?php echo json_encode($lang->get('ws_folder_items_changed'), JSON_HEX_TAG); ?>,
             item_modified_while_editing: <?php echo json_encode($lang->get('ws_item_modified_while_editing'), JSON_HEX_TAG); ?>,
             click_to_reload: <?php echo json_encode($lang->get('ws_click_to_reload')); ?>,
             connection_auth_failed: <?php echo json_encode($lang->get('ws_connection_auth_failed'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
@@ -1863,7 +1864,7 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
         };
     </script>
     <script type="text/javascript" src="./assets/js/teampass-websocket.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
-    <script type="text/javascript" src="./assets/js/teampass-websocket-init.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
+    <script type="text/javascript" src="./assets/js/teampass-websocket-init.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>-folder-refresh"></script>
     <?php
     }
     ?>

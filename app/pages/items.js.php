@@ -2463,6 +2463,8 @@ require __DIR__ . '/icon.picker.js.php';
         }
         // Only hide navigation buttons when no item details panel is open
         if ($('#items-details-container').hasClass('hidden')) {
+            // Cancelling a list edit also invalidates pending attachment checks.
+            if (cancelItemForm) itemDetailsState = null;
             $('.but-prev-item, .but-next-item').addClass('hidden');
         }
     });
@@ -3859,12 +3861,20 @@ require __DIR__ . '/icon.picker.js.php';
      *
      * @return void
      */
-    function closeItemDetailsCard() {
-        if (!$('.form-item').hasClass('hidden') && itemAttachmentOperationInProgress()) {
+    function closeItemDetailsCard(accessRevoked = false) {
+        if (accessRevoked) {
+            $('.item-details-card, .form-item, .form-item-action').addClass('hidden');
+            // Neither the discard prompt nor the back button may reopen a denied item.
+            releaseOpenItemEditor(itemDetailsState?.itemId);
+            resetItemAttachmentsUpload();
+            resetItemDetailSkeleton();
+            store.update('teampassUser', user => { user.previousView = '#folders-tree-card'; });
+        }
+        if (!accessRevoked && !$('.form-item').hasClass('hidden') && itemAttachmentOperationInProgress()) {
             return;
         }
         if (debugJavascript === true) console.log('CLOSE - user did a change? ' + userDidAChange + " - User previous view: " + store.get('teampassUser').previousView);
-        if (itemFormHasUnsavedChanges() && $('.form-item').hasClass('hidden') === false) {
+        if (!accessRevoked && itemFormHasUnsavedChanges() && $('.form-item').hasClass('hidden') === false) {
             toastr
                 .warning(
                     '<?php echo $lang->get('changes_ongoing'); ?><br>' +
@@ -6516,33 +6526,41 @@ require __DIR__ . '/icon.picker.js.php';
     }
 
     /** Coalesce real-time notifications into one refresh of the current folder. */
-    async function refreshVisibleItems() {
+    async function refreshVisibleItems(isCurrent, expectedFolder) {
         const folderId = Number(store.get('teampassApplication')?.selectedFolder);
         if (!Number.isInteger(folderId) || folderId <= 0) return;
-
+        if (expectedFolder !== undefined && expectedFolder !== folderId) return;
         const listRequest = itemListRequest;
         if (listRequest) {
-            if (listRequest.folderId !== folderId || listRequest.refreshQueued) return;
+            if (listRequest.folderId !== folderId) return;
+            listRequest.nextRefresh = isCurrent;
+            if (listRequest.refreshQueued) return;
             listRequest.refreshQueued = true;
             await listRequest.finished;
         }
 
         if (itemListPress) await waitForItemListClick(listRequest);
-
-        if (listRequest) listRequest.refreshQueued = false;
-        if (listRequest === itemListRequest && folderId === Number(store.get('teampassApplication')?.selectedFolder)) {
-            ListerItems(folderId, '', 0);
+        if (listRequest) {
+            listRequest.refreshQueued = false;
+            isCurrent = listRequest.nextRefresh;
+        }
+        if (listRequest === itemListRequest && folderId === Number(store.get('teampassApplication')?.selectedFolder)
+            && !window.tpWsSessionExpired && (!isCurrent || isCurrent())) {
+            ListerItems(folderId, '', 0, true);
         }
     }
 
     /** List the items accessible in the selected folder. */
-    function ListerItems(groupe_id, restricted, start = 0) {
+    function ListerItems(groupe_id, restricted, start = 0, backgroundRefresh = false) {
         const folderId = Number(groupe_id);
         if (!Number.isInteger(folderId) || folderId <= 0) return false;
         const firstBatch = Number(start) === 0;
         const listRequest = firstBatch ? beginItemListRequest(folderId) : itemListRequest;
         if (!listRequest) return false;
-        if (firstBatch) tpFolderProgress.start();
+        if (firstBatch) {
+            listRequest.backgroundRefresh = backgroundRefresh === true;
+            tpFolderProgress.start();
+        }
 
         // Evaluate number of items to display
         let nb_items_by_query = '<?php echo !empty($SETTINGS['nb_items_by_query']) ? htmlspecialchars($SETTINGS['nb_items_by_query']) : 'auto'; ?>';
@@ -6619,7 +6637,7 @@ require __DIR__ . '/icon.picker.js.php';
             $('#teampass_items_list').html(skeletonRows)
         }
 
-        if ($('.tr_fields') !== undefined) {
+        if (!listRequest.backgroundRefresh && $('.tr_fields') !== undefined) {
             $('.tr_fields, .newItemCat, .editItemCat').addClass('hidden');
         }
 
@@ -6656,6 +6674,14 @@ require __DIR__ . '/icon.picker.js.php';
             async function(retData) {
                 if (itemListPress) await waitForItemListClick(listRequest);
                 if (listRequest !== itemListRequest) return;
+                // A socket disconnect does not invalidate an in-flight HTTP response.
+                if (window.tpWsSessionExpired) {
+                    startedItemsListQuery = false;
+                    $('#teampass_items_list .tp-skeleton-row').remove();
+                    tpFolderProgress.done();
+                    listRequest.finish();
+                    return;
+                }
                 //get data
                 const data = decodeQueryReturn(retData, '<?php echo $session->get('key'); ?>', 'items.queries.php', 'do_items_list_in_folder');
 
@@ -7303,8 +7329,9 @@ require __DIR__ . '/icon.picker.js.php';
     /**
      *
      */
-    function Details(itemDefinition, actionType, hotlink = false)
+    function Details(itemDefinition, actionType, hotlink = false, isCurrent = null)
     {
+        if (isCurrent && !isCurrent()) return;
         clearPendingItemDetailsFallback();
         if (debugJavascript === true) {
             console.info('EXPECTED ACTION on ' + itemDefinition + ' is ' + actionType + ' -- ');
@@ -7353,9 +7380,23 @@ require __DIR__ . '/icon.picker.js.php';
         }
 
         const otpRequest = resetItemOtpForm(itemId, true);
+        if (isCurrent) {
+            // A reconnect can supersede this reload before the first detail response.
+            otpRequest.folderId = Number(itemTreeId);
+        }
+
+        function detailsRequestIsCurrent() {
+            if (otpRequest !== itemDetailsState || window.tpWsSessionExpired) return false;
+            // Folder navigation can leave the same card open even after its subscription changed.
+            if (isCurrent && Number(store.get('teampassApplication')?.selectedFolder) !== Number(itemTreeId)) {
+                closeItemDetailsCard();
+                return false;
+            }
+            return true;
+        }
 
         function failItemDetailsLoad(message) {
-            if (otpRequest !== itemDetailsState) return;
+            if (!detailsRequestIsCurrent()) return;
             if (actionType === 'edit') releaseOpenItemEditor(itemId);
             closeItemDetailsCard();
             toastr.remove();
@@ -7374,7 +7415,7 @@ require __DIR__ . '/icon.picker.js.php';
             checkAccess(itemId, itemTreeId, <?php echo $session->get('user-id'); ?>, actionType, requestedLeaseId)
         ).then(function(retData) {
             const leaseId = Number(retData.edition_lease_id) || 0;
-            if (otpRequest !== itemDetailsState) {
+            if (!detailsRequestIsCurrent()) {
                 if (leaseId > 0 && leaseId !== editionLeaseId) sendItemEditionRelease(itemId, leaseId, true);
                 return;
             }
@@ -7519,7 +7560,7 @@ require __DIR__ . '/icon.picker.js.php';
                     key: '<?php echo $session->get('key'); ?>'
                 },
                 function(data) {
-                    if (otpRequest !== itemDetailsState) return;
+                    if (!detailsRequestIsCurrent()) return;
                     //decrypt data
                     try {
                         data = prepareExchangedData(data, 'decode', '<?php echo $session->get('key'); ?>');
@@ -7625,6 +7666,7 @@ require __DIR__ . '/icon.picker.js.php';
                         stopConsultationPresence(itemId);
                     }
 
+                    otpRequest.folderId = Number(data.folder);
                     otpRequest.revision = data.item_revision;
 
                     // Store scroll position
@@ -10722,36 +10764,48 @@ require __DIR__ . '/icon.picker.js.php';
         });
 
         // WebSocket: Expose item details refresh for real-time updates
-        window.refreshItemDetails = function(itemId) {
+        window.refreshItemDetails = function(itemId, isCurrent) {
             clearPendingItemDetailsFallback();
-            Details(itemId, 'show', true);
+            Details(itemId, 'show', true, isCurrent);
         };
 
-        window.refreshViewedItemAttachments = function(itemId, viewIsCurrent, refreshChangedDetails = false) {
+        window.refreshOpenFolderItem = function(folderId, viewIsCurrent) {
             const details = itemDetailsState;
+            const viewIsOpen = () => !$('.form-item').hasClass('hidden') || !$('#items-details-container').hasClass('hidden');
+            if (!details || details.folderId !== folderId || !details.itemId || !viewIsOpen()) return;
+            const itemId = details.itemId;
             $.post('sources/items.queries.php', {
                 type: 'refreshItemAttachments',
                 id: itemId,
                 key: '<?php echo $session->get('key'); ?>'
             }, function(response) {
-                if (!viewIsCurrent() || details !== itemDetailsState) {
+                if (!viewIsCurrent() || details !== itemDetailsState || !viewIsOpen()) {
                     return;
                 }
                 const data = decodeQueryReturn(response, '<?php echo $session->get('key'); ?>',
                     'items.queries.php', 'refreshItemAttachments');
-                if (refreshChangedDetails && data?.view_unavailable === true) {
-                    closeItemDetailsCard();
+                if (data?.view_unavailable === true) {
+                    closeItemDetailsCard(true);
+                    toastr.warning(<?php echo json_encode($lang->get('ws_item_unavailable'), JSON_HEX_TAG); ?>);
                     return;
                 }
                 if (!data || data.error) {
                     return;
                 }
-                if (refreshChangedDetails && details?.itemId === Number(itemId) &&
-                    typeof details.revision === 'string' && typeof data.item_revision === 'string' &&
-                    details.revision !== data.item_revision) {
-                    window.refreshItemDetails(itemId);
+                const editing = !$('.form-item').hasClass('hidden');
+                const revision = editing ? store.get('teampassItem')?.edition_revision : details.revision;
+                if (typeof data.item_revision === 'string' &&
+                    ((typeof revision === 'string' && revision !== data.item_revision) ||
+                        (!editing && details.loading && revision === undefined))) {
+                    if (editing) {
+                        toastr.warning(<?php echo json_encode($lang->get('ws_item_draft_conflict'), JSON_HEX_TAG); ?>,
+                            '', {timeOut: 0, closeButton: true});
+                    } else {
+                        window.refreshItemDetails(itemId, viewIsCurrent);
+                    }
                     return;
                 }
+                if (editing) return;
                 renderItemAttachmentCards(itemId, Array.isArray(data?.attachments) ? data.attachments : []);
                 refreshItemViewJumps();
             });
