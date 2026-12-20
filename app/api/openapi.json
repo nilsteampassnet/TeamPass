@@ -4991,9 +4991,10 @@
                             },
                             "websocket": {
                                 "type": "object",
-                                "required": ["item_events"],
+                                "required": ["item_events", "user_favorites_changed"],
                                 "properties": {
-                                    "item_events": { "type": "boolean" }
+                                    "item_events": { "type": "boolean" },
+                                    "user_favorites_changed": { "type": "boolean" }
                                 }
                             }
                         }

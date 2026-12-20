@@ -701,6 +701,11 @@ class ConnectionManager
             if (!$this->canDeliver($conn) && $event !== 'session_expired') {
                 continue;
             }
+            if ($event === 'user_favorites_changed'
+                && ((int) ($conn->userData['user_id'] ?? 0) !== $userId
+                    || !$this->authValidator?->canReceiveFavorites($conn->userData ?? []))) {
+                continue;
+            }
             if ($event !== 'folder_permission_changed' && $folderId > 0 && !$this->canDeliverToFolder($conn, $folderId, $message)) {
                 continue;
             }

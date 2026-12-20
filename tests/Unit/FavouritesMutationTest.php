@@ -21,6 +21,7 @@ class DB
     public static \SQLite3 $connection;
     public static array $folders = [10, 20];
     public static array $roles = [3];
+    public static array $events = [];
 
     /** Begin a SQLite fixture transaction. */
     public static function startTransaction(): void { self::$connection->exec('BEGIN'); }
@@ -72,6 +73,12 @@ class DB
 /** Exercise a non-default installation prefix. */
 function prefixTable(string $table): string { return 'fav_fixture_' . $table; }
 
+/** Capture invalidations without starting a daemon. */
+function emitWebSocketEvent(string $event, string $target, int $userId, array $data): void
+{
+    DB::$events[] = [$event, $target, $userId, $data];
+}
+
 /** Supply the resolved folder scope; its grant/denial decisions have their own tests. */
 function securityPostureAuthorizedFolderIds(int $userId): array { return DB::$folders; }
 
@@ -106,6 +113,7 @@ class FavouritesMutationTest extends TestCase
         DB::$connection->createFunction('CONCAT', static fn (...$values): string => implode('', $values));
         DB::$folders = [10, 20];
         DB::$roles = [3];
+        DB::$events = [];
         DB::$connection->exec('CREATE TABLE fav_fixture_items (id INTEGER PRIMARY KEY, id_tree INTEGER, inactif INTEGER DEFAULT 0, restricted_to TEXT DEFAULT "");
             CREATE TABLE fav_fixture_restriction_to_roles (item_id INTEGER, role_id INTEGER);
             CREATE TABLE fav_fixture_users_favorites (increment_id INTEGER PRIMARY KEY, user_id INTEGER, item_id INTEGER, created_at INTEGER DEFAULT 0, UNIQUE(user_id,item_id));
@@ -177,6 +185,7 @@ class FavouritesMutationTest extends TestCase
         self::assertTrue(changeWebFavorite(7, 1, false));
         self::assertFalse(changeWebFavorite(7, 1, false));
         self::assertNull(changeWebFavorite(999, 1, false));
+        self::assertSame(array_fill(0, 2, ['user_favorites_changed', 'user', 7, []]), DB::$events);
         self::assertSame([1], getUserFavorites(42));
     }
 

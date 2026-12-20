@@ -122,7 +122,10 @@ final class ApiCapabilitiesModel
                     'state' => $read,
                 ],
                 'item_leases' => ['acquire' => $canLease, 'renew' => $canLease, 'release' => $canLease],
-                'websocket' => ['item_events' => $websocket && $read],
+                'websocket' => [
+                    'item_events' => $websocket && $read,
+                    'user_favorites_changed' => $websocket && $favorites,
+                ],
             ],
             'limits' => [
                 'requests_per_minute' => max(0, (int) ($settings['api_rate_limit_per_minute'] ?? 0)),

@@ -181,6 +181,13 @@ class EventBroadcaster
      */
     private function dispatchEvent(array $event, array $payload): bool
     {
+        if ($event['event_type'] === 'user_favorites_changed') {
+            if ($event['target_type'] !== 'user' || (int) $event['target_id'] <= 0) {
+                return false;
+            }
+            // Invalidation only. No account, object or operation details cross the socket.
+            $payload = [];
+        }
         $message = [
             'type' => 'event',
             'event' => $event['event_type'],

@@ -97,6 +97,7 @@ function checkUserFavorites(
     $before = DB::query('SELECT * FROM %b WHERE item_id = 601', prefixTable('items_edition'));
     [$empty, $emptyTag] = $page($reader, 0);
     attachmentCheck($empty === [], 'Initial favorites');
+    $lastEvent = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', prefixTable('websocket_events'));
     $requests = [
         attachmentRequest($base, 'PUT', $path . '?id=601', $reader),
         attachmentRequest($secondBase, 'PUT', $path . '?id=601', $second),
@@ -108,6 +109,11 @@ function checkUserFavorites(
     ]], 'Unexpected favorite projection');
     attachmentCheck($call(200, 'PUT', '?id=601', $reader)[0] === ['id' => 601, 'is_favorite' => true], 'Wrong preference');
     attachmentCheck($page($second, 1) === [$rows, $firstTag], 'Retry changed the bookmark');
+    $events = DB::query('SELECT target_type, target_id, payload FROM %b WHERE increment_id > %i AND event_type = %s',
+        prefixTable('websocket_events'), $lastEvent, 'user_favorites_changed');
+    attachmentCheck(count($events) === 1 && $events[0]['target_type'] === 'user' && (int) $events[0]['target_id'] === 42
+        && array_keys(json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR)) === ['server_timestamp'],
+        'Expected one private invalidation with no object details');
     $page($writer, 0);
     $call(200, 'PUT', '?id=601', $writer);
     $call(200, 'PUT', '?id=603', $writer);
@@ -166,6 +172,7 @@ function checkUserFavorites(
     $page($writer, 2);
     DB::delete(prefixTable('items_edition'), 'item_id = 601');
     DB::delete(prefixTable('users_favorites'), 'item_id >= 601');
+    DB::delete(prefixTable('websocket_events'), 'event_type = %s', 'user_favorites_changed');
     DB::delete(prefixTable('sharekeys_items'), 'object_id >= 601');
     DB::delete(prefixTable('items'), 'id >= 601');
     DB::delete(prefixTable('misc'), 'intitule = %s', 'enable_favourites');

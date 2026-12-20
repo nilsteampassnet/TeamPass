@@ -12116,6 +12116,14 @@ function mutateUserFavorites(int $userId, callable $operation): ?bool
         throw $e;
     }
 
+    if ($changed === true) {
+        // The preference is committed. A disconnected daemon must never turn success into failure.
+        try {
+            emitWebSocketEvent('user_favorites_changed', 'user', $userId, []);
+        } catch (Throwable $e) {
+            error_log('Favorite notification failed (' . get_class($e) . ')');
+        }
+    }
     return $changed;
 }
 

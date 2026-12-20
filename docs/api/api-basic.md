@@ -122,6 +122,12 @@ together only if the tags agree and the distinct ID count matches the total.
 Otherwise restart with backoff. Respect `Retry-After` on 429. Keep this state
 separate from `item/changes` cursors. Never automatically open items as a fallback.
 
+When `permissions.websocket.user_favorites_changed` is true, listen for
+`user_favorites_changed` on your authenticated connection. No folder subscription
+is needed. The event invalidates the account's list and carries no item details.
+Coalesce repeated events and refresh via GET. A lost event or a disabled socket
+must not prevent reconciliation.
+
 When `supported.item_favorite_flag` and `permissions.user_favorites.read` are true,
 append `&include_favorite=1` to an existing query on `item/summaries`, `item/get`,
 `item/inFolders` or `item/findByUrl`. Each result then carries a boolean
