@@ -90,6 +90,14 @@ $kbEnabled = isset($SETTINGS['enable_kb']) === true && (int) $SETTINGS['enable_k
 // The Secure Send journal is administrator only too, and stays readable when the feature is off:
 // its history does not disappear with it.
 $secureSendLogsVisible = $isAdmin === true;
+// Keep the same page permission as the former system type, including historical
+// activity after the vault is disabled.
+$logSources = [
+    'system' => $lang->get('logs_source_system'),
+    'items' => $lang->get('logs_source_items'),
+] + ($kbEnabled === true ? ['kb' => $lang->get('logs_source_kb')] : [])
+    + ($secureSendLogsVisible === true ? ['secure_send' => $lang->get('logs_source_secure_send')] : [])
+    + ['payment_cards' => $lang->get('payment_cards_title')];
 
 // The facet panel is rendered once and its groups are shown or hidden by the selected source.
 // Same pattern as the search page's feature gates, driven by the source instead of a setting.
@@ -217,12 +225,12 @@ $logSortedEvents = logsSortByLabel(array_keys($logEventLabels), $logEventLabels)
                                      so two sources at once would have no table to render into. -->
                                 <div class="logs-facet-group">
                                     <h6 class="text-muted text-uppercase small mb-2"><?php echo $lang->get('logs_source'); ?></h6>
-                                    <?php foreach (['system' => $lang->get('logs_source_system'), 'items' => $lang->get('logs_source_items')] + ($kbEnabled === true ? ['kb' => $lang->get('logs_source_kb')] : []) + ($secureSendLogsVisible === true ? ['secure_send' => $lang->get('logs_source_secure_send')] : []) as $value => $label) : ?>
+                                    <?php foreach ($logSources as $value => $label) : ?>
                                         <div class="custom-control custom-radio">
                                             <input type="radio" name="logs-source" class="custom-control-input logs-source"
                                                 id="logs-source-<?php echo $value; ?>" value="<?php echo $value; ?>"
                                                 <?php echo $value === 'system' ? 'checked' : ''; ?>>
-                                            <label class="custom-control-label" for="logs-source-<?php echo $value; ?>"><?php echo $label; ?></label>
+                                            <label class="custom-control-label" for="logs-source-<?php echo $value; ?>"><?php echo htmlspecialchars($label, ENT_QUOTES | ENT_HTML5, 'UTF-8', false); ?></label>
                                         </div>
                                     <?php endforeach; ?>
                                 </div>
@@ -268,6 +276,19 @@ $logSortedEvents = logsSortByLabel(array_keys($logEventLabels), $logEventLabels)
                                     <?php endforeach; ?>
                                 </div>
                                 <?php endif; ?>
+
+                                <?php foreach (logsPaymentCardFacetLabels($lang) as $facet => $labels) : ?>
+                                <div class="logs-facet-group mt-3" data-source="payment_cards">
+                                    <h6 class="text-muted text-uppercase small mb-2"><?php echo htmlspecialchars($lang->get('logs_' . $facet), ENT_QUOTES | ENT_HTML5, 'UTF-8', false); ?></h6>
+                                    <?php foreach (logsSortByLabel(array_keys($labels), $labels) as $value) : ?>
+                                        <div class="custom-control custom-checkbox">
+                                            <input type="checkbox" class="custom-control-input logs-facet" data-facet="<?php echo $facet; ?>"
+                                                id="logs-card-<?php echo $value; ?>" value="<?php echo $value; ?>">
+                                            <label class="custom-control-label" for="logs-card-<?php echo $value; ?>"><?php echo htmlspecialchars($labels[$value], ENT_QUOTES | ENT_HTML5, 'UTF-8'); ?></label>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </div>
+                                <?php endforeach; ?>
 
                                 <!-- Dates -->
                                 <div class="logs-facet-group mt-3">

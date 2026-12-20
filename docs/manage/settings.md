@@ -233,7 +233,11 @@ The vault assumes a trusted TeamPass deployment and browser. Someone who can mod
 
 Disabling the setting immediately blocks new requests and hides the entry when the item page is loaded. It retains the encrypted cards for later reactivation. Soft-deleted accounts lose access and final account deletion purges their cards from the live database. Review database-backup retention and the effect of restoring a backup before enabling cards in production. Review [PCI DSS scope and encrypted data](https://www.pcisecuritystandards.org/faqs/1086/) for the intended deployment.
 
-Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization. The **Payment cards** system log records the actor, card identifier, operation and outcome.
+Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization.
+
+In **Monitoring → Logs**, choose **Payment cards** to review vault unlocks, reads, creations, edits and deletions. Filter by action, outcome, date or user, or search the translated event text. A read records the release of encrypted data to the owner. It does not confirm that the browser displayed or copied the number. Unlocks apply to the whole vault and have no card ID.
+
+The source retains the same log viewing permissions and remains available when the vault is disabled. Existing entries stay in `log_system` and continue to appear in per-user activity. No migration or Syslog change is required. A **System** purge excludes card events. To remove them, an administrator must select **Payment cards**, set both dates and confirm the filtered scope. Clear free-text searches before purging.
 
 The card form can show an indicative Visa, Mastercard or American Express icon while the full number is in the browser. The browser uses bundled icons and public number patterns. The locked list shows a generic icon. Unlocking the vault loads separate encrypted network and bank previews for the list. Opening an older card makes its icons visible during the current unlock. Save that card once to create its preview for future unlocks. [Card number patterns](https://design.visa.com/patterns/card-input/)
 
