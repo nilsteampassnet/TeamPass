@@ -61,7 +61,7 @@ function accessScopeFolders(array $rows, array $personal, array $levels, string 
             'label' => $isPersonal && $parent === 0 ? $login : storedTextSearchDecode((string) $row['title']),
             'is_personal' => $isPersonal,
             'is_personal_root' => $isPersonal && $parent === 0,
-            'access_type' => $levels[$id] ?? ($isPersonal ? 'W' : 'R'),
+            'access_type' => !empty($levels[$id]) ? $levels[$id] : ($isPersonal ? 'W' : 'R'),
             'deletion_protected' => (int) $row['deletion_protected'] === 1,
         ];
     }

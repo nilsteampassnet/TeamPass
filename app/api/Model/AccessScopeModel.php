@@ -102,9 +102,11 @@ final class AccessScopeModel
         if (!($user['folders_from_cache'] ?? false)) {
             $ids = array_values(array_intersect($ids, $access->normalizeFolderIds($user['folders_list'] ?? '')));
         }
+        // Use the same ownership check as the item query even for overlapping personal roots.
         $rows = $ids === [] ? [] : DB::query(
-            'SELECT id, parent_id, title, deletion_protected FROM %b
-             WHERE id IN %li ORDER BY nleft, id', prefixTable('nested_tree'), $ids
+            'SELECT f.id, f.parent_id, f.title, f.deletion_protected FROM %b f
+             WHERE f.id IN %li' . $access->getItemFolderSqlConstraint('f.id', $id) . ' ORDER BY f.nleft, f.id',
+            prefixTable('nested_tree'), $ids
         );
         $ids = array_map('intval', array_column($rows, 'id'));
         $roles = array_values(array_unique(securityPostureUserRoleIds($id, true)));

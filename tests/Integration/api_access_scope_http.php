@@ -52,6 +52,15 @@ function checkAccessScopeState(
     $child = accessStateRequest($base, $limited, $query)['folders'];
     attachmentCheck(count($child) === 1 && $child[0]['id'] === 21 && $child[0]['parent_id'] === null,
         'Ancestor outside signed scope');
+    DB::insert(prefixTable('nested_tree'), ['id' => 22, 'parent_id' => 0, 'title' => '42',
+        'nleft' => 3, 'nright' => 6, 'personal_folder' => 1]);
+    attachmentCheck(array_column(accessStateRequest($base, $writer, $query)['folders'], 'id') === [10]
+        && accessStateRequest($base, $limited, $query)['folders'] === [], 'Ambiguous personal ownership');
+    DB::delete(prefixTable('nested_tree'), 'id = 22');
+    DB::update(prefixTable('users'), ['personal_folder' => 0], 'id = 41');
+    attachmentCheck(array_column(accessStateRequest($base, $writer, $query)['folders'], 'id') === [10],
+        'Personal access disabled');
+    DB::update(prefixTable('users'), ['personal_folder' => 1], 'id = 41');
     DB::update(prefixTable('nested_tree'), ['title' => 'Private'], 'id = 21');
     attachmentCheck($state() === $first, 'Unrelated personal edit changed state');
     DB::update(prefixTable('nested_tree'), ['title' => 'child'], 'id = 21');
@@ -77,6 +86,11 @@ function checkAccessScopeState(
     DB::update(prefixTable('api'), ['allowed_to_update' => 1, 'allowed_to_read' => 0], 'user_id = 42');
     attachmentExpect(403, attachmentRequest($base, 'GET', $route, $reader), 'Lost API read');
     DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = 42');
+    DB::update(prefixTable('users'), ['gestionnaire' => 1], 'id = 42');
+    $manager = $state();
+    attachmentCheck($manager['reconciliation_required'] && $manager['folders'] === $first['folders'],
+        'Manager flag granted unrelated folders');
+    DB::update(prefixTable('users'), ['gestionnaire' => 0], 'id = 42');
     attachmentCheck($state() === $first, 'State drift after restoring rights');
     echo "Access state, personal isolation and live folder permissions passed.\n";
 }
@@ -184,10 +198,16 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     $resumed = $page($late['cursor'], 200, $renewed);
     attachmentCheck(!$resumed['state']['scope_changed'] && !$resumed['full_sync_required'], 'Session renewal');
 
-    // Two polls wait on the same catalogue while a role change commits.
-    $result = concurrentScopePoll($base, $secondBase, $route . '&cursor=' . $resumed['cursor'], $reader);
-    attachmentCheck($result['state']['scope_changed'] && !$result['changed'] && !$result['removed']
-        && $result['state']['permissions_tag'] !== $resumed['state']['permissions_tag'], 'Stale post-lock rights');
+    // Both polls must observe a role revocation committed during their lock wait.
+    DB::insert(prefixTable('restriction_to_roles'), ['role_id' => 3, 'item_id' => 603]);
+    setUserRoles(42, [3], 'oauth2');
+    $granted = $page($resumed['cursor']);
+    attachmentCheck(array_column($granted['changed'], 'id') === [603], 'Missing role-based item');
+    $result = concurrentScopePoll($base, $secondBase, $route . '&cursor=' . $granted['cursor'], $reader);
+    attachmentCheck($result['state']['scope_changed'] && !$result['changed']
+        && $result['removed'] === [['ref' => $granted['changed'][0]['ref']]]
+        && $result['state']['permissions_tag'] === $resumed['state']['permissions_tag'], 'Stale post-lock rights');
+    DB::delete(prefixTable('restriction_to_roles'), 'item_id = 603');
     removeUserRolesBySource(42, 'ad');
     $revoked = $page($result['cursor'], 1);
     attachmentCheck($revoked['has_more'] && $revoked['removed'] === [['ref' => $ref]], 'First denied item');
@@ -226,7 +246,7 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     echo "Scope sync, grants, restrictions, replay, concurrency and recovery passed.\n";
 }
 
-/** Hold the shared lock until both requests have started, then commit a write-only permission change. */
+/** Hold the shared lock until both requests have started, then revoke a role. */
 function concurrentScopePoll(string $base, string $secondBase, string $url, string $token): array
 {
     $handles = [attachmentRequest($base, 'GET', $url, $token), attachmentRequest($secondBase, 'GET', $url, $token)];
@@ -243,7 +263,7 @@ function concurrentScopePoll(string $base, string $secondBase, string $url, stri
             curl_multi_select($multi, 0.01);
         } while ($running && microtime(true) < $deadline);
         attachmentCheck($running === 2, 'Expected both polls to wait');
-        DB::update(prefixTable('roles_values'), ['type' => 'R'], 'role_id = 2');
+        DB::delete(prefixTable('users_roles'), 'user_id = 42 AND source = %s', 'oauth2');
         DB::commit();
     } catch (Throwable $e) {
         DB::rollback();

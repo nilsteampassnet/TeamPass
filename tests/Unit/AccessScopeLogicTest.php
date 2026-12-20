@@ -50,4 +50,22 @@ final class AccessScopeLogicTest extends TestCase
         self::assertSame(['ND', 'R'], array_column($folders, 'access_type'));
         self::assertSame([false, true], array_column($folders, 'deletion_protected'));
     }
+
+    /** A visible parent change invalidates the tree even without a rename or grant change. */
+    public function testVisibleMoveAndPersonalAccess(): void
+    {
+        $rows = [
+            ['id' => 1, 'parent_id' => 0, 'deletion_protected' => 0, 'title' => '42'],
+            ['id' => 2, 'parent_id' => 1, 'deletion_protected' => 0, 'title' => 'A'],
+            ['id' => 3, 'parent_id' => 1, 'deletion_protected' => 0, 'title' => 'B'],
+        ];
+        $project = static fn (array $tree): array => accessScopeFolders($tree, [1, 2, 3], [3 => ''], 'reader');
+        $before = $project($rows);
+        $rows[2]['parent_id'] = 2;
+        $after = $project($rows);
+        self::assertSame('reader', $after[0]['label']);
+        self::assertSame(['W', 'W', 'W'], array_column($after, 'access_type'));
+        self::assertSame(2, $after[2]['parent_id']);
+        self::assertNotSame(accessScopeTag('key', 'folders', $before), accessScopeTag('key', 'folders', $after));
+    }
 }
