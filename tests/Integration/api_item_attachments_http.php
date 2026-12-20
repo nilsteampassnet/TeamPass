@@ -183,9 +183,12 @@ function attachmentServer(string $root, string $work, string $postLimit = '2M', 
 
 /** Build a request that can also participate in a concurrent test. */
 function attachmentRequest(string $base, string $method, string $target, ?string $jwt = null, ?string $key = null, mixed $parts = null,
-    ?string $generation = null): CurlHandle
+    ?string $generation = null, ?string $lease = null): CurlHandle
 {
     $headers = ['Expect:'];
+    if ($lease !== null) {
+        $headers[] = 'X-TeamPass-Item-Lease: ' . $lease;
+    }
     if ($jwt !== null) {
         $headers[] = 'Authorization: Bearer ' . $jwt;
     }
@@ -252,7 +255,7 @@ function attachmentTables(): array
             token_hash CHAR(64) UNIQUE, wrapped_private_key TEXT, salt CHAR(32)',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             value TEXT, allowed_folders TEXT, encrypted_private_key TEXT, session_key_salt CHAR(32),
-            session_key VARCHAR(64), session_aes_key TEXT, timestamp INT,
+            session_key VARCHAR(64), session_aes_key TEXT, timestamp VARCHAR(50),
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
         'api_rate_limit' => 'scope_key VARCHAR(64), window_start INT, hits INT, PRIMARY KEY (scope_key, window_start)',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
@@ -285,9 +288,10 @@ function attachmentTables(): array
         'categories_items' => 'id INT PRIMARY KEY, item_id INT, encryption_type VARCHAR(32)',
         'sharekeys_fields' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'sharekeys_logs' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
-        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT',
+        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT, rp_id VARCHAR(255)',
         'sharekeys_webauthn' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
-        'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT',
+        'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT,
+            api_session_id INT NULL, api_token_hash CHAR(64) NULL',
         'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30)',
         'log_items' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, id_user INT, date INT, action VARCHAR(32),
             raison TEXT, old_value TEXT, encryption_type VARCHAR(32)',
@@ -395,7 +399,7 @@ try {
     $signingKey = bin2hex(random_bytes(32));
     foreach ([
         'api' => '1', 'api_jwt_secret' => $signingKey, 'enable_pf_feature' => '1', 'upload_maxfilesize' => '1mb',
-        'upload_docext' => 'txt', 'path_to_upload_folder' => $uploadDir, 'websocket_enabled' => '1',
+        'webauthn_provider_enabled' => '1', 'upload_docext' => 'txt', 'path_to_upload_folder' => $uploadDir, 'websocket_enabled' => '1',
     ] as $setting => $value) {
         DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $setting, 'valeur' => $value]);
     }
@@ -603,9 +607,17 @@ try {
     attachmentExpect(404, attachmentRequest($base, 'GET', $route . '103', $writer), 'Ambiguous personal ownership');
     DB::delete(prefixTable('nested_tree'), 'id = %i', 22);
 
-    DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 42, 'timestamp' => time()]);
-    [, , $lockHeaders] = attachmentExpect(409, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
-    attachmentCheck(stripos($lockHeaders, 'Retry-After:') !== false, 'Edit conflict lacks Retry-After');
+    // A second tab with an older heartbeat must not shorten the remaining delay.
+    $deadline = time() + 73;
+    foreach ([$deadline, $deadline - 40] as $expiry) {
+        DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 41,
+            'timestamp' => $expiry - getEditionLockHeartbeatTimeout()]);
+    }
+    $beforeUpload = time();
+    [, , $lockHeaders] = attachmentExpect(423, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
+    attachmentCheck(preg_match('/^Retry-After: (\d+)\r?$/mi', $lockHeaders, $delay) === 1
+        && (int) $delay[1] >= $deadline - time() && (int) $delay[1] <= $deadline - $beforeUpload,
+        'A same-account browser edit must report the longest remaining heartbeat');
     DB::delete(prefixTable('items_edition'), 'item_id = %i', 104);
     [$first, $second] = [
         attachmentRequest($base, 'POST', $route . '104', $writer, 'same-time', $file),
@@ -854,11 +866,35 @@ try {
     attachmentExpect(201, attachmentRequest($base, 'POST', $route . '111', $writer, 'post-restore', $file, $restoredGeneration),
         'A reconciled client can resume writing in the current vault generation');
 
+    require_once __DIR__ . '/api_item_leases_http.php';
+    checkItemLeases($base, $secondBase, $writer, $reader, $readOnly, $administrator, $signingKey, $file, $restoredGeneration);
+
     // A regular API edit must refresh other sessions without sending the edited item.
     DB::insert(prefixTable('items'), ['id' => 115, 'id_tree' => 10, 'label' => 'Before edit']);
     DB::insert(prefixTable('cache'), ['id' => 115]);
     $lastEvent = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', prefixTable('websocket_events'));
-    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit'])];
+    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit', 'revision' => 0])];
+    // A newer expired lease must not mask a live editor. A matching revision is insufficient.
+    DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 42, 'timestamp' => time()]);
+    DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 41, 'timestamp' => time() - 600]);
+    $updateRoute = '/api/index.php/v1/item/update';
+    $deleteRoute = '/api/index.php/v1/item/delete?id=115';
+    DB::update(prefixTable('api'), ['allowed_to_delete' => 1], 'user_id = %i', 41);
+    attachmentExpect(403, attachmentRequest($base, 'PUT', $updateRoute, $reader, null, $edit), 'Denied before lock check');
+    attachmentExpect(200, attachmentRequest($base, 'GET', $route . '115', $writer), 'Read during edit');
+    [, $problem] = attachmentExpect(423, attachmentRequest($base, 'PUT', $updateRoute, $writer, null, $edit), 'Web edit');
+    $problem = json_decode($problem, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(($problem['code'] ?? '') === 'item_locked' && $problem['status'] === 423
+        && array_diff(array_keys($problem), ['type', 'title', 'status', 'detail', 'error', 'code']) === [],
+        'Unexpected lock error metadata');
+    attachmentExpect(423, attachmentRequest($base, 'DELETE', $deleteRoute, $writer, 'locked-delete'), 'Reserved delete');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id = 115 AND revision = 0 AND inactif = 0 AND label = %s',
+        prefixTable('items'), 'Before edit') === 1
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE id_item = 115', prefixTable('log_items'))
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE item_id = 115', prefixTable('items_revisions'))
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE increment_id > %i', prefixTable('websocket_events'), $lastEvent),
+        'A denied write changed the item, journal, audit or event queue');
+    DB::update(prefixTable('items_edition'), ['timestamp' => time() - 600], 'item_id = %i', 115);
     attachmentExpect(200, attachmentRequest($base, 'PUT', '/api/index.php/v1/item/update', $writer, null, $edit),
         'Update via the item API');
     $events = DB::query('SELECT event_type, target_type, target_id, payload FROM %b WHERE increment_id > %i',
@@ -869,6 +905,7 @@ try {
     $payload = json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
         'API edit invalidation exposed item or author metadata');
+    checkLeaseRevocation($base, $signingKey);
 } catch (Throwable $e) {
     foreach ($servers as $server) {
         fwrite(STDERR, (string) file_get_contents($server['errors']));

@@ -12414,6 +12414,8 @@ function tpInvalidateUserApiSession(int $userId): void
         $userId
     );
 
+    releaseApiSessionLeases($userId);
+
     // Clear the legacy single-row session (tokens issued before api_sessions existed)
     DB::update(
         prefixTable('api'),

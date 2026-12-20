@@ -1425,6 +1425,8 @@ class DatabaseInstaller
             `item_id` int(11) NOT NULL,
             `user_id` int(12) NOT NULL,
             `timestamp` int(11) NOT NULL,
+            `api_session_id` int(12) DEFAULT NULL,
+            `api_token_hash` char(64) DEFAULT NULL,
             KEY `item_id_idx` (`item_id`),
             PRIMARY KEY (`increment_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;'

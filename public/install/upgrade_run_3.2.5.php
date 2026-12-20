@@ -138,6 +138,14 @@ mysqli_query(
 );
 ConfigManager::invalidateCache();
 
+// Existing browser leases keep both columns NULL.
+if (!addColumnIfNotExist($pre . 'items_edition', 'api_session_id', 'INT(12) DEFAULT NULL')
+    || !addColumnIfNotExist($pre . 'items_edition', 'api_token_hash', 'CHAR(64) DEFAULT NULL')) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to upgrade item editing leases."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // The CSV import keeps the item e-mail (#5537): the staging table needs the column.
 $res = addColumnIfNotExist(
     $pre . 'items_importations',

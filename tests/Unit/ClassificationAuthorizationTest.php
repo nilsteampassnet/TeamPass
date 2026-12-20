@@ -61,9 +61,16 @@ final class Access
 {
     public static bool $readable = true;
     public static bool $editable = true;
+    public static bool $reserved = false;
 
     /** @var list<array{0: int, 1: int, 2: string}> */
     public static array $editChecks = [];
+}
+
+/** Model a reservation on this item while the database mutex itself remains available. */
+function webEditorBlocked(int $itemId, int $userId): bool
+{
+    return Access::$reserved && $itemId === 42 && $userId === 7;
 }
 
 /** Return the table name unchanged. */
@@ -99,6 +106,7 @@ final class ClassificationAuthorizationTest extends TestCase
         DB::$writes = [];
         Access::$readable = true;
         Access::$editable = true;
+        Access::$reserved = false;
         Access::$editChecks = [];
     }
 
@@ -185,6 +193,18 @@ final class ClassificationAuthorizationTest extends TestCase
             $manager + ['user-accessible_folders' => [11]],
             ['manager_edit' => '1']
         )['error']);
+        self::assertSame([], DB::$writes);
+    }
+
+    /** A reservation leaves the classification readable but blocks changes before any write. */
+    public function testReservedItemCannotBeReclassified(): void
+    {
+        Access::$reserved = true;
+        self::assertSame(3, $this->runHandler('get_item_classification')['level']);
+        self::assertSame(
+            ['error' => true, 'message' => 'edition_lock_busy'],
+            $this->runHandler('set_item_classification')
+        );
         self::assertSame([], DB::$writes);
     }
 

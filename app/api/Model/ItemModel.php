@@ -33,6 +33,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 use voku\helper\AntiXSS;
 
 require_once __DIR__ . '/../../sources/renewal_logic.php';
+require_once __DIR__ . '/ItemEditionModel.php';
 
 class ItemModel
 {
@@ -2001,6 +2002,22 @@ class ItemModel
                 ];
             }
 
+            // The folder or restriction may have changed while waiting for the web editor guard.
+            $access = new FolderAccessModel();
+            $sourceFolderId = (int) $currentItem['id_tree'];
+            if (!$access->canAccessItemInFolder($userData, $sourceFolderId, $itemId)
+                || !$access->satisfiesItemRestriction($itemId, (int) $userData['id'], true)
+                || !$access->canEditInFolder($sourceFolderId, (int) $userData['id'])) {
+                return [
+                    'error' => true,
+                    'error_message' => 'Access denied to this item',
+                    'error_header' => 'HTTP/1.1 403 Forbidden',
+                ];
+            }
+            if (ItemEditionModel::blocksWrite($itemId, $userData)) {
+                return ItemEditionModel::locked();
+            }
+
             // Optimistic concurrency. A client that edited offline sends the revision its
             // edit was based on; if the server has moved on since, the write is refused
             // rather than silently overwriting whatever changed in the meantime.
@@ -2110,7 +2127,6 @@ class ItemModel
                     ];
                 }
 
-                $sourceFolderId = (int) $currentItem['id_tree'];
                 $sourceItemInfos = $this->getFolderSettings($sourceFolderId);
                 $targetItemInfos = $this->getFolderSettings($newFolderId);
                 // A folder_id equal to the current one is a no-op, not a move.
@@ -2631,6 +2647,12 @@ class ItemModel
             }
 
             $revisionMetadata = getItemRevisionMetadata($itemId);
+            try {
+                ItemEditionModel::finishWrite($itemId, $sourceFolderId, $userData);
+            } catch (Throwable) {
+                // The update is already committed. Let the lease expire rather than inviting a duplicate write.
+                error_log('TeamPass could not release an API edit lease after a successful item update.');
+            }
 
             // Success response
             return [
@@ -2754,6 +2776,11 @@ class ItemModel
                 ];
             }
 
+            if (ItemEditionModel::blocksWrite($itemId, $userData)) {
+                DB::rollback();
+                return ItemEditionModel::locked();
+            }
+
             if ($expectedRevision !== null && $expectedRevision !== (int) ($currentItem['revision'] ?? 0)) {
                 DB::rollback();
                 return [
@@ -2814,6 +2841,7 @@ class ItemModel
                 null
             );
 
+            ItemEditionModel::finishWrite($itemId, (int) $currentItem['id_tree'], $userData);
             $revisionMetadata = getItemRevisionMetadata($itemId);
             if ($revisionMetadata['revision'] <= (int) ($currentItem['revision'] ?? 0)
                 || $revisionMetadata['revision_changed_at'] === null

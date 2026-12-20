@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/FolderAccessModel.php';
+require_once __DIR__ . '/ItemEditionModel.php';
 require_once __DIR__ . '/../../sources/item_attachment_storage.php';
 
 /** Expected rejection of an item attachment operation. */
@@ -241,6 +242,11 @@ final class ItemAttachmentModel
             $objectKey = itemAttachmentEncryptStreamToPart($source, $stage);
             $partial = $stage;
 
+            // Do not hold the web mutex while receiving or encrypting the upload.
+            $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($guard === null) {
+                throw new ItemAttachmentApiRefusal(409, 'Another operation on this item is in progress.', 1);
+            }
             DB::startTransaction();
             $transaction = true;
             // Recovery clears the journal before updating the generation. Acquire
@@ -254,7 +260,7 @@ final class ItemAttachmentModel
             $this->requireRecoveryGeneration($generation, true);
             $item = $this->requireItem($itemId, $userId, $settings, true, true);
             $this->requireApiUpdate($userId);
-            $this->requireAvailableEditor($itemId, $userId);
+            $this->requireAvailableEditor($itemId, $userData);
 
             $fileId = $this->insertFile($itemId, $input);
             $token = itemAttachmentApiFileToken($fileId, $nonce);
@@ -299,6 +305,7 @@ final class ItemAttachmentModel
 
             $response = ['id' => $fileId, 'item_id' => $itemId];
             $idempotency->completeReservation($reservation, $fileId, 201, $response);
+            ItemEditionModel::finishWrite($itemId, (int) $item['id_tree'], $userData);
             $commitAttempted = true;
             DB::commit();
         } catch (Throwable $e) {
@@ -395,20 +402,11 @@ final class ItemAttachmentModel
         ) > 0;
     }
 
-    /** Respect a live edition lock held by another editor and pending item processing. */
-    private function requireAvailableEditor(int $itemId, int $userId): void
+    /** Refuse a reserved item or one with pending processing before publishing the file. */
+    private function requireAvailableEditor(int $itemId, array $userData): void
     {
-        $lock = DB::queryFirstRow(
-            'SELECT user_id, timestamp FROM ' . prefixTable('items_edition') . '
-            WHERE item_id = %i ORDER BY increment_id DESC LIMIT 1',
-            $itemId
-        );
-        $timeout = defined('EDITION_LOCK_HEARTBEAT_TIMEOUT') ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT : 300;
-        if ($lock !== null && (int) $lock['user_id'] !== $userId) {
-            $remaining = $timeout - abs(time() - (int) $lock['timestamp']);
-            if ($remaining >= 0) {
-                throw new ItemAttachmentApiRefusal(409, 'Another user is editing the item.', max(1, $remaining));
-            }
+        if (ItemEditionModel::blocksWrite($itemId, $userData, $retryAfter)) {
+            throw new ItemAttachmentApiRefusal(423, ItemEditionModel::locked()['error_message'], $retryAfter);
         }
         if (DB::queryFirstField(
             'SELECT 1 FROM ' . prefixTable('background_tasks') . '
