@@ -450,13 +450,16 @@ $(function() {
     views: 0
   })
 
+  let loadVersion = 0
   const loadFavorites = () => {
+    const version = ++loadVersion
     $.post(
       'sources/favourites.queries.php', {
         type: 'get_favorites',
         key: sessionKey
       },
       function(data) {
+        if (version !== loadVersion) return
         if (data === null || data.error === true) {
           $('#favorites-loading').hide()
           toastr.error((data && data.message) || lang.error, '', {timeOut: 5000})
@@ -473,6 +476,7 @@ $(function() {
       },
       'json'
     ).fail(() => {
+      if (version !== loadVersion) return
       $('#favorites-loading').hide()
       toastr.error(lang.error, '', {timeOut: 5000})
     })
@@ -679,6 +683,8 @@ $(function() {
           return
         }
 
+        ++loadVersion
+        window.tpRefreshFavorites?.(true)
         favorites = favorites.filter((element) => element.id !== itemId)
         unavailableItems = unavailableItems.filter((element) => element.id !== itemId)
 
@@ -735,6 +741,7 @@ $(function() {
           return
         }
         toastr.success(lang.restored, '', {timeOut: 2000, positionClass: 'toast-bottom-right'})
+        window.tpRefreshFavorites?.(true)
         loadFavorites()
       },
       'json'
@@ -756,6 +763,8 @@ $(function() {
           toastr.error((data && data.message) || lang.error, '', {timeOut: 5000})
           return
         }
+        ++loadVersion
+        window.tpRefreshFavorites?.(true)
         unavailableItems = []
         setFilter('available')
         render()
@@ -770,6 +779,7 @@ $(function() {
 
   applyViewButtons()
   applyGroupButton()
+  $(document).on('teampass:favorites:changed', loadFavorites)
   setFilter(state.filter)
   loadFavorites()
 })

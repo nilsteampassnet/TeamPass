@@ -4316,6 +4316,25 @@ require __DIR__ . '/icon.picker.js.php';
             else $(this).removeClass('text-info');
         });
 
+    // Keep the click target and its cached jQuery data in sync without reopening the item.
+    function renderItemFavorite(row, favorite) {
+        const icon = row.find('.item-favourite');
+        const label = favorite
+            ? <?php echo json_encode($lang->get('unfavorite'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
+            : <?php echo json_encode($lang->get('favorite'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        icon.attr('data-item-favourited', Number(favorite)).data('item-favourited', Number(favorite))
+            .attr('title', label).attr('data-original-title', label)
+            .find('.fa-star').toggleClass('fa-solid text-warning', favorite).toggleClass('fa-regular', !favorite);
+        const highlight = favorite && store.get('teampassApplication').highlightFavorites === 1;
+        row.toggleClass('bg-yellow', highlight).find('.item-favorite-star').toggleClass('fa-star mr-1', highlight);
+    }
+
+    $(document).on('teampass:favorites:changed', function(event, ids) {
+        $('.list-item-row[data-item-id]').each(function() {
+            renderItemFavorite($(this), ids.has(Number($(this).data('item-id'))));
+        });
+    });
+
     /**
      * Make the item favourite by clicking on icon
      */
@@ -4323,24 +4342,10 @@ require __DIR__ . '/icon.picker.js.php';
         .on('click', '.item-favourite', function() {
             if (quick_icon_query_status === true) {
                 quick_icon_query_status = false;
-                var elem = $(this);
-
-                //Send query
-                toastr.remove();
-                toastr.info(
-                    '<?php echo $lang->get('success'); ?>',
-                    '', {
-                        timeOut: 1000
-                    }
-                );
-
-                var data = {
+                const data = {
                     item_id: $(this).data('item-id'),
                     action: $(this).data('item-favourited'),
-                }
-
-                console.log(data)
-
+                };
                 $.post('sources/items.queries.php', {
                         type: 'action_on_quick_icon',
                         data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
@@ -4358,41 +4363,20 @@ require __DIR__ . '/icon.picker.js.php';
                                     progressBar: true
                                 }
                             );
-                            quick_icon_query_status = true;
                             return;
                         }
 
-                        //change quick icon
-                        if (elem.data('item-favourited') === 0) {
-                            $(elem)
-                                .html('<span class="fa-stack fa-clickable item-favourite pointer infotip mr-2" title="<?php echo $lang->get('unfavorite'); ?>" data-item-id="' + data.item_id + '" data-item-favourited="1"><i class="fa-solid fa-circle fa-stack-2x"></i><i class="fa-solid fa-star fa-stack-1x fa-inverse text-warning"></i></span>');
-
-                            // Remove highlighting
-                            if (store.get('teampassApplication').highlightFavorites === 1) {
-                                $('#list-item-row_' + data.item_id).addClass('bg-yellow');
-                                $('#list-item-row_' + data.item_id + ' .item-favorite-star').addClass('fa-star mr-1');
-                            }
-                        } else {
-                            $(elem)
-                                .html('<span class="fa-stack fa-clickable item-favourite pointer infotip mr-2" title="<?php echo $lang->get('favorite'); ?>" data-item-id="' + data.item_id + '" data-item-favourited="0"><i class="fa-solid fa-circle fa-stack-2x"></i><i class="fa-solid fa-star fa-stack-1x fa-inverse"></i></span>');
-                            
-                            // Add highlighting
-                            if (store.get('teampassApplication').highlightFavorites === 1) {
-                                $('#list-item-row_' + data.item_id).removeClass('bg-yellow');
-                                $('#list-item-row_' + data.item_id + ' .item-favorite-star').removeClass('fa-star mr-1');
-                            }
-                        }
-
+                        renderItemFavorite($('#list-item-row_' + data.item_id), data.action === 0);
                         toastr.remove();
                         toastr.info(
                             '<?php echo $lang->get('success'); ?>',
-                            '', {
-                                timeOut: 1000
-                            }
+                            '', {timeOut: 1000}
                         );
-                        quick_icon_query_status = true;
                     }
-                );
+                ).always(function() {
+                    quick_icon_query_status = true;
+                    window.tpRefreshFavorites?.(true);
+                });
             }
         });
 

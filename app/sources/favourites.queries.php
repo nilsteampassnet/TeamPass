@@ -135,6 +135,10 @@ function favouritesRefreshSession(int $userId): int
 // manage action required
 if (null !== $post_type) {
     switch ($post_type) {
+        case 'favorite_ids':
+            echo json_encode(['error' => false] + webFavoriteSnapshot($userId));
+            break;
+
         /*
          * CASE
          * Return the user's favourites with everything the page renders, in one call.

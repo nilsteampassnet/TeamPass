@@ -35,12 +35,7 @@ final class UserFavoritesModel
     /** Decorate only rows already authorized for this response, using one indexed query. */
     public static function withFlags(array $rows, int $userId): array
     {
-        if ($rows === []) {
-            return [];
-        }
-        $ids = DB::queryFirstColumn('SELECT item_id FROM %b WHERE user_id = %i AND item_id IN %li',
-            prefixTable('users_favorites'), $userId, array_column($rows, 'id'));
-        $favorites = array_fill_keys($ids, true);
+        $favorites = userFavoriteLookup($userId, array_column($rows, 'id'));
         foreach ($rows as $index => $row) {
             $rows[$index]['is_favorite'] = isset($favorites[$row['id']]);
         }

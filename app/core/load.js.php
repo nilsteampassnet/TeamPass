@@ -2173,6 +2173,7 @@ $lang = new Language($session->get('user-language') ?? 'english');
         let currentScope = 'recent';
         let rows = [];
         let isLoading = false;
+        let loadVersion = 0;
 
         const panel = () => document.getElementById('index-last-pwds');
 
@@ -2383,6 +2384,7 @@ $lang = new Language($session->get('user-language') ?? 'english');
             }
             currentScope = scope;
             setActiveTab(scope);
+            const version = ++loadVersion;
             isLoading = true;
             $('#tp-qa-refresh').addClass('is-loading').find('i').addClass('fa-spin');
 
@@ -2394,6 +2396,9 @@ $lang = new Language($session->get('user-language') ?? 'english');
                     key: sessionKey
                 },
                 function(data) {
+                    if (version !== loadVersion) {
+                        return;
+                    }
                     isLoading = false;
                     $('#tp-qa-refresh').removeClass('is-loading').find('i').removeClass('fa-spin');
 
@@ -2441,6 +2446,11 @@ $lang = new Language($session->get('user-language') ?? 'english');
             }
 
             currentScope = readStoredScope();
+            $(document).on('teampass:favorites:changed', function() {
+                if (currentScope === 'starred') {
+                    load('starred');
+                }
+            });
             // The Starred tab is not rendered when the feature is off for this user.
             if ($('.tp-qa-tab[data-scope="' + currentScope + '"]').length === 0) {
                 currentScope = 'recent';
@@ -2531,6 +2541,50 @@ $lang = new Language($session->get('user-language') ?? 'english');
             }
         };
     }());
+
+    <?php if ((int) ($SETTINGS['enable_favourites'] ?? 0) === 1 && (int) $session->get('user-id') > 0
+        && (int) $session->get('user-admin') !== 1) { ?>
+    // Reconcile visible views after a lost event, including installations without WebSockets.
+    (function installFavoriteRefresh() {
+        const account = <?php echo (int) $session->get('user-id'); ?>;
+        const sessionKey = <?php echo json_encode($session->get('key'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        let timer, snapshot;
+        let version = 0;
+        const active = () => !document.hidden && Number(store.get('teampassUser')?.user_id) === account
+            && document.querySelector('#items-list-container, #favorites-search, #search-results-items, .tp-qa-tab[data-scope="starred"].active');
+
+        function refresh(force = false) {
+            if (force === true) {
+                snapshot = undefined;
+            }
+            const requested = ++version;
+            clearTimeout(timer);
+            if (!active()) {
+                return;
+            }
+            timer = setTimeout(function() {
+                $.ajax({
+                    url: 'sources/favourites.queries.php', type: 'POST', dataType: 'json', global: false,
+                    data: {type: 'favorite_ids', key: sessionKey}
+                }).done(function(data) {
+                    if (requested !== version || !active() || data?.error !== false || !Array.isArray(data.ids)) {
+                        return;
+                    }
+                    const next = JSON.stringify([data.ids, data.total]);
+                    if (snapshot !== next) {
+                        snapshot = next;
+                        $(document).trigger('teampass:favorites:changed', [new Set(data.ids)]);
+                    }
+                });
+            }, 150);
+        }
+
+        window.tpRefreshFavorites = refresh;
+        $(document).on('visibilitychange', refresh);
+        $(window).on('pageshow focus online', refresh);
+        setInterval(refresh, 60000);
+    }());
+    <?php } ?>
 
     /**
      * Reloads the Quick access panel on its current tab.

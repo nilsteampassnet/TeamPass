@@ -12239,6 +12239,31 @@ function getUserFavorites(int $userId): array
     return array_column($result, 'item_id');
 }
 
+/** One indexed lookup for a page of already authorized items, regardless of the client. */
+function userFavoriteLookup(int $userId, array $itemIds): array
+{
+    if ($itemIds === []) {
+        return [];
+    }
+    return array_fill_keys(DB::queryFirstColumn(
+        'SELECT item_id FROM %b WHERE user_id = %i AND item_id IN %li',
+        prefixTable('users_favorites'), $userId, $itemIds
+    ), true);
+}
+
+/** Reconcile web views without reading item details or exposing unavailable bookmark IDs. */
+function webFavoriteSnapshot(int $userId): array
+{
+    $rows = DB::query(
+        'SELECT i.id FROM ' . prefixTable('users_favorites') . ' f
+        LEFT JOIN ' . prefixTable('items') . ' i ON i.id = f.item_id AND i.inactif = 0
+            AND ' . securityPostureItemAccessSql($userId, 'i') . '
+        WHERE f.user_id = %i ORDER BY f.created_at DESC, f.increment_id DESC',
+        $userId
+    );
+    return ['ids' => array_values(array_map('intval', array_filter(array_column($rows, 'id')))), 'total' => count($rows)];
+}
+
 /**
  * Check if item is in user's favorites
  */

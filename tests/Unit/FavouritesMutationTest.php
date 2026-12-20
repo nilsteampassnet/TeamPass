@@ -93,7 +93,8 @@ class FavouritesMutationTest extends TestCase
     {
         foreach ([
             'main.functions.php' => ['securityPostureItemAccessSql', 'favouriteItemIsReadable', 'addUserFavorite',
-                'removeUserFavorite', 'getUserFavorites', 'isUserFavorite', 'mutateUserFavorites', 'changeWebFavorite'],
+                'removeUserFavorite', 'getUserFavorites', 'isUserFavorite', 'mutateUserFavorites', 'changeWebFavorite',
+                'webFavoriteSnapshot'],
         ] as $file => $functions) {
             $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/' . $file));
             foreach ($functions as $function) {
@@ -187,6 +188,18 @@ class FavouritesMutationTest extends TestCase
         self::assertNull(changeWebFavorite(999, 1, false));
         self::assertSame(array_fill(0, 2, ['user_favorites_changed', 'user', 7, []]), DB::$events);
         self::assertSame([1], getUserFavorites(42));
+    }
+
+    /** A lost event can be recovered without disclosing inaccessible IDs, even on a role change. */
+    public function testWebSnapshot(): void
+    {
+        foreach ([1, 3, 4, 5, 6, 7, 8] as $id) {
+            addUserFavorite(7, $id);
+        }
+        self::assertSame(['ids' => [7, 6, 1], 'total' => 7], webFavoriteSnapshot(7));
+        DB::$roles = [4];
+        self::assertSame(['ids' => [8, 6, 1], 'total' => 7], webFavoriteSnapshot(7));
+        self::assertSame(['ids' => [1], 'total' => 1], webFavoriteSnapshot(42));
     }
 
     /** The quick icon retains its separate read-only policy. */

@@ -4218,7 +4218,7 @@ switch ($inputData['type']) {
             }
 
             // disable add bookmark if alread bookmarked
-            $returnArray['favourite'] = in_array($inputData['id'], $session->get('user-favorites')) === true ? 1 : 0;
+            $returnArray['favourite'] = (int) isUserFavorite((int) $session->get('user-id'), (int) $inputData['id']);
 
             // get OTP enabled for item
             $returnArray['otp_for_item_enabled'] = intval($dataItem['otp_for_item_enabled']);
@@ -5202,6 +5202,7 @@ switch ($inputData['type']) {
 
             // --- Batch fetch data for all items to avoid N+1 queries ---
             $allItemIds = array_column($rows, 'id');
+            $favoriteIds = userFavoriteLookup((int) $currentUserId, $allItemIds);
             $batchRestrictedToRoles = [];
             $batchUserIncludedInRole = [];
             $batchItemRestrictionRoleIds = [];
@@ -5362,7 +5363,7 @@ switch ($inputData['type']) {
                     $html_json[$record['id']]['login'] = $record['login'];
                     $html_json[$record['id']]['anyone_can_modify'] = intval($record['anyone_can_modify']);
                     $html_json[$record['id']]['is_result_of_search'] = 0;
-                    $html_json[$record['id']]['is_favourited'] = in_array($record['id'], $session->get('user-favorites')) === true ? 1 : 0;
+                    $html_json[$record['id']]['is_favourited'] = (int) isset($favoriteIds[$record['id']]);
                     $html_json[$record['id']]['link'] = $record['link'];
                     $html_json[$record['id']]['email'] = $record['email'] ?? '';
                     $html_json[$record['id']]['fa_icon'] = $record['fa_icon'];
