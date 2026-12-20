@@ -1210,6 +1210,45 @@ unacknowledged page. Apply the 3.2.5 database upgrade before use. Inactive
 catalogues expire with the offline synchronization window (0 disables expiry).
 Account purge and database recovery clear the corresponding state.
 
+### Track access changes with a catalogue {#scope-sync}
+
+Check `supported.scope_sync`, `supported.access_scope_tracking` and
+`permissions.synchronization.changes` before using this protocol. Start with
+`GET /api/v1/item/changes?mode=scope`. Follow the [metadata catalogue
+protocol](#item-summary-sync), keeping `mode=scope` on every request.
+Use a separate cursor chain per local catalogue. Cursors starting with
+`ac1_` cannot be used with `mode=summary` or the full item feed.
+
+* Each readable entry in `changed` carries a stable, opaque `ref`. Save it with
+  the entry. Each member of `removed` contains only the previously issued
+  `ref`. Delete the corresponding local copy, attachments and search entries.
+  Never correlate references across accounts or catalogues.
+* Apply each page and its cursor atomically. Use a single request at a time,
+  discard late replies and retry a lost response with the last saved cursor.
+  On `full_sync_required`, retire the old catalogue and its references and
+  restart without a cursor. The initial result may be empty.
+* `state` is null during pagination and on reset. A completed cycle returns
+  the [state tags](#sync-state) from the final visibility check together with
+  `access_scope` and `scope_changed`. The latter is true on first completion
+  and when the tags or observed catalogue membership have changed since the
+  previous acknowledged cycle. A content edit alone does not advance it.
+  Always apply `changed` and `removed`, even if `scope_changed` is false.
+* When the folder tag changes, request `sync/state?include=folders`. Compare
+  its `state_tag` with the completed page before publishing the local snapshot.
+  On mismatch keep new entries staged, apply removals immediately and run
+  another cycle. A different generation requires rebuilding. Recheck global
+  capabilities and offline policy on permission changes.
+* Poll after reconnecting even when no WebSocket event arrived. A notification
+  can prompt an earlier poll. Authorization can change after any response.
+  Stop using affected data on denial. A transport failure does not refresh
+  the offline validity period. A disconnected device cannot be remotely
+  purged by this protocol.
+
+The server stores opaque tags in the existing catalogue positions. No item
+revisions are allocated for permission changes. The final comparison still
+checks the visible set in both directions, including on an idle poll. The
+lightweight state endpoint alone cannot replace this comparison.
+
 ### Synchronize a cache {#item-changes}
 
 > 🔄 Returns what changed since a given revision — the endpoint an offline client polls instead of re-downloading the whole vault

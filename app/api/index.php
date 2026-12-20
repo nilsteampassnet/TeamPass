@@ -116,7 +116,9 @@ if (!is_array($uri)) {
 // Match the case-insensitive PHP action dispatch, including on error paths.
 $isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
 $isSyncState = ($uri[0] ?? '') === 'sync' && ($uri[1] ?? '') === 'state';
-if ($isDiscovery || $isSyncState || (($uri[0] ?? '') === 'item' && ($uri[1] ?? '') === 'changes')) {
+$isChanges = ($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'changes') === 0;
+$isScopeSync = $isChanges && ($_GET['mode'] ?? null) === 'scope';
+if ($isDiscovery || $isSyncState || $isChanges) {
     header('Cache-Control: no-store');
 }
 
@@ -279,16 +281,18 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
-    // Neither discovery nor state reads the folder cache or user keys.
+    // Discovery and scope reads use live grants. Keep signed limits separate from the cache.
     $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
         && empty($userData['data']['restricted_items_list']);
-    if ($isDiscovery || $isSyncState) {
+    if ($isDiscovery || $isSyncState || $isScopeSync) {
         if (count($uri) !== 2) {
             errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
         } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
             errorHdl('HTTP/1.1 503 Service Unavailable', json_encode(['error' => 'API usage is not allowed']));
         } elseif (!isset($apiSession)) {
             errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
+        } elseif ($isScopeSync) {
+            itemAction(array_slice($uri, 1), $userData['data'], $SETTINGS);
         } elseif ($isDiscovery) {
             require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
             (new MiscController())->capabilitiesAction($userData['data'], $SETTINGS);

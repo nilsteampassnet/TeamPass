@@ -62,6 +62,8 @@ final class ApiCapabilitiesModel
                 'incremental_sync' => true,
                 'summary_sync' => true,
                 'sync_state' => true,
+                'scope_sync' => true,
+                'access_scope_tracking' => true,
                 'item_leases' => $leases,
                 'websocket' => true,
                 'websocket_bearer' => true,

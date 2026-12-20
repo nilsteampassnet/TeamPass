@@ -580,7 +580,7 @@
             "get": {
                 "operationId": "itemChanges",
                 "summary": "Synchronize full items or a metadata-only catalogue",
-                "description": "Choose one protocol. Full items require since (start at 0, rebuild with item/inFolders when requested). For metadata send mode=summary on every GET, omit since and generation, and start without cursor. Save each page and its opaque cursor atomically. Follow has_more even for empty pages. On full_sync_required discard the catalogue and restart without cursor. No body or automatic fallback to full items.",
+                "description": "Choose one protocol. Full items require since (start at 0, rebuild with item/inFolders when requested). For metadata send mode=summary or mode=scope on every GET, omit since and generation, and start without cursor. Save each page and its opaque cursor atomically. Follow has_more even for empty pages. On full_sync_required discard the catalogue and restart without cursor. No body or automatic fallback to full items.",
                 "parameters": [
                     {
                         "name": "mode",
@@ -589,10 +589,11 @@
                         "schema": {
                             "type": "string",
                             "enum": [
-                                "summary"
+                                "summary",
+                                "scope"
                             ]
                         },
-                        "description": "Omit for full items. Summary mode requires a current API session and returns only readable metadata."
+                        "description": "Omit for full items. Both metadata modes require a current API session. Scope adds catalogue-local references and final access tags."
                     },
                     {
                         "name": "since",
@@ -620,9 +621,9 @@
                         "required": false,
                         "schema": {
                             "type": "string",
-                            "pattern": "^sc1_[a-f0-9]{64}$"
+                            "pattern": "^(sc1|ac1)_[a-f0-9]{64}$"
                         },
-                        "description": "Summary only. Omit for a new catalogue. Presenting the returned cursor acknowledges its page."
+                        "description": "Use sc1_ with summary and ac1_ with scope. Omit for a new catalogue. Presenting the returned cursor acknowledges its page."
                     },
                     {
                         "name": "limit",
@@ -649,6 +650,9 @@
                                         },
                                         {
                                             "$ref": "#/components/schemas/ItemSummarySyncResponse"
+                                        },
+                                        {
+                                            "$ref": "#/components/schemas/ItemScopeSyncResponse"
                                         }
                                     ]
                                 }
@@ -656,7 +660,7 @@
                         },
                         "headers": {
                             "Cache-Control": {
-                                "description": "Always no-store for summary mode.",
+                                "description": "Always no-store for catalogue modes.",
                                 "schema": {
                                     "type": "string",
                                     "const": "no-store"
@@ -1770,8 +1774,9 @@
                     "401": { "$ref": "#/components/responses/Unauthorized" },
                     "403": { "$ref": "#/components/responses/Forbidden" },
                     "405": { "$ref": "#/components/responses/MethodNotAllowed" },
-                    "429": { "description": "Request quota exhausted." },
-                    "503": { "description": "API disabled." }
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
                 }
             }
         },
@@ -2924,6 +2929,154 @@
                     "changed",
                     "removed"
                 ]
+            },
+            "ItemScopeSyncEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision",
+                    "revision_changed_at",
+                    "ref"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "folder_id": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "revision_changed_at": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "ref": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    }
+                }
+            },
+            "ItemScopeSyncRemoval": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "ref"
+                ],
+                "properties": {
+                    "ref": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    }
+                }
+            },
+            "ItemScopeSyncState": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "state_version",
+                    "generation",
+                    "permissions_tag",
+                    "folders_tag",
+                    "state_tag",
+                    "access_scope",
+                    "scope_changed"
+                ],
+                "properties": {
+                    "state_version": {
+                        "type": "integer",
+                        "const": 1
+                    },
+                    "generation": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "permissions_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "folders_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "state_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "access_scope": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "scope_changed": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "ItemScopeSyncResponse": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "mode",
+                    "phase",
+                    "cursor",
+                    "has_more",
+                    "full_sync_required",
+                    "changed",
+                    "removed",
+                    "state"
+                ],
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "const": "scope"
+                    },
+                    "phase": {
+                        "type": "string",
+                        "enum": [
+                            "initial",
+                            "delta"
+                        ]
+                    },
+                    "cursor": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "pattern": "^ac1_[a-f0-9]{64}$"
+                    },
+                    "has_more": {
+                        "type": "boolean"
+                    },
+                    "full_sync_required": {
+                        "type": "boolean"
+                    },
+                    "changed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemScopeSyncEntry"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemScopeSyncRemoval"
+                        }
+                    },
+                    "state": {
+                        "description": "Only available on successful completion of a cycle.",
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ItemScopeSyncState"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                }
             },
             "ItemSummarySyncEntry": {
                 "type": "object",
@@ -4470,7 +4623,7 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
                             "items": { "type": "boolean" },
                             "item_summaries": { "type": "boolean" },
@@ -4490,6 +4643,8 @@
                             "incremental_sync": { "type": "boolean" },
                             "summary_sync": { "type": "boolean", "description": "item/changes accepts mode=summary" },
                             "sync_state": { "type": "boolean" },
+                            "scope_sync": { "type": "boolean", "description": "item/changes accepts mode=scope" },
+                            "access_scope_tracking": { "type": "boolean", "description": "A completed scoped catalogue reports membership and permission changes." },
                             "item_leases": { "type": "boolean" },
                             "websocket": { "type": "boolean" },
                             "websocket_bearer": { "type": "boolean" },

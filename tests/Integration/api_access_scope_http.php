@@ -55,6 +55,12 @@ function checkAccessScopeState(
     DB::update(prefixTable('nested_tree'), ['title' => 'Private'], 'id = 21');
     attachmentCheck($state() === $first, 'Unrelated personal edit changed state');
     DB::update(prefixTable('nested_tree'), ['title' => 'child'], 'id = 21');
+    $other = accessStateRequest($base, $readOnly);
+    DB::update(prefixTable('roles_values'), ['type' => 'R'], 'role_id = 1');
+    attachmentCheck(accessStateRequest($base, $writer)['permissions_tag'] !== $own['permissions_tag']
+        && accessStateRequest($base, $readOnly)['permissions_tag'] !== $other['permissions_tag']
+        && $state() === $first, 'Shared role change was not isolated to its members');
+    DB::update(prefixTable('roles_values'), ['type' => 'W'], 'role_id = 1');
     DB::update(prefixTable('roles_values'), ['type' => 'R'], 'role_id = 2');
     $changed = $state();
     attachmentCheck($changed['reconciliation_required'] && $changed['folders'][0]['access_type'] === 'R'
@@ -73,4 +79,175 @@ function checkAccessScopeState(
     DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = 42');
     attachmentCheck($state() === $first, 'State drift after restoring rights');
     echo "Access state, personal isolation and live folder permissions passed.\n";
+}
+
+/** Reconcile a catalogue through two independent HTTP processes and a live database. */
+function checkScopeCatalogue(string $base, string $secondBase, string $reader, string $writer, string $signingKey): void
+{
+    $route = '/api/index.php/v1/item/changes?mode=scope';
+    $page = static function (?string $cursor = null, int $limit = 200, ?string $token = null) use ($route, $reader, $base): array {
+        $url = $route . '&limit=' . $limit . ($cursor === null ? '' : '&cursor=' . $cursor);
+        [, $body, $headers] = attachmentExpect(200, attachmentRequest($base, 'GET', $url, $token ?? $reader), 'Scope sync');
+        $data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        attachmentCheck(stripos($headers, 'Cache-Control: no-store') !== false && $data['mode'] === 'scope'
+            && count($data['changed']) + count($data['removed']) <= $limit, 'Invalid scope envelope');
+        foreach ($data['changed'] as $entry) {
+            attachmentCheck(array_keys($entry) === ['id', 'folder_id', 'label', 'revision', 'revision_changed_at', 'ref']
+                && preg_match('/^[a-f0-9]{64}$/D', $entry['ref']), 'Unexpected scoped fields');
+        }
+        foreach ($data['removed'] as $entry) {
+            attachmentCheck(array_keys($entry) === ['ref'], 'Disclosed an inaccessible ID');
+        }
+        if ($data['full_sync_required']) {
+            attachmentCheck($data['cursor'] === null && !$data['changed'] && !$data['removed']
+                && !$data['has_more'] && $data['state'] === null, 'Unsafe scope reset');
+        } else {
+            attachmentCheck(str_starts_with($data['cursor'], 'ac1_')
+                && $data['has_more'] === ($data['state'] === null), 'Premature scope result');
+        }
+        return $data;
+    };
+    DB::insert(prefixTable('nested_tree'), [
+        'id' => 80, 'parent_id' => 0, 'title' => 'Empty', 'nleft' => 9, 'nright' => 10,
+    ]);
+    foreach ([601, 602, 603, 604] as $id) {
+        DB::insert(prefixTable('items'), [
+            'id' => $id, 'label' => 'Entry ' . $id, 'id_tree' => $id === 604 ? 80 : 10,
+            'pw' => 'unreadable', 'restricted_to' => $id === 603 ? '41' : '',
+        ]);
+        if ($id !== 604) {
+            DB::insert(prefixTable('sharekeys_items'), ['user_id' => 42, 'object_id' => $id, 'share_key' => 'unreadable']);
+        }
+    }
+    $first = $page(null, 1);
+    $second = $page($first['cursor'], 1);
+    attachmentCheck(array_column($first['changed'], 'id') === [601] && array_column($second['changed'], 'id') === [602],
+        'Initial scope leaked a restricted item');
+    $ref = $first['changed'][0]['ref'];
+    attachmentCheck($page()['changed'][0]['ref'] !== $ref, 'Reference shared between catalogues');
+    attachmentCheck($page($second['cursor'], 10, $writer)['full_sync_required'], 'Foreign cursor accepted');
+    attachmentExpect(400, attachmentRequest($base, 'GET',
+        '/api/index.php/v1/item/changes?mode=summary&cursor=' . $second['cursor'], $reader), 'Mode switch');
+    attachmentExpect(400, attachmentRequest($base, 'GET',
+        '/api/index.php/v1/item/changes?since=0&cursor=' . $second['cursor'], $reader), 'Missing mode');
+    attachmentExpect(404, attachmentRequest($base, 'GET',
+        '/api/index.php/v1/item/changes/extra?mode=scope', $reader), 'Scope extra path');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $route . '&filter=1', $reader), 'Unknown scope option');
+    $initial = $page($second['cursor']);
+    $state = $initial['state'];
+    attachmentCheck($state['scope_changed'] && $state['state_tag'] === accessStateRequest($base, $reader)['state_tag'],
+        'Inconsistent initial state');
+    $idle = $page($initial['cursor']);
+    attachmentCheck(!$idle['state']['scope_changed'] && $state['access_scope'] === $idle['state']['access_scope'],
+        'Quiet poll advanced scope');
+    DB::update(prefixTable('items'), ['label' => 'Updated'], 'id = 601');
+    resetItemRevisionMemo();
+    bumpItemRevision(601, 'updated', 41);
+    $edit = $page($idle['cursor'], 1);
+    attachmentCheck($edit['changed'][0]['ref'] === $ref && $edit['has_more'], 'Journal update lost reference');
+    $afterEdit = $page($edit['cursor']);
+    attachmentCheck(!$afterEdit['state']['scope_changed'], 'Content change altered scope');
+
+    // Drop an unacknowledged offer after an individual restriction changes.
+    DB::update(prefixTable('items'), ['label' => 'Lost response'], 'id = 601');
+    $lost = $page($afterEdit['cursor']);
+    DB::update(prefixTable('items'), ['restricted_to' => '41'], 'id = 601');
+    $drop = $page($afterEdit['cursor']);
+    attachmentCheck($drop['removed'] === [['ref' => $ref]] && !$drop['changed'] && $drop['state']['scope_changed']
+        && $drop['state']['state_tag'] === $state['state_tag'] && $drop === $page($afterEdit['cursor']),
+        'Individual loss or retry failed');
+    attachmentCheck($page($lost['cursor'])['full_sync_required'], 'Obsolete offer accepted');
+    DB::insert(prefixTable('restriction_to_roles'), ['role_id' => 3, 'item_id' => 601]);
+    setUserRoles(42, [3], 'oauth2');
+    $oauth = $page($drop['cursor']);
+    attachmentCheck($oauth['state']['scope_changed'] && array_column($oauth['changed'], 'id') === [601],
+        'OAuth2 role did not restore existing item');
+    removeUserRolesBySource(42, 'oauth2');
+    $revoke = $page($oauth['cursor']);
+    attachmentCheck($revoke['removed'] === [['ref' => $ref]], 'OAuth2 role removal missed');
+    DB::update(prefixTable('items'), ['restricted_to' => ''], 'id = 601');
+    DB::delete(prefixTable('restriction_to_roles'), 'item_id = 601');
+    $again = $page($revoke['cursor']);
+    attachmentCheck(array_column($again['changed'], 'id') === [601], 'Last restriction removal missed');
+
+    DB::insert(prefixTable('users_groups'), ['user_id' => 42, 'group_id' => 80]);
+    $empty = $page($again['cursor']);
+    attachmentCheck(!$empty['changed'] && $empty['state']['scope_changed'], 'Empty folder grant missed');
+    DB::update(prefixTable('nested_tree'), ['title' => 'Renamed'], 'id = 80');
+    $tree = $page($empty['cursor']);
+    attachmentCheck($tree['state']['folders_tag'] !== $empty['state']['folders_tag']
+        && $tree['state']['permissions_tag'] === $empty['state']['permissions_tag'], 'Tree-only update');
+    DB::insert(prefixTable('sharekeys_items'), ['user_id' => 42, 'object_id' => 604, 'share_key' => 'ready']);
+    $late = $page($tree['cursor']);
+    attachmentCheck(array_column($late['changed'], 'id') === [604] && $late['state']['scope_changed'], 'Late key');
+    $renewed = attachmentToken(42, $signingKey, '');
+    $resumed = $page($late['cursor'], 200, $renewed);
+    attachmentCheck(!$resumed['state']['scope_changed'] && !$resumed['full_sync_required'], 'Session renewal');
+
+    // Two polls wait on the same catalogue while a role change commits.
+    $result = concurrentScopePoll($base, $secondBase, $route . '&cursor=' . $resumed['cursor'], $reader);
+    attachmentCheck($result['state']['scope_changed'] && !$result['changed'] && !$result['removed']
+        && $result['state']['permissions_tag'] !== $resumed['state']['permissions_tag'], 'Stale post-lock rights');
+    removeUserRolesBySource(42, 'ad');
+    $revoked = $page($result['cursor'], 1);
+    attachmentCheck($revoked['has_more'] && $revoked['removed'] === [['ref' => $ref]], 'First denied item');
+    $revoked = $page($revoked['cursor']);
+    attachmentCheck($revoked['removed'] === [['ref' => $second['changed'][0]['ref']]], 'Second denied item');
+    $done = $page($revoked['cursor']);
+    attachmentCheck($done['state']['scope_changed'] && !$done['has_more'], 'Paged loss forgotten');
+    setUserRoles(42, [2], 'ad');
+    $restored = $page($done['cursor']);
+    attachmentCheck(array_column($restored['changed'], 'id') === [601, 602], 'Directory role restore missed');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => str_repeat('c', 32)]);
+    attachmentCheck($page($restored['cursor'])['full_sync_required']
+        && accessStateRequest($base, $reader)['generation'] !== $state['generation'], 'Recovery did not reset scope');
+    DB::delete(prefixTable('misc'), 'intitule = %s', 'recovery_generation');
+    DB::update(prefixTable('roles_values'), ['type' => 'NE'], 'role_id = 2');
+    DB::delete(prefixTable('users_groups'), 'user_id = 42 AND group_id = 80');
+    DB::delete(prefixTable('nested_tree'), 'id = 80');
+    DB::delete(prefixTable('api_catalogues'), 'id > 0');
+    DB::delete(prefixTable('items_revisions'), 'item_id >= 601');
+    DB::delete(prefixTable('sharekeys_items'), 'object_id >= 601');
+    DB::delete(prefixTable('items'), 'id >= 601');
+    echo "Scope sync, grants, restrictions, replay, concurrency and recovery passed.\n";
+}
+
+/** Hold the shared lock until both requests have started, then commit a write-only permission change. */
+function concurrentScopePoll(string $base, string $secondBase, string $url, string $token): array
+{
+    $handles = [attachmentRequest($base, 'GET', $url, $token), attachmentRequest($secondBase, 'GET', $url, $token)];
+    $multi = curl_multi_init();
+    DB::startTransaction();
+    try {
+        DB::query('SELECT id FROM %b WHERE user_id = 42 FOR UPDATE', prefixTable('api_catalogues'));
+        foreach ($handles as $handle) {
+            curl_multi_add_handle($multi, $handle);
+        }
+        $deadline = microtime(true) + 0.2;
+        do {
+            curl_multi_exec($multi, $running);
+            curl_multi_select($multi, 0.01);
+        } while ($running && microtime(true) < $deadline);
+        attachmentCheck($running === 2, 'Expected both polls to wait');
+        DB::update(prefixTable('roles_values'), ['type' => 'R'], 'role_id = 2');
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+    do {
+        curl_multi_exec($multi, $running);
+        if ($running) {
+            curl_multi_select($multi, 0.05);
+        }
+    } while ($running);
+    $responses = [];
+    foreach ($handles as $handle) {
+        [$status, $body] = attachmentResult($handle, curl_multi_getcontent($handle));
+        attachmentCheck($status === 200, 'Scope poll failed');
+        $responses[] = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        curl_multi_remove_handle($multi, $handle);
+    }
+    attachmentCheck($responses[0] === $responses[1], 'Concurrent scoped retries diverged');
+    return $responses[0];
 }

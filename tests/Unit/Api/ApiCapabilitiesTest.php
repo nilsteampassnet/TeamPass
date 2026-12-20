@@ -71,6 +71,7 @@ final class ApiCapabilitiesTest extends TestCase
     private const FEATURES_WITHOUT_ROUTE = [
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
         'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
+        'scope_sync', 'access_scope_tracking',
     ];
 
     protected function setUp(): void
@@ -171,6 +172,7 @@ final class ApiCapabilitiesTest extends TestCase
         }
         $changes = array_column($spec['paths']['/item/changes']['get']['parameters'], null, 'name');
         self::assertSame(in_array('summary', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['summary_sync']);
+        self::assertSame(in_array('scope', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['scope_sync']);
         $this->checkSchema($spec['components']['schemas']['ApiCapabilities'], $body);
     }
 

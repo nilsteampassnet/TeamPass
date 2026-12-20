@@ -35,7 +35,7 @@ final class AccessScopeModel
         DB::startTransaction();
         try {
             $account = $this->checkSession($user);
-            $state = $this->snapshot($user, $account, $query['folders']);
+            $state = $this->snapshot($user, $account, $query['folders'], $this->accountKey((int) $user['id']));
             DB::commit();
         } catch (Throwable $e) {
             DB::rollback();
@@ -68,7 +68,7 @@ final class AccessScopeModel
                     prefixTable('api_sessions'), $user['jti'], $id) !== (int) $user['source_token_id']))) {
             throw new AccessScopeRefusal('Invalid or expired API session.', 401);
         }
-        if ((int) $row['admin'] === 1 || (int) $row['allowed_to_read'] !== 1) {
+        if ((int) $row['admin'] === 1 || (int) ($user['is_admin'] ?? 0) === 1 || (int) $row['allowed_to_read'] !== 1) {
             throw new AccessScopeRefusal('Item read access denied.', 403);
         }
         unset($row['key_tempo']);
@@ -86,10 +86,9 @@ final class AccessScopeModel
     }
 
     /** Compute tags from current grants in the caller's consistent read transaction. */
-    public function snapshot(array $user, array $account, bool $includeFolders): array
+    public function snapshot(array $user, array $account, bool $includeFolders, string $key): array
     {
         $id = (int) $user['id'];
-        $key = $this->accountKey($id);
         $settings = array_column(DB::query(
             'SELECT intitule, valeur FROM %b WHERE type = %s AND intitule IN %ls',
             prefixTable('misc'), 'admin', self::SETTINGS

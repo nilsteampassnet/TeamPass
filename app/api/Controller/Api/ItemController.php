@@ -1050,9 +1050,11 @@ class ItemController extends BaseController
             return;
         }
         try {
-            $page = (new ItemSummarySyncModel())->page($userData, $this->settings, $query['cursor'], $query['limit']);
+            $page = (new ItemSummarySyncModel())->page(
+                $userData, $this->settings, $query['cursor'], $query['limit'], $query['scoped'] ?? false
+            );
             $this->sendOutput(json_encode($page, JSON_THROW_ON_ERROR), ['Content-Type: application/json']);
-        } catch (ItemSummarySyncRefusal $e) {
+        } catch (ItemSummarySyncRefusal | AccessScopeRefusal $e) {
             $this->sendProblem($e->getCode(), $e->getMessage());
         } catch (Throwable $e) {
             self::logReadFailure(__METHOD__, $e);

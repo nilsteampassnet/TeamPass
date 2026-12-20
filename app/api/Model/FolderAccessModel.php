@@ -546,9 +546,10 @@ class FolderAccessModel
      *
      * @param string $itemAlias SQL alias of the items table in the caller's query (e.g. 'i')
      * @param int    $userId    Current user ID
+     * @param bool   $fresh     Read roles inside the current catalogue snapshot.
      * @return string Clause starting with ' AND '
      */
-    public function getItemRestrictionSqlConstraint(string $itemAlias, int $userId): string
+    public function getItemRestrictionSqlConstraint(string $itemAlias, int $userId, bool $fresh = false): string
     {
         if ($userId <= 0) {
             return ' AND 1 = 0';
@@ -558,7 +559,7 @@ class FolderAccessModel
             $userId,
             // Canonical memoised reader of the roles a user holds, both sources (manual and
             // AD/LDAP) — same one every other authorization predicate uses.
-            securityPostureUserRoleIds($userId),
+            securityPostureUserRoleIds($userId, $fresh),
             $itemAlias,
             prefixTable('restriction_to_roles')
         );

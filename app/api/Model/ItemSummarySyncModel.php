@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/ItemSummaryModel.php';
+require_once __DIR__ . '/AccessScopeModel.php';
 require_once __DIR__ . '/../../sources/item_summary_sync_logic.php';
 
 /**
@@ -30,12 +31,12 @@ final class ItemSummarySyncModel
      * Serialize progress for a single catalogue and read its data in one short
      * consistent snapshot. Never hold a transaction between HTTP requests.
      */
-    public function page(array $user, array $settings, ?string $cursor, int $limit): array
+    public function page(array $user, array $settings, ?string $cursor, int $limit, bool $scoped = false): array
     {
         DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
         DB::startTransaction();
         try {
-            $page = $this->readPage($user, $settings, $cursor, $limit);
+            $page = $this->readPage($user, $settings, $cursor, $limit, $scoped);
             DB::commit();
             return $page;
         } catch (Throwable $e) {
@@ -45,7 +46,7 @@ final class ItemSummarySyncModel
     }
 
     /** Acquire the cursor lock before establishing the read snapshot. */
-    private function readPage(array $user, array $settings, ?string $cursor, int $limit): array
+    private function readPage(array $user, array $settings, ?string $cursor, int $limit, bool $scoped): array
     {
         $userId = (int) $user['id'];
         $table = prefixTable('api_catalogues');
@@ -62,21 +63,33 @@ final class ItemSummarySyncModel
             );
         }
 
-        $this->checkSession($user);
+        $access = new AccessScopeModel();
+        $account = [];
+        $key = '';
+        if ($scoped) {
+            $account = $access->checkSession($user);
+            $key = $access->accountKey($userId);
+        } else {
+            $this->checkSession($user);
+        }
         // The folder feature and recovery generation belong to the same snapshot
         // as the account and its grants, even when the settings cache is warm.
         $liveSettings = DB::query(
             'SELECT intitule, valeur FROM %b WHERE type = %s AND intitule IN %ls',
-            prefixTable('misc'), 'admin', ['recovery_generation', 'enable_pf_feature', 'offline_sync_window_days']
+            prefixTable('misc'), 'admin', ['recovery_generation', 'enable_pf_feature', 'offline_sync_window_days', 'api']
         );
         $liveSettings = array_column($liveSettings, 'valeur', 'intitule');
         $settings['enable_pf_feature'] = $liveSettings['enable_pf_feature'] ?? 0;
         $generation = (string) ($liveSettings['recovery_generation'] ?? '');
+        if ($scoped && (int) ($liveSettings['api'] ?? 0) !== 1) {
+            throw new AccessScopeRefusal('API usage is not allowed.', 503);
+        }
+        $binding = $scoped ? accessScopeTag($key, 'generation', [$generation]) : null;
         $bounds = (new ItemModel())->getRevisionBounds();
         $now = time();
         if ($catalogue === null) {
             if ($cursor !== null) {
-                return self::resetPage();
+                return self::resetPage($scoped);
             }
             $id = $this->allocate($userId, $generation, $now);
             $position = [
@@ -85,14 +98,19 @@ final class ItemSummarySyncModel
                 'ceiling' => (int) DB::queryFirstField('SELECT MAX(id) FROM %b', prefixTable('items')),
                 'since' => $bounds['max'], 'through' => null,
             ];
+            if ($scoped) {
+                $position['binding'] = $binding;
+                $position['membership'] = $position['nonce'];
+            }
         } else {
             $id = (int) $catalogue['id'];
             $acknowledge = hash_equals($catalogue['next_hash'], (string) $digest);
             $state = json_decode($acknowledge ? $catalogue['pending_json'] : $catalogue['position_json'], true, 16, JSON_THROW_ON_ERROR);
             $position = $state['position'];
             $cutoff = offlineSyncPruneCutoff(offlineSyncResolveWindowDays($liveSettings['offline_sync_window_days'] ?? null), $now);
-            if (itemSummarySyncExpired($position['since'], $bounds, $generation, $catalogue, $cutoff)) {
-                return self::resetPage();
+            if (($position['binding'] ?? null) !== $binding
+                || itemSummarySyncExpired($position['since'], $bounds, $generation, $catalogue, $cutoff)) {
+                return self::resetPage($scoped);
             }
             if ($acknowledge) {
                 $this->applyPage($id, $state['upserts'], $state['drops']);
@@ -109,10 +127,17 @@ final class ItemSummarySyncModel
             $upserts[(int) $row['id']] = $row['fingerprint'];
         }
 
+        $extra = [];
+        if ($scoped) {
+            // The final comparison and the tags describe the same snapshot. No tag
+            // is published until the catalogue has verified both directions.
+            $snapshot = $more ? null : $access->snapshot($user, $account, false, $key);
+            $extra = accessScopePage($next, $changed, $rows, $drops, $key, $snapshot);
+        }
         $pending = json_encode(['position' => $next, 'upserts' => $upserts, 'drops' => $drops], JSON_THROW_ON_ERROR);
         // The nonce keeps journal positions opaque. Identical retries return
         // the same successor. A changed offer invalidates the stale receipt.
-        $successor = 'sc1_' . hash('sha256', ($cursor ?? random_bytes(32)) . $pending);
+        $successor = ($scoped ? 'ac1_' : 'sc1_') . hash('sha256', ($cursor ?? random_bytes(32)) . $pending);
         DB::update($table, [
             'touched_at' => $now, 'cursor_hash' => $digest, 'next_hash' => hash('sha256', $successor),
             'position_json' => json_encode(['position' => $position], JSON_THROW_ON_ERROR),
@@ -120,10 +145,10 @@ final class ItemSummarySyncModel
         ], 'id = %i', $id);
 
         return [
-            'mode' => 'summary', 'phase' => $position['initial'] ? 'initial' : 'delta',
+            'mode' => $scoped ? 'scope' : 'summary', 'phase' => $position['initial'] ? 'initial' : 'delta',
             'cursor' => $successor, 'has_more' => $more, 'full_sync_required' => false,
-            'changed' => $changed, 'removed' => array_map(static fn (int $id): array => ['id' => $id], $drops),
-        ];
+            'changed' => $changed,
+        ] + ($scoped ? $extra : ['removed' => array_map(static fn (int $id): array => ['id' => $id], $drops)]);
     }
 
     /** Validate the current session reference without reading encrypted session material. */
@@ -177,12 +202,12 @@ final class ItemSummarySyncModel
     }
 
     /** Never echo information about a missing, expired or foreign catalogue. */
-    private static function resetPage(): array
+    private static function resetPage(bool $scoped): array
     {
         return [
-            'mode' => 'summary', 'phase' => 'initial', 'cursor' => null,
+            'mode' => $scoped ? 'scope' : 'summary', 'phase' => 'initial', 'cursor' => null,
             'has_more' => false, 'full_sync_required' => true, 'changed' => [], 'removed' => [],
-        ];
+        ] + ($scoped ? ['state' => null] : []);
     }
 
     /**
@@ -265,7 +290,7 @@ final class ItemSummarySyncModel
         }
         $params['size'] -= count($drops);
         $rows = DB::query(
-            'SELECT ' . self::COLUMNS . ' FROM ' . $items . ' i
+            'SELECT k.fingerprint AS prior, ' . self::COLUMNS . ' FROM ' . $items . ' i
              LEFT JOIN ' . $known . ' k ON k.catalogue_id = %i_catalogue AND k.item_id = i.id
              WHERE i.id > %i_addAfter AND ' . $visible . '
                AND (k.item_id IS NULL OR k.fingerprint <> CAST(' . self::FINGERPRINT . ' AS BINARY))

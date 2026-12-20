@@ -67,3 +67,42 @@ function accessScopeFolders(array $rows, array $personal, array $levels, string 
     }
     return $folders;
 }
+
+/**
+ * Advance the proposed membership only on actual adds and removals. The
+ * catalogue commits this position when the client acknowledges its successor.
+ * The nonce keeps item references local to one catalogue, even on one account.
+ *
+ * @return array{removed: array, state: ?array}
+ */
+function accessScopePage(
+    array &$next,
+    array &$changed,
+    array $rows,
+    array $drops,
+    string $key,
+    ?array $snapshot
+): array {
+    $nonce = $next['nonce'];
+    $added = [];
+    foreach ($rows as $offset => $row) {
+        $id = (int) $row['id'];
+        $changed[$offset]['ref'] = accessScopeTag($key, 'item', [$nonce, $id]);
+        if (!isset($row['prior'])) {
+            $added[] = $id;
+        }
+    }
+    $removed = array_map(static fn (int $id): array => [
+        'ref' => accessScopeTag($key, 'item', [$nonce, $id]),
+    ], $drops);
+    if ($added !== [] || $drops !== []) {
+        $next['membership'] = accessScopeTag($key, 'membership', [$next['membership'], $added, $drops]);
+    }
+    if ($snapshot !== null) {
+        $tag = accessScopeTag($key, 'access', [$snapshot['state_tag'], $next['membership']]);
+        $snapshot['access_scope'] = $tag;
+        $snapshot['scope_changed'] = !isset($next['access_scope']) || !hash_equals($next['access_scope'], $tag);
+        $next['access_scope'] = $tag;
+    }
+    return ['removed' => $removed, 'state' => $snapshot];
+}
