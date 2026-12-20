@@ -12088,7 +12088,7 @@ function favouriteItemIsReadable(int $userId, int $itemId): bool
 
     return DB::queryFirstField(
         'SELECT i.id FROM ' . prefixTable('items') . ' AS i
-        WHERE i.id = %i AND i.inactif = %i
+        WHERE i.id = %i AND i.inactif = %i AND i.deleted_at IS NULL
             AND ' . securityPostureItemAccessSql($userId, 'i'),
         $itemId,
         0
@@ -12145,7 +12145,7 @@ function cleanUnavailableFavorites(int $userId): ?bool
         $ids = DB::queryFirstColumn(
             'SELECT f.increment_id FROM ' . prefixTable('users_favorites') . ' AS f
              LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = f.item_id
-                 AND i.inactif = 0 AND ' . securityPostureItemAccessSql($userId, 'i') . '
+                 AND i.inactif = 0 AND i.deleted_at IS NULL AND ' . securityPostureItemAccessSql($userId, 'i') . '
              WHERE f.user_id = %i AND i.id IS NULL',
             $userId
         );
@@ -12256,7 +12256,7 @@ function webFavoriteSnapshot(int $userId): array
 {
     $rows = DB::query(
         'SELECT i.id FROM ' . prefixTable('users_favorites') . ' f
-        LEFT JOIN ' . prefixTable('items') . ' i ON i.id = f.item_id AND i.inactif = 0
+        LEFT JOIN ' . prefixTable('items') . ' i ON i.id = f.item_id AND i.inactif = 0 AND i.deleted_at IS NULL
             AND ' . securityPostureItemAccessSql($userId, 'i') . '
         WHERE f.user_id = %i ORDER BY f.created_at DESC, f.increment_id DESC',
         $userId

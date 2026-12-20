@@ -127,10 +127,14 @@ function checkUserFavorites(
     [$head, $tag] = $page($reader, 2, '?limit=1');
     [$tail, $same] = $page($reader, 2, '?limit=1&offset=1');
     attachmentCheck($head[0]['id'] === 602 && $tail === $rows && $tag === $same, 'Inconsistent pages');
+    attachmentCheck(webFavoriteSnapshot(42) === ['ids' => [602, 601], 'total' => 2], 'Web and REST disagree');
     foreach (['inactif' => 1, 'deleted_at' => 123, 'restricted_to' => '41', 'pw' => ''] as $field => $value) {
         $original = DB::queryFirstRow('SELECT * FROM %b WHERE id = 601', prefixTable('items'));
         DB::update(prefixTable('items'), [$field => $value], 'id = 601');
         attachmentCheck($page($reader, 1)[0] === $head, 'Unavailable favorite disclosed');
+        if ($field !== 'pw') {
+            attachmentCheck(webFavoriteSnapshot(42) === ['ids' => [602], 'total' => 2], 'Unavailable web star');
+        }
         $call(404, 'PUT', '?id=601', $reader);
         DB::update(prefixTable('items'), [$field => $original[$field]], 'id = 601');
         attachmentCheck($page($reader, 2)[1] === $tag, 'Preference lost on restoration');

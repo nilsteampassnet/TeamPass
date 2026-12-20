@@ -154,7 +154,7 @@ if (null !== $post_type) {
                 'SELECT item_id, UNIX_TIMESTAMP(created_at) AS added_at
                 FROM ' . prefixTable('users_favorites') . '
                 WHERE user_id = %i
-                ORDER BY created_at DESC',
+                ORDER BY created_at DESC, increment_id DESC',
                 $userId
             );
             $totalStored = count($stored);
@@ -183,9 +183,9 @@ if (null !== $post_type) {
                     ) AS tg ON (tg.item_id = i.id)
                     LEFT JOIN ' . prefixTable('users_latest_items') . ' AS uli
                         ON (uli.item_id = i.id AND uli.user_id = %i)
-                    WHERE f.user_id = %i AND i.inactif = %i
+                    WHERE f.user_id = %i AND i.inactif = %i AND i.deleted_at IS NULL
                         AND ' . securityPostureItemAccessSql($userId, 'i') . '
-                    ORDER BY f.created_at DESC',
+                    ORDER BY f.created_at DESC, f.increment_id DESC',
                     '',
                     $userId,
                     $userId,
@@ -241,10 +241,10 @@ if (null !== $post_type) {
             // Favourites left without a readable item. Only the id and the date the
             // bookmark was created are exposed: the label, the folder and every other
             // attribute belong to an item this user is not allowed to read anymore.
-            $visibleIds = array_column($items, 'id');
+            $visibleIds = array_fill_keys(array_column($items, 'id'), true);
             $unavailable = [];
             foreach ($stored as $record) {
-                if (in_array((int) $record['item_id'], $visibleIds, true) === false) {
+                if (!isset($visibleIds[(int) $record['item_id']])) {
                     $unavailable[] = [
                         'id' => (int) $record['item_id'],
                         'added_at' => (int) ($record['added_at'] ?? 0),
@@ -252,8 +252,7 @@ if (null !== $post_type) {
                 }
             }
 
-            // Keep the session list aligned with what the user can actually reach.
-            $session->set('user-favorites', getUserFavorites($userId));
+            $session->set('user-favorites', array_column($stored, 'item_id'));
 
             echo json_encode([
                 'error' => false,

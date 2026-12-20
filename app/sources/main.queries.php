@@ -1947,7 +1947,8 @@ function refreshUserItemsSeenList(
     if ($scope === 'starred') {
         $sourceJoin = prefixTable('users_favorites') . ' AS src ON (src.item_id = i.id)';
         $metricColumn = 'UNIX_TIMESTAMP(src.created_at) AS metric';
-        $orderBy = 'src.created_at DESC';
+        $accessClause .= ' AND i.deleted_at IS NULL';
+        $orderBy = 'src.created_at DESC, src.increment_id DESC';
     } else {
         $sourceJoin = prefixTable('users_latest_items') . ' AS src ON (src.item_id = i.id)';
         $metricColumn = $scope === 'frequent'

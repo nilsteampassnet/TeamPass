@@ -115,7 +115,7 @@ class FavouritesMutationTest extends TestCase
         DB::$folders = [10, 20];
         DB::$roles = [3];
         DB::$events = [];
-        DB::$connection->exec('CREATE TABLE fav_fixture_items (id INTEGER PRIMARY KEY, id_tree INTEGER, inactif INTEGER DEFAULT 0, restricted_to TEXT DEFAULT "");
+        DB::$connection->exec('CREATE TABLE fav_fixture_items (id INTEGER PRIMARY KEY, id_tree INTEGER, inactif INTEGER DEFAULT 0, deleted_at INTEGER, restricted_to TEXT DEFAULT "");
             CREATE TABLE fav_fixture_restriction_to_roles (item_id INTEGER, role_id INTEGER);
             CREATE TABLE fav_fixture_users_favorites (increment_id INTEGER PRIMARY KEY, user_id INTEGER, item_id INTEGER, created_at INTEGER DEFAULT 0, UNIQUE(user_id,item_id));
             CREATE TABLE fav_fixture_users (id INTEGER PRIMARY KEY, disabled INTEGER DEFAULT 0, deleted_at INTEGER, admin INTEGER DEFAULT 0);
@@ -198,6 +198,11 @@ class FavouritesMutationTest extends TestCase
         }
         self::assertSame(['ids' => [7, 6, 1], 'total' => 7], webFavoriteSnapshot(7));
         DB::$roles = [4];
+        self::assertSame(['ids' => [8, 6, 1], 'total' => 7], webFavoriteSnapshot(7));
+        DB::$connection->exec('UPDATE fav_fixture_items SET deleted_at = 123 WHERE id = 6');
+        self::assertSame(['ids' => [8, 1], 'total' => 7], webFavoriteSnapshot(7));
+        self::assertNull(changeWebFavorite(7, 6, true));
+        DB::$connection->exec('UPDATE fav_fixture_items SET deleted_at = NULL WHERE id = 6');
         self::assertSame(['ids' => [8, 6, 1], 'total' => 7], webFavoriteSnapshot(7));
         self::assertSame(['ids' => [1], 'total' => 1], webFavoriteSnapshot(42));
     }
