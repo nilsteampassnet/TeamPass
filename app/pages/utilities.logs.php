@@ -144,6 +144,19 @@ $logSortedEvents = logsSortByLabel(array_keys($logEventLabels), $logEventLabels)
     #table-logs tbody td {
         vertical-align: middle;
     }
+    #table-logs .logs-card-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        min-width: 9rem;
+    }
+    #table-logs .logs-card-id {
+        display: inline-block;
+        font: .875rem/1.35 var(--font-family-monospace);
+        width: 16ch;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        vertical-align: middle;
+    }
 </style>
 
 <!-- Content Header (Page header) -->

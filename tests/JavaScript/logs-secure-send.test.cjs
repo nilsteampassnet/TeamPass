@@ -28,6 +28,8 @@ const context = {
   escapeLogValue: escape,
   escapeLogAttribute: escape,
   renderLogText: escape,
+  decodeHtmlEntities: value => value,
+  logCardTitles: { card_outcomes: { refused: 'Refused' } },
   logTypeTitles: {},
   logActionTitles: { at_shown: 'Shown', at_secure_send_view: 'Viewed through Secure Send' },
   logSecureSendEventTitles: { invalidated: 'Invalidated', created: 'Link created' },
@@ -123,7 +125,7 @@ assert.ok(bindingStart >= 0 && bindingEnd > bindingStart, 'Missing DataTables co
 function tableHarness(source = 'secure_send', columns = ['date', 'event', 'user', 'item', 'send', 'policy']) {
   const warnings = []
   let options
-  const chain = { empty() { return this }, text() { return this }, appendTo() { return this } }
+  const chain = { empty() { return this }, text() { return this }, appendTo() { return this }, toggleClass() { return this } }
   const jquery = () => ({
     ...chain,
     DataTable(value) { options = value; return { destroy() {} } }
@@ -177,7 +179,12 @@ test('a late system response cannot confirm the purge count for a payment card s
   assert.deepEqual(table.draw(filters, request, response), [7])
   table.load([{ date: '20/12/2026', label: 'Read', outcome: 'Accepted', user: 'Test <demo>', card_id: 'ab12' }])
   assert.equal(table.cell(0, 3, 'display'), 'Test &lt;demo&gt;')
-  assert.equal(table.cell(0, 4, 'display'), 'ab12')
+  assert.match(table.cell(0, 4, 'display'), />ab12</)
+  assert.equal(table.cell(0, 4, 'sort'), 'ab12')
+  assert.match(table.cell(0, 2, 'display'), /badge-success/)
+  assert.match(r.outcome({ outcome: 'Refused' }), /badge-danger/)
+  assert.equal(r.card_id({ card_id: '' }), '')
+  assert.doesNotMatch(r.card_id({ card_id: '<img>' }), /<img>/)
   assert.deepEqual(table.warnings, [])
 })
 

@@ -409,6 +409,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     // few pieces of markup the table shows (badges, the unlock button) are built here.
     const logCellRenderers = {
       type: (row) => '<span class="badge badge-info">' + escapeLogValue(logTypeTitles[row.type] || row.type) + '</span>',
+      card_id: (row) => row.card_id ? '<span class="logs-card-id">' + renderLogText(row.card_id) + '</span>' : '',
+      outcome: (row) => {
+        if (!row.outcome) return ''
+        const color = decodeHtmlEntities(row.outcome) === logCardTitles.card_outcomes.refused ? 'danger' : 'success'
+        return '<span class="badge badge-' + color + '">' + renderLogText(row.outcome) + '</span>'
+      },
       source: (row) => escapeLogValue(logMessages[row.source] || row.source),
       channel: (row) => escapeLogValue(logMessages[row.channel] || row.channel),
       // A view written by the One-Time View account is the recipient of a Secure Send link.
@@ -482,6 +488,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             oTableLogs = null
         }
 
+        // A second scroll container on the table separates the mobile header from the rows.
+        $('#table-logs').toggleClass('table-responsive-sm', source !== 'payment_cards')
         $('#table-logs tbody').empty()
         $('#table-logs thead tr').empty()
         columns.forEach((key) => {
@@ -531,7 +539,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 'data': key === 'actions' || key === 'policy' ? null : key,
                 'defaultContent': key === 'actions' || key === 'policy' ? '' : null,
                 'orderable': key !== 'actions',
-                'className': (key === 'api' || key === 'personal' || key === 'actions') ? 'text-center' : '',
+                'className': source === 'payment_cards' && (key === 'label' || key === 'user')
+                    ? 'logs-card-text'
+                    : (key === 'api' || key === 'personal' || key === 'actions') ? 'text-center' : '',
                 'render': function(data, type, row) {
                     if (type !== 'display') {
                         return data
