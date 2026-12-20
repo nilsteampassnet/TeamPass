@@ -88,7 +88,26 @@ function itemAction(array $actions, array $userData, array $settings): void
     }
     // Perform the action
     require API_ROOT_PATH . "/Controller/Api/ItemController.php";
-    $objFeedController = new ItemController($settings);
+    $includeFavorite = false;
+    if (in_array($actions[0], ['summaries', 'get', 'inFolders', 'findByUrl'], true)) {
+        require_once API_ROOT_PATH . '/Model/UserFavoritesModel.php';
+        try {
+            $includeFavorite = UserFavoritesModel::requested((string) ($_SERVER['QUERY_STRING'] ?? ''));
+            if ($includeFavorite) {
+                header('Cache-Control: no-store');
+                $settings = UserFavoritesModel::authorize($userData) + $settings;
+            }
+        } catch (ItemReadRefusal $e) {
+            errorHdl('HTTP/1.1 ' . $e->getCode() . ' ' . BaseController::HTTP_REASONS[$e->getCode()],
+                json_encode(['error' => $e->getMessage()]));
+            return;
+        } catch (Throwable $e) {
+            error_log('[API] Favorite authorization failed (' . get_class($e) . ')');
+            errorHdl('HTTP/1.1 500 Internal Server Error', json_encode(['error' => 'An internal error occurred.']));
+            return;
+        }
+    }
+    $objFeedController = new ItemController($settings, $includeFavorite);
     $strMethodName = $actions[0] . 'Action';
     $objFeedController->{$strMethodName}($userData);
 }

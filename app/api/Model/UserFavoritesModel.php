@@ -14,6 +14,39 @@ require_once __DIR__ . '/ItemSummaryModel.php';
 /** Account preferences shared with the web client. All item reads use the summary scope. */
 final class UserFavoritesModel
 {
+    /** Read this opt-in before PHP can collapse duplicate parameters into a single value. */
+    public static function requested(string $query): bool
+    {
+        $found = false;
+        foreach (explode('&', $query) as $pair) {
+            $parts = explode('=', $pair, 2);
+            $name = urldecode($parts[0]);
+            if (explode('[', $name, 2)[0] !== 'include_favorite') {
+                continue;
+            }
+            if ($found || $name !== 'include_favorite' || urldecode($parts[1] ?? '') !== '1') {
+                throw new ItemReadRefusal('Supply include_favorite=1 once.', 400);
+            }
+            $found = true;
+        }
+        return $found;
+    }
+
+    /** Decorate only rows already authorized for this response, using one indexed query. */
+    public static function withFlags(array $rows, int $userId): array
+    {
+        if ($rows === []) {
+            return [];
+        }
+        $ids = DB::queryFirstColumn('SELECT item_id FROM %b WHERE user_id = %i AND item_id IN %li',
+            prefixTable('users_favorites'), $userId, array_column($rows, 'id'));
+        $favorites = array_fill_keys($ids, true);
+        foreach ($rows as $index => $row) {
+            $rows[$index]['is_favorite'] = isset($favorites[$row['id']]);
+        }
+        return $rows;
+    }
+
     /** Global policy only. Adding and listing also require current visibility of each item. */
     public static function allowed(array $user, array $settings): bool
     {

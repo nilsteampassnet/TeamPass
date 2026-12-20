@@ -218,6 +218,7 @@
                 "summary": "Get item(s) by id, label or description",
                 "description": "Exactly one of 'id', 'label' or 'description' is required. 'label' and 'description' lookups are searches: they accept 'like', 'limit' and 'offset' and return X-Total-Count. renewal_period contains the stored individual renewal setting, not the effective folder/item deadline.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "id",
                         "in": "query",
@@ -304,6 +305,7 @@
                 "summary": "Browse readable items without opening them",
                 "description": "Supply folders or a non-blank label, or both for their intersection. Only active, readable items with a stored password and a sharekey are counted, ordered by decoded label then ID. Unknown and inaccessible folders are ignored. Send each supported parameter at most once in the query string, with no request body. Empty pairs and unknown parameters are ignored. Use decimal integers without signs or leading zeros. Treat query strings and labels as confidential.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "folders",
                         "in": "query",
@@ -361,7 +363,10 @@
                                 "schema": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/components/schemas/ItemListEntry"
+                                        "oneOf": [
+                                            { "$ref": "#/components/schemas/ItemListEntry" },
+                                            { "$ref": "#/components/schemas/ItemListEntryWithFavorite" }
+                                        ]
                                     }
                                 }
                             }
@@ -393,6 +398,7 @@
                 "operationId": "itemInFolders",
                 "summary": "Get items contained in a list of folders",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "folders",
                         "in": "query",
@@ -455,6 +461,7 @@
                 "operationId": "itemFindByUrl",
                 "summary": "Find items whose URL matches",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "url",
                         "in": "query",
@@ -2869,6 +2876,12 @@
             }
         },
         "parameters": {
+            "includeFavorite": {
+                "name": "include_favorite",
+                "in": "query",
+                "description": "Set to 1 once to include is_favorite. Requires enabled favorites and a live read session. URL matches then use summary visibility too.",
+                "schema": { "type": "integer", "const": 1 }
+            },
             "limit": {
                 "name": "limit",
                 "in": "query",
@@ -3275,6 +3288,68 @@
                     "added_at": { "type": ["integer", "null"], "description": "Bookmark creation time in Unix seconds, or null if unknown." }
                 }
             },
+            "ItemListEntryWithFavorite": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision",
+                    "login",
+                    "url",
+                    "has_otp",
+                    "favicon_url",
+                    "fa_icon",
+                    "is_favorite"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "folder_id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "label": {
+                        "type": "string",
+                        "description": "Plain display text. Escape for the rendering context."
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Current item revision, zero before the first tracked change."
+                    },
+                    "login": {
+                        "type": "string",
+                        "description": "Plain display text, empty when the item has none. Escape for the rendering context. Added in 3.2.5.2."
+                    },
+                    "url": {
+                        "type": "string",
+                        "description": "Plain text, empty when the item has none. Check the scheme before opening it. Added in 3.2.5.2."
+                    },
+                    "has_otp": {
+                        "type": "integer",
+                        "enum": [
+                            0,
+                            1
+                        ],
+                        "description": "1 when a one-time code is enabled on the item. Added in 3.2.5.2."
+                    },
+                    "favicon_url": {
+                        "type": "string",
+                        "description": "Address of the item picture, empty when there is none. Added in 3.2.5.2."
+                    },
+                    "fa_icon": {
+                        "type": "string",
+                        "description": "Font Awesome classes chosen for the item, empty when there are none. Added in 3.2.5.2."
+                    },
+                    "is_favorite": {
+                        "type": "boolean"
+                    }
+                }
+            },
             "ItemListEntry": {
                 "type": "object",
                 "additionalProperties": false,
@@ -3336,6 +3411,7 @@
             "Item": {
                 "type": "object",
                 "properties": {
+                    "is_favorite": { "type": "boolean", "description": "Only on reads with include_favorite=1." },
                     "id": {
                         "type": "integer"
                     },
@@ -3457,6 +3533,7 @@
             "ItemSummary": {
                 "type": "object",
                 "properties": {
+                    "is_favorite": { "type": "boolean", "description": "Only on reads with include_favorite=1." },
                     "id": {
                         "type": "integer"
                     },
@@ -4752,8 +4829,9 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
+                            "item_favorite_flag": { "type": "boolean" },
                             "user_favorites": { "type": "boolean" },
                             "items": { "type": "boolean" },
                             "item_summaries": { "type": "boolean" },

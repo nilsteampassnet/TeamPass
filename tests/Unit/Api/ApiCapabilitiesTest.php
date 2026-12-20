@@ -71,6 +71,7 @@ final class ApiCapabilitiesTest extends TestCase
     /** Features carried by item members, a route option or the WebSocket server, without a route of their own. */
     private const FEATURES_WITHOUT_ROUTE = [
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
+        'item_favorite_flag',
         'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
         'scope_sync', 'access_scope_tracking',
     ];

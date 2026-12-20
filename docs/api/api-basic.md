@@ -122,6 +122,13 @@ together only if the tags agree and the distinct ID count matches the total.
 Otherwise restart with backoff. Respect `Retry-After` on 429. Keep this state
 separate from `item/changes` cursors. Never automatically open items as a fallback.
 
+When `supported.item_favorite_flag` and `permissions.user_favorites.read` are true,
+append `&include_favorite=1` to an existing query on `item/summaries`, `item/get`,
+`item/inFolders` or `item/findByUrl`. Each result then carries a boolean
+`is_favorite`. An absent field means unknown. Without the option, responses
+are unchanged. URL matches with the option are limited to items eligible for
+summaries. Full reads still open and audit items. Use summaries to browse.
+
 Use each parameter once as unsigned decimal digits without leading zeros.
 Only the shown options and an optional `_` cache buster are accepted. Invalid
 requests return 400, invalid sessions 401, missing permission or disabled

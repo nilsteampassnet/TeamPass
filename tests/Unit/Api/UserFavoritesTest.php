@@ -16,6 +16,22 @@ require_once __DIR__ . '/../../../app/api/Model/UserFavoritesModel.php';
 
 final class UserFavoritesTest extends TestCase
 {
+    /** Preserve old representations unless the option is explicitly requested once. */
+    public function testProjectionOption(): void
+    {
+        self::assertFalse(UserFavoritesModel::requested('label=include_favorite'));
+        self::assertTrue(UserFavoritesModel::requested('folders=2&include_favorite=1'));
+        foreach (['include_favorite', 'include_favorite=0', 'include_favorite[]=1',
+            'include_favorite=1&%69nclude_favorite=1'] as $query) {
+            try {
+                UserFavoritesModel::requested($query);
+                self::fail('Ambiguous option accepted');
+            } catch (ItemReadRefusal $e) {
+                self::assertSame(400, $e->getCode());
+            }
+        }
+    }
+
     /** A personal preference requires reading, never editing, the vault. */
     public function testEligibility(): void
     {

@@ -642,6 +642,8 @@ account, feature and read grants again after locking. GET and PUT use the
 summary predicate. DELETE can remove a stale preference without revealing its
 previous state. Keep the web and API writers under the same account lock.
 Bookmarks do not open items, change revisions or acquire editing leases.
+Only `include_favorite=1` on summaries, get, inFolders and findByUrl adds
+`is_favorite`. Keep the original four-field summary and catalogue schemas closed.
 
 ### `GET /api/user/list`
 

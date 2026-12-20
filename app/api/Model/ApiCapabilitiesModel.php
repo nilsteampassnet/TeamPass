@@ -49,6 +49,7 @@ final class ApiCapabilitiesModel
                 'items' => true,
                 'item_summaries' => true,
                 'user_favorites' => true,
+                'item_favorite_flag' => true,
                 'folders' => true,
                 'folder_permissions' => true,
                 'totp' => true,

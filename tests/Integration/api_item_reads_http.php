@@ -150,6 +150,29 @@ function checkItemReads(
         prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
     DB::delete(prefixTable('items_revisions'), 'item_id = 201');
 
+    // Both projections are served by the same four legacy routes.
+    DB::update(prefixTable('items'), ['url' => 'https://mail.example.test'], 'id = 201');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_favourites', 'valeur' => '1']);
+    foreach ([false, true] as $starred) {
+        if ($starred) {
+            attachmentCheck(changeWebFavorite(42, 201, true) === true, 'Web favorite missing');
+        }
+        foreach (['summaries?folders=10', 'get?id=201', 'get?label=Mailbox', 'inFolders?folders=10',
+            'findByUrl?url=mail.example.test'] as $projection) {
+            $url = '/api/index.php/v1/item/' . $projection;
+            [, $plain] = attachmentExpect(200, attachmentRequest($base, 'GET', $url, $reader), 'Original projection');
+            [, $enriched] = attachmentExpect(200, attachmentRequest($base, 'GET', $url . '&include_favorite=1', $reader),
+                'Favorite projection');
+            $items = json_decode($enriched, true, 512, JSON_THROW_ON_ERROR);
+            attachmentCheck(count($items) === 1 && $items[0]['is_favorite'] === $starred, 'Favorite state for ' . $projection);
+            unset($items[0]['is_favorite']);
+            attachmentCheck($items === json_decode($plain, true, 512, JSON_THROW_ON_ERROR), 'Projection changed existing fields');
+        }
+    }
+    removeUserFavorite(42, 201);
+    DB::delete(prefixTable('misc'), 'intitule = %s', 'enable_favourites');
+    attachmentExpect(403, attachmentRequest($base, 'GET', $route . '?folders=10&include_favorite=1', $reader), 'Disabled flag');
+
     // Simulate an incomplete schema upgrade on the disposable database only.
     DB::query('ALTER TABLE %b RENAME COLUMN revision TO saved_revision', prefixTable('items'));
     try {

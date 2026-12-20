@@ -88,9 +88,14 @@ final class ItemSummaryTest extends TestCase
             [$empty['login'], $empty['url'], $empty['has_otp'], $empty['favicon_url'], $empty['fa_icon']]);
         $spec = json_decode(file_get_contents(__DIR__ . '/../../../app/api/openapi.json'), true, 512, JSON_THROW_ON_ERROR);
         $response = $spec['paths']['/item/summaries']['get']['responses']['200'];
-        self::assertSame('#/components/schemas/ItemListEntry', $response['content']['application/json']['schema']['items']['$ref']);
+        self::assertSame(['#/components/schemas/ItemListEntry', '#/components/schemas/ItemListEntryWithFavorite'],
+            array_column($response['content']['application/json']['schema']['items']['oneOf'], '$ref'));
         self::assertSame('no-store', $response['headers']['Cache-Control']['schema']['const']);
         $schema = $spec['components']['schemas']['ItemListEntry'];
+        $extended = $spec['components']['schemas']['ItemListEntryWithFavorite'];
+        self::assertFalse($extended['additionalProperties']);
+        self::assertSame([...$schema['required'], 'is_favorite'], $extended['required']);
+        self::assertSame('boolean', $extended['properties']['is_favorite']['type']);
         self::assertFalse($schema['additionalProperties']);
         self::assertEqualsCanonicalizing(array_keys($row), $schema['required']);
         self::assertEqualsCanonicalizing(array_keys($row), array_keys($schema['properties']));
