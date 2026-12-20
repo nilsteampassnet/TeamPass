@@ -275,10 +275,13 @@ try {
     };
     $invalidate('broadcast');
     $invalidate('user', 7);
+    DB::insert(prefixTable('websocket_events'), array_fill(0, 20, [
+        'event_type' => 'user_favorites_changed', 'target_type' => 'user', 'target_id' => 6, 'payload' => '{"item_id":12}',
+    ]));
     $invalidate();
     foreach ([$webTab, $apiTab] as $tab) {
         check(count($tab->messages) === 1 && $tab->messages[0]['event'] === 'user_favorites_changed'
-            && $tab->messages[0]['data'] === [], 'Favorite invalidation had the wrong audience or payload.');
+            && $tab->messages[0]['data'] === [], 'Expected one private, empty invalidation per account and batch.');
     }
     DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = %i', 6);
     $invalidate();
