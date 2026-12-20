@@ -27,6 +27,44 @@ use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 
 class UserController extends BaseController
 {
+    /** List or set only the authenticated account's bookmarks. */
+    public function favoritesAction(array $userData): void
+    {
+        require_once __DIR__ . '/../../Model/UserFavoritesModel.php';
+        $request = symfonyRequest::createFromGlobals();
+        $method = $request->getRealMethod();
+        if (!in_array($method, ['GET', 'PUT', 'DELETE'], true)) {
+            $this->sendProblem(405, 'Method not supported', ['Allow: GET, PUT, DELETE']);
+            return;
+        }
+        try {
+            if (fread($request->getContent(true), 1) !== '') {
+                throw new ItemReadRefusal('Supply favorites parameters in the query string only.', 400);
+            }
+            $query = UserFavoritesModel::parseQuery((string) $request->server->get('QUERY_STRING', ''), $method === 'GET');
+            $model = new UserFavoritesModel();
+            if ($method === 'GET') {
+                $page = $model->page($userData, $query['offset'], $query['limit']);
+                $this->sendOutput(json_encode($page['rows'], JSON_THROW_ON_ERROR), [
+                    'X-Total-Count: ' . $page['total'],
+                    'X-TeamPass-Favorites-Tag: ' . $page['tag'],
+                ]);
+                return;
+            }
+            $model->set($userData, $query['id'], $method === 'PUT');
+            if ($method === 'DELETE') {
+                $this->sendOutput('', [$this->statusLine(204)]);
+                return;
+            }
+            $this->sendOutput(json_encode(['id' => $query['id'], 'is_favorite' => true], JSON_THROW_ON_ERROR));
+        } catch (ItemReadRefusal $e) {
+            $this->sendProblem($e->getCode(), $e->getMessage());
+        } catch (Throwable $e) {
+            error_log('[API] Favorites ' . $method . ' failed (' . get_class($e) . ', ' . $e->getCode() . ')');
+            $this->sendProblem(500, 'An internal error occurred. Please contact support.');
+        }
+    }
+
     /**
      * "/user/list" Endpoint - Get list of users (admin only)
      *

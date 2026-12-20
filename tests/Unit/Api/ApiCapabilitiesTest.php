@@ -29,6 +29,7 @@ final class ApiCapabilitiesTest extends TestCase
         '/authorizeToken' => null,
         '/auth/logout' => null,
         '/user/list' => null,
+        '/user/favorites' => 'user_favorites',
         '/misc/capabilities' => null,
         '/misc/refreshExtensionSettings' => null,
         '/openapi.json' => null,

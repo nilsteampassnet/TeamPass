@@ -1718,6 +1718,94 @@
                 }
             }
         },
+        "/user/favorites": {
+            "get": {
+                "operationId": "userFavorites",
+                "summary": "List readable bookmarks of the current account without opening items",
+                "description": "Newest first. Requires an active API session, item read permission and enabled favorites. Administrators are excluded. Use query parameters only.",
+                "parameters": [
+                    { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 } },
+                    { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Visible favorites only. Restart pagination if the collection tag changes.",
+                        "headers": {
+                            "X-Total-Count": { "$ref": "#/components/headers/X-Total-Count" },
+                            "X-TeamPass-Favorites-Tag": {
+                                "description": "Opaque state of the complete visible collection, independent of pagination.",
+                                "schema": { "type": "string" }
+                            },
+                            "Cache-Control": { "schema": { "type": "string", "const": "no-store" } }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/FavoriteEntry" } }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "put": {
+                "operationId": "addUserFavorite",
+                "summary": "Bookmark a readable item for the current account",
+                "description": "Same permissions as listing. Repetition preserves the original timestamp. Supply only the item ID in the query.",
+                "parameters": [
+                    { "name": "id", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The item is a favorite, including on retries.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["id", "is_favorite"],
+                                    "properties": {
+                                        "id": { "type": "integer", "minimum": 1 },
+                                        "is_favorite": { "type": "boolean", "const": true }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "delete": {
+                "operationId": "removeUserFavorite",
+                "summary": "Remove the current account's bookmark, including after loss of item access",
+                "description": "Same account permissions as listing. Supply only the item ID in the query.",
+                "parameters": [
+                    { "name": "id", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } }
+                ],
+                "responses": {
+                    "204": { "description": "No bookmark remains, including when it was already absent." },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            }
+        },
         "/user/list": {
             "get": {
                 "operationId": "userList",
@@ -3173,6 +3261,18 @@
                             "$ref": "#/components/schemas/ItemSummarySyncRemoval"
                         }
                     }
+                }
+            },
+            "FavoriteEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "folder_id", "label", "revision", "added_at"],
+                "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "folder_id": { "type": "integer", "minimum": 1 },
+                    "label": { "type": "string", "description": "Plain display text. Escape for the rendering context." },
+                    "revision": { "type": "integer", "minimum": 0 },
+                    "added_at": { "type": ["integer", "null"], "description": "Bookmark creation time in Unix seconds, or null if unknown." }
                 }
             },
             "ItemListEntry": {
@@ -4652,8 +4752,9 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
+                            "user_favorites": { "type": "boolean" },
                             "items": { "type": "boolean" },
                             "item_summaries": { "type": "boolean" },
                             "folders": { "type": "boolean" },
@@ -4683,8 +4784,9 @@
                     "enabled": {
                         "type": "object",
                         "description": "Instance switches. Secure Send switches apply to creation. Device pairing also requires HTTPS.",
-                        "required": ["passkeys", "custom_fields", "user_restrictions", "role_restrictions", "secure_send_create", "secure_send_notes", "offline_vault", "websocket", "device_pairing"],
+                        "required": ["user_favorites", "passkeys", "custom_fields", "user_restrictions", "role_restrictions", "secure_send_create", "secure_send_notes", "offline_vault", "websocket", "device_pairing"],
                         "properties": {
+                            "user_favorites": { "type": "boolean" },
                             "passkeys": { "type": "boolean" },
                             "custom_fields": { "type": "boolean" },
                             "user_restrictions": { "type": "boolean" },
@@ -4699,8 +4801,17 @@
                     "permissions": {
                         "type": "object",
                         "description": "Global eligibility for this session. A positive flag never grants access to a specific object. Check folder rights and handle refusals on every operation. TOTP configuration and restrictions require create or update on the corresponding operation.",
-                        "required": ["items", "folders", "totp", "passkeys", "attachments", "custom_fields", "restrictions", "secure_send", "offline_vault", "synchronization", "item_leases", "websocket"],
+                        "required": ["user_favorites", "items", "folders", "totp", "passkeys", "attachments", "custom_fields", "restrictions", "secure_send", "offline_vault", "synchronization", "item_leases", "websocket"],
                         "properties": {
+                            "user_favorites": {
+                                "type": "object",
+                                "required": ["read", "add", "remove"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "add": { "type": "boolean" },
+                                    "remove": { "type": "boolean" }
+                                }
+                            },
                             "items": {
                                 "type": "object",
                                 "required": ["read", "summaries", "create", "update", "delete"],
@@ -4812,8 +4923,9 @@
                     "limits": {
                         "type": "object",
                         "description": "Null when unavailable or inapplicable to the caller.",
-                        "required": ["requests_per_minute", "attachment_max_bytes", "item_summaries_max_page_size", "changes_default_page_size", "changes_max_page_size", "sync_window_days", "password_max_length"],
+                        "required": ["user_favorites_max_page_size", "requests_per_minute", "attachment_max_bytes", "item_summaries_max_page_size", "changes_default_page_size", "changes_max_page_size", "sync_window_days", "password_max_length"],
                         "properties": {
+                            "user_favorites_max_page_size": { "type": ["integer", "null"] },
                             "requests_per_minute": {
                                 "type": "integer",
                                 "description": "Per user and per IP. Zero disables throttling."

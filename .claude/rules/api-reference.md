@@ -634,6 +634,15 @@ Soft-delete a folder and **all its descendants** into the recycle bin; every con
 
 ## User Endpoints
 
+### `GET`, `PUT`, `DELETE /api/v1/user/favorites`
+
+See the [bookmark protocol](../../docs/api/api-basic.md#user-favorites).
+Dispatch before the folder cache, with a verified API session. Check the live
+account, feature and read grants again after locking. GET and PUT use the
+summary predicate. DELETE can remove a stale preference without revealing its
+previous state. Keep the web and API writers under the same account lock.
+Bookmarks do not open items, change revisions or acquire editing leases.
+
 ### `GET /api/user/list`
 
 List users. **Admin only** (`is_admin = 1` in JWT).
@@ -854,7 +863,7 @@ On HTTPS: `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
 
 ## Known Gaps (Vague 3 Roadmap)
 
-**Items:** move, copy, history, favorites (toggle), attachments (upload/download/delete), request_access, edition_lock.
+**Items:** move, copy, history, attachments (upload/download/delete), request_access, edition_lock.
 
 **Secure Send:** channel attribution in the journal (plan §8). ~~item links, note sends, inventory, revocation~~ — done (`/secureSend/policy`, `/secureSend/create`, `/secureSend/list`, `/secureSend/revoke`).
 

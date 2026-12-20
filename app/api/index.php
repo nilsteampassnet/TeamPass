@@ -64,7 +64,7 @@ header('Content-Type: application/json; charset=UTF-8');
 header('Access-Control-Allow-Methods: POST, GET, PUT, DELETE');
 header('Access-Control-Max-Age: 3600');
 header('Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, Idempotency-Key, X-TeamPass-Item-Lease, X-Attachment-Name, X-TeamPass-Recovery-Generation');
-header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation');
+header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation, X-TeamPass-Favorites-Tag');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
@@ -115,10 +115,11 @@ if (!is_array($uri)) {
 
 // Match the case-insensitive PHP action dispatch, including on error paths.
 $isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
+$isFavorites = ($uri[0] ?? '') === 'user' && strcasecmp($uri[1] ?? '', 'favorites') === 0;
 $isSyncState = ($uri[0] ?? '') === 'sync' && strcasecmp($uri[1] ?? '', 'state') === 0;
 $isChanges = ($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'changes') === 0;
 $isScopeSync = $isChanges && ($_GET['mode'] ?? null) === 'scope';
-if ($isDiscovery || $isSyncState || $isChanges) {
+if ($isDiscovery || $isSyncState || $isChanges || $isFavorites) {
     header('Cache-Control: no-store');
 }
 
@@ -281,10 +282,10 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
-    // Discovery and scope reads use live grants. Keep signed limits separate from the cache.
+    // Discovery, scope and favorites reads use live grants. Keep signed limits separate from the cache.
     $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
         && empty($userData['data']['restricted_items_list']);
-    if ($isDiscovery || $isSyncState || $isScopeSync) {
+    if ($isDiscovery || $isSyncState || $isScopeSync || $isFavorites) {
         if (count($uri) !== 2) {
             errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
         } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
@@ -293,6 +294,9 @@ if (($uri[0] ?? '') === 'devicePairing') {
             errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
         } elseif ($isScopeSync) {
             itemAction(array_slice($uri, 1), $userData['data'], $SETTINGS);
+        } elseif ($isFavorites) {
+            require_once API_ROOT_PATH . '/Controller/Api/UserController.php';
+            (new UserController())->favoritesAction($userData['data']);
         } elseif ($isDiscovery) {
             require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
             (new MiscController())->capabilitiesAction($userData['data'], $SETTINGS);

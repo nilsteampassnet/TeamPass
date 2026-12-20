@@ -11,10 +11,40 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../../sources/stored_text_search.php';
 
+/** Client-safe refusal after a session or permission change. */
+final class ItemReadRefusal extends RuntimeException
+{
+}
+
 /** Navigation metadata only. Never hydrate an Item or load session keys on this path. */
 final class ItemSummaryModel
 {
     public const MAX_PAGE_SIZE = 500;
+
+    /** Recheck the session and its issuing credential after a lock wait, without loading keys. */
+    public static function checkSession(array $user): void
+    {
+        $id = (int) $user['id'];
+        $row = DB::queryFirstRow(
+            'SELECT s.key_tempo, u.admin, a.allowed_to_read
+             FROM %b s INNER JOIN %b u ON u.id = s.user_id INNER JOIN %b a ON a.user_id = u.id
+             WHERE s.jti = %s AND s.user_id = %i AND s.revoked_at IS NULL AND s.expires_at > %i
+               AND u.disabled = 0 AND u.deleted_at IS NULL AND a.enabled = 1',
+            prefixTable('api_sessions'), prefixTable('users'), prefixTable('api'),
+            (string) ($user['jti'] ?? ''), $id, time()
+        );
+        if (!$row || empty($row['key_tempo']) || !hash_equals((string) $row['key_tempo'], (string) ($user['key_tempo'] ?? ''))
+            || (int) ($user['exp'] ?? 0) <= time()
+            || (isset($user['extension_token_id']) && !apiExtensionSessionSourceAllowed($id, (int) $user['extension_token_id']))
+            || (isset($user['source_token_id']) && (!apiDeviceSessionSourceAllowed($id, (int) $user['source_token_id'], [])
+                || (int) DB::queryFirstField('SELECT source_token_id FROM %b WHERE jti = %s AND user_id = %i',
+                    prefixTable('api_sessions'), $user['jti'], $id) !== (int) $user['source_token_id']))) {
+            throw new ItemReadRefusal('Invalid or expired API session.', 401);
+        }
+        if ((int) $row['admin'] === 1 || (int) $row['allowed_to_read'] !== 1) {
+            throw new ItemReadRefusal('Item read access denied.', 403);
+        }
+    }
 
     /**
      * Parse the original query before PHP or Symfony can collapse duplicate filters.

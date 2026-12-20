@@ -10,6 +10,7 @@
    - [Request Structure](#request-structure)
 2. [Authentication](#authentication)
    - [Discover server capabilities](#capabilities)
+   - [Manage personal favorites](#user-favorites)
    - [Get JWT Token](#authorize)
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
@@ -80,6 +81,53 @@ This directive defines the limit on the allowed size of an HTTP request-header f
 ---
 
 ## Authentication {#authentication}
+
+### Manage personal favorites {#user-favorites}
+
+Check `supported.user_favorites`, `enabled.user_favorites` and the session's
+`permissions.user_favorites` flags (`read`, `add`, `remove`). A missing flag means
+unavailable. The web app and REST clients share the same bookmarks. A reader
+can change personal preferences even without item write access. Administrators
+cannot use these routes. Use a current Bearer session and query parameters only.
+
+| Request | Successful response |
+| --- | --- |
+| `GET /api/v1/user/favorites?limit=50&offset=0` | 200 and an array, newest bookmarks first, or `[]` |
+| `PUT /api/v1/user/favorites?id=42` | 200 and `{"id":42,"is_favorite":true}`, including retries |
+| `DELETE /api/v1/user/favorites?id=42` | 204 with no body, including already absent or inaccessible bookmarks |
+
+An example list follows.
+
+```json
+[{"id":42,"folder_id":12,"label":"R&D","revision":83,"added_at":1797748800}]
+```
+
+`added_at` is the bookmark creation time in Unix seconds (possibly the migration
+time for old bookmarks), or null if unknown. Repeating PUT keeps this time.
+Concurrent operations on an account are serialized. Do not retry an obsolete
+request after a contrary choice. Fetch the latest list if the outcome is uncertain.
+The item revision, audit of item views and editing reservations are unaffected.
+
+GET and PUT follow the same visibility and key availability rules as item
+summaries. An unavailable item disappears without losing the preference and
+returns when readable again, unless explicitly removed or cleaned up on the web.
+Treat labels as plain text. No password, custom field or OTP is requested.
+
+Pagination defaults to 50 entries (range 1–500) starting at offset 0.
+`X-Total-Count` counts only visible bookmarks. `X-TeamPass-Favorites-Tag`
+identifies that account's entire visible list including metadata and recovery
+generation. Compare a `limit=1` response with the last completed tag on reconnect,
+on returning to the app and periodically. Rebuild when it differs. Commit pages
+together only if the tags agree and the distinct ID count matches the total.
+Otherwise restart with backoff. Respect `Retry-After` on 429. Keep this state
+separate from `item/changes` cursors. Never automatically open items as a fallback.
+
+Use each parameter once as unsigned decimal digits without leading zeros.
+Only the shown options and an optional `_` cache buster are accepted. Invalid
+requests return 400, invalid sessions 401, missing permission or disabled
+favorites 403, and unavailable PUT targets 404. Drop stale results after
+authorization loss. Other methods return 405 with `Allow`. Errors use the
+standard problem envelope. No schema upgrade is required.
 
 ### Discover server capabilities {#capabilities}
 
