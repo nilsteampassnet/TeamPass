@@ -22,10 +22,26 @@ class DB
     public static array $folders = [10, 20];
     public static array $roles = [3];
 
+    /** Begin a SQLite fixture transaction. */
+    public static function startTransaction(): void { self::$connection->exec('BEGIN'); }
+    /** Commit the tested transition. */
+    public static function commit(): void { self::$connection->exec('COMMIT'); }
+    /** Roll back a failed transition. */
+    public static function rollback(): void { self::$connection->exec('ROLLBACK'); }
+    /** Report the last SQLite write count. */
+    public static function affectedRows(): int { return self::$connection->changes(); }
+
+    /** Read one fixture row or null. */
+    public static function queryFirstRow(string $sql, int ...$values): ?array
+    {
+        return self::query($sql, ...$values)[0] ?? null;
+    }
+
     /** Translate MeekroDB binding without replacing the production authorization SQL. */
     public static function query(string $sql, int ...$values): array
     {
         $index = 0;
+        $sql = str_replace(' FOR UPDATE', '', $sql);
         $sql = str_replace('INSERT IGNORE INTO', 'INSERT OR IGNORE INTO', $sql);
         $sql = preg_replace_callback('/%i\b/', static function () use (&$index): string {
             return ':value' . $index++;
@@ -35,6 +51,9 @@ class DB
             $statement->bindValue(':value' . $key, $value, SQLITE3_INTEGER);
         }
         $result = $statement->execute();
+        if ($result->numColumns() === 0) {
+            return [];
+        }
         $rows = [];
         while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
             $rows[] = $row;
@@ -66,7 +85,8 @@ class FavouritesMutationTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         foreach ([
-            'main.functions.php' => ['securityPostureItemAccessSql', 'favouriteItemIsReadable', 'addUserFavorite', 'removeUserFavorite', 'getUserFavorites'],
+            'main.functions.php' => ['securityPostureItemAccessSql', 'favouriteItemIsReadable', 'addUserFavorite',
+                'removeUserFavorite', 'getUserFavorites', 'isUserFavorite', 'mutateUserFavorites', 'changeWebFavorite'],
         ] as $file => $functions) {
             $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/' . $file));
             foreach ($functions as $function) {
@@ -88,7 +108,9 @@ class FavouritesMutationTest extends TestCase
         DB::$roles = [3];
         DB::$connection->exec('CREATE TABLE fav_fixture_items (id INTEGER PRIMARY KEY, id_tree INTEGER, inactif INTEGER DEFAULT 0, restricted_to TEXT DEFAULT "");
             CREATE TABLE fav_fixture_restriction_to_roles (item_id INTEGER, role_id INTEGER);
-            CREATE TABLE fav_fixture_users_favorites (user_id INTEGER, item_id INTEGER, created_at INTEGER DEFAULT 0, UNIQUE(user_id,item_id));
+            CREATE TABLE fav_fixture_users_favorites (increment_id INTEGER PRIMARY KEY, user_id INTEGER, item_id INTEGER, created_at INTEGER DEFAULT 0, UNIQUE(user_id,item_id));
+            CREATE TABLE fav_fixture_users (id INTEGER PRIMARY KEY, disabled INTEGER DEFAULT 0, deleted_at INTEGER, admin INTEGER DEFAULT 0);
+            INSERT INTO fav_fixture_users (id) VALUES (7), (42);
             INSERT INTO fav_fixture_items (id,id_tree,inactif,restricted_to) VALUES
                 (1,10,0,""),(2,20,0,""),(3,99,0,""),(4,10,1,""),
                 (5,10,0,"42"),(6,10,0,"7"),(7,10,0,""),(8,10,0,""),(9,10,0,"17");
@@ -144,37 +166,29 @@ class FavouritesMutationTest extends TestCase
         self::assertSame([1], array_map('intval', getUserFavorites(42)));
     }
 
-    /** Return one case of a handler, from its label to the next case label. */
-    private static function caseBlock(string $file, string $case): string
+    /** Both web entry points share this transition, including retries and stale removal. */
+    public function testWebChangesCheckReadabilityOnlyWhenAdding(): void
     {
-        $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/' . $file));
-        $label = "case '" . $case . "':";
-        $start = strpos($source, $label);
-        self::assertNotFalse($start, $file . ' must handle ' . $case);
-        $end = strpos($source, "case '", $start + strlen($label));
-        self::assertNotFalse($end, 'A case must follow ' . $case);
-
-        return substr($source, $start, $end - $start);
+        self::assertNull(changeWebFavorite(7, 5, true));
+        self::assertTrue(changeWebFavorite(7, 1, true));
+        self::assertFalse(changeWebFavorite(7, 1, true));
+        DB::$folders = [];
+        self::assertNull(changeWebFavorite(7, 1, true));
+        self::assertTrue(changeWebFavorite(7, 1, false));
+        self::assertFalse(changeWebFavorite(7, 1, false));
+        self::assertNull(changeWebFavorite(999, 1, false));
+        self::assertSame([1], getUserFavorites(42));
     }
 
-    /** Both controllers share the helper when adding; removing never requires item access. */
-    public function testBothControllersCheckReadabilityOnlyWhenAdding(): void
+    /** The quick icon retains its separate read-only policy. */
+    public function testBothControllersUseTheSharedTransition(): void
     {
-        $addFav = self::caseBlock('favourites.queries.php', 'add_fav');
-        self::assertMatchesRegularExpression('/favouriteItemIsReadable\(\s*\$userId\s*,\s*\$itemId\s*\)\s*===\s*false/', $addFav);
-        self::assertStringNotContainsString('accessToItemIsGranted(', $addFav);
-
-        self::assertStringNotContainsString('favouriteItemIsReadable(', self::caseBlock('favourites.queries.php', 'del_fav'));
-
-        $quickIcon = self::caseBlock('items.queries.php', 'action_on_quick_icon');
+        $base = __DIR__ . '/../../app/sources/';
+        $items = file_get_contents($base . 'items.queries.php');
         self::assertMatchesRegularExpression(
-            '/\$action\s*===\s*0\s*&&\s*favouriteItemIsReadable\(\s*\(int\)\s*\$session->get\(\s*\'user-id\'\s*\)\s*,\s*\$itemId\s*\)\s*===\s*false/',
-            $quickIcon,
-            'The Items star must check access when adding only.'
+            "/case 'action_on_quick_icon':(?:(?!case ').)*'user-read_only'(?:(?!case ').)*changeWebFavorite\\(/s",
+            $items
         );
-        self::assertSame(1, substr_count($quickIcon, 'favouriteItemIsReadable('));
-        self::assertStringNotContainsString('accessToItemIsGranted(', $quickIcon);
-        // Items keeps its own read-only refusal; the wording of that check may change freely.
-        self::assertStringContainsString("'user-read_only'", $quickIcon);
+        self::assertStringContainsString('changeWebFavorite(', file_get_contents($base . 'favourites.queries.php'));
     }
 }

@@ -6278,27 +6278,17 @@ switch ($inputData['type']) {
         $action = (int) filter_var($dataReceived['action'], FILTER_SANITIZE_NUMBER_INT);
         $itemId = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
 
-        // Recheck item access when adding; stale bookmarks can always be removed.
-        if ($action === 0 && favouriteItemIsReadable((int) $session->get('user-id'), $itemId) === false) {
+        if ((int) ($SETTINGS['enable_favourites'] ?? 0) !== 1 || !in_array($action, [0, 1], true)
+            || changeWebFavorite((int) $session->get('user-id'), $itemId, $action === 0) === null
+        ) {
             echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ),
+                ['error' => true, 'message' => $lang->get('error_not_allowed_to_access_this_folder')],
                 'encode'
             );
             break;
         }
 
-        if ($action === 0) {
-            // Add to favorites
-            addUserFavorite((int) $session->get('user-id'), $itemId);
-            SessionManager::addRemoveFromSessionArray('user-favorites', [$itemId], 'add');
-        } elseif ($action === 1) {
-            // Remove from favorites
-            removeUserFavorite((int) $session->get('user-id'), $itemId);
-            SessionManager::addRemoveFromSessionArray('user-favorites', [$itemId], 'remove');
-
+        if ($action === 1) {
             // refresh session fav list
             if ($session->has('user-favorites_tab')) {
                 $user_favorites_tab = $session->get('user-favorites_tab');

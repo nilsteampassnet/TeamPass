@@ -259,74 +259,16 @@ if (null !== $post_type) {
             ]);
             break;
 
-        /*
-         * CASE
-         * Remove one item from the favourites.
-         */
         case 'del_fav':
-            // Remove from database using the dedicated table
-            removeUserFavorite($userId, (int) $post_id);
-
-            echo json_encode([
-                'error' => false,
-                'count' => favouritesRefreshSession($userId),
-            ]);
-            break;
-
-        /*
-         * CASE
-         * Add a readable item, including when undoing a removal. Apply the same
-         * folder and item restrictions as the favourites list, even for read-only users.
-         */
         case 'add_fav':
-            $itemId = (int) $post_id;
-            if (favouriteItemIsReadable($userId, $itemId) === false) {
-                echo json_encode([
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ]);
+        case 'cleanup_unavailable':
+            $changed = $post_type === 'cleanup_unavailable'
+                ? cleanUnavailableFavorites($userId)
+                : changeWebFavorite($userId, (int) $post_id, $post_type === 'add_fav');
+            if ($changed === null) {
+                echo json_encode(['error' => true, 'message' => $lang->get('error_not_allowed_to_access_this_folder')]);
                 break;
             }
-
-            addUserFavorite($userId, $itemId);
-
-            echo json_encode([
-                'error' => false,
-                'count' => favouritesRefreshSession($userId),
-            ]);
-            break;
-
-        /*
-         * CASE
-         * Drop the favourites pointing at an item that was deleted or that the user may
-         * no longer read. Computed server-side from the very same query as the list, so
-         * the cleanup can never remove a row the page was still displaying.
-         */
-        case 'cleanup_unavailable':
-            $visibleIds = DB::queryFirstColumn(
-                'SELECT f.item_id
-                FROM ' . prefixTable('users_favorites') . ' AS f
-                INNER JOIN ' . prefixTable('items') . ' AS i ON (i.id = f.item_id)
-                WHERE f.user_id = %i AND i.inactif = %i
-                    AND ' . securityPostureItemAccessSql($userId, 'i'),
-                $userId,
-                0
-            );
-
-            if (count($visibleIds) > 0) {
-                DB::query(
-                    'DELETE FROM ' . prefixTable('users_favorites') . '
-                    WHERE user_id = %i AND item_id NOT IN %li',
-                    $userId,
-                    array_map('intval', $visibleIds)
-                );
-            } else {
-                DB::query(
-                    'DELETE FROM ' . prefixTable('users_favorites') . ' WHERE user_id = %i',
-                    $userId
-                );
-            }
-
             echo json_encode([
                 'error' => false,
                 'count' => favouritesRefreshSession($userId),

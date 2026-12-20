@@ -12096,9 +12096,62 @@ function favouriteItemIsReadable(int $userId, int $itemId): bool
 }
 
 /**
- * Add an item to user's favorites
+ * Serialize all bookmark mutations for an account, including bulk cleanup.
+ * The callback checks current permissions after any lock wait, before writing.
+ *
+ * @param callable():?bool $operation Return null on denial, true on a change.
  */
-function addUserFavorite(int $userId, int $itemId): void
+function mutateUserFavorites(int $userId, callable $operation): ?bool
+{
+    DB::startTransaction();
+    try {
+        $account = DB::queryFirstField(
+            'SELECT id FROM ' . prefixTable('users') . ' WHERE id = %i AND disabled = 0 AND deleted_at IS NULL AND admin = 0 FOR UPDATE',
+            $userId
+        );
+        $changed = $account === null ? null : $operation();
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+
+    return $changed;
+}
+
+/** Apply an explicit preference from either web surface. Stale bookmarks are removable. */
+function changeWebFavorite(int $userId, int $itemId, bool $add): ?bool
+{
+    return mutateUserFavorites($userId, static function () use ($userId, $itemId, $add): ?bool {
+        if ($itemId <= 0 || ($add && !favouriteItemIsReadable($userId, $itemId))) {
+            return null;
+        }
+        return $add ? addUserFavorite($userId, $itemId) : removeUserFavorite($userId, $itemId);
+    });
+}
+
+/** Remove only unavailable rows identified under the same lock as single-item writes. */
+function cleanUnavailableFavorites(int $userId): ?bool
+{
+    return mutateUserFavorites($userId, static function () use ($userId): bool {
+        $ids = DB::queryFirstColumn(
+            'SELECT f.increment_id FROM ' . prefixTable('users_favorites') . ' AS f
+             LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = f.item_id
+                 AND i.inactif = 0 AND ' . securityPostureItemAccessSql($userId, 'i') . '
+             WHERE f.user_id = %i AND i.id IS NULL',
+            $userId
+        );
+        if ($ids === []) {
+            return false;
+        }
+        DB::query('DELETE FROM %b WHERE user_id = %i AND increment_id IN %li',
+            prefixTable('users_favorites'), $userId, array_map('intval', $ids));
+        return DB::affectedRows() > 0;
+    });
+}
+
+/** Insert once, preserving the original time on retries. */
+function addUserFavorite(int $userId, int $itemId): bool
 {
     DB::query(
         'INSERT IGNORE INTO ' . prefixTable('users_favorites') . ' (user_id, item_id)
@@ -12106,12 +12159,17 @@ function addUserFavorite(int $userId, int $itemId): void
         $userId,
         $itemId
     );
+    if (DB::affectedRows() === 1) {
+        return true;
+    }
+    if (!isUserFavorite($userId, $itemId)) {
+        throw new RuntimeException('Unable to store favorite.');
+    }
+    return false;
 }
 
-/**
- * Remove an item from user's favorites
- */
-function removeUserFavorite(int $userId, int $itemId): void
+/** Remove only this user's bookmark, reporting whether it existed. */
+function removeUserFavorite(int $userId, int $itemId): bool
 {
     DB::query(
         'DELETE FROM ' . prefixTable('users_favorites') . '
@@ -12119,6 +12177,7 @@ function removeUserFavorite(int $userId, int $itemId): void
         $userId,
         $itemId
     );
+    return DB::affectedRows() > 0;
 }
 
 /**
