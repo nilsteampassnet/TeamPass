@@ -28,9 +28,18 @@ function checkAccessScopeState(
     string $signingKey
 ): void {
     $route = '/api/index.php/v1/sync/state';
-    attachmentExpect(401, attachmentRequest($base, 'GET', $route), 'Anonymous scope');
-    attachmentExpect(403, attachmentRequest($base, 'GET', $route, $admin), 'Admin scope');
-    attachmentExpect(405, attachmentRequest($base, 'POST', $route, $reader), 'Scope method');
+    $changes = '/api/index.php/v1/item/changes?mode=scope';
+    foreach ([$route, $changes] as $path) {
+        attachmentExpect(401, attachmentRequest($base, 'GET', $path), 'Anonymous scope');
+        attachmentExpect(403, attachmentRequest($base, 'GET', $path, $admin), 'Admin scope');
+        attachmentExpect(405, attachmentRequest($base, 'POST', $path, $reader), 'Scope method');
+        attachmentExpect(400, attachmentRequest($base, 'GET', $path, $reader, null, '{}'), 'Scope request body');
+        DB::update(prefixTable('api'), ['enabled' => 0], 'user_id = 42');
+        attachmentExpect(401, attachmentRequest($base, 'GET', $path, $reader), 'Account API disabled');
+        DB::update(prefixTable('api'), ['enabled' => 1], 'user_id = 42');
+    }
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogues')),
+        'Rejected request allocated a catalogue');
     attachmentExpect(404, attachmentRequest($base, 'GET', $route . '/extra', $reader), 'Scope extra path');
     foreach (['include=items', 'previous=bad', 'include[]=folders', 'include=folders&%69nclude=folders'] as $bad) {
         attachmentExpect(400, attachmentRequest($base, 'GET', $route . '?' . $bad, $reader), 'Ambiguous state');
@@ -43,6 +52,11 @@ function checkAccessScopeState(
     $first = $state();
     attachmentCheck(!$first['reconciliation_required'] && array_column($first['folders'], 'id') === [10]
         && $first['folders'][0]['access_type'] === 'NE', 'Initial folder grant');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'offline_vault_enabled', 'valeur' => '1']);
+    $policy = $state();
+    attachmentCheck($policy['permissions_tag'] !== $first['permissions_tag']
+        && $policy['folders_tag'] === $first['folders_tag'], 'Policy change missed');
+    DB::delete(prefixTable('misc'), 'intitule = %s', 'offline_vault_enabled');
     $own = accessStateRequest($base, $writer, $query);
     attachmentCheck(array_column($own['folders'], 'id') === [10, 20, 21] && $own['folders'][2]['is_personal']
         && $own['folders'][1]['is_personal_root'] && $own['reconciliation_required'], 'Own personal subtree');
@@ -133,13 +147,25 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
             DB::insert(prefixTable('sharekeys_items'), ['user_id' => 42, 'object_id' => $id, 'share_key' => 'unreadable']);
         }
     }
+    // Neither endpoint may populate a cold folder cache or record an item opening.
+    DB::delete(prefixTable('cache_tree'), 'user_id = 42');
     $first = $page(null, 1);
+    $retry = $route . '&limit=1&cursor=' . $first['cursor'];
+    DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = 42');
+    [, $body, $headers] = attachmentExpect(403, attachmentRequest($base, 'GET', $retry, $reader), 'Lost read access');
+    attachmentCheck(stripos($headers, 'Cache-Control: no-store') !== false && !str_contains($body, 'Entry ')
+        && !DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogue_items')),
+        'Denied poll exposed metadata or acknowledged a pending page');
+    DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = 42');
     $second = $page($first['cursor'], 1);
     attachmentCheck(array_column($first['changed'], 'id') === [601] && array_column($second['changed'], 'id') === [602],
         'Initial scope leaked a restricted item');
     $ref = $first['changed'][0]['ref'];
     attachmentCheck($page()['changed'][0]['ref'] !== $ref, 'Reference shared between catalogues');
     attachmentCheck($page($second['cursor'], 10, $writer)['full_sync_required'], 'Foreign cursor accepted');
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE user_id = 42', prefixTable('cache_tree')),
+        'Initial scope pages populated the folder cache');
+    // The historical routes below still run their own folder cache initialization.
     attachmentExpect(400, attachmentRequest($base, 'GET',
         '/api/index.php/v1/item/changes?mode=summary&cursor=' . $second['cursor'], $reader), 'Mode switch');
     attachmentExpect(400, attachmentRequest($base, 'GET',
@@ -147,6 +173,7 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     attachmentExpect(404, attachmentRequest($base, 'GET',
         '/api/index.php/v1/item/changes/extra?mode=scope', $reader), 'Scope extra path');
     attachmentExpect(400, attachmentRequest($base, 'GET', $route . '&filter=1', $reader), 'Unknown scope option');
+    DB::delete(prefixTable('cache_tree'), 'user_id = 42');
     $initial = $page($second['cursor']);
     $state = $initial['state'];
     attachmentCheck($state['scope_changed'] && $state['state_tag'] === accessStateRequest($base, $reader)['state_tag'],
@@ -218,6 +245,13 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     setUserRoles(42, [2], 'ad');
     $restored = $page($done['cursor']);
     attachmentCheck(array_column($restored['changed'], 'id') === [601, 602], 'Directory role restore missed');
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE user_id = 42', prefixTable('cache_tree')),
+        'Scope polling populated the folder cache');
+    attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item >= 601', prefixTable('log_items'))
+        && !DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id >= 601 AND viewed_no <> 0', prefixTable('items')),
+        'Scope polling recorded an item opening');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE item_id >= 601', prefixTable('items_revisions')) === 1,
+        'Expected only the explicit content edit in the journal');
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => str_repeat('c', 32)]);
     attachmentCheck($page($restored['cursor'])['full_sync_required']
         && accessStateRequest($base, $reader)['generation'] !== $state['generation'], 'Recovery did not reset scope');
