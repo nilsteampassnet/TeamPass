@@ -402,7 +402,8 @@ function logsWhitelist(mixed $raw, array $allowed): array
 /**
  * Operations and outcomes recorded by paymentCardsAudit(). Keep the two facets independent.
  *
- * @return array<string, list<string>>
+ * @return array Selectable values by payment card facet.
+ * @phpstan-return array<string, list<string>>
  */
 function logsPaymentCardFacets(): array
 {
@@ -455,10 +456,11 @@ function logsPaymentCardEvents(array $filters = []): array
  *
  * @param array<string, mixed> $raw Raw client payload.
  *
- * @return array{source: string, types: array<int,string>, actions: array<int,string>, events: array<int,string>,
- *               term: string, search_column: string, date_from: ?int, date_to: ?int, user_id: ?int,
- *               folder_id: ?int, scope: string, channel: string, card_actions: list<string>,
- *               card_outcomes: list<string>, invalid_card_filter: bool}
+ * @return array Validated filters shared by the read and purge handlers.
+ * @phpstan-return array{source: string, types: array<int,string>, actions: array<int,string>, events: array<int,string>,
+ *                       term: string, search_column: string, date_from: ?int, date_to: ?int, user_id: ?int,
+ *                       folder_id: ?int, scope: string, channel: string, card_actions: list<string>,
+ *                       card_outcomes: list<string>, invalid_card_filter: bool}
  */
 function logsNormalizeFilters(array $raw): array
 {
