@@ -22,7 +22,7 @@ function itemSummarySyncQuery(string $raw): ?array
     $params = [];
     $invalid = false;
     $unknown = false;
-    $scopeCursor = false;
+    $cursors = [];
     foreach (explode('&', $raw) as $pair) {
         if ($pair === '') {
             continue;
@@ -38,14 +38,17 @@ function itemSummarySyncQuery(string $raw): ?array
             $invalid = true;
         }
         $params[$field] = urldecode($parts[1] ?? '');
-        if ($field === 'cursor' && str_starts_with($params[$field], 'ac1_')) {
-            $scopeCursor = true;
+        if ($field === 'cursor') {
+            $cursors[] = $params[$field];
         }
     }
-    if ($scopeCursor && !isset($params['mode'])) {
-        throw new InvalidArgumentException('A scope cursor requires mode=scope.');
-    }
     if (!isset($params['mode'])) {
+        // A duplicate must never hide a scope cursor from the legacy route.
+        foreach ($cursors as $candidate) {
+            if (str_starts_with($candidate, 'ac1_')) {
+                throw new InvalidArgumentException('A scope cursor requires mode=scope.');
+            }
+        }
         return null;
     }
     $scoped = $params['mode'] === 'scope';

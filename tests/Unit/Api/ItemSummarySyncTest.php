@@ -38,6 +38,7 @@ final class ItemSummarySyncTest extends TestCase
             'mode=scope&since=0', 'mode=scope&generation=bad', 'mode=scope&cursor=sc1_' . str_repeat('b', 64),
             'mode=scope&unknown=true', 'since=1&cursor=ac1_' . str_repeat('a', 64),
             'since=1&cursor=ac1_' . str_repeat('a', 64) . '&cursor=ignored',
+            'since=1&cursor=ignored&%63ursor=ac1_' . str_repeat('a', 64),
             'mode=summary&cursor=ac1_' . str_repeat('a', 64)] as $query) {
             yield [$query];
         }

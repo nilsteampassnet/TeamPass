@@ -73,15 +73,14 @@ function accessScopeFolders(array $rows, array $personal, array $levels, string 
  * catalogue commits this position when the client acknowledges its successor.
  * The nonce keeps item references local to one catalogue, even on one account.
  *
- * @return array{removed: array, state: ?array}
+ * @return list<array{ref: string}> References to remove from the local catalogue.
  */
-function accessScopePage(
+function accessScopeReferences(
     array &$next,
     array &$changed,
     array $rows,
     array $drops,
-    string $key,
-    ?array $snapshot
+    string $key
 ): array {
     $nonce = $next['nonce'];
     $added = [];
@@ -98,11 +97,15 @@ function accessScopePage(
     if ($added !== [] || $drops !== []) {
         $next['membership'] = accessScopeTag($key, 'membership', [$next['membership'], $added, $drops]);
     }
-    if ($snapshot !== null) {
-        $tag = accessScopeTag($key, 'access', [$snapshot['state_tag'], $next['membership']]);
-        $snapshot['access_scope'] = $tag;
-        $snapshot['scope_changed'] = !isset($next['access_scope']) || !hash_equals($next['access_scope'], $tag);
-        $next['access_scope'] = $tag;
-    }
-    return ['removed' => $removed, 'state' => $snapshot];
+    return $removed;
+}
+
+/** Compare the fully reconciled membership and grants with the last acknowledged cycle. */
+function accessScopeCompletion(array &$next, array $snapshot, string $key): array
+{
+    $tag = accessScopeTag($key, 'access', [$snapshot['state_tag'], $next['membership']]);
+    $snapshot['access_scope'] = $tag;
+    $snapshot['scope_changed'] = !isset($next['access_scope']) || !hash_equals($next['access_scope'], $tag);
+    $next['access_scope'] = $tag;
+    return $snapshot;
 }

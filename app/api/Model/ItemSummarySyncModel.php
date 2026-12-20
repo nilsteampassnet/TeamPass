@@ -139,10 +139,15 @@ final class ItemSummarySyncModel
             if ($next['since'] > 0 && (!isset($next['anchor']) || $next['since'] !== $position['since'])) {
                 $next['anchor'] = $this->journalAnchor($next['since'], $key);
             }
-            // The final comparison and the tags describe the same snapshot. No tag
-            // is published until the catalogue has verified both directions.
-            $snapshot = $more ? null : $access->snapshot($user, $account, false, $key);
-            $extra = accessScopePage($next, $changed, $rows, $drops, $key, $snapshot);
+            $extra = [
+                'removed' => accessScopeReferences($next, $changed, $rows, $drops, $key),
+                'state' => null,
+            ];
+            // Publish tags only after checking both directions in the same snapshot.
+            if (!$more) {
+                $snapshot = $access->snapshot($user, $account, false, $key);
+                $extra['state'] = accessScopeCompletion($next, $snapshot, $key);
+            }
         }
         $pending = json_encode(['position' => $next, 'upserts' => $upserts, 'drops' => $drops], JSON_THROW_ON_ERROR);
         // The nonce keeps journal positions opaque. Identical retries return

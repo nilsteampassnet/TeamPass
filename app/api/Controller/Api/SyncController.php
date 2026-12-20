@@ -9,7 +9,7 @@ declare(strict_types=1);
  * See <https://www.gnu.org/licenses/>.
  */
 
-use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 
 require_once __DIR__ . '/../../Model/AccessScopeModel.php';
 
@@ -18,7 +18,7 @@ final class SyncController extends BaseController
     /** GET /sync/state reports folder and policy changes without opening the vault. */
     public function stateAction(array $user): void
     {
-        $request = Request::createFromGlobals();
+        $request = symfonyRequest::createFromGlobals();
         if ($request->getRealMethod() !== 'GET') {
             $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
             return;

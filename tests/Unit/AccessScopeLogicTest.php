@@ -37,6 +37,26 @@ final class AccessScopeLogicTest extends TestCase
         self::assertNotSame($tag, accessScopeTag('a', 'folders', array_reverse($value)));
     }
 
+    /** A pending page can change membership without replacing the last completed tag. */
+    public function testMembershipAcrossPages(): void
+    {
+        $next = ['nonce' => 'catalogue', 'membership' => 'initial'];
+        $state = ['state_tag' => 'same'];
+        $first = accessScopeCompletion($next, $state, 'key');
+        $entries = [['id' => 7]];
+        self::assertSame([], accessScopeReferences($next, $entries, [['id' => 7]], [], 'key'));
+        self::assertSame($first['access_scope'], $next['access_scope']);
+        $added = accessScopeCompletion($next, $state, 'key');
+        self::assertTrue($added['scope_changed']);
+        $ref = $entries[0]['ref'];
+        accessScopeReferences($next, $entries, [['id' => 7, 'prior' => 'old']], [], 'key');
+        self::assertSame($ref, $entries[0]['ref']);
+        self::assertFalse(accessScopeCompletion($next, $state, 'key')['scope_changed']);
+        $entries = [];
+        self::assertSame([['ref' => $ref]], accessScopeReferences($next, $entries, [], [7], 'key'));
+        self::assertTrue(accessScopeCompletion($next, $state, 'key')['scope_changed']);
+    }
+
     /** Return plain labels and only links within the authorized projection. */
     public function testProjection(): void
     {
