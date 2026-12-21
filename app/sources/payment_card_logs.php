@@ -35,7 +35,7 @@ function paymentCardLogRows(iterable $records, Language $lang, string $dateForma
         $key = (string) $record['label'];
         $name = trim(($record['name'] ?? '') . ' ' . ($record['lastname'] ?? ''));
         $user = ($record['login'] ?? '') === ''
-            ? (string) $record['qui']
+            ? 'Removed user (' . $record['qui'] . ')'
             : ($name === '' ? '' : $name . ' ') . '[' . $record['login'] . ']';
         yield [
             'id' => (int) $record['id'],

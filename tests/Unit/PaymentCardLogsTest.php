@@ -81,12 +81,14 @@ final class PaymentCardLogsTest extends TestCase
         foreach (['amp', 'quot', '039', 'no-match'] as $term) {
             self::assertSame(0, $page($term)['total'], $term);
         }
-        self::assertSame('42', $page('titulaire')['rows'][0]['user']);
+        self::assertSame('Removed user (42)', $page('titulaire')['rows'][0]['user']);
+        self::assertSame(2, $page('removed user (42)')['rows'][0]['id']);
         self::assertSame(2, $page('abcdef')['rows'][0]['id']);
         self::assertSame(3, $page('refusée')['rows'][0]['id']);
         self::assertSame(2, $page('acceptée')['total']);
         self::assertSame(2, $page('acceptée', 'label', 1)['rows'][0]['id']);
-        self::assertSame(3, $page('', 'user', 1)['rows'][0]['id']);
+        self::assertSame(3, $page('', 'user')['rows'][0]['id']);
+        self::assertSame(2, $page('', 'user', 2)['rows'][0]['id']);
         self::assertSame('future &lt;event&gt;', $page('future')['rows'][0]['label']);
         self::assertSame('', $page('future')['rows'][0]['outcome']);
     }
