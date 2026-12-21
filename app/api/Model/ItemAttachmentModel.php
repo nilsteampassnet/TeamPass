@@ -169,7 +169,11 @@ final class ItemAttachmentModel
 
         $commitAttempted = false;
         try {
-            $guard = $this->acquireEditorGuard($itemId);
+            // The guard owns the mutex until it goes out of scope, including during rollback.
+            $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($guard === null) {
+                throw new ItemAttachmentApiRefusal(409, 'Another operation on this item is in progress.', 1);
+            }
             DB::startTransaction();
             $item = $this->lockForWrite($idempotency, $reservation, $generation, $itemId, $userData, $settings);
             $this->requireRemovalSession($item, $userData, $settings);
@@ -311,7 +315,10 @@ final class ItemAttachmentModel
             $partial = $stage;
 
             // Do not hold the web mutex while receiving or encrypting the upload.
-            $guard = $this->acquireEditorGuard($itemId);
+            $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($guard === null) {
+                throw new ItemAttachmentApiRefusal(409, 'Another operation on this item is in progress.', 1);
+            }
             DB::startTransaction();
             $transaction = true;
             $item = $this->lockForWrite($idempotency, $reservation, $generation, $itemId, $userData, $settings);
@@ -375,13 +382,6 @@ final class ItemAttachmentModel
         @unlink($marker);
         emitItemSyslog($settings, $itemId, (string) $item['label'], 'at_modification', $login, $reason);
         return $response + ['replayed' => false];
-    }
-
-    /** Keep the returned guard alive until the mutation has committed or rolled back. */
-    private function acquireEditorGuard(int $itemId): EditionLockGuard
-    {
-        return EditionLockGuard::acquire('items_edition', $itemId, 2)
-            ?? throw new ItemAttachmentApiRefusal(409, 'Another operation on this item is in progress.', 1);
     }
 
     /** Lock in recovery order and reauthorize the item after waiting for the editor. */

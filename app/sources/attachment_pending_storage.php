@@ -55,7 +55,7 @@ function confirmPendingItemAttachments(array $pending, int $itemId, mixed $reque
  * The caller audits each removal before commit and cleans up the bytes only after commit.
  *
  * @param int[] $fileIds
- * @return list<array{id: int|string, name: string, file: string}>
+ * @return array<int, array{id: int|string, name: string, file: string}>
  */
 function removeConfirmedItemAttachments(int $itemId, array $fileIds): array
 {
