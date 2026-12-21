@@ -745,6 +745,8 @@ try {
     DB::update(prefixTable('api'), ['allowed_to_update' => 0], 'user_id = %i', 45);
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '107', $readOnly, 'personal-update-revoked', $file),
         'API update permission revoked even on a personal item');
+    // Keep the shared-item read-only check independent of the revoked API grant.
+    DB::update(prefixTable('api'), ['allowed_to_update' => 1], 'user_id = %i', 45);
 
     $visibleBeforeRevocation = attachmentRace($work, 'list', 110, 42, static function () use ($base, $route, $writer, $file): void {
         DB::update(prefixTable('items'), ['restricted_to' => '41'], 'id = %i', 110);
@@ -894,6 +896,29 @@ try {
         'The restore retry created a duplicate attachment');
     attachmentExpect(201, attachmentRequest($base, 'POST', $route . '111', $writer, 'post-restore', $file, $restoredGeneration),
         'A reconciled client can resume writing in the current vault generation');
+
+    // Reconcile from a fresh list and use a current session without embedded folder IDs.
+    $current = attachmentToken(41, $signingKey, '');
+    [, $listed, $headers] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '125', $current),
+        'List surviving attachments after recovery');
+    $survivors = json_decode($listed, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(count($survivors) === 1 && preg_match('/^X-TeamPass-Recovery-Generation: ([a-f0-9]{32})\r?$/mi', $headers, $match)
+        && $match[1] === $restoredGeneration, 'Missing current generation after recovery');
+    $chosen = $survivors[0]['id'];
+    $selected = $download . '125&file_id=' . $chosen;
+    $revisionCount = static fn (): int => (int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM %b WHERE item_id = 125', prefixTable('items_revisions')
+    );
+    $beforeRemoval = $revisionCount();
+    foreach ([$base, $secondBase] as $attempt => $server) {
+        [, $body, $headers] = attachmentExpect(200, attachmentRequest($server, 'DELETE', $selected, $current,
+            'reconciled-remove', null, $match[1]), 'Reconciled removal after recovery');
+        attachmentCheck(json_decode($body, true) === ['item_id' => 125, 'id' => $chosen, 'deleted' => true]
+            && stripos($headers, 'X-TeamPass-Recovery-Generation: ' . $restoredGeneration) !== false
+            && (stripos($headers, 'Idempotency-Replayed: true') !== false) === ($attempt === 1)
+            && $revisionCount() === $beforeRemoval + 1, 'Removal after recovery was not replayed exactly once');
+    }
+    attachmentExpect(404, attachmentRequest($base, 'GET', $selected, $current), 'Removed download after recovery');
 
     require_once __DIR__ . '/api_item_leases_http.php';
     checkItemLeases($base, $secondBase, $writer, $reader, $readOnly, $administrator, $signingKey, $file, $restoredGeneration);
