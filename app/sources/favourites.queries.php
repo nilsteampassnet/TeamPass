@@ -116,22 +116,6 @@ if ($post_key !== $session->get('key')) {
     exit;
 }
 
-/**
- * Refresh the session copy of the favourites list after a write.
- *
- * @param int $userId Current user.
- *
- * @return int Number of favourites now stored for this user.
- */
-function favouritesRefreshSession(int $userId): int
-{
-    $session = SessionManager::getSession();
-    $favs = getUserFavorites($userId);
-    $session->set('user-favorites', $favs);
-
-    return count($favs);
-}
-
 // manage action required
 if (null !== $post_type) {
     switch ($post_type) {
@@ -252,8 +236,6 @@ if (null !== $post_type) {
                 }
             }
 
-            $session->set('user-favorites', array_column($stored, 'item_id'));
-
             echo json_encode([
                 'error' => false,
                 'items' => $items,
@@ -274,7 +256,10 @@ if (null !== $post_type) {
             }
             echo json_encode([
                 'error' => false,
-                'count' => favouritesRefreshSession($userId),
+                'count' => (int) DB::queryFirstField(
+                    'SELECT COUNT(*) FROM %b WHERE user_id = %i',
+                    prefixTable('users_favorites'), $userId
+                ),
             ]);
             break;
 

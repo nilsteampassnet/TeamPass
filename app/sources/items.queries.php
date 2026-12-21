@@ -6289,22 +6289,6 @@ switch ($inputData['type']) {
             break;
         }
 
-        if ($action === 1) {
-            // refresh session fav list
-            if ($session->has('user-favorites_tab')) {
-                $user_favorites_tab = $session->get('user-favorites_tab');
-                foreach ($user_favorites_tab as $key => $value) {
-                    if ($key === $inputData['id']) {
-                        SessionManager::addRemoveFromSessionAssociativeArray('user-favorites_tab', [$key], 'remove');
-                        break;
-                    }
-                }
-            }
-        }
-
-        $favs = getUserFavorites((int) $session->get('user-id'));
-        $session->set('user-favorites', $favs);
-
         echo (string) prepareExchangedData(
             array(
                 'error' => false,

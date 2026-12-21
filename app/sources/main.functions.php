@@ -11798,7 +11798,6 @@ function getUserCompleteData($login = null, $userId = null)
          agg_gforbid.groupes_interdits,
          agg_roles.fonction_id,
          agg_roles.roles_from_ad_groups,
-         agg_fav.favourites,
          agg_latest.latest_items
         FROM ' . prefixTable('users') . ' AS u
         LEFT JOIN ' . prefixTable('user_private_keys') . ' AS pk ON (u.id = pk.user_id AND pk.is_current = 1)
@@ -11821,11 +11820,6 @@ function getUserCompleteData($login = null, $userId = null)
             GROUP BY user_id
         ) agg_roles ON agg_roles.user_id = u.id
         LEFT JOIN (
-            SELECT user_id, GROUP_CONCAT(item_id ORDER BY created_at SEPARATOR ";") AS favourites
-            FROM ' . prefixTable('users_favorites') . '
-            GROUP BY user_id
-        ) agg_fav ON agg_fav.user_id = u.id
-        LEFT JOIN (
             SELECT user_id, GROUP_CONCAT(item_id ORDER BY accessed_at DESC SEPARATOR ";") AS latest_items
             FROM ' . prefixTable('users_latest_items') . '
             GROUP BY user_id
@@ -11840,7 +11834,6 @@ function getUserCompleteData($login = null, $userId = null)
         $data['groupes_interdits'] = $data['groupes_interdits'] ?? '';
         $data['fonction_id'] = $data['fonction_id'] ?? '';
         $data['roles_from_ad_groups'] = $data['roles_from_ad_groups'] ?? '';
-        $data['favourites'] = $data['favourites'] ?? '';
         $data['latest_items'] = $data['latest_items'] ?? '';
     }
     
