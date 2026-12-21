@@ -115,7 +115,7 @@ if (!is_array($uri)) {
 
 // Match the case-insensitive PHP action dispatch, including on error paths.
 $isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
-$isSyncState = ($uri[0] ?? '') === 'sync' && ($uri[1] ?? '') === 'state';
+$isSyncState = ($uri[0] ?? '') === 'sync' && strcasecmp($uri[1] ?? '', 'state') === 0;
 $isChanges = ($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'changes') === 0;
 $isScopeSync = $isChanges && ($_GET['mode'] ?? null) === 'scope';
 if ($isDiscovery || $isSyncState || $isChanges) {

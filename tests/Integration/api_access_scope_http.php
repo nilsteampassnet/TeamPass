@@ -45,6 +45,13 @@ function checkAccessScopeState(
         attachmentExpect(400, attachmentRequest($base, 'GET', $route . '?' . $bad, $reader), 'Ambiguous state');
     }
     $initial = accessStateRequest($base, $reader);
+    $mixedCase = '/api/index.php/v1/sync/StAtE';
+    [, $body, $headers] = attachmentExpect(200, attachmentRequest($base, 'GET', $mixedCase, $reader), 'Mixed-case state');
+    attachmentCheck(json_decode($body, true, 512, JSON_THROW_ON_ERROR) === $initial
+        && stripos($headers, 'Cache-Control: no-store') !== false, 'Mixed-case state changed the response');
+    [, , $headers] = attachmentExpect(404, attachmentRequest($base, 'GET', $mixedCase . '/extra', $reader),
+        'Mixed-case extra path');
+    attachmentCheck(stripos($headers, 'Cache-Control: no-store') !== false, 'Cacheable mixed-case error');
     attachmentCheck(array_keys($initial) === ['state_version', 'generation', 'permissions_tag', 'folders_tag',
         'state_tag', 'reconciliation_required'] && $initial['reconciliation_required'], 'Unexpected state');
     $query = '?include=folders&previous=' . $initial['state_tag'];
