@@ -39,7 +39,7 @@ class UserController extends BaseController
         }
         try {
             if (fread($request->getContent(true), 1) !== '') {
-                throw new ItemReadRefusal('Supply favorites parameters in the query string only.', 400);
+                throw new AccessScopeRefusal('Supply favorites parameters in the query string only.', 400);
             }
             $query = UserFavoritesModel::parseQuery((string) $request->server->get('QUERY_STRING', ''), $method === 'GET');
             $model = new UserFavoritesModel();
@@ -57,7 +57,7 @@ class UserController extends BaseController
                 return;
             }
             $this->sendOutput(json_encode(['id' => $query['id'], 'is_favorite' => true], JSON_THROW_ON_ERROR));
-        } catch (ItemReadRefusal $e) {
+        } catch (AccessScopeRefusal $e) {
             $this->sendProblem($e->getCode(), $e->getMessage());
         } catch (Throwable $e) {
             error_log('[API] Favorites ' . $method . ' failed (' . get_class($e) . ', ' . $e->getCode() . ')');

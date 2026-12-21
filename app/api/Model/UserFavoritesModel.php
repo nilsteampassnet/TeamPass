@@ -9,6 +9,7 @@ declare(strict_types=1);
  * See <https://www.gnu.org/licenses/>.
  */
 
+require_once __DIR__ . '/AccessScopeModel.php';
 require_once __DIR__ . '/ItemSummaryModel.php';
 
 /** Account preferences shared with the web client. All item reads use the summary scope. */
@@ -25,7 +26,7 @@ final class UserFavoritesModel
                 continue;
             }
             if ($found || $name !== 'include_favorite' || urldecode($parts[1] ?? '') !== '1') {
-                throw new ItemReadRefusal('Supply include_favorite=1 once.', 400);
+                throw new AccessScopeRefusal('Supply include_favorite=1 once.', 400);
             }
             $found = true;
         }
@@ -65,12 +66,12 @@ final class UserFavoritesModel
             $number = (int) $value;
             if (!isset($bounds[$field]) || isset($params[$field]) || (string) $number !== $value
                 || $number < $bounds[$field][0] || $number > $bounds[$field][1]) {
-                throw new ItemReadRefusal('Invalid or repeated favorites parameter.', 400);
+                throw new AccessScopeRefusal('Invalid or repeated favorites parameter.', 400);
             }
             $params[$field] = $number;
         }
         if (!$listing && !isset($params['id'])) {
-            throw new ItemReadRefusal('Item id is mandatory.', 400);
+            throw new AccessScopeRefusal('Item id is mandatory.', 400);
         }
         return $listing ? $params + ['limit' => 50, 'offset' => 0] : $params;
     }
@@ -78,16 +79,16 @@ final class UserFavoritesModel
     /** Read gates in the same snapshot as the grants, even when the settings cache is warm. */
     public static function authorize(array $user): array
     {
-        ItemSummaryModel::checkSession($user);
+        (new AccessScopeModel())->checkSession($user);
         $settings = array_column(DB::query(
             'SELECT intitule, valeur FROM %b WHERE type = %s AND intitule IN %ls',
             prefixTable('misc'), 'admin', ['api', 'enable_favourites', 'enable_pf_feature', 'recovery_generation']
         ), 'valeur', 'intitule');
         if ((int) ($settings['api'] ?? 0) !== 1) {
-            throw new ItemReadRefusal('API usage is not allowed.', 503);
+            throw new AccessScopeRefusal('API usage is not allowed.', 503);
         }
         if (!self::allowed($user, $settings)) {
-            throw new ItemReadRefusal('Favorites are not available.', 403);
+            throw new AccessScopeRefusal('Favorites are not available.', 403);
         }
         return $settings;
     }
@@ -114,12 +115,8 @@ final class UserFavoritesModel
             $rows = [];
             try {
                 while ($row = $stream->next()) {
-                    // FavoriteEntry and its collection tag are independent of item card fields.
-                    $entry = [
-                        'id' => (int) $row['id'],
-                        'folder_id' => (int) $row['id_tree'],
-                        'label' => storedTextSearchDecode((string) $row['label']),
-                        'revision' => (int) $row['revision'],
+                    // Use the catalogue projection so card fields never enter FavoriteEntry or its tag.
+                    $entry = ItemSummaryModel::serialize($row) + [
                         'added_at' => $row['added_at'] === null ? null : (int) $row['added_at'],
                     ];
                     hash_update($tag, json_encode($entry, JSON_THROW_ON_ERROR) . "\n");
@@ -153,13 +150,13 @@ final class UserFavoritesModel
                 'SELECT i.id FROM ' . prefixTable('items') . ' i WHERE i.id = %i_item AND ' . $scope['sql'],
                 ['item' => $itemId] + $scope['params']
             ) === null) {
-                throw new ItemReadRefusal('Item not found.', 404);
+                throw new AccessScopeRefusal('Item not found.', 404);
             }
             return addUserFavorite($id, $itemId);
         });
         if ($changed === null) {
-            ItemSummaryModel::checkSession($user);
-            throw new ItemReadRefusal('Item read access denied.', 403);
+            (new AccessScopeModel())->checkSession($user);
+            throw new AccessScopeRefusal('Item read access denied.', 403);
         }
     }
 }

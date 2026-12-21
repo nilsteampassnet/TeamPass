@@ -157,6 +157,11 @@ function checkUserFavorites(
         DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = 42');
     }) === [403, 403], 'Permission revocation during lock wait missed');
     DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = 42');
+    attachmentCheck(favoriteRace($requests, static function (): void {
+        DB::update(prefixTable('api_sessions'), ['expires_at' => time()], 'user_id = 42');
+    }) === [401, 401], 'Session expiry during lock wait missed');
+    DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 1800], 'user_id = 42');
+    attachmentCheck($page($reader, 1)[0] === $head, 'Expired writes changed favorites');
     DB::update(prefixTable('api_sessions'), ['revoked_at' => time()], 'user_id = 42');
     $call(401, 'GET', '', $reader);
     DB::update(prefixTable('api_sessions'), ['revoked_at' => null, 'expires_at' => time() - 10], 'user_id = 42');

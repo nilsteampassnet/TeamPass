@@ -26,7 +26,7 @@ final class UserFavoritesTest extends TestCase
             try {
                 UserFavoritesModel::requested($query);
                 self::fail('Ambiguous option accepted');
-            } catch (ItemReadRefusal $e) {
+            } catch (AccessScopeRefusal $e) {
                 self::assertSame(400, $e->getCode());
             }
         }
@@ -67,7 +67,7 @@ final class UserFavoritesTest extends TestCase
     #[DataProvider('invalidQueries')]
     public function testInvalidQueries(string $query, bool $listing): void
     {
-        $this->expectException(ItemReadRefusal::class);
+        $this->expectException(AccessScopeRefusal::class);
         $this->expectExceptionCode(400);
         UserFavoritesModel::parseQuery($query, $listing);
     }

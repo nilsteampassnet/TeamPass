@@ -97,7 +97,7 @@ function itemAction(array $actions, array $userData, array $settings): void
                 header('Cache-Control: no-store');
                 $settings = UserFavoritesModel::authorize($userData) + $settings;
             }
-        } catch (ItemReadRefusal $e) {
+        } catch (AccessScopeRefusal $e) {
             errorHdl('HTTP/1.1 ' . $e->getCode() . ' ' . BaseController::HTTP_REASONS[$e->getCode()],
                 json_encode(['error' => $e->getMessage()]));
             return;
