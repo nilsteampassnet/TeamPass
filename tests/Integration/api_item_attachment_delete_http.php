@@ -168,7 +168,12 @@ function checkAttachmentDeletion(
     attachmentCheck($again === $body && stripos($headers, 'Idempotency-Replayed: true') !== false, 'Different replay');
     $logs = $history();
     attachmentCheck(count($logs) === 4 && array_slice($logs, 0, 2) === $before
-        && $logs[2]['raison'] === 'at_del_file : attachment-' . $id . '.bin | tp_src=api', 'Wrong removal history');
+        && $logs[2]['raison'] === 'at_del_file : ' . attachmentEncodeFilename($file['name']) . ' | tp_src=api',
+        'Wrong removal history');
+    $entry = parseItemLogReasonSource($logs[2]['raison']);
+    $historyName = trim(explode(':', $entry['reason'], 2)[1]);
+    attachmentCheck($entry['is_api'] && attachmentDecodeFilename($historyName) === $file['name'],
+        'Item history did not recover the removed attachment name and source');
     checkConcurrentAttachmentDeletes($base, $secondBase, $writer, $path . '?id=125&file_id=' . $replacement);
     checkAttachmentCleanupFailure($base, $writer, $file, $uploadDir);
     return $target;

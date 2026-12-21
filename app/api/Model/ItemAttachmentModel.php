@@ -183,7 +183,8 @@ final class ItemAttachmentModel
                 throw new ItemAttachmentApiRefusal(404, 'Attachment not found.');
             }
 
-            $reason = 'at_del_file : attachment-' . $fileId . '.bin';
+            // Item history decodes the stored display name in the same format as a web removal.
+            $reason = 'at_del_file : ' . $removed[0]['name'];
             $this->recordChange($item, $userData, $settings, $reason);
             $response = ['item_id' => $itemId, 'id' => $fileId, 'deleted' => true];
             $idempotency->completeReservation($reservation, $fileId, 200, $response);
