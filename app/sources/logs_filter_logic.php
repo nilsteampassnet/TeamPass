@@ -413,7 +413,13 @@ function logsPaymentCardFacets(): array
     ];
 }
 
-/** Translate the card filters once for the checkboxes, chips and result column. */
+/**
+ * Translate the card filters once for the checkboxes, chips and result column.
+ *
+ * @param Language $lang Language of the logs page.
+ *
+ * @return array<string, array<string, string>> Plain text labels by facet and value.
+ */
 function logsPaymentCardFacetLabels(Language $lang): array
 {
     $labels = [];
@@ -428,6 +434,8 @@ function logsPaymentCardFacetLabels(Language $lang): array
 
 /**
  * Expand the selected operations and outcomes to their exact stored audit codes.
+ *
+ * @param array<string, mixed> $filters Normalised card filters. Missing or empty facets select all values.
  *
  * @return array<string, string> Outcome by event code.
  */
@@ -449,10 +457,8 @@ function logsPaymentCardEvents(array $filters = []): array
 /**
  * Normalise the whole logs filter payload into a canonical, validated structure.
  *
- * Everything the client sends is either matched against an allow-list or coerced to a bounded
- * integer, and unknown keys are dropped, so a filter that does not exist server-side can never
- * reach the SQL builder. The same payload feeds the read queries and the purge, which is what
- * guarantees that what gets deleted is what the table displayed.
+ * The read queries and the purge share these filters so the purge matches the displayed scope.
+ * Unknown keys are ignored except for payment cards, where they invalidate the request.
  *
  * @param array<string, mixed> $raw Raw client payload.
  *
@@ -508,7 +514,8 @@ function logsNormalizeFilters(array $raw): array
         }
     }
     if ($cards) {
-        // Do not discard an unsupported restriction on the way to a bounded DELETE.
+        // Add new card facets here and to the shared query before sending them from JS.
+        // Unknown fields invalidate reads (HTTP 400) and purges even when their value is empty.
         $supported = ['source', 'term', 'date_from', 'date_to', 'user_id', 'card_actions', 'card_outcomes'];
         if (array_diff(array_keys($raw), $supported) !== []
             || !is_string($raw['term'] ?? '')
@@ -676,6 +683,11 @@ function buildSystemLogFilter(array $filters): WhereClause
 /**
  * Limit both reads and administrator purges to the same payment card audit rows.
  * The unfiltered view also preserves history from unrecognised event codes.
+ *
+ * @param array<string, mixed> $filters Validated output of logsNormalizeFilters().
+ * @param string $prefix Trusted column prefix ('l.' for reads, empty for purges).
+ *
+ * @return WhereClause Conditions on the payment card events, date range and user.
  */
 function buildPaymentCardLogFilter(array $filters, string $prefix = 'l.'): WhereClause
 {
