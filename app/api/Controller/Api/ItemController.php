@@ -222,7 +222,8 @@ class ItemController extends BaseController
     /**
      * Read both IDs before PHP can collapse repeated parameters or normalize their names.
      *
-     * @return array{int, int}
+     * @return int[] Item ID followed by attachment ID.
+     * @phpstan-return array{int, int}
      */
     private function attachmentRemovalIds(string $query): array
     {
