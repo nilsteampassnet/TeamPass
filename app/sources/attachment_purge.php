@@ -26,7 +26,7 @@ function lockDeletedAccountForPurge(int $userId): bool
  * Detach confirmed files and drafts while the caller holds the parent item lock.
  * Return the storage tokens for cleanup only after the outer transaction commits.
  *
- * @return list<string>
+ * @return string[]
  */
 function purgeItemAttachmentRows(int $itemId): array
 {
@@ -51,7 +51,7 @@ function purgeItemAttachmentRows(int $itemId): array
 /**
  * Remove a departing account's personal items inside the account purge transaction.
  *
- * @return list<string> Storage tokens to release after commit
+ * @return string[] Storage tokens to release after commit
  */
 function purgePersonalFolderItems(int $folderId, int $actorId): array
 {
@@ -77,7 +77,7 @@ function purgePersonalFolderItems(int $folderId, int $actorId): array
  * Release storage after commit. A surviving reference can use either historical
  * spelling, including a pending upload or an item still in the recycle bin.
  *
- * @param list<string> $tokens
+ * @param string[] $tokens
  */
 function cleanupPurgedItemAttachments(array $tokens, string $directory): void
 {
