@@ -47,6 +47,15 @@ function checkApiCapabilities(string $base, string $signingKey, string $writer, 
     attachmentExpect(200, attachmentRequest($base, 'GET', $summary, $writer), 'Reader can browse');
     attachmentCheck(!$get($admin)['permissions']['items']['summaries'], 'Administrator offered item browsing');
     attachmentExpect(403, attachmentRequest($base, 'GET', $summary, $admin), 'Administrator cannot browse');
+    attachmentCheck(isset($paths['/item/attachment']['delete']) && $before['supported']['attachment_delete']
+        && $before['policies']['attachment_delete_idempotency'] && $before['permissions']['attachments']['delete']
+        && !$before['permissions']['items']['delete'] && !$get($admin)['permissions']['attachments']['delete'],
+        'Attachment removal must advertise update access independently of item deletion');
+    DB::update(prefixTable('api'), ['allowed_to_update' => 0, 'allowed_to_delete' => 1], 'user_id = 41');
+    $withoutUpdate = $get($writer);
+    attachmentCheck($withoutUpdate['supported']['attachment_delete'] && !$withoutUpdate['permissions']['attachments']['delete']
+        && $withoutUpdate['permissions']['items']['delete'], 'Removal permission did not follow the current update grant');
+    DB::update(prefixTable('api'), ['allowed_to_update' => 1, 'allowed_to_delete' => 0], 'user_id = 41');
 
     $settings = ['browser_extension_key' => 'fixture-private',
         'offline_vault_enabled' => '1', 'item_extra_fields' => '1', 'offline_sync_window_days' => '0'];

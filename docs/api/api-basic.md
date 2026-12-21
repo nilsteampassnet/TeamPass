@@ -932,6 +932,12 @@ secret or custom-field values.
 
 ### Remove one attachment {#remove-attachment}
 
+Check `GET /api/v1/misc/capabilities` before offering removal. Require
+`supported.attachment_delete` and `permissions.attachments.delete` to be true.
+Treat a missing flag on older servers as unavailable. The flag
+`policies.attachment_delete_idempotency` advertises replay support. Check
+the target's edit rights separately and handle a refusal if they change.
+
 Removing a confirmed attachment edits its parent, just like uploading a file or
 saving a removal in the browser. The caller needs API **update** permission and
 current edit access to that item. Use a current API session as for discovery.

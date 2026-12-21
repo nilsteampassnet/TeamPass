@@ -4899,7 +4899,7 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "attachment_delete", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
                             "item_favorite_flag": { "type": "boolean" },
                             "user_favorites": { "type": "boolean" },
@@ -4911,6 +4911,7 @@
                             "passkeys": { "type": "boolean" },
                             "attachments": { "type": "boolean" },
                             "attachment_upload": { "type": "boolean" },
+                            "attachment_delete": { "type": "boolean", "description": "DELETE on the singular attachment resource is implemented." },
                             "custom_fields": { "type": "boolean" },
                             "user_restrictions": { "type": "boolean" },
                             "role_restrictions": { "type": "boolean" },
@@ -5001,11 +5002,12 @@
                             },
                             "attachments": {
                                 "type": "object",
-                                "required": ["list", "download", "upload"],
+                                "required": ["list", "download", "upload", "delete"],
                                 "properties": {
                                     "list": { "type": "boolean" },
                                     "download": { "type": "boolean" },
-                                    "upload": { "type": "boolean" }
+                                    "upload": { "type": "boolean" },
+                                    "delete": { "type": "boolean", "description": "The account has API update permission. The parent item must still be editable." }
                                 }
                             },
                             "custom_fields": {
@@ -5108,7 +5110,7 @@
                     "policies": {
                         "type": "object",
                         "description": "Policy flags indicate access to the dedicated policy routes. Idempotency and revision flags describe protocol support, independent of grants.",
-                        "required": ["https_required", "offline_vault_policy", "secure_send_policy", "item_create_idempotency", "item_delete_idempotency", "attachment_upload_idempotency", "revision_check_on_update", "revision_check_on_delete"],
+                        "required": ["https_required", "offline_vault_policy", "secure_send_policy", "item_create_idempotency", "item_delete_idempotency", "attachment_upload_idempotency", "attachment_delete_idempotency", "revision_check_on_update", "revision_check_on_delete"],
                         "properties": {
                             "https_required": { "type": "boolean" },
                             "offline_vault_policy": { "type": "boolean" },
@@ -5116,6 +5118,7 @@
                             "item_create_idempotency": { "type": "boolean" },
                             "item_delete_idempotency": { "type": "boolean" },
                             "attachment_upload_idempotency": { "type": "boolean" },
+                            "attachment_delete_idempotency": { "type": "boolean" },
                             "revision_check_on_update": { "type": "boolean" },
                             "revision_check_on_delete": { "type": "boolean" }
                         }

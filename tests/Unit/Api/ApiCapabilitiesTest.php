@@ -73,7 +73,7 @@ final class ApiCapabilitiesTest extends TestCase
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
         'item_favorite_flag',
         'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
-        'scope_sync', 'access_scope_tracking',
+        'scope_sync', 'access_scope_tracking', 'attachment_delete',
     ];
 
     protected function setUp(): void
@@ -113,6 +113,7 @@ final class ApiCapabilitiesTest extends TestCase
             self::assertSame($read, $p['offline_vault']['allowed']);
             self::assertSame($update, $p['passkeys']['delete']);
             self::assertSame($update, $p['attachments']['upload']);
+            self::assertSame($update, $p['attachments']['delete']);
             self::assertSame($update, $p['custom_fields']['update']);
             self::assertSame($update, $body['limits']['attachment_max_bytes'] !== null);
             self::assertSame((bool) ($bits & 5), $p['restrictions']['roles']);
@@ -166,6 +167,8 @@ final class ApiCapabilitiesTest extends TestCase
             ['email' => 'private-test-value', 'jti' => 'private-test-value'] + self::USER, false);
         self::assertStringNotContainsString('private-test-value', json_encode($body, JSON_THROW_ON_ERROR));
         self::assertSame($spec['info']['version'], $body['api_version']);
+        self::assertSame(isset($spec['paths']['/item/attachment']['delete']), $body['supported']['attachment_delete']);
+        self::assertTrue($body['policies']['attachment_delete_idempotency']);
         foreach ([
             'item_summaries' => '/item/summaries', 'folder_permissions' => '/folder/writableFolders',
             'incremental_sync' => '/item/changes', 'attachments' => '/item/attachment',
