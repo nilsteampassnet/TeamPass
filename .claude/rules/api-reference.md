@@ -179,10 +179,10 @@ tab can hold the reservation for the heartbeat timeout (normally five minutes).
 Two API logins of that account also have separate ownership. Reads remain available.
 
 A live editor or invalid lease returns `423` with `code` set to `item_locked` on
-`/item/lease`, `/item/update`, `/item/delete`, attachment uploads and
-`/webauthn/create` or `/webauthn/delete`. A blocked upload without a token includes
-`Retry-After` in seconds. Never discard an invalid token and retry implicitly.
-Keep the original revision on update and delete. Stale revisions and a busy
+`/item/lease`, `/item/update`, `/item/delete`, `/webauthn/create`, `/webauthn/delete`
+and attachment uploads and removals. A blocked attachment write without a token
+includes `Retry-After` in seconds. Never discard an invalid token and retry implicitly.
+Keep the original revision when updating or deleting an item. Stale revisions and a busy
 short-lived database guard still return `409`.
 
 ### `GET /api/item/summaries`
@@ -403,6 +403,7 @@ neither those values, the request body nor the raw key is persisted.
 | `POST /api/item/attachments?id=N` | One `application/octet-stream` body with a known `Content-Length`, a required `Idempotency-Key` and the percent-encoded UTF-8 name in `X-Attachment-Name`. Returns `201` with `id`, `item_id`, and the download `Location`. | API update and current item edit access. |
 | `GET /api/item/attachments?id=N` | Returns confirmed files as an array of `{id, name, size}`, with byte sizes. | API read and current item read access. |
 | `GET /api/item/attachment?id=N&file_id=M` | Returns the original bytes with `Content-Disposition` and `Cache-Control: no-store`. | API read, current item read access, and a usable sharekey for encrypted files. |
+| `DELETE /api/item/attachment?id=N&file_id=M` | Remove one confirmed file with no body. Send `Idempotency-Key` and the generation from the list, including `initial`. Returns `200` with `{"item_id":42,"id":17,"deleted":true}` for item 42 and file 17. | Current API session, API update and current item edit access. |
 
 Use the item ID returned by `POST /api/item/create`. Calculate SHA-256 on the original
 file and independently on the downloaded response body. The API preserves file bytes
@@ -431,7 +432,15 @@ synchronization window returns the original `201`, ID and `Location` with
 `Idempotency-Replayed: true`.
 A conflict with `Retry-After` can be retried after that delay. A conflict caused by a
 different request under the same key requires a different key. Current access is
-required on replays, and a replay of a removed attachment returns `404`.
+required on replays. Replaying the **upload** of a removed attachment returns `404`.
+
+For removal, check `supported.attachment_delete`, `permissions.attachments.delete`
+and `policies.attachment_delete_idempotency`. Within the replay window, retry after a
+lost response with the same account, key, IDs and saved `X-TeamPass-Recovery-Generation`.
+After rechecking access, the API returns the original `200` with
+`Idempotency-Replayed: true`. A new key for the missing file returns `404`.
+If the generation changes, stop retrying, list again and confirm the selection
+before starting any new removal.
 
 ### `PUT /api/item/update`
 
@@ -866,7 +875,7 @@ On HTTPS: `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
 
 ## Known Gaps (Vague 3 Roadmap)
 
-**Items:** move, copy, history, attachments (upload/download/delete), request_access, edition_lock.
+**Items:** move, copy, history, request_access, edition_lock.
 
 **Secure Send:** channel attribution in the journal (plan §8). ~~item links, note sends, inventory, revocation~~ — done (`/secureSend/policy`, `/secureSend/create`, `/secureSend/list`, `/secureSend/revoke`).
 
