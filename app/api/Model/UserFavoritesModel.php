@@ -114,7 +114,12 @@ final class UserFavoritesModel
             $rows = [];
             try {
                 while ($row = $stream->next()) {
-                    $entry = ItemSummaryModel::serialize($row) + [
+                    // FavoriteEntry and its collection tag are independent of item card fields.
+                    $entry = [
+                        'id' => (int) $row['id'],
+                        'folder_id' => (int) $row['id_tree'],
+                        'label' => storedTextSearchDecode((string) $row['label']),
+                        'revision' => (int) $row['revision'],
                         'added_at' => $row['added_at'] === null ? null : (int) $row['added_at'],
                     ];
                     hash_update($tag, json_encode($entry, JSON_THROW_ON_ERROR) . "\n");

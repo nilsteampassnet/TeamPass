@@ -87,7 +87,9 @@ function checkUserFavorites(
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
     foreach ([601 => 10, 602 => 10, 603 => 21, 604 => 30, 605 => 10] as $id => $folder) {
         DB::insert(prefixTable('items'), ['id' => $id, 'id_tree' => $folder, 'perso' => (int) ($folder !== 10),
-            'label' => 'R&amp;D &lt;QA&gt;', 'revision' => 17, 'pw' => 'opaque']);
+            'label' => 'R&amp;D &lt;QA&gt;', 'revision' => 17, 'pw' => 'opaque',
+            'login' => 'example', 'url' => 'https://example.org/', 'fa_icon' => 'fas fa-key',
+            'favicon_url' => 'https://example.org/favicon.ico']);
         foreach ([41, 42, 45] as $user) {
             DB::insert(prefixTable('sharekeys_items'), ['user_id' => $user, 'object_id' => $id,
                 'share_key' => $id === 605 ? '' : 'opaque', 'encryption_version' => 1]);
