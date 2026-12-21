@@ -950,9 +950,11 @@ Administrators have no item access.
    permission). Save the response header `X-TeamPass-Recovery-Generation` with
    the selected file ID, parent ID, account and a new idempotency key before
    sending the request. A filename can occur more than once.
-2. Send the two positive decimal IDs (1–2147483647) exactly once, with no
-   other parameters or request body. Use the **singular** route. The collection
-   rejects DELETE and `/item/delete` deletes the entire item.
+2. Send each ID once as decimal digits (1–2147483647) without a request body.
+   Leading zeros are accepted. Empty query segments and unrelated parameters
+   such as `_=123` are ignored. Repeated IDs, arrays, signs and spaces return
+   `400`. Use the **singular** route. The collection rejects DELETE and
+   `/item/delete` deletes the entire item.
 
 ```http
 DELETE /api/v1/item/attachment?id=42&file_id=17 HTTP/1.1

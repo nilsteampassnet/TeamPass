@@ -174,12 +174,12 @@ class ItemController extends BaseController
         $stream = null;
         try {
             $settings = $this->attachmentSettings($userData, $method === 'DELETE' ? 'allowed_to_update' : 'allowed_to_read');
-            $itemId = $this->attachmentQueryId($request, 'id');
-            $fileId = $this->attachmentQueryId($request, 'file_id');
             if ($method === 'DELETE') {
-                $this->deleteAttachment($request, $itemId, $fileId, $userData, $settings);
+                $this->deleteAttachment($request, $userData, $settings);
                 return;
             }
+            $itemId = $this->attachmentQueryId($request, 'id');
+            $fileId = $this->attachmentQueryId($request, 'file_id');
             $file = (new ItemAttachmentModel())->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
             $keys = [];
             if (itemAttachmentIsEncrypted($file)) {
@@ -219,15 +219,40 @@ class ItemController extends BaseController
         }
     }
 
-    /** Require exactly two unambiguous decimal identifiers and no body for a destructive request. */
-    private function deleteAttachment(symfonyRequest $request, int $itemId, int $fileId, array $userData, array $settings): void
+    /**
+     * Read both IDs before PHP can collapse repeated parameters or normalize their names.
+     *
+     * @return array{int, int}
+     */
+    private function attachmentRemovalIds(string $query): array
     {
-        // PHP collapses repeated query parameters and FILTER_VALIDATE_INT accepts signs and spaces.
-        $fields = array_map('urldecode', explode('&', (string) $request->server->get('QUERY_STRING'), 3));
-        sort($fields);
-        if ($fields !== ['file_id=' . $fileId, 'id=' . $itemId]
-            || (int) $request->headers->get('Content-Length', '0') !== 0 || fgetc($request->getContent(true)) !== false) {
-            throw new ItemAttachmentApiRefusal(400, 'Supply only id and file_id in the URL and no request body.');
+        $ids = [];
+        foreach (explode('&', $query) as $pair) {
+            $parts = explode('=', $pair, 2);
+            $name = urldecode($parts[0]);
+            $field = explode('[', $name, 2)[0];
+            if ($field !== 'id' && $field !== 'file_id') {
+                continue;
+            }
+            $value = urldecode($parts[1] ?? '');
+            $id = (int) $value;
+            if ($name !== $field || isset($ids[$field]) || !ctype_digit($value) || $id < 1 || $id > 2147483647) {
+                throw new ItemAttachmentApiRefusal(400, 'Supply each attachment identifier once as a positive decimal integer.');
+            }
+            $ids[$field] = $id;
+        }
+        if (!isset($ids['id'], $ids['file_id'])) {
+            throw new ItemAttachmentApiRefusal(400, 'Both id and file_id are required.');
+        }
+        return [$ids['id'], $ids['file_id']];
+    }
+
+    /** Remove one confirmed attachment without accepting a request body. */
+    private function deleteAttachment(symfonyRequest $request, array $userData, array $settings): void
+    {
+        [$itemId, $fileId] = $this->attachmentRemovalIds((string) $request->server->get('QUERY_STRING', ''));
+        if ((int) $request->headers->get('Content-Length', '0') !== 0 || fgetc($request->getContent(true)) !== false) {
+            throw new ItemAttachmentApiRefusal(400, 'Attachment removal does not accept a request body.');
         }
         $model = new ItemAttachmentModel();
         header('X-TeamPass-Recovery-Generation: ' . $model->recoveryGeneration());

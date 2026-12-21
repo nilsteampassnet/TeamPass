@@ -60,7 +60,8 @@ function checkAttachmentDeletion(
     attachmentCheck(preg_match('/^Allow: GET, DELETE\r?$/mi', $headers) === 1, 'Wrong methods for a single file');
     foreach (['id=125', 'file_id=1', 'id=125&file_id=0', 'id=125&file_id=-1', 'id=125&file_id=2147483648',
         'id=125&file_id=1.0', 'id=125&file_id%5B%5D=1', 'id=125&file_id=1&file_id=2',
-        'id=%2B125&file_id=1', 'id=125&file_id=1&name=x', 'id=125&file.id=1', 'id=125&id=125&file_id=1'] as $query) {
+        'id=%2B125&file_id=1', 'id=125&file_id=1%20', 'id=125&file.id=1', 'id=125&id=125&file_id=1',
+        'id=125&file_id=1&file%5Fid=1', 'id=125&id[]=125&file_id=1', 'id=125&file_id=000', 'id=125&name=x'] as $query) {
         attachmentExpect(400, $remove($path . '?' . $query), 'Malformed attachment query');
     }
     foreach ([[null, 'initial', null], ['bad key', 'initial', null], ['test', null, null],
@@ -128,7 +129,8 @@ function checkAttachmentDeletion(
     attachmentCheck($received === file_get_contents($file['path']) && $history() === $before && $countKeys($id) === $removedKeys,
         'Rollback lost bytes, keys or history');
 
-    [, $body, $headers] = attachmentExpect(200, $remove($target), 'Update without item deletion rights');
+    $decorated = $path . '?file_id=00' . $id . '&&_=123&id=0125&';
+    [, $body, $headers] = attachmentExpect(200, $remove($decorated), 'Update without item deletion rights');
     attachmentCheck(json_decode($body, true) === ['item_id' => 125, 'id' => $id, 'deleted' => true]
         && stripos($headers, 'Idempotency-Replayed:') === false && stripos($headers, 'Cache-Control: no-store') !== false
         && stripos($headers, 'X-TeamPass-Recovery-Generation: initial') !== false, 'Unsafe or incomplete removal response');
