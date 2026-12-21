@@ -2879,7 +2879,7 @@
             "includeFavorite": {
                 "name": "include_favorite",
                 "in": "query",
-                "description": "Set to 1 once to include is_favorite. Requires enabled favorites and a live read session. URL matches then use summary visibility too.",
+                "description": "Omit this parameter or supply include_favorite=1 exactly once to include is_favorite. Any other value (including 0) or a repeated parameter returns HTTP 400. Requires enabled favorites and a live read session. URL matches then use summary visibility too.",
                 "schema": { "type": "integer", "const": 1 }
             },
             "limit": {

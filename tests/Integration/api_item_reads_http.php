@@ -153,6 +153,10 @@ function checkItemReads(
     // Both projections are served by the same four legacy routes.
     DB::update(prefixTable('items'), ['url' => 'https://mail.example.test'], 'id = 201');
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_favourites', 'valeur' => '1']);
+    foreach (['include_favorite=0', 'include_favorite=true', 'include_favorite=1&include_favorite=1'] as $invalid) {
+        attachmentExpect(400, attachmentRequest($base, 'GET', $route . '?folders=10&' . $invalid, $reader),
+            'Invalid favorite projection');
+    }
     foreach ([false, true] as $starred) {
         if ($starred) {
             attachmentCheck(changeWebFavorite(42, 201, true) === true, 'Web favorite missing');

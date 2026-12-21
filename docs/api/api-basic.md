@@ -131,8 +131,10 @@ must not prevent reconciliation.
 When `supported.item_favorite_flag` and `permissions.user_favorites.read` are true,
 append `&include_favorite=1` to an existing query on `item/summaries`, `item/get`,
 `item/inFolders` or `item/findByUrl`. Each result then carries a boolean
-`is_favorite`. An absent field means unknown. Without the option, responses
-are unchanged. URL matches with the option are limited to items eligible for
+`is_favorite`. Omit the parameter to keep the original response. An absent
+field means unknown. Any value other than `1` (including `include_favorite=0`)
+or a repeated parameter returns HTTP 400, even if both values are `1`.
+URL matches with the option are limited to items eligible for
 summaries. Full reads still open and audit items. Use summaries to browse.
 
 Use each parameter once as unsigned decimal digits without leading zeros.
