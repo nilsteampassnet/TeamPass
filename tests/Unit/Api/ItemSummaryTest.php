@@ -95,7 +95,7 @@ final class ItemSummaryTest extends TestCase
         $extended = $spec['components']['schemas']['ItemListEntryWithFavorite'];
         self::assertFalse($extended['additionalProperties']);
         self::assertSame([...$schema['required'], 'is_favorite'], $extended['required']);
-        self::assertSame('boolean', $extended['properties']['is_favorite']['type']);
+        self::assertSame($schema['properties'] + ['is_favorite' => ['type' => 'boolean']], $extended['properties']);
         self::assertFalse($schema['additionalProperties']);
         self::assertEqualsCanonicalizing(array_keys($row), $schema['required']);
         self::assertEqualsCanonicalizing(array_keys($row), array_keys($schema['properties']));
