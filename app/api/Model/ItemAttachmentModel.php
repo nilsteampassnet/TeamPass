@@ -11,6 +11,7 @@ require_once __DIR__ . '/FolderAccessModel.php';
 require_once __DIR__ . '/ItemEditionModel.php';
 require_once __DIR__ . '/../../sources/item_attachment_storage.php';
 require_once __DIR__ . '/../../sources/attachment_pending_storage.php';
+require_once __DIR__ . '/../../sources/api_device_credentials.php';
 
 /** Expected rejection of an item attachment operation. */
 final class ItemAttachmentApiRefusal extends RuntimeException
@@ -476,16 +477,7 @@ final class ItemAttachmentModel
     /** Revalidate the issuing session and any explicit token limits after a lock wait or on replay. */
     private function requireRemovalSession(array $item, array $userData, array $settings): void
     {
-        $userId = (int) $userData['id'];
-        $now = time();
-        $session = DB::queryFirstField(
-            'SELECT key_tempo FROM %b WHERE user_id = %i AND jti = %s AND revoked_at IS NULL AND expires_at > %i',
-            prefixTable('api_sessions'), $userId, (string) ($userData['jti'] ?? ''), $now
-        );
-        if (empty($session) || !hash_equals((string) $session, (string) ($userData['key_tempo'] ?? ''))
-            || (int) ($userData['exp'] ?? 0) <= $now
-            || (isset($userData['extension_token_id']) && !apiExtensionSessionSourceAllowed($userId, (int) $userData['extension_token_id']))
-            || (isset($userData['source_token_id']) && !apiDeviceSessionSourceAllowed($userId, (int) $userData['source_token_id'], $settings))) {
+        if (!apiSessionIsValid($userData, $settings)) {
             throw new ItemAttachmentApiRefusal(401, 'Invalid or expired API session.');
         }
         if (empty($userData['folders_from_cache'])
