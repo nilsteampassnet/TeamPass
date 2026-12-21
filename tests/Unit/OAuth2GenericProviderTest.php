@@ -74,6 +74,30 @@ class OAuth2GenericProviderTest extends TestCase
         $this->assertSame($withSlash['redirect_uri'], $withoutSlash['redirect_uri']);
     }
 
+    public function testAuthorizationRequestSendsPromptWithoutApprovalPrompt(): void
+    {
+        $provider = $this->provider(new OAuth2Controller($this->settings()));
+        $this->assertInstanceOf(GenericProvider::class, $provider);
+
+        parse_str(
+            (string) parse_url($provider->getAuthorizationUrl(OAuth2Controller::authorizationOptions()), PHP_URL_QUERY),
+            $query
+        );
+
+        // Google answers "Conflict params: approval_prompt and prompt" when both are sent
+        $this->assertSame('select_account', $query['prompt']);
+        $this->assertArrayNotHasKey('approval_prompt', $query);
+    }
+
+    public function testRedirectUsesTheAuthorizationOptions(): void
+    {
+        $method = new ReflectionMethod(OAuth2Controller::class, 'redirect');
+        $lines = file((string) $method->getFileName());
+        $body = implode('', array_slice($lines, $method->getStartLine() - 1, $method->getEndLine() - $method->getStartLine() + 1));
+
+        $this->assertStringContainsString('getAuthorizationUrl(self::authorizationOptions())', $body);
+    }
+
     public function testEntraProviderReceivesCleanScopes(): void
     {
         $provider = $this->provider(new OAuth2Controller($this->settings([

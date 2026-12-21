@@ -132,6 +132,24 @@ class OAuth2Controller
         ));
     }
 
+    /**
+     * Extra parameters of the authorization request.
+     *
+     * The user is always asked to select an account. league/oauth2-client adds
+     * "approval_prompt=auto" by default; it is dropped (a null value is left out of
+     * the query) because OpenID Connect providers such as Google refuse a request
+     * that carries both "prompt" and "approval_prompt".
+     *
+     * @return array<string, string|null>
+     */
+    public static function authorizationOptions(): array
+    {
+        return [
+            'prompt' => 'select_account',
+            'approval_prompt' => null,
+        ];
+    }
+
     public function redirect()
     {
         // Force a unique tenant by refusing any other configuration
@@ -139,13 +157,8 @@ class OAuth2Controller
             throw new Exception('Multi-tenant access is not allowed. Tenant must be specified.');
         }
 
-        // Force user to select account
-        $options = [
-            'prompt' => 'select_account'
-        ];
-
-        // Redirect the user to Azure AD for authentication
-        $authUrl = $this->provider->getAuthorizationUrl($options);
+        // Redirect the user to the identity provider for authentication
+        $authUrl = $this->provider->getAuthorizationUrl(self::authorizationOptions());
         $_SESSION['oauth2state'] = $this->provider->getState();
         header('Location: ' . $authUrl);
         exit;
