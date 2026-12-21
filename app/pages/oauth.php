@@ -214,6 +214,35 @@ $ldap_type = $SETTINGS['ldap_type'] ?? '';
                                 </div>
                             </div>
 
+                            <?php $oauth2UsernameClaim = OAuth2Controller::usernameClaim((string) ($SETTINGS['oauth2_username_claim'] ?? '')); ?>
+                            <div class='row mb-2 tr-ldap'>
+                                <div class='col-5'>
+                                    <?php echo $lang->get('oauth2_username_claim'); ?>
+                                    <small class='form-text text-muted'>
+                                        <?php echo $lang->get('oauth2_username_claim_tip'); ?>
+                                    </small>
+                                </div>
+                                <div class='col-7'>
+                                    <select class='form-control form-control-sm setting-oauth' id='oauth2_username_claim'>
+                                        <?php foreach (OAuth2Controller::USERNAME_CLAIMS as $claim) { ?>
+                                        <option value='<?php echo $claim; ?>'<?php echo $claim === $oauth2UsernameClaim ? ' selected' : ''; ?>><?php echo $claim; ?></option>
+                                        <?php } ?>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class='row mb-2 tr-ldap'>
+                                <div class='col-5'>
+                                    <?php echo $lang->get('oauth2_allowed_email_domains'); ?>
+                                    <small class='form-text text-muted'>
+                                        <?php echo $lang->get('oauth2_allowed_email_domains_tip'); ?>
+                                    </small>
+                                </div>
+                                <div class='col-7'>
+                                    <input type='text' class='form-control form-control-sm setting-oauth' id='oauth2_allowed_email_domains' placeholder='example.com' value='<?php echo htmlspecialchars((string) ($SETTINGS['oauth2_allowed_email_domains'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>'>
+                                </div>
+                            </div>
+
                             <div class='row mb-2 tr-ldap'>
                                 <div class='col-5'>
                                     <?php echo $lang->get('authorization_endpoint'); ?>

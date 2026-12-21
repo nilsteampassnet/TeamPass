@@ -130,6 +130,15 @@ mysqli_query(
      VALUES ('admin', 'oauth2_sync_roles', '0')"
 );
 
+// Generic OpenID Connect providers without preferred_username (Google): the login keeps coming
+// from preferred_username and no e-mail domain is enforced until an administrator changes them.
+// INSERT IGNORE: a replay never overrides that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'oauth2_username_claim', 'preferred_username'), ('admin', 'oauth2_allowed_email_domains', '')"
+);
+
 // The New badge stays off until an administrator opts in. A replay preserves that choice.
 mysqli_query(
     $db_link,

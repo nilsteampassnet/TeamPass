@@ -190,6 +190,153 @@ class OAuth2GenericProviderTest extends TestCase
     }
 
     /**
+     * UserInfo answer of Google for a Google Workspace account: no preferred_username.
+     *
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private static function googleClaims(array $overrides = []): array
+    {
+        return array_merge([
+            'sub' => '110248495921238986420',
+            'name' => 'Jane Doe',
+            'given_name' => 'Jane',
+            'family_name' => 'Doe',
+            'picture' => 'https://lh3.googleusercontent.com/a/x',
+            'email' => 'jane.doe@example.com',
+            'email_verified' => true,
+            'hd' => 'example.com',
+        ], $overrides);
+    }
+
+    public function testGoogleAnswerIsRejectedWithTheDefaultUsernameClaim(): void
+    {
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('"preferred_username"');
+
+        OAuth2Controller::mapGenericUserInfo(self::googleClaims());
+    }
+
+    public function testEmailUsernameClaimMapsAGoogleAnswer(): void
+    {
+        $user = OAuth2Controller::mapGenericUserInfo(self::googleClaims(), 'email');
+
+        $this->assertSame('jane.doe@example.com', $user['userPrincipalName']);
+        $this->assertSame('Jane', $user['givenname']);
+        $this->assertSame('Doe', $user['surname']);
+        $this->assertSame('jane.doe@example.com', $user['mail']);
+        $this->assertSame([], $user['groups']);
+    }
+
+    public function testEmailUsernameClaimIgnoresPreferredUsername(): void
+    {
+        $user = OAuth2Controller::mapGenericUserInfo(
+            self::googleClaims(['preferred_username' => 'admin']),
+            'email'
+        );
+
+        $this->assertSame('jane.doe@example.com', $user['userPrincipalName']);
+    }
+
+    public function testMissingEmailIsRejectedWithTheEmailUsernameClaim(): void
+    {
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage('"email"');
+
+        OAuth2Controller::mapGenericUserInfo(['sub' => 'a1', 'preferred_username' => 'bob'], 'email');
+    }
+
+    public function testUnknownUsernameClaimFallsBackToPreferredUsername(): void
+    {
+        foreach (['', 'sub', 'name', ' email2'] as $setting) {
+            $user = OAuth2Controller::mapGenericUserInfo(
+                ['sub' => 'a1', 'preferred_username' => 'bob', 'name' => 'x', 'email' => 'e@example.com'],
+                $setting
+            );
+            $this->assertSame('bob', $user['userPrincipalName'], $setting);
+        }
+        $this->assertSame('email', OAuth2Controller::usernameClaim(' email '));
+    }
+
+    public function testEmailDomainsAreParsed(): void
+    {
+        $this->assertSame([], OAuth2Controller::parseEmailDomains(''));
+        $this->assertSame([], OAuth2Controller::parseEmailDomains(' , ;'));
+        $this->assertSame(
+            ['example.com', 'example.org'],
+            OAuth2Controller::parseEmailDomains(" Example.com,@example.org;\nexample.com ")
+        );
+    }
+
+    public function testGoogleWorkspaceAccountOfAnAllowedDomainSignsIn(): void
+    {
+        OAuth2Controller::checkEmailDomain(self::googleClaims(), 'example.org, example.com', 'email');
+        OAuth2Controller::checkEmailDomain(self::googleClaims(['email_verified' => 'true']), 'example.com', 'email');
+        OAuth2Controller::checkEmailDomain(self::googleClaims(['email' => 'Jane.Doe@EXAMPLE.com', 'hd' => 'Example.COM']), 'example.com', 'email');
+        $this->addToAssertionCount(3);
+    }
+
+    public function testKeycloakAnswerIsNotCheckedWithoutADomainList(): void
+    {
+        OAuth2Controller::checkEmailDomain(['sub' => 'a1', 'preferred_username' => 'bob'], '', 'preferred_username');
+        OAuth2Controller::checkEmailDomain(['sub' => 'a1', 'preferred_username' => 'bob'], '', 'unknown');
+        $this->addToAssertionCount(2);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: string, 2: string, 3: string}>
+     */
+    public static function refusedSignInProvider(): array
+    {
+        return [
+            'email login without domain list' => [self::googleClaims(), '', 'email', 'no allowed e-mail domain'],
+            'consumer Gmail account' => [self::googleClaims(['email' => 'jane.doe@gmail.com', 'hd' => null]), 'example.com', 'email', 'domain of the e-mail'],
+            'consumer account, no hd claim' => [array_diff_key(self::googleClaims(['email' => 'jane.doe@gmail.com']), ['hd' => true]), 'example.com', 'email', 'domain of the e-mail'],
+            'unverified e-mail' => [self::googleClaims(['email_verified' => false]), 'example.com', 'email', 'email_verified'],
+            'unverified e-mail as text' => [self::googleClaims(['email_verified' => 'false']), 'example.com', 'email', 'email_verified'],
+            'no email_verified claim' => [array_diff_key(self::googleClaims(), ['email_verified' => true]), 'example.com', 'email', 'email_verified'],
+            'email_verified as number' => [self::googleClaims(['email_verified' => 1]), 'example.com', 'email', 'email_verified'],
+            'subdomain is not the domain' => [self::googleClaims(['email' => 'jane@mail.example.com']), 'example.com', 'email', 'domain of the e-mail'],
+            'suffix is not the domain' => [self::googleClaims(['email' => 'jane@evilexample.com']), 'example.com', 'email', 'domain of the e-mail'],
+            'two @, last one counts' => [self::googleClaims(['email' => 'jane@example.com@gmail.com']), 'example.com', 'email', 'domain of the e-mail'],
+            'no local part' => [self::googleClaims(['email' => '@example.com']), 'example.com', 'email', 'domain of the e-mail'],
+            'missing e-mail' => [array_diff_key(self::googleClaims(), ['email' => true]), 'example.com', 'email', 'domain of the e-mail'],
+            'other hosted domain' => [self::googleClaims(['hd' => 'other.example']), 'example.com', 'email', '"hd"'],
+            'hosted domain not a string' => [self::googleClaims(['hd' => ['example.com']]), 'example.com', 'email', '"hd"'],
+            'preferred_username login, other domain' => [self::googleClaims(['preferred_username' => 'jane', 'email' => 'jane@other.example', 'hd' => null]), 'example.com', 'preferred_username', 'domain of the e-mail'],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('refusedSignInProvider')]
+    public function testSignInIsRefused(array $claims, string $domains, string $usernameClaim, string $message): void
+    {
+        $claims = array_filter($claims, static fn($value): bool => $value !== null);
+
+        $this->expectException(Exception::class);
+        $this->expectExceptionMessage($message);
+
+        OAuth2Controller::checkEmailDomain($claims, $domains, $usernameClaim);
+    }
+
+    public function testCallbackChecksTheDomainsOfGenericProviders(): void
+    {
+        $source = (string) file_get_contents(__DIR__ . '/../../app/includes/libraries/teampassclasses/oauth2controller/src/OAuth2Controller.php');
+        $start = strpos($source, 'public function callback()');
+        $this->assertNotFalse($start);
+        $callback = substr($source, $start, (int) strpos($source, 'private function entraUserGroups', $start) - $start);
+
+        $this->assertStringContainsString('$user = self::mapGenericUserInfo($claims, $usernameClaim);', $callback);
+        $this->assertStringContainsString("(string) (\$this->settings['oauth2_allowed_email_domains'] ?? ''),", $callback);
+        $this->assertLessThan(
+            strpos($callback, '$identity = self::genericIdentity('),
+            strpos($callback, 'self::checkEmailDomain(')
+        );
+    }
+
+    /**
      * Build an unsigned JWT carrying the given claims (the signature part is never read).
      *
      * @param array<string, mixed> $claims

@@ -50,6 +50,11 @@ class OAuth2Controller
      */
     public const ENTRA_IDENTITY_ISSUER = 'entra';
 
+    /** Claims a generic OpenID Connect provider may use as TeamPass login (oauth2_username_claim). */
+    public const USERNAME_CLAIMS = ['preferred_username', 'email'];
+
+    public const DEFAULT_USERNAME_CLAIM = 'preferred_username';
+
     private const DIRECTORY_USER_FIELDS = 'id,displayName,userPrincipalName,givenName,surname,mail,accountEnabled,lastPasswordChangeDateTime';
 
     protected $provider;
@@ -173,7 +178,14 @@ class OAuth2Controller
             } else {
                 // Get user infos from the UserInfo endpoint of the provider
                 $resourceOwner = $this->provider->getResourceOwner($token);
-                $user = self::mapGenericUserInfo($resourceOwner->toArray());
+                $claims = $resourceOwner->toArray();
+                $usernameClaim = (string) ($this->settings['oauth2_username_claim'] ?? self::DEFAULT_USERNAME_CLAIM);
+                $user = self::mapGenericUserInfo($claims, $usernameClaim);
+                self::checkEmailDomain(
+                    $claims,
+                    (string) ($this->settings['oauth2_allowed_email_domains'] ?? ''),
+                    $usernameClaim
+                );
                 $userGroups = $user['groups'];
 
                 $identity = self::genericIdentity(
@@ -280,29 +292,36 @@ class OAuth2Controller
      * Map the UserInfo claims of a generic OpenID Connect provider onto the keys
      * the TeamPass login flow reads, which follow the Microsoft Graph naming of Entra.
      *
-     * - `preferred_username` becomes `userPrincipalName`: its part before '@' is the
-     *   TeamPass login;
+     * - the username claim (setting oauth2_username_claim: `preferred_username` by default,
+     *   or `email` for providers such as Google that send no `preferred_username`) becomes
+     *   `userPrincipalName`: its part before '@' is the TeamPass login. With `email`, the
+     *   sign-in also goes through checkEmailDomain();
      * - `sub` (or `id`) must be present: the login page derives the account password
      *   from it, so it has to be stable for the account to open its keys;
      * - `groups` (standard claim) and `realm_access.roles` (Keycloak) are merged into a
      *   list of {id, displayName} entries, matched against the TeamPass role titles;
      * - `given_name` / `name`, `family_name` and `email` fill the names and the mail.
      *
-     * @param array<string, mixed> $claims UserInfo response of the provider.
+     * @param array<string, mixed> $claims        UserInfo response of the provider.
+     * @param string               $usernameClaim Setting oauth2_username_claim. Any value other
+     *                                            than those of USERNAME_CLAIMS means the default.
      * @return array<string, mixed> The claims completed with userPrincipalName,
      *                              givenname, surname, mail and a normalized `groups`.
      * @throws Exception When the provider returned no subject or no username.
      */
-    public static function mapGenericUserInfo(array $claims): array
+    public static function mapGenericUserInfo(array $claims, string $usernameClaim = self::DEFAULT_USERNAME_CLAIM): array
     {
         $subject = self::firstClaim($claims, ['sub', 'id']);
         if (trim($subject) === '') {
             throw new Exception('The identity provider returned no "sub" claim. Check that the "openid" scope is requested.');
         }
 
-        $login = self::firstClaim($claims, ['preferred_username']);
+        $usernameClaim = self::usernameClaim($usernameClaim);
+        $login = self::firstClaim($claims, [$usernameClaim]);
         if (trim($login) === '') {
-            throw new Exception('The identity provider returned no "preferred_username" claim. Check that the "profile" scope is requested.');
+            throw new Exception($usernameClaim === 'email'
+                ? 'The identity provider returned no "email" claim. Check that the "email" scope is requested.'
+                : 'The identity provider returned no "preferred_username" claim. Check that the "profile" scope is requested.');
         }
 
         $user = $claims;
@@ -313,6 +332,85 @@ class OAuth2Controller
         $user['groups'] = self::extractGenericGroups($claims);
 
         return $user;
+    }
+
+    /**
+     * Username claim to read, among those TeamPass supports.
+     *
+     * @param string $setting Setting oauth2_username_claim.
+     * @return string One of USERNAME_CLAIMS; the default for an empty or unknown value.
+     */
+    public static function usernameClaim(string $setting): string
+    {
+        $setting = trim($setting);
+
+        return in_array($setting, self::USERNAME_CLAIMS, true) ? $setting : self::DEFAULT_USERNAME_CLAIM;
+    }
+
+    /**
+     * Lowercased domains of the setting oauth2_allowed_email_domains.
+     *
+     * Entries are separated by commas, semicolons or spaces; a leading '@' is ignored.
+     *
+     * @param string $setting Setting oauth2_allowed_email_domains.
+     * @return array<int, string> The domains, without duplicates; [] when the setting is empty.
+     */
+    public static function parseEmailDomains(string $setting): array
+    {
+        $domains = [];
+        foreach (preg_split('/[\s,;]+/', strtolower($setting)) ?: [] as $domain) {
+            $domain = ltrim(trim($domain), '@');
+            if ($domain !== '') {
+                $domains[$domain] = true;
+            }
+        }
+
+        return array_keys($domains);
+    }
+
+    /**
+     * Refuse a generic provider sign-in whose e-mail address is outside the allowed domains.
+     *
+     * Deriving the TeamPass login from the part of an e-mail address before '@' makes
+     * jdoe@gmail.com and jdoe@example.com the same account: when the setting
+     * oauth2_allowed_email_domains is set, the provider must therefore assert a verified
+     * address (`email_verified`) in one of these domains and, when it sends the Google
+     * Workspace `hd` claim, a hosted domain of the list too. With `email` as username claim,
+     * the list is mandatory. The check runs on the UserInfo answer read by the server.
+     *
+     * @param array<string, mixed> $claims         UserInfo response of the provider.
+     * @param string               $allowedDomains Setting oauth2_allowed_email_domains.
+     * @param string               $usernameClaim  Setting oauth2_username_claim.
+     * @throws Exception When the sign-in must be refused.
+     */
+    public static function checkEmailDomain(array $claims, string $allowedDomains, string $usernameClaim): void
+    {
+        $domains = self::parseEmailDomains($allowedDomains);
+        if ($domains === []) {
+            if (self::usernameClaim($usernameClaim) === 'email') {
+                throw new Exception('The e-mail address is used as login, but no allowed e-mail domain is set.');
+            }
+
+            return;
+        }
+
+        $verified = $claims['email_verified'] ?? null;
+        if ($verified !== true && (is_string($verified) === false || strtolower(trim($verified)) !== 'true')) {
+            throw new Exception('The identity provider did not assert a verified e-mail address ("email_verified").');
+        }
+
+        $email = strtolower(trim(self::firstClaim($claims, ['email'])));
+        $at = strrpos($email, '@');
+        if ($at === false || $at === 0 || in_array(substr($email, $at + 1), $domains, true) === false) {
+            throw new Exception('The domain of the e-mail address is not allowed.');
+        }
+
+        if (array_key_exists('hd', $claims) === true) {
+            $hostedDomain = is_string($claims['hd']) ? strtolower(trim($claims['hd'])) : '';
+            if (in_array($hostedDomain, $domains, true) === false) {
+                throw new Exception('The hosted domain ("hd") of the account is not allowed.');
+            }
+        }
     }
 
     /**
