@@ -451,7 +451,7 @@ try {
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';
     require_once __DIR__ . '/api_extension_tokens_http.php';
-    checkExtensionTokens($base, $signingKey, $route . '101', $other);
+    checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);

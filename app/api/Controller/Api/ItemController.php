@@ -1054,7 +1054,7 @@ class ItemController extends BaseController
                 $userData, $this->settings, $query['cursor'], $query['limit'], $query['scoped'] ?? false
             );
             $this->sendOutput(json_encode($page, JSON_THROW_ON_ERROR), ['Content-Type: application/json']);
-        } catch (ItemSummarySyncRefusal | AccessScopeRefusal $e) {
+        } catch (AccessScopeRefusal $e) {
             $this->sendProblem($e->getCode(), $e->getMessage());
         } catch (Throwable $e) {
             self::logReadFailure(__METHOD__, $e);

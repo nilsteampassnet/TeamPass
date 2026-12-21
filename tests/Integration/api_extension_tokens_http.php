@@ -14,12 +14,13 @@ use Firebase\JWT\Key;
  * Exercise the real issuer against a disposable account with an existing API session.
  *
  * @param string $base Local fixture server
+ * @param string $secondBase Independent HTTP worker sharing the same database
  * @param string $signingKey Fixture JWT verification key
  * @param string $resource Readable item route
  * @param string $independentSession Independent API session for the same user
  * @return void
  */
-function checkExtensionTokens(string $base, string $signingKey, string $resource, string $independentSession): void
+function checkExtensionTokens(string $base, string $secondBase, string $signingKey, string $resource, string $independentSession): void
 {
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'extension_token_all_auth_types', 'valeur' => 1]);
     $createPat = static function (): array {
@@ -60,6 +61,30 @@ function checkExtensionTokens(string $base, string $signingKey, string $resource
     attachmentCheck($original === $refreshed && isset($extension['extension_key'], $extension['extension_fqdn'], $extension['extension_url'])
         && $extension['teampass_version'] === $capabilities['teampass_version']
         && !isset($capabilities['extension_key']), 'Extension configuration contract changed');
+    // Both catalogues must recheck the issuing PAT after waiting, even with a valid JWT and session.
+    $urls = [];
+    foreach (['summary' => $base, 'scope' => $secondBase] as $mode => $worker) {
+        $route = '/api/index.php/v1/item/changes?mode=' . $mode;
+        [, $page] = attachmentExpect(200, attachmentRequest($worker, 'GET', $route, $jwt), 'Extension catalogue');
+        $cursor = json_decode($page, true, 512, JSON_THROW_ON_ERROR)['cursor'];
+        $urls[$mode] = $route . '&cursor=' . $cursor;
+    }
+    $polls = static fn (string $session): array => [
+        attachmentRequest($base, 'GET', $urls['summary'], $session),
+        attachmentRequest($secondBase, 'GET', $urls['scope'], $session),
+    ];
+    $receipts = static fn (): array => DB::query('SELECT id, cursor_hash, next_hash FROM %b WHERE user_id = 43 ORDER BY id',
+        prefixTable('api_catalogues'));
+    $before = $receipts();
+    concurrentCataloguePoll(43, $polls($jwt), static function () use ($id): void {
+        DB::update(prefixTable('api_tokens'), ['expires_at' => time() - 1], 'id = %i', $id);
+    }, 401);
+    attachmentCheck($receipts() === $before, 'Expired PAT acknowledged a catalogue page');
+    concurrentCataloguePoll(43, $polls($independentSession), static function (): void {
+        DB::update(prefixTable('misc'), ['valeur' => '0'], 'type = %s AND intitule = %s', 'admin', 'api');
+    }, 503);
+    DB::update(prefixTable('misc'), ['valeur' => '1'], 'type = %s AND intitule = %s', 'admin', 'api');
+    attachmentCheck($receipts() === $before, 'Disabled API acknowledged a catalogue page');
     attachmentCheck(apiExtensionRevokeToken(43, $id, []), 'Legacy PAT deletion failed');
     attachmentExpect(401, attachmentRequest($base, 'GET', $discovery, $jwt), 'Discovery after PAT deletion');
     attachmentExpect(401, attachmentRequest($base, 'GET', $resource, $jwt), 'Deleted extension PAT');

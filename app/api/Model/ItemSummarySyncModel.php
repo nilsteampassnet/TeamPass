@@ -64,14 +64,8 @@ final class ItemSummarySyncModel
         }
 
         $access = new AccessScopeModel();
-        $account = [];
-        $key = '';
-        if ($scoped) {
-            $account = $access->checkSession($user);
-            $key = $access->accountKey($userId);
-        } else {
-            $this->checkSession($user);
-        }
+        $account = $access->checkSession($user);
+        $key = $scoped ? $access->accountKey($userId) : '';
         // The folder feature and recovery generation belong to the same snapshot
         // as the account and its grants, even when the settings cache is warm.
         $liveSettings = DB::query(
@@ -81,7 +75,7 @@ final class ItemSummarySyncModel
         $liveSettings = array_column($liveSettings, 'valeur', 'intitule');
         $settings['enable_pf_feature'] = $liveSettings['enable_pf_feature'] ?? 0;
         $generation = (string) ($liveSettings['recovery_generation'] ?? '');
-        if ($scoped && (int) ($liveSettings['api'] ?? 0) !== 1) {
+        if ((int) ($liveSettings['api'] ?? 0) !== 1) {
             throw new AccessScopeRefusal('API usage is not allowed.', 503);
         }
         $binding = $scoped ? accessScopeTag($key, 'generation', [$generation]) : null;
@@ -174,25 +168,6 @@ final class ItemSummarySyncModel
              FROM %b WHERE revision = %i', prefixTable('items_revisions'), $revision
         );
         return accessScopeTag($key, 'journal', [$row]);
-    }
-
-    /** Validate the current session reference without reading encrypted session material. */
-    private function checkSession(array $user): void
-    {
-        $row = DB::queryFirstRow(
-            'SELECT s.key_tempo, u.admin, a.allowed_to_read
-             FROM %b s INNER JOIN %b u ON u.id = s.user_id INNER JOIN %b a ON a.user_id = u.id
-             WHERE s.jti = %s AND s.user_id = %i AND s.revoked_at IS NULL AND s.expires_at >= %i
-               AND u.disabled = 0 AND u.deleted_at IS NULL AND a.enabled = 1',
-            prefixTable('api_sessions'), prefixTable('users'), prefixTable('api'),
-            (string) ($user['jti'] ?? ''), (int) $user['id'], time()
-        );
-        if (!$row || empty($row['key_tempo']) || !hash_equals((string) $row['key_tempo'], (string) ($user['key_tempo'] ?? ''))) {
-            throw new ItemSummarySyncRefusal('Invalid or expired API session.', 401);
-        }
-        if ((int) $row['admin'] === 1 || (int) $row['allowed_to_read'] !== 1) {
-            throw new ItemSummarySyncRefusal('Item read access denied.', 403);
-        }
     }
 
     /** Bound even abandoned first-page requests when the sync window is unlimited. */
@@ -334,9 +309,4 @@ final class ItemSummarySyncModel
         $position['through'] = null;
         return [$rows, $drops, false];
     }
-}
-
-/** Client-safe refusal after a session or permission change. */
-final class ItemSummarySyncRefusal extends RuntimeException
-{
 }

@@ -230,7 +230,13 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     setUserRoles(42, [3], 'oauth2');
     $granted = $page($resumed['cursor']);
     attachmentCheck(array_column($granted['changed'], 'id') === [603], 'Missing role-based item');
-    $result = concurrentScopePoll($base, $secondBase, $route . '&cursor=' . $granted['cursor'], $reader);
+    $url = $route . '&cursor=' . $granted['cursor'];
+    $result = concurrentCataloguePoll(42, [
+        attachmentRequest($base, 'GET', $url, $reader),
+        attachmentRequest($secondBase, 'GET', $url, $reader),
+    ], static function (): void {
+        DB::delete(prefixTable('users_roles'), 'user_id = 42 AND source = %s', 'oauth2');
+    }, 200);
     attachmentCheck($result['state']['scope_changed'] && !$result['changed']
         && $result['removed'] === [['ref' => $granted['changed'][0]['ref']]]
         && $result['state']['permissions_tag'] === $resumed['state']['permissions_tag'], 'Stale post-lock rights');
@@ -280,24 +286,29 @@ function checkScopeCatalogue(string $base, string $secondBase, string $reader, s
     echo "Scope sync, grants, restrictions, replay, concurrency and recovery passed.\n";
 }
 
-/** Hold the shared lock until both requests have started, then revoke a role. */
-function concurrentScopePoll(string $base, string $secondBase, string $url, string $token): array
+/** Change authorization only after both HTTP workers have reached their catalogue locks. */
+function concurrentCataloguePoll(int $userId, array $handles, callable $change, int $expectedStatus): array
 {
-    $handles = [attachmentRequest($base, 'GET', $url, $token), attachmentRequest($secondBase, 'GET', $url, $token)];
     $multi = curl_multi_init();
     DB::startTransaction();
     try {
-        DB::query('SELECT id FROM %b WHERE user_id = 42 FOR UPDATE', prefixTable('api_catalogues'));
+        DB::query('SELECT id FROM %b WHERE user_id = %i FOR UPDATE', prefixTable('api_catalogues'), $userId);
         foreach ($handles as $handle) {
             curl_multi_add_handle($multi, $handle);
         }
-        $deadline = microtime(true) + 0.2;
+        $deadline = microtime(true) + 5;
         do {
             curl_multi_exec($multi, $running);
             curl_multi_select($multi, 0.01);
-        } while ($running && microtime(true) < $deadline);
-        attachmentCheck($running === 2, 'Expected both polls to wait');
-        DB::delete(prefixTable('users_roles'), 'user_id = 42 AND source = %s', 'oauth2');
+            // Only count this fixture account's reads on the disposable catalogue.
+            $waiting = (int) DB::queryFirstField(
+                'SELECT COUNT(*) FROM information_schema.PROCESSLIST
+                 WHERE ID <> CONNECTION_ID() AND DB = DATABASE() AND INFO LIKE %s',
+                '%' . prefixTable('api_catalogues') . '%FOR UPDATE%'
+            );
+        } while ($running === 2 && $waiting !== 2 && microtime(true) < $deadline);
+        attachmentCheck($waiting === 2, 'Expected both polls to reach the catalogue lock');
+        $change();
         DB::commit();
     } catch (Throwable $e) {
         DB::rollback();
@@ -312,10 +323,10 @@ function concurrentScopePoll(string $base, string $secondBase, string $url, stri
     $responses = [];
     foreach ($handles as $handle) {
         [$status, $body] = attachmentResult($handle, curl_multi_getcontent($handle));
-        attachmentCheck($status === 200, 'Scope poll failed');
+        attachmentCheck($status === $expectedStatus, 'Unexpected catalogue poll status ' . $status);
         $responses[] = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         curl_multi_remove_handle($multi, $handle);
     }
-    attachmentCheck($responses[0] === $responses[1], 'Concurrent scoped retries diverged');
+    attachmentCheck($responses[0] === $responses[1], 'Concurrent catalogue replies diverged');
     return $responses[0];
 }
