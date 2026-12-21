@@ -29,6 +29,7 @@ require_once __DIR__ . '/../../app/vendor/autoload.php';
 require_once __DIR__ . '/../../app/config/include.php';
 require_once __DIR__ . '/../../app/sources/attachment_pending_logic.php';
 require_once __DIR__ . '/../../app/sources/attachment_pending_storage.php';
+require_once __DIR__ . '/../../app/sources/attachment_purge.php';
 
 $database = (string) getenv('TEAMPASS_TEST_DB');
 if (!preg_match('/\Ateampass_test_[a-z0-9_]+\z/', $database)) {
@@ -136,7 +137,7 @@ $items = prefixTable('items');
 $worker = null;
 $pipes = [];
 try {
-    DB::query("CREATE TABLE $items (id INT PRIMARY KEY, revision INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+    DB::query("CREATE TABLE $items (id INT PRIMARY KEY, revision INT NOT NULL DEFAULT 0, id_tree INT, perso INT) ENGINE=InnoDB");
     DB::query("CREATE TABLE $files (id INT PRIMARY KEY, id_item INT, name VARCHAR(100), file VARCHAR(50), confirmed INT) ENGINE=InnoDB");
     DB::query("CREATE TABLE $keys (object_id INT, user_id INT) ENGINE=InnoDB");
     DB::query("CREATE TABLE $logs (id_item INT, id_user INT, date INT, action VARCHAR(32), raison VARCHAR(100)) ENGINE=InnoDB");
@@ -295,6 +296,45 @@ try {
     check(array_map('intval', DB::queryFirstColumn("SELECT id_item FROM $logs WHERE raison = %s", 'at_add_file : test.txt:11')) === [43],
         'Maintenance did not scope removal of the upload history to its item');
     echo "OK: abandoned existing and new item uploads expire without touching recent or confirmed files\n";
+
+    DB::insert($items, ['id' => 80, 'id_tree' => 70, 'perso' => 1]);
+    DB::insert($items, ['id' => 81, 'id_tree' => 70, 'perso' => 0]);
+    $shared = 'api-82-0123456789abcdef';
+    foreach ([80 => 'deadbeef.12', 81 => 'deadbeef.13', 82 => $shared, 83 => $shared] as $id => $token) {
+        $paths[$id] = $directory . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $token;
+        file_put_contents($paths[$id], 'synthetic ciphertext');
+        DB::insert($files, [
+            'id' => $id, 'id_item' => $id === 83 ? 81 : 80,
+            'file' => $id === 83 ? $token : base64_encode($token), 'confirmed' => (int) ($id !== 81),
+        ]);
+        DB::insert($keys, ['object_id' => $id, 'user_id' => 99]);
+    }
+
+    DB::startTransaction();
+    $tokens = purgePersonalFolderItems(70, 0);
+    check(count($tokens) === 3 && is_file($paths[80]) && is_file($paths[81]), 'Files removed before commit');
+    DB::rollback();
+    check((int) DB::queryFirstField("SELECT COUNT(*) FROM $files WHERE id_item = 80") === 3
+        && (int) DB::queryFirstField("SELECT COUNT(*) FROM $keys WHERE object_id >= 80") === 4,
+        'Rollback lost attachment records');
+
+    DB::startTransaction();
+    $tokens = purgePersonalFolderItems(70, 0);
+    DB::commit();
+    cleanupPurgedItemAttachments($tokens, $directory);
+    check(!file_exists($paths[80]) && !file_exists($paths[81]) && is_file($paths[83]),
+        'Personal purge missed a draft or removed a shared file');
+    check(array_map('intval', DB::queryFirstColumn("SELECT id FROM $items WHERE id >= 80")) === [81]
+        && array_map('intval', DB::queryFirstColumn("SELECT object_id FROM $keys WHERE object_id >= 80")) === [83],
+        'Personal purge changed the wrong item or keys');
+
+    DB::startTransaction();
+    DB::queryFirstField("SELECT id FROM $items WHERE id = 81 FOR UPDATE");
+    $tokens = purgeItemAttachmentRows(81);
+    DB::commit();
+    cleanupPurgedItemAttachments($tokens, $directory);
+    check(!file_exists($paths[83]), 'The last reference did not release storage');
+    echo "OK: permanent attachment purge, rollback, drafts and last reference\n";
 } finally {
     if (DB::transactionDepth() > 0) {
         DB::rollback();
