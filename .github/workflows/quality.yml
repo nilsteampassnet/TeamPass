@@ -196,6 +196,12 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/admin_activity_database.php
 
+      - name: Check orphaned file inventory and cleanup
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/orphaned_files_database.php
+
       - name: Check knowledge base date installation and migration
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send
