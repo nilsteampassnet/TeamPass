@@ -131,7 +131,7 @@ final class ItemSummaryModel
             'sql' => 'i.deleted_at IS NULL AND i.pw <> \'\'
                 AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk
                     WHERE sk.object_id = i.id AND sk.user_id = %i_user AND sk.share_key <> \'\')'
-                . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId),
+                . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId, $refreshCachedFolders),
             'params' => ['user' => $userId] + $scope['params'],
         ];
     }

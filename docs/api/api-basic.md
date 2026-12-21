@@ -288,6 +288,30 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 
 > **Administrator accounts are refused.** Since 3.2.5.1 every `item/*` endpoint answers `403` to an administrator, as the web interface does: administrators manage the vault but never open shared items. Use a non-administrator account for integrations. Administrators keep the endpoints meant for them, such as `user/list`.
 
+### Check permissions and folders {#sync-state}
+
+When `supported.sync_state` and `permissions.synchronization.state` are true,
+use `GET /api/v1/sync/state` with a current Bearer session. The response has
+`state_version` 1 and opaque tags scoped to this account and installation.
+Compare tags only for equality. They never authorize a read or a write.
+
+| Field | When it changes |
+|---|---|
+| `generation` | Recovery or replacement of the instance secret. Discard the old catalogue. |
+| `permissions_tag` | Roles, effective folder grants, account or API privileges, or applicable policy change. Refresh capabilities and check the offline policy again. |
+| `folders_tag` | The authorized folder projection changes, including empty folders. |
+| `state_tag` | Any of the above changes. Save it with the corresponding local state. |
+
+Send the last `state_tag` as `previous`. The server sets `reconciliation_required`
+when the tag is absent or different. **Always synchronize items separately**.
+This lightweight request does not scan items. An individual restriction or a
+newly available sharekey can change visibility while all these tags stay equal.
+
+Add `include=folders` to receive `folders` in tree order in the same snapshot.
+An inaccessible parent is represented by a null parent ID. Treat labels as plain
+text. The folder access type precedes account, API and object-specific checks.
+Do not treat it as permission to edit, move or delete an object.
+
 ### Browse item summaries {#item-summaries}
 
 Use `GET /api/v1/item/summaries` to populate a folder or search box in a browser extension
@@ -1190,6 +1214,54 @@ The server stores per-catalogue IDs, fingerprints and progress, including one
 unacknowledged page. Apply the 3.2.5 database upgrade before use. Inactive
 catalogues expire with the offline synchronization window (0 disables expiry).
 Account purge and database recovery clear the corresponding state.
+
+### Track access changes with a catalogue {#scope-sync}
+
+Check `supported.scope_sync`, `supported.access_scope_tracking` and
+`permissions.synchronization.changes` before using this protocol. Start with
+`GET /api/v1/item/changes?mode=scope`. Follow the [metadata catalogue
+protocol](#item-summary-sync), keeping `mode=scope` on every request.
+Use a separate cursor chain per local catalogue. Cursors starting with
+`ac1_` cannot be used with `mode=summary` or the full item feed.
+
+* Each readable entry in `changed` carries a stable, opaque `ref`. Save it with
+  the entry. Each member of `removed` contains only the previously issued
+  `ref`. Delete the corresponding local copy, attachments and search entries.
+  Never correlate references across accounts or catalogues.
+* Apply each page and its cursor atomically. Use a single request at a time,
+  discard late replies and retry a lost response with the last saved cursor.
+  On `full_sync_required`, retire the old catalogue and its references and
+  restart without a cursor. The initial result may be empty.
+* `state` is null during pagination and on reset. A completed cycle returns
+  the [state tags](#sync-state) from the final visibility check together with
+  `access_scope` and `scope_changed`. The latter is true on first completion
+  and when the tags or observed catalogue membership have changed since the
+  previous acknowledged cycle. A content edit alone does not advance it.
+  Always apply `changed` and `removed`, even if `scope_changed` is false.
+* When the folder tag changes, request `sync/state?include=folders`. Compare
+  its `state_tag` with the completed page before publishing the local snapshot.
+  On mismatch keep new entries staged, apply removals immediately and run
+  another cycle. A different generation requires rebuilding. Recheck global
+  capabilities and offline policy on permission changes.
+* Poll after reconnecting even when no WebSocket event arrived. A notification
+  can prompt an earlier poll. Authorization can change after any response.
+  Stop using affected data on denial. A transport failure does not refresh
+  the offline validity period. A disconnected device cannot be remotely
+  purged by this protocol.
+
+The server stores opaque tags in the existing catalogue positions. No item
+revisions are allocated for permission changes. The final comparison still
+checks the visible set in both directions, including on an idle poll. The
+lightweight state endpoint alone cannot replace this comparison.
+
+TeamPass recovery rotates the generation and clears catalogues. Scope cursors
+also check the journal bounds and a server-side fingerprint of the last
+processed revision while it is retained. A replaced entry triggers a reset
+even if the journal has already grown past the cursor. Normal pruning through
+the cursor is allowed. A database copy that restores the same generation,
+catalogue and journal entry cannot be distinguished from the original.
+Use the TeamPass recovery procedure for restores. After an out-of-band
+replacement, invalidate old catalogues before resuming synchronization.
 
 ### Synchronize a cache {#item-changes}
 

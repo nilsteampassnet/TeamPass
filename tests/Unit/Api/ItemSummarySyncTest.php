@@ -34,7 +34,12 @@ final class ItemSummarySyncTest extends TestCase
         foreach (['mode', 'mode=', 'mode=Summary', 'mode=detail&since=1', 'mode[]=summary',
             'mode=summary&mode=summary', 'mode=summary&%6dode=other', 'mode=summary&since=0',
             'mode=summary&limit=1&limit=1', 'mode=summary&cursor=1', 'mode=summary&offset=0',
-            'mode=summary&cursor[]=x', 'mode=summary&generation=bad', 'mode=summary&label=test'] as $query) {
+            'mode=summary&cursor[]=x', 'mode=summary&generation=bad', 'mode=summary&label=test',
+            'mode=scope&since=0', 'mode=scope&generation=bad', 'mode=scope&cursor=sc1_' . str_repeat('b', 64),
+            'mode=scope&unknown=true', 'since=1&cursor=ac1_' . str_repeat('a', 64),
+            'since=1&cursor=ac1_' . str_repeat('a', 64) . '&cursor=ignored',
+            'since=1&cursor=ignored&%63ursor=ac1_' . str_repeat('a', 64),
+            'mode=summary&cursor=ac1_' . str_repeat('a', 64)] as $query) {
             yield [$query];
         }
         foreach (['', '-1', '+2', '00', '01', '0', '1001', '1%20', '1.2', '1e3', '9999999999999999999999'] as $limit) {
@@ -80,18 +85,22 @@ final class ItemSummarySyncTest extends TestCase
         $api = json_decode(file_get_contents(__DIR__ . '/../../../app/api/openapi.json'), true, 512, JSON_THROW_ON_ERROR);
         $operation = $api['paths']['/item/changes']['get'];
         $parameters = array_column($operation['parameters'], null, 'name');
-        self::assertSame(['summary'], $parameters['mode']['schema']['enum']);
+        self::assertSame(['summary', 'scope'], $parameters['mode']['schema']['enum']);
         self::assertFalse($parameters['since']['required']);
         self::assertSame(ITEM_REVISION_MAX_LIMIT, $parameters['limit']['schema']['maximum']);
         self::assertSame(ITEM_REVISION_DEFAULT_LIMIT, $parameters['limit']['schema']['default']);
         $options = $operation['responses']['200']['content']['application/json']['schema']['oneOf'];
-        self::assertSame(['#/components/schemas/ItemChangesResponse', '#/components/schemas/ItemSummarySyncResponse'],
+        self::assertSame(['#/components/schemas/ItemChangesResponse', '#/components/schemas/ItemSummarySyncResponse',
+            '#/components/schemas/ItemScopeSyncResponse'],
             array_column($options, '$ref'));
         $schemas = $api['components']['schemas'];
         foreach ([
             'ItemSummarySyncEntry' => ['id', 'folder_id', 'label', 'revision', 'revision_changed_at'],
             'ItemSummarySyncRemoval' => ['id'],
             'ItemSummarySyncResponse' => ['mode', 'phase', 'cursor', 'has_more', 'full_sync_required', 'changed', 'removed'],
+            'ItemScopeSyncEntry' => ['id', 'folder_id', 'label', 'revision', 'revision_changed_at', 'ref'],
+            'ItemScopeSyncRemoval' => ['ref'],
+            'ItemScopeSyncResponse' => ['mode', 'phase', 'cursor', 'has_more', 'full_sync_required', 'changed', 'removed', 'state'],
         ] as $type => $fields) {
             self::assertFalse($schemas[$type]['additionalProperties']);
             self::assertSame($fields, array_keys($schemas[$type]['properties']));

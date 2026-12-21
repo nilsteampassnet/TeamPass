@@ -115,7 +115,10 @@ if (!is_array($uri)) {
 
 // Match the case-insensitive PHP action dispatch, including on error paths.
 $isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
-if ($isDiscovery) {
+$isSyncState = ($uri[0] ?? '') === 'sync' && strcasecmp($uri[1] ?? '', 'state') === 0;
+$isChanges = ($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'changes') === 0;
+$isScopeSync = $isChanges && ($_GET['mode'] ?? null) === 'scope';
+if ($isDiscovery || $isSyncState || $isChanges) {
     header('Cache-Control: no-store');
 }
 
@@ -278,27 +281,30 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
-    // Discovery needs the verified session and current grants, never the folder tree or user keys.
-    if ($isDiscovery) {
-        require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
+    // Discovery and scope reads use live grants. Keep signed limits separate from the cache.
+    $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
+        && empty($userData['data']['restricted_items_list']);
+    if ($isDiscovery || $isSyncState || $isScopeSync) {
         if (count($uri) !== 2) {
             errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
         } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
             errorHdl('HTTP/1.1 503 Service Unavailable', json_encode(['error' => 'API usage is not allowed']));
         } elseif (!isset($apiSession)) {
             errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
-        } else {
+        } elseif ($isScopeSync) {
+            itemAction(array_slice($uri, 1), $userData['data'], $SETTINGS);
+        } elseif ($isDiscovery) {
+            require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
             (new MiscController())->capabilitiesAction($userData['data'], $SETTINGS);
+        } else {
+            require_once API_ROOT_PATH . '/Controller/Api/SyncController.php';
+            (new SyncController())->stateAction($userData['data']);
         }
         exit;
     }
 
     // Pin the cache before any permission read or filtering that may write it.
     $folderCacheBuild = beginUserFolderCacheBuild((int) ($userData['data']['id'] ?? 0));
-
-    // A cached list can lag a new grant. Preserve explicit limits on older tokens.
-    $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
-        && empty($userData['data']['restricted_items_list']);
     // Populate folders_list from cache_tree (was removed from JWT to reduce token size).
     // On cache miss or invalidation, rebuild from DB and refresh the cache.
     if (empty($userData['data']['folders_list'])) {

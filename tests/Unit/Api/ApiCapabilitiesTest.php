@@ -42,6 +42,7 @@ final class ApiCapabilitiesTest extends TestCase
         '/item/summaries' => 'item_summaries',
         '/item/getOtp' => 'totp',
         '/item/changes' => 'incremental_sync',
+        '/sync/state' => 'sync_state',
         '/item/attachments' => 'attachment_upload',
         '/item/attachment' => 'attachments',
         '/item/lease' => 'item_leases',
@@ -70,6 +71,7 @@ final class ApiCapabilitiesTest extends TestCase
     private const FEATURES_WITHOUT_ROUTE = [
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
         'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
+        'scope_sync', 'access_scope_tracking',
     ];
 
     protected function setUp(): void
@@ -103,6 +105,7 @@ final class ApiCapabilitiesTest extends TestCase
             self::assertSame($read, $p['passkeys']['assert']);
             self::assertSame($read, $p['websocket']['item_events']);
             self::assertSame($read, $p['synchronization']['changes']);
+            self::assertSame($read, $p['synchronization']['state']);
             self::assertSame($read, $p['offline_vault']['allowed']);
             self::assertSame($update, $p['passkeys']['delete']);
             self::assertSame($update, $p['attachments']['upload']);
@@ -169,6 +172,7 @@ final class ApiCapabilitiesTest extends TestCase
         }
         $changes = array_column($spec['paths']['/item/changes']['get']['parameters'], null, 'name');
         self::assertSame(in_array('summary', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['summary_sync']);
+        self::assertSame(in_array('scope', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['scope_sync']);
         $this->checkSchema($spec['components']['schemas']['ApiCapabilities'], $body);
     }
 

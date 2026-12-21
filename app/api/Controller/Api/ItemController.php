@@ -70,22 +70,6 @@ class ItemController extends BaseController
         }
     }
 
-    /** Keep diagnostics on the server without logging SQL literals, secrets or a trace. */
-    private static function logReadFailure(string $method, Throwable $error): void
-    {
-        $message = $error->getMessage();
-        // Driver diagnostics may quote a value or part of the statement. Keep schema
-        // errors (identifier only), but withhold value-bearing diagnostics.
-        if (preg_match("/\A(?:Unknown column|Table) '[a-zA-Z0-9_.]+'/", $message, $schema)) {
-            $message = $schema[0];
-        } elseif (strpbrk($message, "'\"") !== false
-            || preg_match('/\b(?:SELECT|INSERT|UPDATE|DELETE|Bearer|password|pwd|token|secret|share_key|private_key)\b/i', $message)) {
-            $message = '[redacted]';
-        }
-        error_log(sprintf('%s failed: %s (%s): %s [%s:%d]', $method, get_class($error), $error->getCode(),
-            substr(str_replace(["\r", "\n", "\0"], ' ', $message), 0, 512), basename($error->getFile()), $error->getLine()));
-    }
-
     /** List readable item labels without disclosing or auditing item secrets. */
     public function summariesAction(array $userData): void
     {
@@ -1050,9 +1034,11 @@ class ItemController extends BaseController
             return;
         }
         try {
-            $page = (new ItemSummarySyncModel())->page($userData, $this->settings, $query['cursor'], $query['limit']);
+            $page = (new ItemSummarySyncModel())->page(
+                $userData, $this->settings, $query['cursor'], $query['limit'], $query['scoped'] ?? false
+            );
             $this->sendOutput(json_encode($page, JSON_THROW_ON_ERROR), ['Content-Type: application/json']);
-        } catch (ItemSummarySyncRefusal $e) {
+        } catch (AccessScopeRefusal $e) {
             $this->sendProblem($e->getCode(), $e->getMessage());
         } catch (Throwable $e) {
             self::logReadFailure(__METHOD__, $e);

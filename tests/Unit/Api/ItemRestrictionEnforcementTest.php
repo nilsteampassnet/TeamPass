@@ -66,7 +66,7 @@ class ItemRestrictionEnforcementTest extends TestCase
         $source = $this->folderAccessModelSource();
 
         self::assertStringContainsString(
-            'public function getItemRestrictionSqlConstraint(string $itemAlias, int $userId): string',
+            'public function getItemRestrictionSqlConstraint(string $itemAlias, int $userId, bool $fresh = false): string',
             $source
         );
         self::assertStringContainsString(
@@ -80,7 +80,10 @@ class ItemRestrictionEnforcementTest extends TestCase
 
         // Roles are read live, not taken from the frozen JWT claim: revoking a role must take
         // effect immediately, not at token expiry.
-        self::assertStringContainsString('securityPostureUserRoleIds($userId)', $source);
+        foreach (['getItemRestrictionSqlConstraint', 'satisfiesItemRestriction'] as $method) {
+            $body = $this->methodBody($source, 'public function ' . $method . '(');
+            self::assertStringContainsString('securityPostureUserRoleIds($userId, $fresh)', $body);
+        }
         self::assertStringNotContainsString("\$userData['roles']", $source);
     }
 

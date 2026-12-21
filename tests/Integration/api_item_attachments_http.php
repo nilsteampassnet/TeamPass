@@ -264,7 +264,7 @@ function attachmentTables(): array
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
             folders TEXT, timestamp INT, invalidated_at INT',
         'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
-            renewal_period INT, personal_folder INT DEFAULT 0',
+            renewal_period INT, personal_folder INT DEFAULT 0, deletion_protected INT DEFAULT 0',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',
@@ -445,11 +445,14 @@ try {
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     require_once __DIR__ . '/api_item_summary_sync_http.php';
     checkItemSummarySync($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
+    require_once __DIR__ . '/api_access_scope_http.php';
+    checkAccessScopeState($base, $reader, $writer, $administrator, $readOnly, $signingKey, $servers[0]['errors']);
+    checkScopeCatalogue($base, $secondBase, $reader, $writer, $signingKey);
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';
     require_once __DIR__ . '/api_extension_tokens_http.php';
-    checkExtensionTokens($base, $signingKey, $route . '101', $other);
+    checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);

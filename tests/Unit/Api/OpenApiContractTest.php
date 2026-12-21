@@ -29,6 +29,7 @@ class OpenApiContractTest extends TestCase
         'authorizeToken' => 'AuthController.php',
         'auth' => 'AuthController.php',
         'item' => 'ItemController.php',
+        'sync' => 'SyncController.php',
         'folder' => 'FolderController.php',
         'user' => 'UserController.php',
         'misc' => 'MiscController.php',
