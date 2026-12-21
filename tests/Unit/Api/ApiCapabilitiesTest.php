@@ -29,6 +29,7 @@ final class ApiCapabilitiesTest extends TestCase
         '/authorizeToken' => null,
         '/auth/logout' => null,
         '/user/list' => null,
+        '/user/favorites' => 'user_favorites',
         '/misc/capabilities' => null,
         '/misc/refreshExtensionSettings' => null,
         '/openapi.json' => null,
@@ -70,6 +71,7 @@ final class ApiCapabilitiesTest extends TestCase
     /** Features carried by item members, a route option or the WebSocket server, without a route of their own. */
     private const FEATURES_WITHOUT_ROUTE = [
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
+        'item_favorite_flag',
         'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
         'scope_sync', 'access_scope_tracking',
     ];
@@ -85,7 +87,7 @@ final class ApiCapabilitiesTest extends TestCase
     /** Exercise every independent combination, including update without read. */
     public function testGlobalGrants(): void
     {
-        $settings = ['webauthn_provider_enabled' => 1, 'websocket_enabled' => 1, 'item_extra_fields' => 1,
+        $settings = ['webauthn_provider_enabled' => 1, 'websocket_enabled' => 1, 'enable_favourites' => 1, 'item_extra_fields' => 1,
             'restricted_to' => 1, 'restricted_to_roles' => 1, 'offline_vault_enabled' => 1];
         for ($bits = 0; $bits < 16; ++$bits) {
             $user = self::USER;
@@ -104,6 +106,8 @@ final class ApiCapabilitiesTest extends TestCase
             self::assertSame($read, $p['totp']['generate']);
             self::assertSame($read, $p['passkeys']['assert']);
             self::assertSame($read, $p['websocket']['item_events']);
+            self::assertSame($read, $p['websocket']['user_favorites_changed']);
+            self::assertSame(['read' => $read, 'add' => $read, 'remove' => $read], $p['user_favorites']);
             self::assertSame($read, $p['synchronization']['changes']);
             self::assertSame($read, $p['synchronization']['state']);
             self::assertSame($read, $p['offline_vault']['allowed']);

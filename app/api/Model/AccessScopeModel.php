@@ -55,7 +55,7 @@ final class AccessScopeModel
                     u.can_create_root_folder, u.can_manage_all_users, a.allowed_to_read,
                     a.allowed_to_create, a.allowed_to_update, a.allowed_to_delete
              FROM %b s INNER JOIN %b u ON u.id = s.user_id INNER JOIN %b a ON a.user_id = u.id
-             WHERE s.jti = %s AND s.user_id = %i AND s.revoked_at IS NULL AND s.expires_at >= %i
+             WHERE s.jti = %s AND s.user_id = %i AND s.revoked_at IS NULL AND s.expires_at > %i
                AND u.disabled = 0 AND u.deleted_at IS NULL AND a.enabled = 1',
             prefixTable('api_sessions'), prefixTable('users'), prefixTable('api'),
             (string) ($user['jti'] ?? ''), $id, time()

@@ -34,8 +34,14 @@ require_once __DIR__ . '/../../Model/ItemSummaryModel.php';
 class ItemController extends BaseController
 {
     /** Reuse the router's settings for folder access and item hydration. */
-    public function __construct(private readonly array $settings = [])
+    public function __construct(private readonly array $settings = [], private readonly bool $includeFavorite = false)
     {
+    }
+
+    /** Preserve every legacy response shape unless the authorized option was requested. */
+    private function withFavoriteFlags(array $rows, array $user): array
+    {
+        return $this->includeFavorite ? UserFavoritesModel::withFlags($rows, (int) $user['id']) : $rows;
     }
 
     /** Manage a short-lived editor without opening the item or returning any content. */
@@ -93,7 +99,7 @@ class ItemController extends BaseController
 
         try {
             $page = (new ItemSummaryModel())->getSummaries($userData, $query, $this->settings);
-            $this->sendOutput(json_encode($page['rows'], JSON_THROW_ON_ERROR), [
+            $this->sendOutput(json_encode($this->withFavoriteFlags($page['rows'], $userData), JSON_THROW_ON_ERROR), [
                 'Content-Type: application/json',
                 'X-Total-Count: ' . $page['total'],
             ]);
@@ -492,7 +498,7 @@ class ItemController extends BaseController
                         $sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset, $sqlParams, $this->settings
                     );
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
-                    $responseData = json_encode($arrItems);
+                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData));
                     $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
                 }
             } catch (Throwable $e) {
@@ -818,7 +824,7 @@ class ItemController extends BaseController
                     $arrItems = $itemModel->getItems(
                         $sqlExtra, $sqlLimit, $userPrivateKey, $userData['id'], $showItem, $sqlOffset, $sqlParams, $this->settings
                     );
-                    $responseData = json_encode($arrItems);
+                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData));
                     // Pagination contract only applies to searches (a get-by-id is a single resource)
                     if ($showItem === false) {
                         $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
@@ -1103,17 +1109,23 @@ class ItemController extends BaseController
                     $strErrorDesc = 'Invalid session or user keys not found';
                     $strErrorHeader = 'HTTP/1.1 401 Unauthorized';
                 } else {
-                    // Query items with the specific URL
+                    // For the opt-in projection, enforce the complete summary scope too.
+                    $params = ['url' => '%' . $likeUrl . '%'];
+                    if ($this->includeFavorite) {
+                        $scope = ItemSummaryModel::readScope($userData, $this->settings);
+                        $sql_constraint = ' AND ' . $scope['sql'];
+                        $params += $scope['params'];
+                    }
                     $rows = DB::query(
                         "SELECT i.id, i.label, i.login, i.url, i.id_tree, i.favicon_url,
                                 i.revision, i.revision_changed_at,
                                 CASE WHEN o.enabled = 1 THEN 1 ELSE 0 END AS has_otp
                         FROM " . prefixTable('items') . " AS i
                         LEFT JOIN " . prefixTable('items_otp') . " AS o ON (o.item_id = i.id)
-                        WHERE i.url LIKE %s" . $sql_constraint . "
+                        WHERE i.url LIKE %s_url" . $sql_constraint . "
                             AND i.deleted_at IS NULL
                         ORDER BY i.label ASC",
-                        "%" . $likeUrl . "%"
+                        $params
                     );
 
                     // Fetch all sharekeys for matched items in a single query (avoids N+1)
@@ -1154,13 +1166,13 @@ class ItemController extends BaseController
                     }
 
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
-                    $responseData = json_encode($ret);
+                    $responseData = json_encode($this->withFavoriteFlags($ret, $userData));
                     if (count($ret) > 0) {
                         $this->markApiFunctionalActivity($userData);
                     }
                 }
-            } catch (Error $e) {
-                error_log('ItemController error: ' . $e->getMessage());
+            } catch (Throwable $e) {
+                self::logReadFailure(__METHOD__, $e);
                 $strErrorDesc = 'Something went wrong. Please contact support.';
                 $strErrorHeader = 'HTTP/1.1 500 Internal Server Error';
             }

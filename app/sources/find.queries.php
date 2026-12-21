@@ -443,6 +443,7 @@ if (null === $request->query->get('type')) {
         );
     }
 
+    $favoriteIds = userFavoriteLookup((int) $session->get('user-id'), array_column($rows, 'id'));
     foreach ($rows as $record) {
         $displayItem = false;
         $arr_data[$record['id']]['item_id'] = (int) $record['id'];
@@ -464,7 +465,7 @@ if (null === $request->query->get('type')) {
         ];
 
         // Is favorite?
-        if (in_array($record['id'], $session->get('user-favorites')) === true) {
+        if (isset($favoriteIds[$record['id']])) {
             $arr_data[$record['id']]['enable_favourites'] = 1;
         } else {
             $arr_data[$record['id']]['enable_favourites'] = 0;
@@ -693,11 +694,7 @@ if (null === $request->query->get('type')) {
             }
         }
         //$arr_data[$record['id']]['pw'] = strtr($pw, '"', '&quot;');
-        if (in_array($record['id'], $session->get('user-favorites'))) {
-            $arr_data[$record['id']]['is_favorite'] = 1;
-        } else {
-            $arr_data[$record['id']]['is_favorite'] = 0;
-        }
+        $arr_data[$record['id']]['is_favorite'] = (int) isset($favoriteIds[$record['id']]);
 
         $arr_data[$record['id']]['display_item'] = 0;
     }

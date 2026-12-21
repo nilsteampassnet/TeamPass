@@ -255,6 +255,11 @@
       if (data && data.user_id) {
         window.TeamPassCurrentUserId = parseInt(data.user_id, 10)
       }
+      window.tpRefreshFavorites?.()
+    })
+
+    tpWs.on('user_favorites_changed', function() {
+      window.tpRefreshFavorites?.(true)
     })
 
     // Item events

@@ -10,6 +10,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/ItemSummaryModel.php';
+require_once __DIR__ . '/UserFavoritesModel.php';
 require_once __DIR__ . '/../../sources/secure_send_api_logic.php';
 require_once __DIR__ . '/../../sources/offline_vault_api_logic.php';
 require_once __DIR__ . '/../../sources/api_device_logic.php';
@@ -38,6 +39,7 @@ final class ApiCapabilitiesModel
         $offline = offlineVaultApiPolicy($settings, $user);
         $offlinePolicy = checkOfflineVaultRights($user, 'policy');
         $canLease = $leases && $update;
+        $favorites = UserFavoritesModel::allowed($user, $settings);
 
         return [
             'teampass_version' => TP_VERSION . '.' . TP_VERSION_MINOR,
@@ -46,6 +48,8 @@ final class ApiCapabilitiesModel
             'supported' => [
                 'items' => true,
                 'item_summaries' => true,
+                'user_favorites' => true,
+                'item_favorite_flag' => true,
                 'folders' => true,
                 'folder_permissions' => true,
                 'totp' => true,
@@ -70,6 +74,7 @@ final class ApiCapabilitiesModel
                 'device_pairing' => true,
             ],
             'enabled' => [
+                'user_favorites' => (int) ($settings['enable_favourites'] ?? 0) === 1,
                 'passkeys' => $passkeys,
                 'custom_fields' => $fields,
                 'user_restrictions' => $users,
@@ -81,6 +86,7 @@ final class ApiCapabilitiesModel
                 'device_pairing' => apiDevicePairingEnabled($settings),
             ],
             'permissions' => [
+                'user_favorites' => ['read' => $favorites, 'add' => $favorites, 'remove' => $favorites],
                 'items' => [
                     'read' => $read,
                     'summaries' => $items && checkUSerCRUDRights($user, 'summaries'),
@@ -116,12 +122,16 @@ final class ApiCapabilitiesModel
                     'state' => $read,
                 ],
                 'item_leases' => ['acquire' => $canLease, 'renew' => $canLease, 'release' => $canLease],
-                'websocket' => ['item_events' => $websocket && $read],
+                'websocket' => [
+                    'item_events' => $websocket && $read,
+                    'user_favorites_changed' => $websocket && $favorites,
+                ],
             ],
             'limits' => [
                 'requests_per_minute' => max(0, (int) ($settings['api_rate_limit_per_minute'] ?? 0)),
                 'attachment_max_bytes' => $update ? min(itemAttachmentUploadLimit($settings), itemAttachmentPhpUploadLimit()) : null,
                 'item_summaries_max_page_size' => $read ? ItemSummaryModel::MAX_PAGE_SIZE : null,
+                'user_favorites_max_page_size' => $favorites ? ItemSummaryModel::MAX_PAGE_SIZE : null,
                 'changes_default_page_size' => $read ? ITEM_REVISION_DEFAULT_LIMIT : null,
                 'changes_max_page_size' => $read ? ITEM_REVISION_MAX_LIMIT : null,
                 'sync_window_days' => $read ? offlineSyncResolveWindowDays($settings['offline_sync_window_days'] ?? null) : null,

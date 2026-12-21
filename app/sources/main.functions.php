@@ -11798,7 +11798,6 @@ function getUserCompleteData($login = null, $userId = null)
          agg_gforbid.groupes_interdits,
          agg_roles.fonction_id,
          agg_roles.roles_from_ad_groups,
-         agg_fav.favourites,
          agg_latest.latest_items
         FROM ' . prefixTable('users') . ' AS u
         LEFT JOIN ' . prefixTable('user_private_keys') . ' AS pk ON (u.id = pk.user_id AND pk.is_current = 1)
@@ -11821,11 +11820,6 @@ function getUserCompleteData($login = null, $userId = null)
             GROUP BY user_id
         ) agg_roles ON agg_roles.user_id = u.id
         LEFT JOIN (
-            SELECT user_id, GROUP_CONCAT(item_id ORDER BY created_at SEPARATOR ";") AS favourites
-            FROM ' . prefixTable('users_favorites') . '
-            GROUP BY user_id
-        ) agg_fav ON agg_fav.user_id = u.id
-        LEFT JOIN (
             SELECT user_id, GROUP_CONCAT(item_id ORDER BY accessed_at DESC SEPARATOR ";") AS latest_items
             FROM ' . prefixTable('users_latest_items') . '
             GROUP BY user_id
@@ -11840,7 +11834,6 @@ function getUserCompleteData($login = null, $userId = null)
         $data['groupes_interdits'] = $data['groupes_interdits'] ?? '';
         $data['fonction_id'] = $data['fonction_id'] ?? '';
         $data['roles_from_ad_groups'] = $data['roles_from_ad_groups'] ?? '';
-        $data['favourites'] = $data['favourites'] ?? '';
         $data['latest_items'] = $data['latest_items'] ?? '';
     }
     
@@ -12088,7 +12081,7 @@ function favouriteItemIsReadable(int $userId, int $itemId): bool
 
     return DB::queryFirstField(
         'SELECT i.id FROM ' . prefixTable('items') . ' AS i
-        WHERE i.id = %i AND i.inactif = %i
+        WHERE i.id = %i AND i.inactif = %i AND i.deleted_at IS NULL
             AND ' . securityPostureItemAccessSql($userId, 'i'),
         $itemId,
         0
@@ -12096,9 +12089,70 @@ function favouriteItemIsReadable(int $userId, int $itemId): bool
 }
 
 /**
- * Add an item to user's favorites
+ * Serialize all bookmark mutations for an account, including bulk cleanup.
+ * The callback checks current permissions after any lock wait, before writing.
+ *
+ * @param callable():?bool $operation Return null on denial, true on a change.
  */
-function addUserFavorite(int $userId, int $itemId): void
+function mutateUserFavorites(int $userId, callable $operation): ?bool
+{
+    DB::startTransaction();
+    try {
+        $account = DB::queryFirstField(
+            'SELECT id FROM ' . prefixTable('users') . ' WHERE id = %i AND disabled = 0 AND deleted_at IS NULL AND admin = 0 FOR UPDATE',
+            $userId
+        );
+        $changed = $account === null ? null : $operation();
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+
+    if ($changed === true) {
+        // The preference is committed. A disconnected daemon must never turn success into failure.
+        try {
+            emitWebSocketEvent('user_favorites_changed', 'user', $userId, []);
+        } catch (Throwable $e) {
+            error_log('Favorite notification failed (' . get_class($e) . ')');
+        }
+    }
+    return $changed;
+}
+
+/** Apply an explicit preference from either web surface. Stale bookmarks are removable. */
+function changeWebFavorite(int $userId, int $itemId, bool $add): ?bool
+{
+    return mutateUserFavorites($userId, static function () use ($userId, $itemId, $add): ?bool {
+        if ($itemId <= 0 || ($add && !favouriteItemIsReadable($userId, $itemId))) {
+            return null;
+        }
+        return $add ? addUserFavorite($userId, $itemId) : removeUserFavorite($userId, $itemId);
+    });
+}
+
+/** Remove only unavailable rows identified under the same lock as single-item writes. */
+function cleanUnavailableFavorites(int $userId): ?bool
+{
+    return mutateUserFavorites($userId, static function () use ($userId): bool {
+        $ids = DB::queryFirstColumn(
+            'SELECT f.increment_id FROM ' . prefixTable('users_favorites') . ' AS f
+             LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = f.item_id
+                 AND i.inactif = 0 AND i.deleted_at IS NULL AND ' . securityPostureItemAccessSql($userId, 'i') . '
+             WHERE f.user_id = %i AND i.id IS NULL',
+            $userId
+        );
+        if ($ids === []) {
+            return false;
+        }
+        DB::query('DELETE FROM %b WHERE user_id = %i AND increment_id IN %li',
+            prefixTable('users_favorites'), $userId, array_map('intval', $ids));
+        return DB::affectedRows() > 0;
+    });
+}
+
+/** Insert once, preserving the original time on retries. */
+function addUserFavorite(int $userId, int $itemId): bool
 {
     DB::query(
         'INSERT IGNORE INTO ' . prefixTable('users_favorites') . ' (user_id, item_id)
@@ -12106,12 +12160,17 @@ function addUserFavorite(int $userId, int $itemId): void
         $userId,
         $itemId
     );
+    if (DB::affectedRows() === 1) {
+        return true;
+    }
+    if (!isUserFavorite($userId, $itemId)) {
+        throw new RuntimeException('Unable to store favorite.');
+    }
+    return false;
 }
 
-/**
- * Remove an item from user's favorites
- */
-function removeUserFavorite(int $userId, int $itemId): void
+/** Remove only this user's bookmark, reporting whether it existed. */
+function removeUserFavorite(int $userId, int $itemId): bool
 {
     DB::query(
         'DELETE FROM ' . prefixTable('users_favorites') . '
@@ -12119,6 +12178,7 @@ function removeUserFavorite(int $userId, int $itemId): void
         $userId,
         $itemId
     );
+    return DB::affectedRows() > 0;
 }
 
 /**
@@ -12170,6 +12230,31 @@ function getUserFavorites(int $userId): array
         $userId
     );
     return array_column($result, 'item_id');
+}
+
+/** One indexed lookup for a page of already authorized items, regardless of the client. */
+function userFavoriteLookup(int $userId, array $itemIds): array
+{
+    if ($itemIds === []) {
+        return [];
+    }
+    return array_fill_keys(DB::queryFirstColumn(
+        'SELECT item_id FROM %b WHERE user_id = %i AND item_id IN %li',
+        prefixTable('users_favorites'), $userId, $itemIds
+    ), true);
+}
+
+/** Reconcile web views without reading item details or exposing unavailable bookmark IDs. */
+function webFavoriteSnapshot(int $userId): array
+{
+    $rows = DB::query(
+        'SELECT i.id FROM ' . prefixTable('users_favorites') . ' f
+        LEFT JOIN ' . prefixTable('items') . ' i ON i.id = f.item_id AND i.inactif = 0 AND i.deleted_at IS NULL
+            AND ' . securityPostureItemAccessSql($userId, 'i') . '
+        WHERE f.user_id = %i ORDER BY f.created_at DESC, f.increment_id DESC',
+        $userId
+    );
+    return ['ids' => array_values(array_map('intval', array_filter(array_column($rows, 'id')))), 'total' => count($rows)];
 }
 
 /**

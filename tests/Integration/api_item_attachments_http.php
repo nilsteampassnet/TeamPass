@@ -247,7 +247,8 @@ function attachmentTables(): array
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL, key_tempo VARCHAR(64), key_tempo_created_at INT,
             email VARCHAR(100) DEFAULT "", can_create_root_folder INT DEFAULT 0, can_manage_all_users INT DEFAULT 0',
         'user_private_keys' => 'user_id INT, is_current INT, private_key TEXT',
-        'users_favorites' => 'user_id INT, item_id INT, created_at INT',
+        'users_favorites' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, item_id INT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY (user_id, item_id)',
         'users_latest_items' => 'user_id INT, item_id INT, accessed_at INT',
         'auth_failures' => 'source VARCHAR(32), value VARCHAR(100), unlock_at DATETIME',
         'log_system' => 'type VARCHAR(64), date VARCHAR(32), label VARCHAR(100), qui VARCHAR(32), field_1 TEXT',
@@ -445,6 +446,8 @@ try {
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
     require_once __DIR__ . '/api_item_summary_sync_http.php';
     checkItemSummarySync($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
+    require_once __DIR__ . '/api_user_favorites_http.php';
+    checkUserFavorites($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
     require_once __DIR__ . '/api_access_scope_http.php';
     checkAccessScopeState($base, $reader, $writer, $administrator, $readOnly, $signingKey, $servers[0]['errors']);
     checkScopeCatalogue($base, $secondBase, $reader, $writer, $signingKey);

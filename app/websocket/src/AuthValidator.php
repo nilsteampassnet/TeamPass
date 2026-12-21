@@ -487,6 +487,27 @@ class AuthValidator
         return $user !== null && (int) $user['admin'] === 1;
     }
 
+    /** A bookmark invalidation needs current read eligibility even without an item or folder ID. */
+    public function canReceiveFavorites(array $userData): bool
+    {
+        if (!$this->canReadCollaboration($userData)) {
+            return false;
+        }
+        $settings = array_column(\DB::query(
+            'SELECT intitule, valeur FROM %b WHERE type = %s AND intitule IN %ls',
+            \prefixTable('misc'), 'admin', ['enable_favourites', 'api']
+        ), 'valeur', 'intitule');
+        if ((int) ($settings['enable_favourites'] ?? 0) !== 1) {
+            return false;
+        }
+        if (($userData['auth_method'] ?? null) !== 'jwt') {
+            return true;
+        }
+        // Exclude the legacy single-session fallback accepted by other channels.
+        return (int) ($settings['api'] ?? 0) === 1 && !empty($userData['jwt_id'])
+            && $this->isApiSessionActive($userData, '');
+    }
+
     /** Consult the current account and API read status before exposing collaboration data. */
     private function canReadCollaboration(array $userData): bool
     {

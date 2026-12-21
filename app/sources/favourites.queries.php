@@ -116,25 +116,13 @@ if ($post_key !== $session->get('key')) {
     exit;
 }
 
-/**
- * Refresh the session copy of the favourites list after a write.
- *
- * @param int $userId Current user.
- *
- * @return int Number of favourites now stored for this user.
- */
-function favouritesRefreshSession(int $userId): int
-{
-    $session = SessionManager::getSession();
-    $favs = getUserFavorites($userId);
-    $session->set('user-favorites', $favs);
-
-    return count($favs);
-}
-
 // manage action required
 if (null !== $post_type) {
     switch ($post_type) {
+        case 'favorite_ids':
+            echo json_encode(['error' => false] + webFavoriteSnapshot($userId));
+            break;
+
         /*
          * CASE
          * Return the user's favourites with everything the page renders, in one call.
@@ -150,7 +138,7 @@ if (null !== $post_type) {
                 'SELECT item_id, UNIX_TIMESTAMP(created_at) AS added_at
                 FROM ' . prefixTable('users_favorites') . '
                 WHERE user_id = %i
-                ORDER BY created_at DESC',
+                ORDER BY created_at DESC, increment_id DESC',
                 $userId
             );
             $totalStored = count($stored);
@@ -179,9 +167,9 @@ if (null !== $post_type) {
                     ) AS tg ON (tg.item_id = i.id)
                     LEFT JOIN ' . prefixTable('users_latest_items') . ' AS uli
                         ON (uli.item_id = i.id AND uli.user_id = %i)
-                    WHERE f.user_id = %i AND i.inactif = %i
+                    WHERE f.user_id = %i AND i.inactif = %i AND i.deleted_at IS NULL
                         AND ' . securityPostureItemAccessSql($userId, 'i') . '
-                    ORDER BY f.created_at DESC',
+                    ORDER BY f.created_at DESC, f.increment_id DESC',
                     '',
                     $userId,
                     $userId,
@@ -237,19 +225,16 @@ if (null !== $post_type) {
             // Favourites left without a readable item. Only the id and the date the
             // bookmark was created are exposed: the label, the folder and every other
             // attribute belong to an item this user is not allowed to read anymore.
-            $visibleIds = array_column($items, 'id');
+            $visibleIds = array_fill_keys(array_column($items, 'id'), true);
             $unavailable = [];
             foreach ($stored as $record) {
-                if (in_array((int) $record['item_id'], $visibleIds, true) === false) {
+                if (!isset($visibleIds[(int) $record['item_id']])) {
                     $unavailable[] = [
                         'id' => (int) $record['item_id'],
                         'added_at' => (int) ($record['added_at'] ?? 0),
                     ];
                 }
             }
-
-            // Keep the session list aligned with what the user can actually reach.
-            $session->set('user-favorites', getUserFavorites($userId));
 
             echo json_encode([
                 'error' => false,
@@ -259,77 +244,22 @@ if (null !== $post_type) {
             ]);
             break;
 
-        /*
-         * CASE
-         * Remove one item from the favourites.
-         */
         case 'del_fav':
-            // Remove from database using the dedicated table
-            removeUserFavorite($userId, (int) $post_id);
-
-            echo json_encode([
-                'error' => false,
-                'count' => favouritesRefreshSession($userId),
-            ]);
-            break;
-
-        /*
-         * CASE
-         * Add a readable item, including when undoing a removal. Apply the same
-         * folder and item restrictions as the favourites list, even for read-only users.
-         */
         case 'add_fav':
-            $itemId = (int) $post_id;
-            if (favouriteItemIsReadable($userId, $itemId) === false) {
-                echo json_encode([
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ]);
+        case 'cleanup_unavailable':
+            $changed = $post_type === 'cleanup_unavailable'
+                ? cleanUnavailableFavorites($userId)
+                : changeWebFavorite($userId, (int) $post_id, $post_type === 'add_fav');
+            if ($changed === null) {
+                echo json_encode(['error' => true, 'message' => $lang->get('error_not_allowed_to_access_this_folder')]);
                 break;
             }
-
-            addUserFavorite($userId, $itemId);
-
             echo json_encode([
                 'error' => false,
-                'count' => favouritesRefreshSession($userId),
-            ]);
-            break;
-
-        /*
-         * CASE
-         * Drop the favourites pointing at an item that was deleted or that the user may
-         * no longer read. Computed server-side from the very same query as the list, so
-         * the cleanup can never remove a row the page was still displaying.
-         */
-        case 'cleanup_unavailable':
-            $visibleIds = DB::queryFirstColumn(
-                'SELECT f.item_id
-                FROM ' . prefixTable('users_favorites') . ' AS f
-                INNER JOIN ' . prefixTable('items') . ' AS i ON (i.id = f.item_id)
-                WHERE f.user_id = %i AND i.inactif = %i
-                    AND ' . securityPostureItemAccessSql($userId, 'i'),
-                $userId,
-                0
-            );
-
-            if (count($visibleIds) > 0) {
-                DB::query(
-                    'DELETE FROM ' . prefixTable('users_favorites') . '
-                    WHERE user_id = %i AND item_id NOT IN %li',
-                    $userId,
-                    array_map('intval', $visibleIds)
-                );
-            } else {
-                DB::query(
-                    'DELETE FROM ' . prefixTable('users_favorites') . ' WHERE user_id = %i',
-                    $userId
-                );
-            }
-
-            echo json_encode([
-                'error' => false,
-                'count' => favouritesRefreshSession($userId),
+                'count' => (int) DB::queryFirstField(
+                    'SELECT COUNT(*) FROM %b WHERE user_id = %i',
+                    prefixTable('users_favorites'), $userId
+                ),
             ]);
             break;
 

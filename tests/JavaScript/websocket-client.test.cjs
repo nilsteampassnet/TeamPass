@@ -348,6 +348,18 @@ test('credential refresh does not fire a second connection lifecycle', async () 
   client.disconnect()
 })
 
+test('connection and private invalidations refresh favorites without any folder subscription', () => {
+  const { initializePage, sockets, window } = fixture()
+  const refreshes = []
+  window.tpRefreshFavorites = force => refreshes.push(Boolean(force))
+  const client = initializePage()
+  sockets[0].open()
+  sockets[0].receive({ type: 'connected', user_id: 7 })
+  sockets[0].receive({ type: 'event', event: 'user_favorites_changed', data: [] })
+  assert.deepEqual(refreshes, [false, true])
+  client.disconnect()
+})
+
 test('a temporary authorization failure retries only the current folder and KB on the same socket', async () => {
   const { initializePage, sockets, timeouts, window, indicator } = fixture()
   const client = initializePage()

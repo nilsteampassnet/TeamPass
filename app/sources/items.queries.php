@@ -4218,7 +4218,7 @@ switch ($inputData['type']) {
             }
 
             // disable add bookmark if alread bookmarked
-            $returnArray['favourite'] = in_array($inputData['id'], $session->get('user-favorites')) === true ? 1 : 0;
+            $returnArray['favourite'] = (int) isUserFavorite((int) $session->get('user-id'), (int) $inputData['id']);
 
             // get OTP enabled for item
             $returnArray['otp_for_item_enabled'] = intval($dataItem['otp_for_item_enabled']);
@@ -5202,6 +5202,7 @@ switch ($inputData['type']) {
 
             // --- Batch fetch data for all items to avoid N+1 queries ---
             $allItemIds = array_column($rows, 'id');
+            $favoriteIds = userFavoriteLookup((int) $currentUserId, $allItemIds);
             $batchRestrictedToRoles = [];
             $batchUserIncludedInRole = [];
             $batchItemRestrictionRoleIds = [];
@@ -5362,7 +5363,7 @@ switch ($inputData['type']) {
                     $html_json[$record['id']]['login'] = $record['login'];
                     $html_json[$record['id']]['anyone_can_modify'] = intval($record['anyone_can_modify']);
                     $html_json[$record['id']]['is_result_of_search'] = 0;
-                    $html_json[$record['id']]['is_favourited'] = in_array($record['id'], $session->get('user-favorites')) === true ? 1 : 0;
+                    $html_json[$record['id']]['is_favourited'] = (int) isset($favoriteIds[$record['id']]);
                     $html_json[$record['id']]['link'] = $record['link'];
                     $html_json[$record['id']]['email'] = $record['email'] ?? '';
                     $html_json[$record['id']]['fa_icon'] = $record['fa_icon'];
@@ -6278,41 +6279,15 @@ switch ($inputData['type']) {
         $action = (int) filter_var($dataReceived['action'], FILTER_SANITIZE_NUMBER_INT);
         $itemId = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
 
-        // Recheck item access when adding; stale bookmarks can always be removed.
-        if ($action === 0 && favouriteItemIsReadable((int) $session->get('user-id'), $itemId) === false) {
+        if ((int) ($SETTINGS['enable_favourites'] ?? 0) !== 1 || !in_array($action, [0, 1], true)
+            || changeWebFavorite((int) $session->get('user-id'), $itemId, $action === 0) === null
+        ) {
             echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ),
+                ['error' => true, 'message' => $lang->get('error_not_allowed_to_access_this_folder')],
                 'encode'
             );
             break;
         }
-
-        if ($action === 0) {
-            // Add to favorites
-            addUserFavorite((int) $session->get('user-id'), $itemId);
-            SessionManager::addRemoveFromSessionArray('user-favorites', [$itemId], 'add');
-        } elseif ($action === 1) {
-            // Remove from favorites
-            removeUserFavorite((int) $session->get('user-id'), $itemId);
-            SessionManager::addRemoveFromSessionArray('user-favorites', [$itemId], 'remove');
-
-            // refresh session fav list
-            if ($session->has('user-favorites_tab')) {
-                $user_favorites_tab = $session->get('user-favorites_tab');
-                foreach ($user_favorites_tab as $key => $value) {
-                    if ($key === $inputData['id']) {
-                        SessionManager::addRemoveFromSessionAssociativeArray('user-favorites_tab', [$key], 'remove');
-                        break;
-                    }
-                }
-            }
-        }
-
-        $favs = getUserFavorites((int) $session->get('user-id'));
-        $session->set('user-favorites', $favs);
 
         echo (string) prepareExchangedData(
             array(

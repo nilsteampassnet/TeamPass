@@ -876,6 +876,35 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
     };
 
     /** Save an explicit bookmark state, keeping the DataTables data and rendered cell aligned. */
+    const updateSearchFavourites = resolve => {
+      oTable.rows().every(function () {
+        const holder = $(this.data()[7])
+        const favourite = resolve(String(holder.data('id')))
+        const button = holder.find('[data-action="favourite"]')
+        if (favourite === undefined || !button.length || button.attr('aria-pressed') === String(favourite)) {
+          return
+        }
+        const label = favourite ? favouriteLabels.remove : favouriteLabels.add
+        button.attr('aria-pressed', String(favourite)).attr('aria-label', label).attr('title', label)
+          .find('i').attr('class', favourite ? 'fa-solid fa-star text-warning' : 'fa-regular fa-star')
+        $(this.node()).find('.infotip').tooltip('dispose')
+        oTable.cell(this.index(), 7).data(holder.prop('outerHTML'))
+        $(this.node()).find('.infotip').tooltip()
+      })
+      if (collectFilters().favourites === true) {
+        oTable.ajax.reload(function () {
+          const info = oTable.page.info()
+          if (info.start > 0 && info.start >= info.recordsDisplay) {
+            oTable.page('last').draw('page')
+          }
+        }, false)
+      }
+    }
+
+    $(document).on('teampass:favorites:changed', (event, ids) => {
+      updateSearchFavourites(id => pendingFavourites.has(id) ? undefined : ids.has(Number(id)))
+    })
+
     const setSearchFavourite = async (itemId, favourite) => {
       const id = String(itemId)
       if (pendingFavourites.has(id)) {
@@ -895,27 +924,8 @@ $var['hidden_asterisk'] = '<i class="fas fa-asterisk mr-2"></i><i class="fas fa-
         if (!result || result.error !== false) {
           throw new Error(result?.message || favouriteLabels.error)
         }
-        oTable.rows().every(function () {
-          const holder = $(this.data()[7])
-          if (String(holder.data('id')) !== id) {
-            return
-          }
-          const label = favourite ? favouriteLabels.remove : favouriteLabels.add
-          holder.find('[data-action="favourite"]')
-            .attr('aria-pressed', String(favourite)).attr('aria-label', label).attr('title', label)
-            .find('i').attr('class', favourite ? 'fa-solid fa-star text-warning' : 'fa-regular fa-star')
-          $(this.node()).find('.infotip').tooltip('dispose')
-          oTable.cell(this.index(), 7).data(holder.prop('outerHTML'))
-          $(this.node()).find('.infotip').tooltip()
-        })
-        if (collectFilters().favourites === true) {
-          oTable.ajax.reload(function () {
-            const info = oTable.page.info()
-            if (info.start > 0 && info.start >= info.recordsDisplay) {
-              oTable.page('last').draw('page')
-            }
-          }, false)
-        }
+        updateSearchFavourites(rowId => rowId === id ? favourite : undefined)
+        window.tpRefreshFavorites?.()
       } catch (error) {
         toastr.error(error?.message || favouriteLabels.error, '', {
           timeOut: 5000,
