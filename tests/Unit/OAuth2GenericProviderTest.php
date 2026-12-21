@@ -356,7 +356,55 @@ class OAuth2GenericProviderTest extends TestCase
         $this->assertStringContainsString("(string) (\$this->settings['oauth2_allowed_email_domains'] ?? ''),", $callback);
         $this->assertLessThan(
             strpos($callback, '$identity = self::genericIdentity('),
-            strpos($callback, 'self::checkEmailDomain(')
+            strpos($callback, '$refusal = self::emailDomainRefusal(')
+        );
+        $this->assertStringContainsString("'refusal' => \$refusal,", $callback);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: string, 2: string, 3: string}>
+     */
+    public static function refusalReasonProvider(): array
+    {
+        return [
+            'allowed Workspace account' => [self::googleClaims(), 'example.com', 'email', ''],
+            'no domain list, preferred_username login' => [self::googleClaims(), '', 'preferred_username', ''],
+            'no domain list, email login' => [self::googleClaims(), '', 'email', 'oauth2_refused_no_allowed_domain'],
+            'unverified e-mail' => [self::googleClaims(['email_verified' => false]), 'example.com', 'email', 'oauth2_refused_email_not_verified'],
+            'consumer Gmail account' => [self::googleClaims(['email' => 'jane.doe@gmail.com']), 'example.com', 'email', 'oauth2_refused_email_domain'],
+            'other hosted domain' => [self::googleClaims(['hd' => 'other.example']), 'example.com', 'email', 'oauth2_refused_hosted_domain'],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $claims
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('refusalReasonProvider')]
+    public function testRefusalReasonIsReported(array $claims, string $domains, string $usernameClaim, string $reason): void
+    {
+        $this->assertSame($reason, OAuth2Controller::emailDomainRefusal($claims, $domains, $usernameClaim));
+    }
+
+    public function testEveryRefusalReasonIsTranslated(): void
+    {
+        $english = require __DIR__ . '/../../app/includes/language/english.php';
+        $french = require __DIR__ . '/../../app/includes/language/french.php';
+
+        foreach (array_keys(OAuth2Controller::EMAIL_REFUSAL_MESSAGES) as $reason) {
+            // The reason is the label of the failed_auth entry, translated on the activity page
+            $this->assertArrayHasKey($reason, $english);
+            $this->assertArrayHasKey($reason, $french);
+        }
+    }
+
+    public function testLoginPageLogsTheRefusedSignIns(): void
+    {
+        $source = (string) file_get_contents(__DIR__ . '/../../app/core/login.php');
+
+        $this->assertStringContainsString("if (isset(\$userInfo['refusal']) === true) {", $source);
+        $this->assertStringContainsString(
+            "logEvents(\$SETTINGS, 'failed_auth', (string) \$userInfo['refusal'], '', \$refusedEmail, \$refusedEmail);",
+            $source
         );
     }
 

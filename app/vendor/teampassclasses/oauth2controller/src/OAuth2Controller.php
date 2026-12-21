@@ -194,11 +194,20 @@ class OAuth2Controller
                 $claims = $resourceOwner->toArray();
                 $usernameClaim = (string) ($this->settings['oauth2_username_claim'] ?? self::DEFAULT_USERNAME_CLAIM);
                 $user = self::mapGenericUserInfo($claims, $usernameClaim);
-                self::checkEmailDomain(
+                $refusal = self::emailDomainRefusal(
                     $claims,
                     (string) ($this->settings['oauth2_allowed_email_domains'] ?? ''),
                     $usernameClaim
                 );
+                if ($refusal !== '') {
+                    // refusal and refusedEmail let the caller write the attempt to the system log
+                    return [
+                        'error' => true,
+                        'message' => 'OAuth2 sign-in failed: ' . self::EMAIL_REFUSAL_MESSAGES[$refusal],
+                        'refusal' => $refusal,
+                        'refusedEmail' => self::firstClaim($claims, ['email']),
+                    ];
+                }
                 $userGroups = $user['groups'];
 
                 $identity = self::genericIdentity(
@@ -382,7 +391,18 @@ class OAuth2Controller
     }
 
     /**
-     * Refuse a generic provider sign-in whose e-mail address is outside the allowed domains.
+     * Why emailDomainRefusal() refuses a sign-in: language key (also the label written to
+     * the system log) => message shown on the login page.
+     */
+    public const EMAIL_REFUSAL_MESSAGES = [
+        'oauth2_refused_no_allowed_domain' => 'The e-mail address is used as login, but no allowed e-mail domain is set.',
+        'oauth2_refused_email_not_verified' => 'The identity provider did not assert a verified e-mail address ("email_verified").',
+        'oauth2_refused_email_domain' => 'The domain of the e-mail address is not allowed.',
+        'oauth2_refused_hosted_domain' => 'The hosted domain ("hd") of the account is not allowed.',
+    ];
+
+    /**
+     * Whether a generic provider sign-in must be refused because of its e-mail address.
      *
      * Deriving the TeamPass login from the part of an e-mail address before '@' makes
      * jdoe@gmail.com and jdoe@example.com the same account: when the setting
@@ -394,35 +414,50 @@ class OAuth2Controller
      * @param array<string, mixed> $claims         UserInfo response of the provider.
      * @param string               $allowedDomains Setting oauth2_allowed_email_domains.
      * @param string               $usernameClaim  Setting oauth2_username_claim.
-     * @throws Exception When the sign-in must be refused.
+     * @return string '' when the sign-in may go on, else a key of EMAIL_REFUSAL_MESSAGES.
      */
-    public static function checkEmailDomain(array $claims, string $allowedDomains, string $usernameClaim): void
+    public static function emailDomainRefusal(array $claims, string $allowedDomains, string $usernameClaim): string
     {
         $domains = self::parseEmailDomains($allowedDomains);
         if ($domains === []) {
-            if (self::usernameClaim($usernameClaim) === 'email') {
-                throw new Exception('The e-mail address is used as login, but no allowed e-mail domain is set.');
-            }
-
-            return;
+            return self::usernameClaim($usernameClaim) === 'email' ? 'oauth2_refused_no_allowed_domain' : '';
         }
 
         $verified = $claims['email_verified'] ?? null;
         if ($verified !== true && (is_string($verified) === false || strtolower(trim($verified)) !== 'true')) {
-            throw new Exception('The identity provider did not assert a verified e-mail address ("email_verified").');
+            return 'oauth2_refused_email_not_verified';
         }
 
         $email = strtolower(trim(self::firstClaim($claims, ['email'])));
         $at = strrpos($email, '@');
         if ($at === false || $at === 0 || in_array(substr($email, $at + 1), $domains, true) === false) {
-            throw new Exception('The domain of the e-mail address is not allowed.');
+            return 'oauth2_refused_email_domain';
         }
 
         if (array_key_exists('hd', $claims) === true) {
             $hostedDomain = is_string($claims['hd']) ? strtolower(trim($claims['hd'])) : '';
             if (in_array($hostedDomain, $domains, true) === false) {
-                throw new Exception('The hosted domain ("hd") of the account is not allowed.');
+                return 'oauth2_refused_hosted_domain';
             }
+        }
+
+        return '';
+    }
+
+    /**
+     * Refuse a generic provider sign-in whose e-mail address is outside the allowed domains.
+     *
+     * @param array<string, mixed> $claims         UserInfo response of the provider.
+     * @param string               $allowedDomains Setting oauth2_allowed_email_domains.
+     * @param string               $usernameClaim  Setting oauth2_username_claim.
+     * @throws Exception When emailDomainRefusal() refuses the sign-in.
+     * @see emailDomainRefusal()
+     */
+    public static function checkEmailDomain(array $claims, string $allowedDomains, string $usernameClaim): void
+    {
+        $refusal = self::emailDomainRefusal($claims, $allowedDomains, $usernameClaim);
+        if ($refusal !== '') {
+            throw new Exception(self::EMAIL_REFUSAL_MESSAGES[$refusal]);
         }
     }
 
