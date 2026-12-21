@@ -2544,7 +2544,7 @@ $lang = new Language($session->get('user-language') ?? 'english');
 
     <?php if ((int) ($SETTINGS['enable_favourites'] ?? 0) === 1 && (int) $session->get('user-id') > 0
         && (int) $session->get('user-admin') !== 1) { ?>
-    // Reconcile visible views after a lost event, including installations without WebSockets.
+    // Reconcile visible views on invalidation, reconnect and return to the page.
     (function installFavoriteRefresh() {
         const account = <?php echo (int) $session->get('user-id'); ?>;
         const sessionKey = <?php echo json_encode($session->get('key'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
@@ -2582,7 +2582,12 @@ $lang = new Language($session->get('user-language') ?? 'english');
         window.tpRefreshFavorites = refresh;
         $(document).on('visibilitychange', refresh);
         $(window).on('pageshow focus online', refresh);
-        setInterval(refresh, 60000);
+        // The socket may start after this page or disconnect at any time.
+        setInterval(function() {
+            if (!window.tpWebSocket?.isConnectedNow()) {
+                refresh();
+            }
+        }, 60000);
     }());
     <?php } ?>
 

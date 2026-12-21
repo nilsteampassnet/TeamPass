@@ -43,7 +43,7 @@ function fixture() {
     setTimeout(callback) { timer = callback },
     clearTimeout() { timer = undefined }
   })
-  return { document, events, user, requests, changes, invalidate: window.tpRefreshFavorites,
+  return { document, window, events, user, requests, changes, invalidate: window.tpRefreshFavorites,
     flush() { timer?.(); timer = undefined } }
 }
 
@@ -68,6 +68,41 @@ test('coalesces invalidations, discards late responses and recovers a missed cha
   app.flush()
   app.requests[4]({ error: false, ids: [], total: 0 })
   assert.deepEqual(app.changes, [[17], [], []])
+})
+
+test('polling follows the current socket without suppressing invalidations or resume events', () => {
+  const app = fixture()
+  let connected = true
+  app.window.tpWebSocket = { isConnectedNow: () => connected }
+  app.events.poll()
+  app.flush()
+  assert.equal(app.requests.length, 0)
+
+  app.invalidate(true)
+  app.events.poll()
+  app.flush()
+  app.requests[0]({ error: false, ids: [17], total: 1 })
+  assert.deepEqual(app.changes, [[17]])
+
+  connected = false
+  app.events.poll()
+  app.flush()
+  assert.equal(app.requests.length, 2)
+  connected = true
+  app.invalidate() // The connected handler reconciles even after a short outage.
+  app.flush()
+  app.requests[2]({ error: false, ids: [23], total: 1 })
+  app.requests[1]({ error: false, ids: [], total: 0 })
+  assert.deepEqual(app.changes, [[17], [23]])
+  app.events.poll()
+  app.flush()
+  assert.equal(app.requests.length, 3)
+
+  for (const event of ['focus', 'online', 'visibilitychange', 'pageshow']) {
+    app.events[event]()
+    app.flush()
+  }
+  assert.equal(app.requests.length, 7)
 })
 
 test('background tabs pause and a late response cannot update a different account', () => {
