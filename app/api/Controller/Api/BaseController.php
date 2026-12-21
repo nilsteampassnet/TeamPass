@@ -73,6 +73,22 @@ class BaseController
         return 'HTTP/1.1 ' . $status . ' ' . (self::HTTP_REASONS[$status] ?? 'Error');
     }
 
+    /** Keep diagnostics on the server without logging SQL literals, secrets or a trace. */
+    protected static function logReadFailure(string $method, Throwable $error): void
+    {
+        $message = $error->getMessage();
+        // Driver diagnostics may quote a value or part of the statement. Keep schema
+        // errors (identifier only), but withhold value-bearing diagnostics.
+        if (preg_match("/\A(?:Unknown column|Table) '[a-zA-Z0-9_.]+'/", $message, $schema)) {
+            $message = $schema[0];
+        } elseif (strpbrk($message, "'\"") !== false
+            || preg_match('/\b(?:SELECT|INSERT|UPDATE|DELETE|Bearer|password|pwd|token|secret|share_key|private_key)\b/i', $message)) {
+            $message = '[redacted]';
+        }
+        error_log(sprintf('%s failed: %s (%s): %s [%s:%d]', $method, get_class($error), $error->getCode(),
+            substr(str_replace(["\r", "\n", "\0"], ' ', $message), 0, 512), basename($error->getFile()), $error->getLine()));
+    }
+
     /**
      * Mark functional API usage for inactivity management.
      *

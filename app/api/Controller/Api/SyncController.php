@@ -39,7 +39,7 @@ final class SyncController extends BaseController
         } catch (AccessScopeRefusal $e) {
             $this->sendProblem($e->getCode(), $e->getMessage());
         } catch (Throwable $e) {
-            error_log('TeamPass synchronization state failed (' . get_class($e) . ')');
+            self::logReadFailure(__METHOD__, $e);
             $this->sendProblem(500, 'Could not read synchronization state.');
         }
     }

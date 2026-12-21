@@ -445,7 +445,7 @@ try {
     require_once __DIR__ . '/api_item_summary_sync_http.php';
     checkItemSummarySync($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
     require_once __DIR__ . '/api_access_scope_http.php';
-    checkAccessScopeState($base, $reader, $writer, $administrator, $readOnly, $signingKey);
+    checkAccessScopeState($base, $reader, $writer, $administrator, $readOnly, $signingKey, $servers[0]['errors']);
     checkScopeCatalogue($base, $secondBase, $reader, $writer, $signingKey);
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';

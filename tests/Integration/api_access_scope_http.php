@@ -25,7 +25,8 @@ function checkAccessScopeState(
     string $writer,
     string $admin,
     string $readOnly,
-    string $signingKey
+    string $signingKey,
+    string $serverLog
 ): void {
     $route = '/api/index.php/v1/sync/state';
     $changes = '/api/index.php/v1/item/changes?mode=scope';
@@ -113,6 +114,20 @@ function checkAccessScopeState(
         'Manager flag granted unrelated folders');
     DB::update(prefixTable('users'), ['gestionnaire' => 0], 'id = 42');
     attachmentCheck($state() === $first, 'State drift after restoring rights');
+    // Simulate an incomplete upgrade. Only the server should see the failing column.
+    DB::query('ALTER TABLE %b RENAME COLUMN deletion_protected TO saved_protection', prefixTable('nested_tree'));
+    try {
+        [, $body] = attachmentExpect(500, attachmentRequest($base, 'GET', $route . $query, $reader), 'Scope schema error');
+        $problem = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        attachmentCheck($problem['detail'] === 'Could not read synchronization state.'
+            && !str_contains($body, 'deletion_protected'), 'Scope diagnostic reached the client');
+        attachmentCheck(preg_match('/SyncController::stateAction failed: .*Unknown column .*deletion_protected.*$/mi',
+            file_get_contents($serverLog), $match) === 1, 'Missing scope schema diagnostic');
+        attachmentCheck(!str_contains($match[0], $reader) && !str_contains($match[0], $initial['state_tag'])
+            && !str_contains($match[0], 'SELECT '), 'Scope diagnostic logged request or SQL data');
+    } finally {
+        DB::query('ALTER TABLE %b RENAME COLUMN saved_protection TO deletion_protected', prefixTable('nested_tree'));
+    }
     echo "Access state, personal isolation and live folder permissions passed.\n";
 }
 
