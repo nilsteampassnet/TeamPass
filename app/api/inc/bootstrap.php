@@ -77,7 +77,7 @@ function itemAction(array $actions, array $userData, array $settings): void
         return;
     }
 
-    // Attachment methods apply their own method-specific GET/POST permissions.
+    // Attachment methods check API read for GET and update for both POST and DELETE.
     $permission = $actions[0] === 'lease' ? 'update' : $actions[0];
     if (!$isAttachmentAction && checkUSerCRUDRights($userData, $permission) === false) {
         errorHdl(

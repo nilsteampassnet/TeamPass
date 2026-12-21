@@ -23,6 +23,7 @@
    - [Search by URL](#find-item-url)
    - [Get OTP code](#get-otp)
    - [Create an item](#create-item)
+   - [Remove one attachment](#remove-attachment)
    - [Reserve an item for editing](#item-lease)
    - [Update an item](#update-item)
      - [Moving an item](#update-item-move)
@@ -929,6 +930,87 @@ secret or custom-field values.
 
 ---
 
+### Remove one attachment {#remove-attachment}
+
+Removing a confirmed attachment edits its parent, just like uploading a file or
+saving a removal in the browser. The caller needs API **update** permission and
+current edit access to that item. Use a current API session as for discovery.
+A folder with no item deletion rights (`ND`)
+can still allow this edit. Read access alone is insufficient. Shared items are
+read-only for a read-only account, which may still edit its own personal items.
+Administrators have no item access.
+
+1. List confirmed files with `GET /api/v1/item/attachments?id=42` (API read
+   permission). Save the response header `X-TeamPass-Recovery-Generation` with
+   the selected file ID, parent ID, account and a new idempotency key before
+   sending the request. A filename can occur more than once.
+2. Send the two positive decimal IDs (1–2147483647) exactly once, with no
+   other parameters or request body. Use the **singular** route. The collection
+   rejects DELETE and `/item/delete` deletes the entire item.
+
+```http
+DELETE /api/v1/item/attachment?id=42&file_id=17 HTTP/1.1
+Authorization: Bearer <token>
+Idempotency-Key: 3ebb1685-ab95-4f43-9653-9bdd67142618
+X-TeamPass-Recovery-Generation: initial
+```
+
+The first successful response identifies the removed attachment as `id`.
+Other attachments and pending uploads are untouched. Refresh the item's
+revision and attachment list after success.
+
+```http
+HTTP/1.1 200 OK
+Cache-Control: no-store
+Content-Type: application/json
+X-TeamPass-Recovery-Generation: initial
+
+{"item_id":42,"id":17,"deleted":true}
+```
+
+**Lost response.** Repeat the same request with the saved IDs, key and
+generation. A fresh token for the same account works. During the offline sync
+window (90 days by default, 0 for unlimited), a completed retry rechecks edit
+access and returns the original result, even if a new file has the same name.
+An old upload retry for a removed file returns `404`. Outside the window, list
+and reconcile before taking any new action.
+
+```http
+HTTP/1.1 200 OK
+Idempotency-Replayed: true
+X-TeamPass-Recovery-Generation: initial
+Cache-Control: no-store
+Content-Type: application/json
+
+{"item_id":42,"id":17,"deleted":true}
+```
+
+**Recovery conflict.** Compare the response generation with the saved one.
+If it changed, stop automatic retries. List again, verify the item and obtain
+a new selection before using a new key. Reusing the old IDs with the new
+generation could target different data.
+
+```http
+HTTP/1.1 409 Conflict
+X-TeamPass-Recovery-Generation: 20cf734f87cf42ce9c62ea9a2c2932d7
+Cache-Control: no-store
+Content-Type: application/problem+json
+
+{"type":"about:blank","title":"Conflict","status":409,"detail":"The vault was restored. Verify the current attachments before retrying.","error":"The vault was restored. Verify the current attachments before retrying."}
+```
+
+| HTTP status | Client action |
+|---|---|
+| 400 | Correct the URL or remove the body. Both headers are mandatory. The key must contain 1–128 visible ASCII characters without spaces. The generation must be `initial` or 32 lowercase hexadecimal digits. |
+| 401, 403 | Reauthenticate when needed and check current update and item edit rights. |
+| 404 | Refresh the list. An unavailable item, a missing, pending or foreign file, or a fresh removal of an already removed file cannot be used. |
+| 405 | Use GET or DELETE on the singular resource. |
+| 409, unchanged generation | If `Retry-After` is present, wait that many seconds and resend unchanged. Otherwise check for a key reused with a different target. Removal keys are independent of upload and item deletion keys. |
+| 423 | Respect the [edit reservation](#item-lease). Include `X-TeamPass-Item-Lease` if held. A successful write consumes it. |
+| 429 | Wait for `Retry-After` before retrying the same request. |
+
+---
+
 ### Reserve an item for editing {#item-lease}
 
 The API and the browser share the same edit reservations. A reservation is optional.
@@ -952,7 +1034,7 @@ token gets no retry hint because waiting cannot make it valid.
 2. Keep the token in memory and send it as `X-TeamPass-Item-Lease` with the same
    Bearer session. Never put it in a URL or log. Renew before the deadline with
    `PUT /api/v1/item/lease?id=123`. The token stays the same.
-3. Include the header when updating or deleting the item, uploading an attachment,
+3. Include the header when updating or deleting the item, uploading or removing an attachment,
    or adding or deleting a passkey. Discard the token after a successful write.
    If releasing the reservation fails after an update, the saved revision is still
    returned and the reservation can remain until expiry. Do not repeat the save.

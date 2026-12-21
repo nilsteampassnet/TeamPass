@@ -113,6 +113,11 @@ if (!is_array($uri)) {
     $uri = [$uri];  // ensure $uril is table
 }
 
+// Cover attachment failures that occur before controller dispatch, including rate limiting.
+if (($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'attachment') === 0) {
+    header('Cache-Control: no-store');
+}
+
 // Match the case-insensitive PHP action dispatch, including on error paths.
 $isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
 $isFavorites = ($uri[0] ?? '') === 'user' && strcasecmp($uri[1] ?? '', 'favorites') === 0;

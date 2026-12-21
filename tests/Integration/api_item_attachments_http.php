@@ -43,7 +43,7 @@ if ($raceWorker) {
     $pauseQuery = match ($mode) {
         'list' => 'SELECT id, name, extension, size FROM ' . prefixTable('files'),
         'move' => 'SELECT credential.id, sharekey.share_key, sharekey.increment_id',
-        'restore-upload' => 'SELECT id, status, owner_token_hash',
+        'restore-upload', 'restore-delete', 'revoke-delete' => 'SELECT id, status, owner_token_hash',
         'private-move', 'private-bulk-move' => 'SELECT id_tree FROM ' . prefixTable('items'),
     };
     $paused = false;
@@ -71,7 +71,7 @@ if ($raceWorker) {
     } elseif (in_array($mode, ['private-move', 'private-bulk-move'], true)) {
         moveSharedItemToPersonalFolderWithAttachmentLock($itemId, 10, 21, $userId, $mode === 'private-bulk-move');
         echo '{"state":"moved"}';
-    } elseif ($mode === 'restore-upload') {
+    } elseif (in_array($mode, ['restore-upload', 'restore-delete', 'revoke-delete'], true)) {
         require $root . '/app/api/Model/ApiIdempotencyModel.php';
         require $root . '/app/api/Model/ItemAttachmentModel.php';
         $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
@@ -82,9 +82,17 @@ if ($raceWorker) {
         try {
             $upload = ['stream' => $source, 'name' => 'before-restore.txt', 'length' => strlen($bytes)];
             $actor = ['id' => $userId, 'username' => 'attachment-test-' . $userId];
-            $result = (new ItemAttachmentModel())->upload(
-                $itemId, $upload, 'restore-race', $actor, $settings, 'initial'
-            );
+            $model = new ItemAttachmentModel();
+            if ($mode === 'restore-upload') {
+                $result = $model->upload($itemId, $upload, 'restore-race', $actor, $settings, 'initial');
+            } else {
+                $actor += DB::queryFirstRow('SELECT jti, key_tempo, expires_at AS exp FROM %b
+                    WHERE user_id = %i AND revoked_at IS NULL ORDER BY id DESC LIMIT 1', prefixTable('api_sessions'), $userId);
+                $actor['folders_from_cache'] = true;
+                $fileId = (int) DB::queryFirstField('SELECT id FROM %b WHERE id_item = %i AND confirmed = 1 ORDER BY id',
+                    prefixTable('files'), $itemId);
+                $result = $model->deleteAttachment($itemId, $fileId, $mode, $actor, $settings, 'initial');
+            }
             echo json_encode($result, JSON_THROW_ON_ERROR);
         } catch (ItemAttachmentApiRefusal $exception) {
             echo json_encode([
@@ -846,16 +854,30 @@ try {
         attachmentCheck($privateBytes === $bytes, 'Moving an item to personal storage changed its attachment bytes');
     }
 
+    require_once __DIR__ . '/api_item_attachment_delete_http.php';
+    $limited = attachmentToken(41, $signingKey, '21');
+    $removedTarget = checkAttachmentDeletion($base, $secondBase, $writer, $reauthorized, $reader, $readOnly, $limited,
+        $administrator, $file, $uploadDir, $work);
+
     $restoredGeneration = bin2hex(random_bytes(16));
     $filesBeforeRestore = DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files'));
-    $interruptedByRestore = attachmentRace($work, 'restore-upload', 112, 41, static function () use ($restoredGeneration): void {
-        DB::startTransaction();
-        DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
-        DB::insert(prefixTable('misc'), [
-            'type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration,
-        ]);
-        DB::commit();
+    $interruptedByRestore = attachmentRace($work, 'restore-upload', 112, 41, static function () use ($restoredGeneration, $work): void {
+        $delete = attachmentRace($work, 'restore-delete', 125, 41, static function () use ($restoredGeneration): void {
+            DB::startTransaction();
+            DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
+            DB::insert(prefixTable('misc'), [
+                'type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration,
+            ]);
+            DB::commit();
+        });
+        attachmentCheck($delete === ['status' => 409, 'generation' => $restoredGeneration],
+            'An in-flight delete did not detect recovery');
     });
+    [, , $staleHeaders] = attachmentExpect(409, attachmentRequest($base, 'DELETE', $removedTarget, $writer,
+        'remove-one', null, 'initial'), 'Pre-recovery retry after journal invalidation');
+    attachmentCheck(stripos($staleHeaders, 'X-TeamPass-Recovery-Generation: ' . $restoredGeneration) !== false
+        && (int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 125 AND confirmed = 1', prefixTable('files')) === 1,
+        'Recovery conflict lost the current generation or a confirmed file');
     attachmentCheck($interruptedByRestore === ['status' => 409, 'generation' => $restoredGeneration],
         'The upload started before recovery did not recognize the new generation');
     attachmentCheck(DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files')) === $filesBeforeRestore,

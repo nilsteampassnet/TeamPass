@@ -51,6 +51,35 @@ function confirmPendingItemAttachments(array $pending, int $itemId, mixed $reque
 }
 
 /**
+ * Remove confirmed rows and their keys inside the caller's authorized, item-locked transaction.
+ * The caller audits each removal before commit and cleans up the bytes only after commit.
+ *
+ * @param int[] $fileIds
+ * @return list<array{id: int|string, name: string, file: string}>
+ */
+function removeConfirmedItemAttachments(int $itemId, array $fileIds): array
+{
+    if ($fileIds === []) {
+        return [];
+    }
+    $removed = DB::query(
+        'SELECT id, name, file FROM ' . prefixTable('files') . '
+        WHERE id_item = %i AND confirmed = 1 AND id IN %li ORDER BY id FOR UPDATE',
+        $itemId,
+        $fileIds
+    );
+    if ($removed !== []) {
+        $removedIds = array_column($removed, 'id');
+        DB::delete(prefixTable('sharekeys_files'), 'object_id IN %li', $removedIds);
+        DB::delete(prefixTable('files'), 'id_item = %i AND confirmed = 1 AND id IN %li', $itemId, $removedIds);
+        if (DB::affectedRows() !== count($removed)) {
+            throw new RuntimeException('Unable to remove the selected attachments');
+        }
+    }
+    return $removed;
+}
+
+/**
  * Apply the attachment portion of an authorized item save.
  *
  * A replay of already removed IDs is harmless. Only confirmed files of this
@@ -73,29 +102,19 @@ function saveItemAttachments(
         if (DB::queryFirstField('SELECT id FROM ' . prefixTable('items') . ' WHERE id = %i FOR UPDATE', $itemId) === null) {
             throw new RuntimeException('Item disappeared during attachment save');
         }
-        $removed = $removeIds === [] ? [] : DB::query(
-            'SELECT id, name, file FROM ' . prefixTable('files') . '
-            WHERE id_item = %i AND confirmed = 1 AND id IN %li ORDER BY id FOR UPDATE',
-            $itemId,
-            $removeIds
-        );
-        if ($removed !== []) {
-            $removedIds = array_column($removed, 'id');
-            DB::delete(prefixTable('sharekeys_files'), 'object_id IN %li', $removedIds);
-            DB::delete(prefixTable('files'), 'id_item = %i AND confirmed = 1 AND id IN %li', $itemId, $removedIds);
-            foreach ($removed as $file) {
-                logItems(
-                    $settings,
-                    $itemId,
-                    (string) $file['name'],
-                    $userId,
-                    'at_modification',
-                    $login,
-                    'at_del_file : ' . $file['name'],
-                    emitSyslog: false,
-                    failOnDatabaseError: true
-                );
-            }
+        $removed = removeConfirmedItemAttachments($itemId, $removeIds);
+        foreach ($removed as $file) {
+            logItems(
+                $settings,
+                $itemId,
+                (string) $file['name'],
+                $userId,
+                'at_modification',
+                $login,
+                'at_del_file : ' . $file['name'],
+                emitSyslog: false,
+                failOnDatabaseError: true
+            );
         }
         $confirmation = confirmPendingItemAttachments($pending, $itemId, $requested);
         if ($confirmation['confirmed'] && $removed === [] && bumpItemRevision($itemId, 'updated', $userId) <= 0) {
@@ -137,7 +156,20 @@ function deleteRemovedItemAttachmentFile(string $storedName, string $uploadDirec
         }
         $path = $directory . DIRECTORY_SEPARATOR . TP_FILE_PREFIX . $name;
         if (!is_link($path) && is_file($path)) {
-            if (!@unlink($path) && !@rename($path, $path . '_delete.attachment')) {
+            // Copies and pending uploads can still point at the same legacy or encoded blob.
+            try {
+                if (DB::queryFirstField(
+                    'SELECT 1 FROM ' . prefixTable('files') . ' WHERE file IN %ls LIMIT 1',
+                    [$name, base64_encode($name), rtrim(base64_encode($name), '=')]
+                ) !== null) {
+                    return;
+                }
+            } catch (Throwable $e) {
+                error_log('TEAMPASS could not verify attachment references after removal');
+                return;
+            }
+            $deferred = $path . '_delete.attachment';
+            if (!@unlink($path) && (file_exists($deferred) || is_link($deferred) || !@rename($path, $deferred))) {
                 error_log('TEAMPASS could not clean up a removed attachment file');
             }
             return;

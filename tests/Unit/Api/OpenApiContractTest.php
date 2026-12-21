@@ -124,6 +124,25 @@ class OpenApiContractTest extends TestCase
         }
     }
 
+    /** A removal is a keyed, generation-bound operation on the singular resource only. */
+    public function testAttachmentDeletionContract(): void
+    {
+        $paths = $this->getSpec()['paths'];
+        self::assertArrayNotHasKey('delete', $paths['/item/attachments']);
+        $delete = $paths['/item/attachment']['delete'];
+        self::assertArrayNotHasKey('requestBody', $delete);
+        $generation = 'X-TeamPass-Recovery-Generation';
+        self::assertSame(['id', 'file_id', 'Idempotency-Key', $generation], array_column($delete['parameters'], 'name'));
+        self::assertSame([true, true, true, true], array_column($delete['parameters'], 'required'));
+        $responses = $delete['responses'];
+        self::assertSame(['item_id', 'id', 'deleted'], $responses['200']['content']['application/json']['schema']['required']);
+        self::assertArrayHasKey('Idempotency-Replayed', $responses['200']['headers']);
+        self::assertSame('GET, DELETE', $responses['405']['headers']['Allow']['schema']['const']);
+        foreach ([200, 409] as $status) {
+            self::assertArrayHasKey($generation, $responses[$status]['headers']);
+        }
+    }
+
     public function testEveryDocumentedPathMapsToAControllerAction(): void
     {
         $spec = $this->getSpec();

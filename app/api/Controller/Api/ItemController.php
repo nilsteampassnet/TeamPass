@@ -139,11 +139,7 @@ class ItemController extends BaseController
                 throw new ItemAttachmentApiRefusal(409, 'The vault was restored. Verify the current attachments before retrying.');
             }
 
-            try {
-                $key = ApiIdempotencyModel::validateKey((string) $request->headers->get('Idempotency-Key', ''));
-            } catch (InvalidArgumentException $e) {
-                throw new ItemAttachmentApiRefusal(400, $e->getMessage());
-            }
+            $key = $this->attachmentKey($request);
             $upload = $this->attachmentUpload($request);
             try {
                 $result = $model->upload($itemId, $upload, $key, $userData, $settings, $generation);
@@ -164,21 +160,26 @@ class ItemController extends BaseController
         }
     }
 
-    /** Download the exact bytes of a confirmed attachment authorized through its parent item. */
+    /** Download or remove one confirmed attachment authorized through its parent item. */
     public function attachmentAction(array $userData): void
     {
         header('Cache-Control: no-store');
         $request = symfonyRequest::createFromGlobals();
-        if ($request->getMethod() !== 'GET') {
-            $this->sendProblem(405, 'Method not supported.', ['Allow: GET']);
+        $method = $request->getRealMethod();
+        if (!in_array($method, ['GET', 'DELETE'], true)) {
+            $this->sendProblem(405, 'Method not supported.', ['Allow: GET, DELETE']);
             return;
         }
 
         $stream = null;
         try {
-            $settings = $this->attachmentSettings($userData, 'allowed_to_read');
+            $settings = $this->attachmentSettings($userData, $method === 'DELETE' ? 'allowed_to_update' : 'allowed_to_read');
             $itemId = $this->attachmentQueryId($request, 'id');
             $fileId = $this->attachmentQueryId($request, 'file_id');
+            if ($method === 'DELETE') {
+                $this->deleteAttachment($request, $itemId, $fileId, $userData, $settings);
+                return;
+            }
             $file = (new ItemAttachmentModel())->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
             $keys = [];
             if (itemAttachmentIsEncrypted($file)) {
@@ -215,6 +216,41 @@ class ItemController extends BaseController
             if (is_resource($stream)) {
                 fclose($stream);
             }
+        }
+    }
+
+    /** Require exactly two unambiguous decimal identifiers and no body for a destructive request. */
+    private function deleteAttachment(symfonyRequest $request, int $itemId, int $fileId, array $userData, array $settings): void
+    {
+        // PHP collapses repeated query parameters and FILTER_VALIDATE_INT accepts signs and spaces.
+        $fields = array_map('urldecode', explode('&', (string) $request->server->get('QUERY_STRING'), 3));
+        sort($fields);
+        if ($fields !== ['file_id=' . $fileId, 'id=' . $itemId]
+            || (int) $request->headers->get('Content-Length', '0') !== 0 || fgetc($request->getContent(true)) !== false) {
+            throw new ItemAttachmentApiRefusal(400, 'Supply only id and file_id in the URL and no request body.');
+        }
+        $model = new ItemAttachmentModel();
+        header('X-TeamPass-Recovery-Generation: ' . $model->recoveryGeneration());
+        $generation = (string) $request->headers->get('X-TeamPass-Recovery-Generation', '');
+        if (preg_match('/\A(?:initial|[0-9a-f]{32})\z/', $generation) !== 1) {
+            throw new ItemAttachmentApiRefusal(400, 'A valid X-TeamPass-Recovery-Generation header is required.');
+        }
+        $result = $model->deleteAttachment($itemId, $fileId, $this->attachmentKey($request), $userData, $settings, $generation);
+        $headers = ['Content-Type: application/json', $this->statusLine(200)];
+        if ($result['replayed']) {
+            $headers[] = 'Idempotency-Replayed: true';
+        }
+        unset($result['replayed']);
+        $this->sendOutput(json_encode($result, JSON_THROW_ON_ERROR), $headers);
+    }
+
+    /** Both attachment writes require an explicit idempotency key. */
+    private function attachmentKey(symfonyRequest $request): string
+    {
+        try {
+            return ApiIdempotencyModel::validateKey((string) $request->headers->get('Idempotency-Key', ''));
+        } catch (InvalidArgumentException $e) {
+            throw new ItemAttachmentApiRefusal(400, $e->getMessage());
         }
     }
 
