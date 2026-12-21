@@ -44,6 +44,7 @@ use TeampassClasses\LdapExtra\OpenLdapExtra;
 use TeampassClasses\LdapExtra\ActiveDirectoryExtra;
 
 // Load functions
+require_once __DIR__ . '/avatar_storage.php';
 require_once 'main.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/api_device_credentials.php';
@@ -1913,11 +1914,15 @@ if (null !== $post_type) {
                 // delete account
                 // delete user in database
                 if ($post_action_to_perform === 'delete') {
-                    DB::delete(
-                        prefixTable('users'),
-                        'id = %i',
-                        $post_id
-                    );
+                    DB::startTransaction();
+                    try {
+                        $deletedAvatars = deleteAccountCollectAvatars((int) $post_id, false);
+                        DB::commit();
+                    } catch (Throwable $e) {
+                        DB::rollback();
+                        throw $e;
+                    }
+                    cleanupUserAvatars($deletedAvatars);
                     // delete personal folder and subfolders
                     $data = DB::queryFirstRow(
                         'SELECT id FROM ' . prefixTable('nested_tree') . '
@@ -2879,30 +2884,15 @@ if (null !== $post_type) {
                 break;
             }
 
-            $avatarData = DB::queryFirstRow(
-                'SELECT avatar, avatar_thumb FROM ' . prefixTable('users') . ' WHERE id = %i',
-                $session->get('user-id')
-            );
-
-            if (is_array($avatarData) === true) {
-                $avatarDir = TEAMPASS_ROOT . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'avatars';
-                foreach (['avatar', 'avatar_thumb'] as $avatarColumn) {
-                    $avatarFile = basename(trim((string) ($avatarData[$avatarColumn] ?? '')));
-                    if ($avatarFile !== '') {
-                        fileDelete($avatarDir . DIRECTORY_SEPARATOR . $avatarFile, $SETTINGS);
-                    }
-                }
+            try {
+                replaceUserAvatar((int) $session->get('user-id'));
+            } catch (Throwable $e) {
+                echo prepareExchangedData(
+                    ['error' => true, 'message' => $lang->get('avatar_delete_failed')],
+                    'encode'
+                );
+                break;
             }
-
-            DB::update(
-                prefixTable('users'),
-                [
-                    'avatar' => '',
-                    'avatar_thumb' => '',
-                ],
-                'id = %i',
-                $session->get('user-id')
-            );
 
             $session->set('user-avatar', '');
             $session->set('user-avatar_thumb', '');
@@ -5927,12 +5917,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         // Delete objects keys
         deleteUserObjetsKeys((int) $userId);
         
-        // Delete user
-        DB::delete(
-            prefixTable('users'),
-            'id = %i',
-            $userId
-        );   
+        $deletedAvatars = deleteAccountCollectAvatars($userId);
 
         // Delete any process related to user
         $processes = DB::query(
@@ -6005,6 +5990,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         
         DB::commit();
         
+        cleanupUserAvatars($deletedAvatars);
         return [
             'error' => false,
             'message' => $lang->get('user_purged_successfully'),

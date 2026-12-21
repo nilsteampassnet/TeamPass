@@ -3295,15 +3295,15 @@ function makeThumbnail(string $src, string $dest, int $desired_width)
         imagedestroy($virtual_image);
         return false;
     }
-    /* create the physical thumbnail image to its destination */
-    if ($thumbnailType === 'png') {
-        imagepng($virtual_image, $dest);
-    } else {
-        imagejpeg($virtual_image, $dest, 90);
-    }
+    $saved = $thumbnailType === 'png'
+        ? imagepng($virtual_image, $dest)
+        : imagejpeg($virtual_image, $dest, 90);
 
     imagedestroy($source_image);
     imagedestroy($virtual_image);
+    if (!$saved || !is_file($dest) || !filesize($dest)) {
+        return false;
+    }
 }
 
 /**

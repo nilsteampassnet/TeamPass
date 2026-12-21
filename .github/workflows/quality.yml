@@ -190,6 +190,12 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/item_pending_attachments_database.php
 
+      - name: Exercise profile image replacement and account purge
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/avatar_storage_database.php
+
       - name: Check activity queries with mixed collations
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send
