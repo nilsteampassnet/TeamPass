@@ -163,6 +163,12 @@ final class WebauthnLoginWiringTest extends TestCase
 
         $purge = (string) file_get_contents(__DIR__ . '/../../app/sources/users_purge.functions.php');
         $this->assertStringContainsString("DB::delete(prefixTable('user_webauthn_credentials'), 'user_id = %i', \$userId);", $purge);
+        // Same rule for the purge started by an administrator
+        $users = (string) file_get_contents(__DIR__ . '/../../app/sources/users.queries.php');
+        $this->assertMatchesRegularExpression(
+            "/DB::delete\\(\\s*prefixTable\\('user_webauthn_credentials'\\),\\s*'user_id = %i',\\s*\\\$userId\\s*\\)/",
+            $this->between($users, 'function purgeDeletedUserById(', "\n}\n")
+        );
     }
 
     public function testLoginPageOffersPasswordlessOnlyInPasswordlessMode(): void

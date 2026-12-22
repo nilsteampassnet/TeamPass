@@ -5842,6 +5842,12 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
             'user_id = %i',
             $userId
         );
+        // Sign-in passkeys, some holding a copy of the private key
+        DB::delete(
+            prefixTable('user_webauthn_credentials'),
+            'user_id = %i',
+            $userId
+        );
 
         // Delete cache
         DB::delete(
