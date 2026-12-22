@@ -20,7 +20,7 @@ class SecretSettingsLogicTest extends TestCase
 
     public function testLdapSmtpAndEmailProviderSecretsAreCredentialSettings(): void
     {
-        $this->assertSame(['ldap_password', 'email_auth_pwd', 'email_microsoft_client_secret', 'email_google_client_secret'], tpSecretSettingNames());
+        $this->assertSame(['ldap_password', 'email_auth_pwd', 'email_microsoft_client_secret', 'email_google_client_secret', 'oauth2_client_secret'], tpSecretSettingNames());
     }
 
     public function testDefuseCiphertextIsRecognised(): void

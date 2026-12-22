@@ -130,6 +130,15 @@ mysqli_query(
      VALUES ('admin', 'oauth2_sync_roles', '0')"
 );
 
+// Generic OpenID Connect providers without preferred_username (Google): the login keeps coming
+// from preferred_username and no e-mail domain is enforced until an administrator changes them.
+// INSERT IGNORE: a replay never overrides that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'oauth2_username_claim', 'preferred_username'), ('admin', 'oauth2_allowed_email_domains', '')"
+);
+
 // The New badge stays off until an administrator opts in. A replay preserves that choice.
 mysqli_query(
     $db_link,
@@ -203,6 +212,19 @@ mysqli_query(
     "INSERT INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`) VALUES ('admin', 'upgrade_timestamp', " . time() . ")
      ON DUPLICATE KEY UPDATE `valeur` = VALUES(`valeur`)"
 );
+
+// Encrypt the credential settings still stored in plaintext, the OAuth2 client secret included
+// since 3.2.5 (secret_settings_logic.php). Idempotent and never blocking: a value that cannot be
+// encrypted is left as it is and keeps working (tpGetSecretSetting() still accepts plaintext).
+$secretSettingsStats = tpEncryptStoredSecretSettings($SETTINGS);
+if ($secretSettingsStats['encrypted'] + $secretSettingsStats['flagged'] + $secretSettingsStats['failed'] > 0) {
+    error_log(
+        'TEAMPASS Upgrade 3.2.5 - credential settings: '
+        . $secretSettingsStats['encrypted'] . ' encrypted, '
+        . $secretSettingsStats['flagged'] . ' flagged, '
+        . $secretSettingsStats['failed'] . ' left in plaintext'
+    );
+}
 
 //--->END 3.2.5
 

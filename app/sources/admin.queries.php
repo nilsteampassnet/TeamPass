@@ -1453,6 +1453,21 @@ switch ($post_type) {
             }
         }
 
+        // Username claim and allowed e-mail domains of a generic OpenID Connect provider
+        if (in_array($dataReceived['field'] ?? null, ['oauth2_username_claim', 'oauth2_allowed_email_domains'], true)) {
+            require_once __DIR__ . '/oauth2_username_claim_logic.php';
+            try {
+                $dataReceived['value'] = tpOauth2UsernameSettingValue(
+                    (string) $dataReceived['field'],
+                    $dataReceived['value'] ?? null,
+                    $SETTINGS
+                );
+            } catch (InvalidArgumentException $e) {
+                echo prepareExchangedData(['error' => true, 'message' => $lang->get($e->getMessage())], 'encode');
+                break;
+            }
+        }
+
         // Validate destructive retention policy before generic HTML sanitization
         // can coerce arrays, booleans or floats into a different value.
         if (($dataReceived['field'] ?? null) === 'secure_send_audit_retention_days') {
