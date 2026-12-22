@@ -521,7 +521,7 @@ class FolderModel
                 if (in_array($newParentId, $descendants, true) === true) {
                     return $this->apiError(422, 'A folder cannot be moved into one of its descendants');
                 }
-                if ($folderAccessModel->canUseFolder($userData, $newParentId, true) === false) {
+                if ($folderAccessModel->canUseFolder($userData, $newParentId) === false) {
                     return $this->apiError(403, 'Access denied: target parent folder is not accessible');
                 }
                 if ($folderAccessModel->isFolderReadOnlyForUser($newParentId, $userId) === true) {
