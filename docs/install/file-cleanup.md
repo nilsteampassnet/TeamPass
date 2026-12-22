@@ -18,6 +18,13 @@ server with the PHP CLI and the same filesystem permissions as TeamPass.
   deleting anything. Choose a quiet period outside upgrades, imports, backups
   and restores. The command shares the TeamPass backup lock.
 
+> **Before restoring a database, suspend any scheduled cleanup that uses
+> `--apply`.** An older database has no references to files uploaded after
+> the backup. Cleanup can delete those files as soon as their modification
+> time is more than seven days old, even if you plan to switch back to the
+> newer database. Once you have chosen which database to keep, run the
+> command without `--apply` and review the report before resuming deletion.
+
 ## Review the report
 
 From the TeamPass root, run
@@ -57,7 +64,12 @@ Each run performs a fresh scan. In apply mode the counts describe completed
 removals. A failure can leave partial progress. Check storage and database
 availability, then run the report again before retrying. Exit status 0 means
 success, 1 indicates an operational failure or a busy lock, and 2 indicates
-invalid or unavailable command-line arguments.
+invalid or unavailable command-line arguments. If the command stops with a
+generic error, check the PHP CLI error log for the exception class and message.
+
+Schedule both reports and deletions **outside the backup window**. The command
+holds the backup lock for the entire scan. A scheduled backup that starts
+during the scan fails immediately without waiting for the lock.
 
 For a weekly report, adapt the paths in this example crontab entry and
 monitor the output and exit status. Add `--apply` only if you intend to
