@@ -4153,7 +4153,7 @@ return array(
     'oauth2_username_claim' => 'Username claim',
     'oauth2_username_claim_tip' => 'Claim of the generic OpenID Connect provider that holds the TeamPass login: its part before @ is used. Choose email for providers that send no preferred_username, such as Google. The email choice requires the allowed e-mail domains.',
     'oauth2_allowed_email_domains' => 'Allowed e-mail domains',
-    'oauth2_allowed_email_domains_tip' => 'Comma-separated list, for a generic OpenID Connect provider. When set, a sign-in is refused unless the provider asserts a verified e-mail address in one of these domains and, with Google Workspace, a hosted domain (hd) of the list. Required when the username claim is email.',
+    'oauth2_allowed_email_domains_tip' => 'Comma-separated list, for a generic OpenID Connect provider. When set, the provider must send email_verified, whatever the username claim: a sign-in is refused unless the provider asserts a verified e-mail address in one of these domains and, with Google Workspace, a hosted domain (hd) of the list. Required when the username claim is email.',
     'oauth2_username_claim_requires_domains' => 'Using the e-mail address as login requires at least one allowed e-mail domain.',
     'oauth2_allowed_email_domains_invalid' => 'Enter domain names separated by commas, for example example.com, example.org.',
     'oauth2_setting_invalid' => 'This value is not accepted.',

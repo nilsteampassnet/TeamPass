@@ -480,6 +480,11 @@ The login only keeps the part before `@`: without the list, the owner of `jdoe@g
 reach the TeamPass account of `jdoe@example.com`. The list also works with `preferred_username`,
 as an extra check on the address the provider sends.
 
+> ⚠️ Once the list is set, every sign-in needs `email_verified: true`, whatever the username
+> claim. Before adding the list to a working authentik or Keycloak setup, check that the provider
+> sends it (Keycloak: the *email verified* mapper of the `email` scope, and the user's e-mail
+> marked as verified), or nobody will be able to sign in.
+
 Refused sign-ins are listed [above](#accounts-are-bound-to-their-identity-at-the-provider).
 
 > ⚠️ **Three rules on the provider side, before opening the access:**
