@@ -475,6 +475,13 @@ Two fields of the `OAuth` page apply to generic providers only (Microsoft Entra 
   whose domain is in the list, and, when it sends the `hd` claim, a Google Workspace domain of the
   list. Sub-domains are not included: list `mail.example.com` separately if needed.
 
+With several domains, the same part before `@` in two of them is a single TeamPass login:
+`jdoe@example.com` and `jdoe@example.org` both sign in as `jdoe`. An account already bound to its
+identity refuses the other person, but with `Link existing accounts at their first SSO sign-in`
+enabled, an existing account that is not bound yet goes to whichever of the two signs in first.
+Only list domains whose mailboxes are managed by the same organization, or keep that setting
+disabled.
+
 With `email` as username claim the list is mandatory and the page refuses to save an empty one.
 The login only keeps the part before `@`: without the list, the owner of `jdoe@gmail.com` would
 reach the TeamPass account of `jdoe@example.com`. The list also works with `preferred_username`,
