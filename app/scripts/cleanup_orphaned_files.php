@@ -45,6 +45,7 @@ try {
     echo json_encode(['mode' => $apply ? 'apply' : 'report'] + $totals, JSON_THROW_ON_ERROR) . PHP_EOL;
     exit($totals['errors'] === 0 ? 0 : 1);
 } catch (Throwable $e) {
+    error_log('TEAMPASS Error - orphaned file cleanup - ' . $e::class . ' - ' . $e->getMessage());
     fwrite(STDERR, "File cleanup stopped. Check storage, database availability and running backups or restores.\n");
     exit(1);
 }
