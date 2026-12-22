@@ -266,6 +266,10 @@ try {
     check(($GLOBALS['attachment_test_emitted'] ?? []) === ['at_del_file : 6.pdf', 'at_del_file : 7.pdf'], 'Committed removal emitted the wrong history');
     $replay = saveItemAttachments($settings, 42, 99, 'fixture', $changes['pending'], [], $removeIds);
     check($replay['removed'] === 0 && count($GLOBALS['attachment_test_emitted']) === 2, 'Replayed removal generated duplicate history');
+    // Both storage formats can refer to the same bytes, even from a different item.
+    deleteRemovedItemAttachmentFile('face8', $directory);
+    deleteRemovedItemAttachmentFile('facea', $directory);
+    check(is_file($paths[8]) && is_file($paths[10]), 'Cleanup removed referenced bytes');
     echo "OK: saved removals, same-item scope, audit rollback, retry and companion upload\n";
 
     foreach ([[11, 42, $old], [12, 777, null], [13, 42, time()]] as [$fileId, $itemId, $loggedAt]) {

@@ -113,6 +113,11 @@ if (!is_array($uri)) {
     $uri = [$uri];  // ensure $uril is table
 }
 
+// Cover attachment failures that occur before controller dispatch, including rate limiting.
+if (($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'attachment') === 0) {
+    header('Cache-Control: no-store');
+}
+
 // Match the case-insensitive PHP action dispatch, including on error paths.
 $isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
 $isFavorites = ($uri[0] ?? '') === 'user' && strcasecmp($uri[1] ?? '', 'favorites') === 0;
@@ -233,65 +238,21 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
-    // Per-token revocation: a token logged out via /auth/logout (or revoked from
-    // the profile) is rejected on EVERY endpoint, not only key-needing ones.
-    // Tokens issued before the api_sessions table existed have no row — they are
-    // tolerated until expiry (legacy fallback, max 24h).
-    $jwtJti = (string) ($userData['data']['jti'] ?? '');
-    if ($jwtJti !== '') {
-        $apiSession = DB::queryFirstRow(
-            'SELECT revoked_at, expires_at FROM ' . prefixTable('api_sessions') . ' WHERE jti = %s AND user_id = %i',
-            $jwtJti,
-            $jwtUserId
-        );
-        if ($apiSession !== null
-            && ($apiSession['revoked_at'] !== null || (int) $apiSession['expires_at'] < time())
-        ) {
-            errorHdl(
-                'HTTP/1.1 401 Unauthorized',
-                json_encode(['error' => 'Invalid or expired token'])
-            );
-            exit;
-        }
-    }
-
-    if (isset($userData['data']['extension_token_id'])) {
-        require_once __DIR__ . '/../sources/api_device_credentials.php';
-        if (!isset($apiSession) || isset($userData['data']['source_token_id'])
-            || !apiExtensionSessionSourceAllowed($jwtUserId, (int) $userData['data']['extension_token_id'])
-        ) {
-            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
-            exit;
-        }
-    }
-
-    if (isset($userData['data']['source_token_id'])) {
-        require_once __DIR__ . '/../sources/api_device_credentials.php';
-        $SETTINGS = apiDeviceCurrentSettings($SETTINGS);
-        $sourceTokenId = (int) $userData['data']['source_token_id'];
-        $linkedSession = apiDeviceSchemaReady($SETTINGS) ? DB::queryFirstRow(
-            'SELECT source_token_id FROM ' . prefixTable('api_sessions') . ' WHERE jti = %s AND user_id = %i',
-            $jwtJti, $jwtUserId
-        ) : null;
-        if (!apiDeviceIsHttps($_SERVER, $SETTINGS)
-            || $linkedSession === null || (int) $linkedSession['source_token_id'] !== $sourceTokenId
-            || apiDeviceSessionSourceAllowed($jwtUserId, $sourceTokenId, $SETTINGS) === false
-        ) {
-            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
-            exit;
-        }
+    require_once __DIR__ . '/../sources/api_device_credentials.php';
+    $requiresSession = $isDiscovery || $isSyncState || $isScopeSync || $isFavorites;
+    if (!apiSessionIsValid($userData['data'], $SETTINGS, allowLegacy: !$requiresSession)) {
+        errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
+        exit;
     }
 
     // Discovery, scope and favorites reads use live grants. Keep signed limits separate from the cache.
     $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
         && empty($userData['data']['restricted_items_list']);
-    if ($isDiscovery || $isSyncState || $isScopeSync || $isFavorites) {
+    if ($requiresSession) {
         if (count($uri) !== 2) {
             errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
         } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
             errorHdl('HTTP/1.1 503 Service Unavailable', json_encode(['error' => 'API usage is not allowed']));
-        } elseif (!isset($apiSession)) {
-            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
         } elseif ($isScopeSync) {
             itemAction(array_slice($uri, 1), $userData['data'], $SETTINGS);
         } elseif ($isFavorites) {

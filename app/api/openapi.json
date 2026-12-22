@@ -1066,6 +1066,76 @@
             }
         },
         "/item/attachment": {
+            "delete": {
+                "operationId": "itemAttachmentDelete",
+                "summary": "Remove one confirmed attachment from an existing item",
+                "description": "Requires a current API session, API update and current edit access to the parent item. Supply id and file_id once each as decimal digits, without a body. Leading zeros are accepted. Empty query segments and unrelated parameters are ignored. Repeated IDs, arrays, signs and spaces return 400. Use the generation from the attachment list, including initial. Retry a lost response with the same account, key, IDs and saved generation within the offline sync window. Replays recheck access and acknowledge the original removal even when the file is gone. A new key for an absent, pending or foreign file returns 404. After a restore, list and verify the target again before starting a new operation.",
+                "parameters": [
+                    { "name": "id", "in": "query", "required": true, "description": "Parent item ID.", "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } },
+                    { "name": "file_id", "in": "query", "required": true, "description": "Confirmed attachment ID from the list.", "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } },
+                    { "$ref": "#/components/parameters/ItemLease" },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true,
+                        "description": "Opaque visible ASCII key scoped to this account and attachment removal, separate from upload and item deletion.",
+                        "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-~]+$" }
+                    },
+                    {
+                        "name": "X-TeamPass-Recovery-Generation",
+                        "in": "header",
+                        "required": true,
+                        "description": "Generation observed when selecting the attachment. Preserve it for every retry.",
+                        "schema": { "type": "string", "pattern": "^(initial|[0-9a-f]{32})$" }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Attachment removed or successful removal replayed",
+                        "headers": {
+                            "Cache-Control": { "schema": { "type": "string", "const": "no-store" } },
+                            "Idempotency-Replayed": { "$ref": "#/components/headers/Idempotency-Replayed" },
+                            "X-TeamPass-Recovery-Generation": { "$ref": "#/components/headers/X-TeamPass-Recovery-Generation" }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["item_id", "id", "deleted"],
+                                    "properties": {
+                                        "item_id": { "type": "integer", "minimum": 1 },
+                                        "id": { "type": "integer", "minimum": 1, "description": "Removed attachment ID." },
+                                        "deleted": { "type": "boolean", "const": true }
+                                    }
+                                },
+                                "example": { "item_id": 42, "id": 17, "deleted": true }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": {
+                        "description": "Only GET and DELETE are supported.",
+                        "headers": { "Allow": { "schema": { "type": "string", "const": "GET, DELETE" } } },
+                        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+                    },
+                    "409": {
+                        "description": "Generation changed, key reused with a different target, or operation in progress. Only transient conflicts include Retry-After.",
+                        "headers": {
+                            "X-TeamPass-Recovery-Generation": { "$ref": "#/components/headers/X-TeamPass-Recovery-Generation" },
+                            "Retry-After": { "schema": { "type": "integer", "minimum": 1 } }
+                        },
+                        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+                    },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
             "get": {
                 "operationId": "itemAttachmentDownload",
                 "summary": "Download a confirmed item attachment",
@@ -4829,7 +4899,7 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "attachment_delete", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
                             "item_favorite_flag": { "type": "boolean" },
                             "user_favorites": { "type": "boolean" },
@@ -4841,6 +4911,7 @@
                             "passkeys": { "type": "boolean" },
                             "attachments": { "type": "boolean" },
                             "attachment_upload": { "type": "boolean" },
+                            "attachment_delete": { "type": "boolean", "description": "DELETE on the singular attachment resource is implemented." },
                             "custom_fields": { "type": "boolean" },
                             "user_restrictions": { "type": "boolean" },
                             "role_restrictions": { "type": "boolean" },
@@ -4931,11 +5002,12 @@
                             },
                             "attachments": {
                                 "type": "object",
-                                "required": ["list", "download", "upload"],
+                                "required": ["list", "download", "upload", "delete"],
                                 "properties": {
                                     "list": { "type": "boolean" },
                                     "download": { "type": "boolean" },
-                                    "upload": { "type": "boolean" }
+                                    "upload": { "type": "boolean" },
+                                    "delete": { "type": "boolean", "description": "The account has API update permission. The parent item must still be editable." }
                                 }
                             },
                             "custom_fields": {
@@ -5038,7 +5110,7 @@
                     "policies": {
                         "type": "object",
                         "description": "Policy flags indicate access to the dedicated policy routes. Idempotency and revision flags describe protocol support, independent of grants.",
-                        "required": ["https_required", "offline_vault_policy", "secure_send_policy", "item_create_idempotency", "item_delete_idempotency", "attachment_upload_idempotency", "revision_check_on_update", "revision_check_on_delete"],
+                        "required": ["https_required", "offline_vault_policy", "secure_send_policy", "item_create_idempotency", "item_delete_idempotency", "attachment_upload_idempotency", "attachment_delete_idempotency", "revision_check_on_update", "revision_check_on_delete"],
                         "properties": {
                             "https_required": { "type": "boolean" },
                             "offline_vault_policy": { "type": "boolean" },
@@ -5046,6 +5118,7 @@
                             "item_create_idempotency": { "type": "boolean" },
                             "item_delete_idempotency": { "type": "boolean" },
                             "attachment_upload_idempotency": { "type": "boolean" },
+                            "attachment_delete_idempotency": { "type": "boolean" },
                             "revision_check_on_update": { "type": "boolean" },
                             "revision_check_on_delete": { "type": "boolean" }
                         }

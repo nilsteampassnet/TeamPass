@@ -138,6 +138,18 @@ mysqli_query(
 );
 ConfigManager::invalidateCache();
 
+// Attachment cleanup checks for other references across items, including pending uploads.
+try {
+    $fileIndex = checkIndexExist($pre . 'files', 'idx_files_file', 'ADD INDEX idx_files_file (`file`)');
+} catch (mysqli_sql_exception) {
+    $fileIndex = false;
+}
+if ($fileIndex === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to index attachment storage references."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Existing browser leases keep both columns NULL.
 if (!addColumnIfNotExist($pre . 'items_edition', 'api_session_id', 'INT(12) DEFAULT NULL')
     || !addColumnIfNotExist($pre . 'items_edition', 'api_token_hash', 'CHAR(64) DEFAULT NULL')) {

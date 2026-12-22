@@ -107,6 +107,14 @@ try {
         wizardTest($installer->handleAction()['success'], 'Could not install test table for ' . $action);
     }
 
+    // A copied attachment can share its storage token with another item.
+    $files = prefixTable('files');
+    $hasFileIndex = static fn (): bool => $db->query(
+        "SHOW INDEX FROM `{$files}` WHERE Key_name = 'idx_files_file' AND Column_name = 'file' AND Seq_in_index = 1 AND Non_unique = 1"
+    )->num_rows === 1;
+    wizardTest($hasFileIndex(), 'Fresh install did not index attachment references');
+    $db->query("ALTER TABLE `{$files}` DROP INDEX idx_files_file");
+
     $misc = prefixTable('misc');
     $users = prefixTable('users');
     foreach (['teampass_version' => '3.2.3', 'teampass_version_full' => '3.2.3.3', 'maintenance_mode' => '0'] as $name => $value) {
@@ -351,6 +359,7 @@ PHP);
             $categories = $apply($categories)['checkpoint'];
         }
         wizardTest($categories['phase'] === 'categories', 'A cosmetic migration failure blocked the upgrade');
+        wizardTest($hasFileIndex(), 'Upgrade did not index attachment references');
         wizardTest(str_contains($server->getErrorOutput(), 'sanitizeLegacySettingEntities failed: '), 'The cosmetic failure was not logged');
     } finally {
         $db->query('DROP TRIGGER wizard_fail_cosmetic_setting');

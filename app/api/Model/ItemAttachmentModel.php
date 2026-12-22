@@ -10,6 +10,8 @@ declare(strict_types=1);
 require_once __DIR__ . '/FolderAccessModel.php';
 require_once __DIR__ . '/ItemEditionModel.php';
 require_once __DIR__ . '/../../sources/item_attachment_storage.php';
+require_once __DIR__ . '/../../sources/attachment_pending_storage.php';
+require_once __DIR__ . '/../../sources/api_device_credentials.php';
 
 /** Expected rejection of an item attachment operation. */
 final class ItemAttachmentApiRefusal extends RuntimeException
@@ -114,7 +116,7 @@ final class ItemAttachmentModel
      * Disk I/O and network streaming occur after the transaction ends.
      *
      * @template T
-     * @param Closure(): T $read
+     * @param Closure(array): T $read
      * @return T
      */
     private function readAuthorized(int $itemId, int $userId, array $settings, Closure $read, bool $write = false): mixed
@@ -122,14 +124,86 @@ final class ItemAttachmentModel
         DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
         DB::startTransaction();
         try {
-            $this->requireItem($itemId, $userId, $settings, $write);
-            $result = $read();
+            $item = $this->requireItem($itemId, $userId, $settings, $write);
+            $result = $read($item);
             DB::commit();
             return $result;
         } catch (Throwable $e) {
             DB::rollback();
             throw $e;
         }
+    }
+
+    /** Remove one confirmed file, or acknowledge its earlier removal without touching the current files. */
+    public function deleteAttachment(
+        int $itemId,
+        int $fileId,
+        string $key,
+        array $userData,
+        array $settings,
+        string $generation
+    ): array {
+        $userId = (int) $userData['id'];
+        $item = $this->requireItem($itemId, $userId, $settings, true);
+        $this->requireRemovalSession($item, $userData, $settings);
+        $this->requireRecoveryGeneration($generation);
+        $idempotency = new ApiIdempotencyModel();
+        $reservation = $idempotency->reserve($userId, ApiIdempotencyModel::OPERATION_ITEM_ATTACHMENT_DELETE, $key, [
+            'item_id' => $itemId,
+            'file_id' => $fileId,
+            'generation' => $generation,
+        ]);
+        if ($reservation['state'] === 'replay') {
+            $this->readAuthorized($itemId, $userId, $settings, function (array $item) use ($generation, $userData, $settings): void {
+                $this->requireRecoveryGeneration($generation);
+                $this->requireRemovalSession($item, $userData, $settings);
+                $this->requireApiUpdate((int) $userData['id']);
+            }, true);
+            return $reservation['response'] + ['replayed' => true];
+        }
+        if ($reservation['state'] === 'conflict') {
+            throw new ItemAttachmentApiRefusal(409, 'Idempotency-Key was already used for a different removal.');
+        }
+        if ($reservation['state'] === 'processing') {
+            throw new ItemAttachmentApiRefusal(409, 'This removal is still processing.', (int) $reservation['retry_after']);
+        }
+
+        $commitAttempted = false;
+        try {
+            // The guard owns the mutex until it goes out of scope, including during rollback.
+            $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+            if ($guard === null) {
+                throw new ItemAttachmentApiRefusal(409, 'Another operation on this item is in progress.', 1);
+            }
+            DB::startTransaction();
+            $item = $this->lockForWrite($idempotency, $reservation, $generation, $itemId, $userData, $settings);
+            $this->requireRemovalSession($item, $userData, $settings);
+            $removed = removeConfirmedItemAttachments($itemId, [$fileId]);
+            if ($removed === []) {
+                throw new ItemAttachmentApiRefusal(404, 'Attachment not found.');
+            }
+
+            // Item history decodes the stored display name in the same format as a web removal.
+            $reason = 'at_del_file : ' . $removed[0]['name'];
+            $this->recordChange($item, $userData, $settings, $reason);
+            $response = ['item_id' => $itemId, 'id' => $fileId, 'deleted' => true];
+            $idempotency->completeReservation($reservation, $fileId, 200, $response);
+            ItemEditionModel::finishWrite($itemId, (int) $item['id_tree'], $userData);
+            $commitAttempted = true;
+            DB::commit();
+        } catch (Throwable $e) {
+            if (DB::transactionDepth() > 0) {
+                DB::rollback();
+            }
+            if (!$commitAttempted) {
+                $idempotency->releaseReservation($reservation);
+            }
+            throw $e;
+        }
+
+        deleteRemovedItemAttachmentFile((string) $removed[0]['file'], (string) ($settings['path_to_upload_folder'] ?? ''));
+        emitItemSyslog($settings, $itemId, (string) $item['label'], 'at_modification', (string) $userData['username'], $reason);
+        return $response + ['replayed' => false];
     }
 
     /**
@@ -249,18 +323,7 @@ final class ItemAttachmentModel
             }
             DB::startTransaction();
             $transaction = true;
-            // Recovery clears the journal before updating the generation. Acquire
-            // the locks in the same order and recheck even if the reservation vanished.
-            try {
-                $idempotency->lockReservation($reservation);
-            } catch (RuntimeException $exception) {
-                $this->requireRecoveryGeneration($generation, true);
-                throw $exception;
-            }
-            $this->requireRecoveryGeneration($generation, true);
-            $item = $this->requireItem($itemId, $userId, $settings, true, true);
-            $this->requireApiUpdate($userId);
-            $this->requireAvailableEditor($itemId, $userData);
+            $item = $this->lockForWrite($idempotency, $reservation, $generation, $itemId, $userData, $settings);
 
             $fileId = $this->insertFile($itemId, $input);
             $token = itemAttachmentApiFileToken($fileId, $nonce);
@@ -293,15 +356,7 @@ final class ItemAttachmentModel
             $login = (string) $userData['username'];
             // Keep the attachment name and digest out of audit logs.
             $reason = 'at_add_file : attachment-' . $fileId . '.bin:' . $fileId;
-            logItems($settings, $itemId, (string) $item['label'], $userId, 'at_modification', $login, $reason,
-                emitSyslog: false, failOnDatabaseError: true);
-            // Folder subscribers may be excluded by an item restriction. Invalidate
-            // the folder view without disclosing any item or author metadata.
-            $queued = emitItemEvent('updated', $itemId, (int) $item['id_tree'], (string) $item['label'], $login,
-                invalidateFolderOnly: true);
-            if ((int) ($settings['websocket_enabled'] ?? 0) === 1 && !$queued) {
-                throw new RuntimeException('Cannot queue attachment item event');
-            }
+            $this->recordChange($item, $userData, $settings, $reason);
 
             $response = ['id' => $fileId, 'item_id' => $itemId];
             $idempotency->completeReservation($reservation, $fileId, 201, $response);
@@ -329,6 +384,44 @@ final class ItemAttachmentModel
         @unlink($marker);
         emitItemSyslog($settings, $itemId, (string) $item['label'], 'at_modification', $login, $reason);
         return $response + ['replayed' => false];
+    }
+
+    /** Lock in recovery order and reauthorize the item after waiting for the editor. */
+    private function lockForWrite(
+        ApiIdempotencyModel $idempotency,
+        array $reservation,
+        string $generation,
+        int $itemId,
+        array $userData,
+        array $settings
+    ): array {
+        // Recovery clears the journal before updating the generation. Recheck even if the reservation vanished.
+        try {
+            $idempotency->lockReservation($reservation);
+        } catch (RuntimeException $exception) {
+            $this->requireRecoveryGeneration($generation, true);
+            throw $exception;
+        }
+        $this->requireRecoveryGeneration($generation, true);
+        $userId = (int) $userData['id'];
+        $item = $this->requireItem($itemId, $userId, $settings, true, true);
+        $this->requireApiUpdate($userId);
+        $this->requireAvailableEditor($itemId, $userData);
+        return $item;
+    }
+
+    /** The audit allocates the revision. Invalidate only the folder to respect item restrictions. */
+    private function recordChange(array $item, array $userData, array $settings, string $reason): void
+    {
+        $itemId = (int) $item['id'];
+        $login = (string) $userData['username'];
+        logItems($settings, $itemId, (string) $item['label'], (int) $userData['id'], 'at_modification', $login, $reason,
+            emitSyslog: false, failOnDatabaseError: true);
+        $queued = emitItemEvent('updated', $itemId, (int) $item['id_tree'], (string) $item['label'], $login,
+            invalidateFolderOnly: true);
+        if ((int) ($settings['websocket_enabled'] ?? 0) === 1 && !$queued) {
+            throw new RuntimeException('Cannot queue attachment item event');
+        }
     }
 
     /** Validate and prepare filename metadata before consuming the upload body. */
@@ -380,6 +473,18 @@ final class ItemAttachmentModel
     private function uploadLimitRefusal(): ItemAttachmentApiRefusal
     {
         return new ItemAttachmentApiRefusal(413, 'Attachment exceeds the configured upload limit.');
+    }
+
+    /** Revalidate the issuing session and any explicit token limits after a lock wait or on replay. */
+    private function requireRemovalSession(array $item, array $userData, array $settings): void
+    {
+        if (!apiSessionIsValid($userData, $settings)) {
+            throw new ItemAttachmentApiRefusal(401, 'Invalid or expired API session.');
+        }
+        if (empty($userData['folders_from_cache'])
+            && !(new FolderAccessModel())->canAccessItemInFolder($userData, (int) $item['id_tree'], (int) $item['id'])) {
+            throw new ItemAttachmentApiRefusal(404, 'Item not found.');
+        }
     }
 
     /** Recheck API rights after receiving a potentially long request body. */
