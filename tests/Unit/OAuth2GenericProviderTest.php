@@ -402,6 +402,7 @@ class OAuth2GenericProviderTest extends TestCase
         $source = (string) file_get_contents(__DIR__ . '/../../app/core/login.php');
 
         $this->assertStringContainsString("if (isset(\$userInfo['refusal']) === true) {", $source);
+        $this->assertStringContainsString("preg_replace('/[^\\P{C}]|\"/u', '', (string) \$userInfo['refusedEmail'])", $source);
         $this->assertStringContainsString(
             "logEvents(\$SETTINGS, 'failed_auth', (string) \$userInfo['refusal'], '', \$refusedEmail, \$refusedEmail);",
             $source

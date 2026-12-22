@@ -88,8 +88,10 @@ if (isset($_GET['code']) === true && isset($_GET['state']) === true && $get['pos
     } else {
         if (isset($userInfo['refusal']) === true) {
             // Sign-in refused because of the e-mail address (allowed domains): keep a trace of
-            // the attempt, as for the other refused sign-ins (log_system.field_1 is a VARCHAR(250))
-            $refusedEmail = mb_substr(preg_replace('/[^\P{C}]/u', '', (string) $userInfo['refusedEmail']) ?? '', 0, 250);
+            // the attempt, as for the other refused sign-ins (log_system.field_1 is a VARCHAR(250)).
+            // Control characters and double quotes are dropped: the address also lands inside
+            // userid="..." of the syslog line.
+            $refusedEmail = mb_substr(preg_replace('/[^\P{C}]|"/u', '', (string) $userInfo['refusedEmail']) ?? '', 0, 250);
             logEvents($SETTINGS, 'failed_auth', (string) $userInfo['refusal'], '', $refusedEmail, $refusedEmail);
         }
 
