@@ -439,6 +439,99 @@ class FilePermissionsLogicTest extends TestCase
         self::assertCount(5, $group['samples']);
     }
 
+    /** Health probes the optional directory once. Only a deep scan reads its contents. */
+    public function testAttachmentStagingScan(): void
+    {
+        if (PHP_OS_FAMILY !== 'Linux') {
+            self::markTestSkipped('POSIX permissions are required.');
+        }
+        $relative = 'storage/upload/.api-item-attachments';
+        $path = $this->root . '/' . $relative;
+        self::assertTrue(mkdir(dirname($path), 0750));
+        $scan = function (bool $deep = false) use ($relative): array {
+            clearstatcache();
+            $report = tpFilePermissionsScan($this->root, null, ['source' => 'current_process'], $deep);
+            return array_values(array_filter($report['issues'], static fn (array $issue): bool => $issue['scope'] === $relative));
+        };
+        self::assertSame([], $scan());
+        self::assertTrue(mkdir($path, 0700));
+        self::assertTrue(chmod($path, 0750));
+        self::assertTrue(touch($path . '/pending.upload'));
+        self::assertTrue(chmod($path . '/pending.upload', 0640));
+        $issues = $scan();
+        self::assertCount(1, $issues);
+        self::assertSame('attachment_staging_mode', $issues[0]['reason']);
+        self::assertSame('error', $issues[0]['severity']);
+        self::assertSame('0750', $issues[0]['actual_mode']);
+        self::assertSame('0700', $issues[0]['expected']);
+        $deep = $scan(true);
+        self::assertSame(['0700', '0600'], array_column($deep, 'expected'));
+        self::assertSame([1, 1], array_column($deep, 'affected_count'));
+        self::assertTrue(chmod($path, 0700));
+        self::assertSame([], $scan());
+        self::assertTrue(chmod($path . '/pending.upload', 0600));
+        self::assertSame([], $scan(true));
+        self::assertTrue(unlink($path . '/pending.upload'));
+        self::assertTrue(rmdir($path));
+        self::assertTrue(symlink($this->root . '/secrets', $path));
+        self::assertSame('attachment_staging_invalid', $scan()[0]['reason']);
+        self::assertStringContainsString('# Manual review: ' . $relative, implode("\n",
+            tpFilePermissionsRemediationCommands($this->root, $this->repairReport())));
+    }
+
+    /** Exercise only the generated runtime chmod commands in a disposable tree. */
+    public function testRuntimeModesKeepAttachmentStagingPrivateAcrossRepairs(): void
+    {
+        if (PHP_OS_FAMILY !== 'Linux' || !function_exists('proc_open')) {
+            self::markTestSkipped('A POSIX shell and GNU find are required.');
+        }
+        $root = $this->root . "/install [a]*?'s";
+        $upload = $root . '/storage/upload';
+        $stage = $upload . '/.api-item-attachments';
+        $outside = $this->root . '/app/known.php';
+        foreach (tpFilePermissionsRuntimeRules() as $rule) {
+            if ($rule['required']) {
+                self::assertTrue(mkdir($root . '/' . $rule['path'], 0750, true));
+            }
+        }
+        self::assertTrue(mkdir($upload, 0750, true));
+        self::assertTrue(chmod($outside, 0400));
+        self::assertTrue(mkdir($stage . '-other'));
+        self::assertTrue(touch($stage . '-other/blob'));
+        $commands = tpFilePermissionsRemediationCommands($root, $this->repairReport());
+        $repair = static function () use ($commands, $root): void {
+            $count = 0;
+            foreach ($commands as $command) {
+                if (!str_starts_with($command, 'sudo find -P ') || !str_contains($command, ' -exec chmod ')
+                    || !str_contains($command, escapeshellarg($root . '/storage'))) {
+                    continue;
+                }
+                $process = proc_open(['sh', '-c', substr($command, strlen('sudo '))], [], $pipes);
+                self::assertIsResource($process);
+                self::assertSame(0, proc_close($process));
+                $count++;
+            }
+            self::assertSame(2, $count);
+            clearstatcache();
+        };
+        $repair();
+        self::assertDirectoryDoesNotExist($stage);
+        self::assertTrue(mkdir($stage));
+        self::assertTrue(chmod($stage, 0750));
+        self::assertTrue(touch($stage . '/pending.upload'));
+        self::assertTrue(chmod($stage . '/pending.upload', 0640));
+        self::assertTrue(symlink($outside, $stage . '/link'));
+        for ($pass = 0; $pass < 2; $pass++) {
+            $repair();
+            self::assertSame(0700, fileperms($stage) & 0777);
+            self::assertSame(0600, fileperms($stage . '/pending.upload') & 0777);
+            self::assertSame(0750, fileperms($upload) & 0777);
+            self::assertSame(0750, fileperms($stage . '-other') & 0777);
+            self::assertSame(0640, fileperms($stage . '-other/blob') & 0777);
+            self::assertSame(0400, fileperms($outside) & 0777);
+        }
+    }
+
     public function testStandardScanSkipsHighVolumeRuntimeContentsButDeepScanIncludesThem(): void
     {
         self::assertTrue(mkdir($this->root . '/storage/upload', 0770, true));
