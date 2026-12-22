@@ -626,6 +626,7 @@ if (
     try {
         replaceUserAvatar((int) $session->get('user-id'), $avatarFileName, $avatarThumbFileName);
     } catch (Throwable $e) {
+        error_log('TEAMPASS Error - avatar update - ' . $e->getMessage());
         echo handleUploadError('Avatar update failed.');
         exit();
     }

@@ -2881,6 +2881,7 @@ if (null !== $post_type) {
             try {
                 replaceUserAvatar((int) $session->get('user-id'));
             } catch (Throwable $e) {
+                error_log('TEAMPASS Error - avatar removal - ' . $e->getMessage());
                 echo prepareExchangedData(
                     ['error' => true, 'message' => $lang->get('avatar_delete_failed')],
                     'encode'
