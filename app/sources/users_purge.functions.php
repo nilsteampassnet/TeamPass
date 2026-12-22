@@ -29,6 +29,8 @@ declare(strict_types=1);
  * @see       https://www.teampass.net
  */
 
+require_once __DIR__ . '/attachment_purge.php';
+
 if (function_exists('loadClasses') && !class_exists('DB')) {
     loadClasses('DB');
 }
@@ -37,36 +39,23 @@ if (function_exists('loadClasses') && !class_exists('DB')) {
  * Hard-delete a previously soft-deleted user.
  *
  * The user MUST already be soft-deleted (deleted_at > 0).
- * This function focuses on DB operations only (no UI translations, no session checks).
+ * The worker passes its configured attachment directory for post-commit cleanup.
  *
  * @return array{error:bool, message_key:string, debug?:string}
  */
-function tpPurgeDeletedUserById(int $userId): array
+function tpPurgeDeletedUserById(int $userId, string $uploadDirectory): array
 {
     // Ensure DB is loaded (for workers)
     if (function_exists('loadClasses') && !class_exists('DB')) {
         loadClasses('DB');
     }
 
-    // Verify user is soft-deleted
-    $user = DB::queryFirstRow(
-        'SELECT id, login, deleted_at
-         FROM ' . prefixTable('users') . '
-         WHERE id = %i
-         AND deleted_at IS NOT NULL
-         AND deleted_at > 0',
-        $userId
-    );
-
-    if (empty($user) === true) {
-        return [
-            'error' => true,
-            'message_key' => 'user_not_found_or_not_deleted',
-        ];
-    }
-
     DB::startTransaction();
     try {
+        if (!lockDeletedAccountForPurge($userId)) {
+            DB::rollback();
+            return ['error' => true, 'message_key' => 'user_not_found_or_not_deleted'];
+        }
         // Delete private keys
         DB::delete(prefixTable('user_private_keys'), 'user_id = %i', $userId);
 
@@ -88,6 +77,7 @@ function tpPurgeDeletedUserById(int $userId): array
         // Delete tokens
         DB::delete(prefixTable('tokens'), 'user_id = %i', $userId);
 
+        $purgedAttachments = [];
         // Delete personal folder and subfolders
         $data = DB::queryFirstRow(
             'SELECT id FROM ' . prefixTable('nested_tree') . '
@@ -103,19 +93,7 @@ function tpPurgeDeletedUserById(int $userId): array
                 // delete folder
                 DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', (int) $folder->id, 1);
 
-                // delete items & logs
-                $items = DB::query(
-                    'SELECT id FROM ' . prefixTable('items') . '
-                    WHERE id_tree = %i AND perso = %i',
-                    (int) $folder->id,
-                    1
-                );
-                foreach ($items as $item) {
-                    // Journal the purge first: nothing else survives the delete
-                    bumpItemRevision((int) $item['id'], 'purged', 0, (int) $folder->id);
-                    DB::delete(prefixTable('items'), 'id = %i', (int) $item['id']);
-                    DB::delete(prefixTable('log_items'), 'id_item = %i', (int) $item['id']);
-                }
+                array_push($purgedAttachments, ...purgePersonalFolderItems((int) $folder->id, 0));
             }
 
             // rebuild tree
@@ -159,12 +137,13 @@ function tpPurgeDeletedUserById(int $userId): array
         DB::delete(prefixTable('users'), 'id = %i', $userId);
 
         DB::commit();
+        cleanupPurgedItemAttachments($purgedAttachments, $uploadDirectory);
 
         return [
             'error' => false,
             'message_key' => 'user_purged_successfully',
         ];
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         DB::rollback();
         return [
             'error' => true,

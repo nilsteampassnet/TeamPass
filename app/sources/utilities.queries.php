@@ -45,6 +45,7 @@ require_once __DIR__ . '/backup.functions.php';
 require_once __DIR__ . '/health.logs.functions.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/recycle_bin_logic.php';
+require_once __DIR__ . '/attachment_purge.php';
 
 // init
 loadClasses('DB');
@@ -634,7 +635,7 @@ logItems(
             1
         );
         foreach ($items as $item) {
-            tpHardDeleteItem((int) $item['id']);
+            tpHardDeleteItem((int) $item['id'], $folderId);
         }
 
         // Delete the folder recycled-bin entry
@@ -2455,16 +2456,47 @@ function tpRecycledItemIds(array $rawIds): array
 /**
  * Permanently delete an item and its dependent records.
  */
-function tpHardDeleteItem(int $itemId): void
+function tpHardDeleteItem(int $itemId, ?int $deletedFolderId = null): void
 {
+    global $SETTINGS;
+
     if ($itemId <= 0) {
         return;
     }
 
-    // Journal the purge before anything is removed: the item row is about to disappear,
-    // so this is the only trace left telling a synchronizing client to drop its copy.
-    bumpItemRevision($itemId, 'purged', (int) (SessionManager::getSession()->get('user-id') ?? 0));
+    DB::startTransaction();
+    try {
+        // A restore or a second purge may have finished since the selection was checked.
+        $folder = DB::queryFirstField(
+            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i AND inactif = 1 FOR UPDATE',
+            $itemId
+        );
+        if ($folder === null || ($deletedFolderId === null
+            ? tpRecycledItemIds([$itemId]) === []
+            : (int) $folder !== $deletedFolderId)) {
+            DB::rollback();
+            return;
+        }
 
+        $actorId = (int) (SessionManager::getSession()->get('user-id') ?? 0);
+        if (bumpItemRevision($itemId, 'purged', $actorId, (int) $folder) <= 0) {
+            throw new RuntimeException('Could not journal the item purge');
+        }
+        $tokens = purgeItemAttachmentRows($itemId);
+        tpDeleteItemRecords($itemId);
+        DB::commit();
+    } catch (Throwable $e) {
+        DB::rollback();
+        throw $e;
+    }
+    cleanupPurgedItemAttachments($tokens, (string) ($SETTINGS['path_to_upload_folder'] ?? ''));
+}
+
+/**
+ * Remove the remaining records of a locked, authorized recycled item.
+ */
+function tpDeleteItemRecords(int $itemId): void
+{
     // Delete item logs
     DB::delete(prefixTable('log_items'), 'id_item = %i', $itemId);
 
@@ -2495,18 +2527,6 @@ function tpHardDeleteItem(int $itemId): void
         DB::delete(prefixTable('sharekeys_fields'), 'object_id = %i', (int) $field['id']);
     }
     DB::delete(prefixTable('categories_items'), 'item_id = %i', $itemId);
-
-    // Delete files and their sharekeys
-    $files = DB::query(
-        'SELECT id
-        FROM ' . prefixTable('files') . '
-        WHERE id_item = %i',
-        $itemId
-    );
-    foreach ($files as $file) {
-        DB::delete(prefixTable('sharekeys_files'), 'object_id = %i', (int) $file['id']);
-    }
-    DB::delete(prefixTable('files'), 'id_item = %i', $itemId);
 
     // Delete passkeys and their sharekeys
     DB::query(

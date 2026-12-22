@@ -47,6 +47,7 @@ use TeampassClasses\LdapExtra\ActiveDirectoryExtra;
 require_once 'main.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/api_device_credentials.php';
+require_once __DIR__ . '/attachment_purge.php';
 
 // init
 loadClasses('DB');
@@ -1929,23 +1930,16 @@ if (null !== $post_type) {
                     if (!empty($data['id'])) {
                         $folders = $tree->getDescendants($data['id'], true);
                         foreach ($folders as $folder) {
-                            // delete folder
-                            DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');
-                            // delete items & logs
-                            $items = DB::query(
-                                'SELECT id FROM ' . prefixTable('items') . '
-                                WHERE id_tree=%i AND perso = %i',
-                                $folder->id,
-                                '1'
-                            );
-                            foreach ($items as $item) {
-                                // Journal the purge first: nothing else survives the delete
-                                bumpItemRevision((int) $item['id'], 'purged', (int) $session->get('user-id'), (int) $folder->id);
-                                // Delete item
-                                DB::delete(prefixTable('items'), 'id = %i', $item['id']);
-                                // log
-                                DB::delete(prefixTable('log_items'), 'id_item = %i', $item['id']);
+                            DB::startTransaction();
+                            try {
+                                DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');
+                                $tokens = purgePersonalFolderItems((int) $folder->id, (int) $session->get('user-id'));
+                                DB::commit();
+                            } catch (Throwable $e) {
+                                DB::rollback();
+                                throw $e;
                             }
+                            cleanupPurgedItemAttachments($tokens, (string) ($SETTINGS['path_to_upload_folder'] ?? ''));
                         }
                         // rebuild tree
                         $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
@@ -5817,26 +5811,12 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
     $lang = new Language($session->get('user-language') ?? 'english');
     $treeChanged = false;
     
-    // Vérifier que l'utilisateur est bien marqué deleted
-    $user = DB::queryFirstRow(
-        "SELECT id, login, deleted_at FROM " . prefixTable("users") . " 
-         WHERE id = %i 
-         AND deleted_at IS NOT NULL 
-         AND deleted_at > 0",
-        $userId
-    );
-    
-    if (!$user) {
-        return [
-            'error' => true,
-            'message' => $lang->get('user_not_found_or_not_deleted'),
-            'tree_changed' => false,
-        ];
-    }
-
     DB::startTransaction();
-    
     try {
+        if (!lockDeletedAccountForPurge($userId)) {
+            DB::rollback();
+            return ['error' => true, 'message' => $lang->get('user_not_found_or_not_deleted'), 'tree_changed' => false];
+        }
         // Delete private keys
         DB::delete(
             prefixTable('user_private_keys'),
@@ -5892,6 +5872,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
             $userId
         );
 
+        $purgedAttachments = [];
         // Get through each subfolder
         if (!empty($data['id'])) {
             $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
@@ -5899,22 +5880,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
             foreach ($folders as $folder) {
                 // delete folder
                 DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');
-                // delete items & logs
-                $items = DB::query(
-                    'SELECT id FROM ' . prefixTable('items') . '
-                    WHERE id_tree=%i AND perso = %i',
-                    $folder->id,
-                    '1'
-                );
-                foreach ($items as $item) {
-                    // Journal the purge first: nothing else survives the delete.
-                    // Attributed to the system: this runs outside any user session.
-                    bumpItemRevision((int) $item['id'], 'purged', 0, (int) $folder->id);
-                    // Delete item
-                    DB::delete(prefixTable('items'), 'id = %i', $item['id']);
-                    // log
-                    DB::delete(prefixTable('log_items'), 'id_item = %i', $item['id']);
-                }
+                array_push($purgedAttachments, ...purgePersonalFolderItems((int) $folder->id, 0));
             }
             $treeChanged = true;
             if ($rebuildTree === true) {
@@ -6004,6 +5970,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         );
         
         DB::commit();
+        cleanupPurgedItemAttachments($purgedAttachments, (string) ($GLOBALS['SETTINGS']['path_to_upload_folder'] ?? ''));
         
         return [
             'error' => false,
@@ -6011,7 +5978,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
             'tree_changed' => $treeChanged,
         ];
         
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         DB::rollback();
         return [
             'error' => true,
