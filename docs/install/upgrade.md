@@ -464,6 +464,12 @@ ALTER TABLE teampass_misc ADD COLUMN created_at VARCHAR(255) NULL DEFAULT NULL;
 ALTER TABLE teampass_misc ADD COLUMN updated_at VARCHAR(255) NULL DEFAULT NULL;
 ```
 
+### Attachments and profile images from older installations
+
+Upgrading does not delete files left behind by earlier purges. Use the
+[orphaned file report](file-cleanup.md) to review the counts and decide whether
+to schedule a cleanup on dedicated storage.
+
 ### Background task timeout
 
 The default background task timeout is 600 seconds. Adjust it to match your data volume:
