@@ -116,6 +116,23 @@ class Oauth2UsernameClaimSettingsTest extends TestCase
         $this->assertStringContainsString("htmlspecialchars((string) (\$SETTINGS['oauth2_allowed_email_domains'] ?? ''), ENT_QUOTES, 'UTF-8')", $page);
     }
 
+    public function testRefusedValueIsReplacedByTheStoredOne(): void
+    {
+        $page = self::source('app/pages/oauth.php');
+        $this->assertStringContainsString("id='oauth2_username_claim' data-saved-value='<?php echo \$oauth2UsernameClaim; ?>'", $page);
+        $this->assertStringContainsString("data-saved-value='<?php echo htmlspecialchars((string) (\$SETTINGS['oauth2_allowed_email_domains'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>'", $page);
+
+        // Only the fields carrying data-saved-value are put back: the other settings keep the
+        // generic behaviour of saveFieldValue()
+        $script = self::source('app/pages/admin.js.php');
+        $success = strpos($script, "\$field.attr('data-saved-value', value);");
+        $restore = strpos($script, "\$field.val(\$field.attr('data-saved-value'));");
+        $this->assertNotFalse($success);
+        $this->assertNotFalse($restore);
+        $this->assertLessThan($restore, $success);
+        $this->assertSame(2, substr_count($script, "if (\$field.is('[data-saved-value]') === true) {"));
+    }
+
     public function testEveryNewStringIsInEnglishAndFrench(): void
     {
         $keys = [
