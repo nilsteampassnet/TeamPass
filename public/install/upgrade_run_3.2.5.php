@@ -201,6 +201,19 @@ mysqli_query(
      ON DUPLICATE KEY UPDATE `valeur` = VALUES(`valeur`)"
 );
 
+// Encrypt the credential settings still stored in plaintext, the OAuth2 client secret included
+// since 3.2.5 (secret_settings_logic.php). Idempotent and never blocking: a value that cannot be
+// encrypted is left as it is and keeps working (tpGetSecretSetting() still accepts plaintext).
+$secretSettingsStats = tpEncryptStoredSecretSettings($SETTINGS);
+if ($secretSettingsStats['encrypted'] + $secretSettingsStats['flagged'] + $secretSettingsStats['failed'] > 0) {
+    error_log(
+        'TEAMPASS Upgrade 3.2.5 - credential settings: '
+        . $secretSettingsStats['encrypted'] . ' encrypted, '
+        . $secretSettingsStats['flagged'] . ' flagged, '
+        . $secretSettingsStats['failed'] . ' left in plaintext'
+    );
+}
+
 //--->END 3.2.5
 
 // Close connection

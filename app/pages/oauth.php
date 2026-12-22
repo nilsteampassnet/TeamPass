@@ -177,7 +177,7 @@ $ldap_type = $SETTINGS['ldap_type'] ?? '';
                                     <?php echo $lang->get('client_secret'); ?>
                                 </div>
                                 <div class='col-7'>
-                                    <input type='password' class='form-control form-control-sm setting-oauth' id='oauth2_client_secret' value='<?php echo $SETTINGS['oauth2_client_secret'] ?? ''; ?>'>
+                                    <input type='password' class='form-control form-control-sm setting-oauth setting-secret' id='oauth2_client_secret' value='' autocomplete='new-password' placeholder='<?php echo empty($SETTINGS['oauth2_client_secret']) === true ? '' : $lang->get('bck_externalized_secret_keep_existing'); ?>'>
                                 </div>
                             </div>
 

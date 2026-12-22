@@ -61,6 +61,14 @@ class SecretSettingsWiringTest extends TestCase
         self::assertStringContainsString("tpGetSecretSetting(\$SETTINGS, 'ldap_password')", $check);
     }
 
+    public function testTheOauth2ProvidersDecryptTheClientSecret(): void
+    {
+        $controller = $this->source('app/includes/libraries/teampassclasses/oauth2controller/src/OAuth2Controller.php');
+        self::assertSame(2, substr_count($controller, "'clientSecret'            => self::clientSecret(\$settings),"));
+        self::assertStringContainsString("\\tpGetSecretSetting(\$settings, 'oauth2_client_secret')", $controller);
+        self::assertStringNotContainsString("=> \$settings['oauth2_client_secret']", $controller);
+    }
+
     public function testTheMailerDecryptsTheSmtpPassword(): void
     {
         foreach (['app/vendor', 'app/includes/libraries'] as $root) {
@@ -72,7 +80,7 @@ class SecretSettingsWiringTest extends TestCase
 
     public function testSettingsPagesNeverRenderTheCredentials(): void
     {
-        foreach (['app/pages/ldap.php' => 'ldap_password'] as $page => $id) {
+        foreach (['app/pages/ldap.php' => 'ldap_password', 'app/pages/oauth.php' => 'oauth2_client_secret'] as $page => $id) {
             $tag = $this->inputTag($this->source($page), $id);
             self::assertStringContainsString("value=''", $tag, $page . ' must not send the stored value to the browser');
             self::assertStringContainsString('setting-secret', $tag, 'The save handler must send it as typed');
@@ -147,6 +155,12 @@ class SecretSettingsWiringTest extends TestCase
         self::assertStringContainsString(
             'tpEncryptStoredSecretSettings($SETTINGS)',
             $this->source('public/install/upgrade_run_3.2.2.php')
+        );
+        // The OAuth2 client secret joined the list in 3.2.5: installations already past 3.2.2
+        // replay upgrade_run_3.2.5.php, which encrypts it
+        self::assertStringContainsString(
+            'tpEncryptStoredSecretSettings($SETTINGS)',
+            $this->source('public/install/upgrade_run_3.2.5.php')
         );
 
         $migration = $this->section(

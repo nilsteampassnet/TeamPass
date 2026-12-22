@@ -227,6 +227,8 @@ If a user changes phone or loses their authenticator, a new code can be issued. 
 
 Users can authenticate through Microsoft Entra ID or through any OpenID Connect provider (authentik, Keycloak…). When self-registration is enabled, the account of a user who signs in for the first time is created in TeamPass.
 
+The `Client Secret` of the `OAuth` page is stored encrypted with the instance key and is never sent back to the page: once saved, its field stays empty and shows *Leave empty to keep the existing value*. Leave it empty to keep the stored secret, or type a new one to replace it. A secret saved before 3.2.5 is encrypted by the upgrade.
+
 👉 Notice that if the user belongs to groups in the identity provider and that roles with the same names exist in TeamPass, then the account is automatically associated to the matching roles when it is created (based upon their names). With Entra, nested groups count; directory roles (*Global Administrator*…) do not. The groups listed in `Allowed groups for self-registration` are left out of this matching.
 
 ### Synchronize the roles at each sign-in

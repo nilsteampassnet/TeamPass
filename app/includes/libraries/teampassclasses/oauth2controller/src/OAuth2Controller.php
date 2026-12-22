@@ -76,7 +76,7 @@ class OAuth2Controller
             // Using the v2.0 endpoint
             $this->provider = new Azure([
                 'clientId'                => $settings['oauth2_client_id'],
-                'clientSecret'            => $settings['oauth2_client_secret'],
+                'clientSecret'            => self::clientSecret($settings),
                 'tenant'                  => $settings['oauth2_tenant_id'],
                 'redirectUri'             => rtrim($settings['cpassman_url'], '/').'/index.php?post_type=oauth2',
                 'urlAuthorize'            => 'https://login.microsoftonline.com/' . $settings['oauth2_tenant_id'] . '/oauth2/v2.0/authorize', // Using the v2.0 endpoint
@@ -91,7 +91,7 @@ class OAuth2Controller
 
             $this->provider = new GenericProvider([
                 'clientId'                => $settings['oauth2_client_id'],
-                'clientSecret'            => $settings['oauth2_client_secret'],
+                'clientSecret'            => self::clientSecret($settings),
                 'redirectUri'             => rtrim($settings['cpassman_url'], '/').'/index.php?post_type=oauth2',
                 'urlAuthorize'            => $settings['oauth2_client_endpoint'],
                 'urlAccessToken'          => $settings['oauth2_client_token'],
@@ -130,6 +130,22 @@ class OAuth2Controller
             array_map('trim', explode(',', $scopes)),
             static fn (string $scope): bool => $scope !== ''
         ));
+    }
+
+    /**
+     * Client secret of the OAuth2 application, in clear.
+     *
+     * The setting is stored encrypted with the instance key (secret_settings_logic.php);
+     * tpGetSecretSetting() also returns a value stored before it was encrypted unchanged.
+     *
+     * @param array<string, mixed> $settings TeamPass settings.
+     * @return string
+     */
+    private static function clientSecret(array $settings): string
+    {
+        return function_exists('tpGetSecretSetting') === true
+            ? \tpGetSecretSetting($settings, 'oauth2_client_secret')
+            : (string) ($settings['oauth2_client_secret'] ?? '');
     }
 
     /**
