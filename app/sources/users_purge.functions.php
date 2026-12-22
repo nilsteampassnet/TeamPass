@@ -35,6 +35,8 @@ if (function_exists('loadClasses') && !class_exists('DB')) {
     loadClasses('DB');
 }
 
+require_once __DIR__ . '/avatar_storage.php';
+
 /**
  * Hard-delete a previously soft-deleted user.
  *
@@ -133,12 +135,12 @@ function tpPurgeDeletedUserById(int $userId, string $uploadDirectory): array
         // Delete favorites
         DB::delete(prefixTable('users_favorites'), 'user_id = %i', $userId);
 
-        // Finally delete user row
-        DB::delete(prefixTable('users'), 'id = %i', $userId);
+        $deletedAvatars = deleteAccountCollectAvatars($userId);
 
         DB::commit();
         cleanupPurgedItemAttachments($purgedAttachments, $uploadDirectory);
 
+        cleanupUserAvatars($deletedAvatars);
         return [
             'error' => false,
             'message_key' => 'user_purged_successfully',
