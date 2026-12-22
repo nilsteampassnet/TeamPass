@@ -152,7 +152,7 @@ function getLogsPurgeDateRange(mixed $start, mixed $end): ?array
  */
 function logsAllowedSources(): array
 {
-    return ['system', 'items', 'kb', 'secure_send'];
+    return ['system', 'items', 'kb', 'secure_send', 'payment_cards'];
 }
 
 /**
@@ -174,7 +174,7 @@ function logsAllowedSecureSendEvents(): array
  */
 function logsAllowedSystemTypes(): array
 {
-    return ['connections', 'failed', 'errors', 'admin', 'payment_cards'];
+    return ['connections', 'failed', 'errors', 'admin'];
 }
 
 /**
@@ -191,7 +191,6 @@ function logsSystemTypeDbValues(array $typeKeys): array
         'failed' => ['failed_auth'],
         'errors' => ['error'],
         'admin' => ['admin_action', 'user_mngt'],
-        'payment_cards' => ['payment_card'],
     ];
 
     $values = [];
@@ -401,18 +400,73 @@ function logsWhitelist(mixed $raw, array $allowed): array
 }
 
 /**
+ * Operations and outcomes recorded by paymentCardsAudit(). Keep the two facets independent.
+ *
+ * @return array Selectable values by payment card facet.
+ * @phpstan-return array<string, list<string>>
+ */
+function logsPaymentCardFacets(): array
+{
+    return [
+        'card_actions' => ['unlock', 'read', 'create', 'update', 'delete'],
+        'card_outcomes' => ['accepted', 'refused'],
+    ];
+}
+
+/**
+ * Translate the card filters once for the checkboxes, chips and result column.
+ *
+ * @param Language $lang Language of the logs page.
+ *
+ * @return array<string, array<string, string>> Plain text labels by facet and value.
+ */
+function logsPaymentCardFacetLabels(Language $lang): array
+{
+    $labels = [];
+    foreach (logsPaymentCardFacets() as $facet => $values) {
+        foreach ($values as $value) {
+            $labels[$facet][$value] = html_entity_decode($lang->getShipped('logs_card_' . $value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
+    }
+
+    return $labels;
+}
+
+/**
+ * Expand the selected operations and outcomes to their exact stored audit codes.
+ *
+ * @param array<string, mixed> $filters Normalised card filters. Missing or empty facets select all values.
+ *
+ * @return array<string, string> Outcome by event code.
+ */
+function logsPaymentCardEvents(array $filters = []): array
+{
+    $facets = logsPaymentCardFacets();
+    $actions = empty($filters['card_actions']) ? $facets['card_actions'] : $filters['card_actions'];
+    $outcomes = empty($filters['card_outcomes']) ? $facets['card_outcomes'] : $filters['card_outcomes'];
+    $events = [];
+    foreach ($actions as $action) {
+        foreach ($outcomes as $outcome) {
+            $events['payment_card_' . $action . '_' . $outcome] = $outcome;
+        }
+    }
+
+    return $events;
+}
+
+/**
  * Normalise the whole logs filter payload into a canonical, validated structure.
  *
- * Everything the client sends is either matched against an allow-list or coerced to a bounded
- * integer, and unknown keys are dropped, so a filter that does not exist server-side can never
- * reach the SQL builder. The same payload feeds the read queries and the purge, which is what
- * guarantees that what gets deleted is what the table displayed.
+ * The read queries and the purge share these filters so the purge matches the displayed scope.
+ * Unknown keys are ignored except for payment cards, where they invalidate the request.
  *
  * @param array<string, mixed> $raw Raw client payload.
  *
- * @return array{source: string, types: array<int,string>, actions: array<int,string>, events: array<int,string>,
- *               term: string, search_column: string, date_from: ?int, date_to: ?int, user_id: ?int,
- *               folder_id: ?int, scope: string, channel: string}
+ * @return array Validated filters shared by the read and purge handlers.
+ * @phpstan-return array{source: string, types: array<int,string>, actions: array<int,string>, events: array<int,string>,
+ *                       term: string, search_column: string, date_from: ?int, date_to: ?int, user_id: ?int,
+ *                       folder_id: ?int, scope: string, channel: string, card_actions: list<string>,
+ *                       card_outcomes: list<string>, invalid_card_filter: bool}
  */
 function logsNormalizeFilters(array $raw): array
 {
@@ -447,8 +501,35 @@ function logsNormalizeFilters(array $raw): array
         ? (string) $raw['channel']
         : '';
 
+    // An older tab may still send payment_cards as its only system type. Never turn
+    // that request into a read or purge of every other system type.
+    $cards = $source === 'payment_cards';
+    $invalidCardFilter = logsWhitelist($raw['types'] ?? [], ['payment_cards']) !== [];
+    $cardFacets = [];
+    foreach (logsPaymentCardFacets() as $key => $allowed) {
+        $selection = array_key_exists($key, $raw) ? $raw[$key] : [];
+        $cardFacets[$key] = $cards ? logsWhitelist($selection, $allowed) : [];
+        if ($selection !== $cardFacets[$key]) {
+            $invalidCardFilter = true;
+        }
+    }
+    if ($cards) {
+        // Add new card facets here and to the shared query before sending them from JS.
+        // Unknown fields invalidate reads (HTTP 400) and purges even when their value is empty.
+        $supported = ['source', 'term', 'date_from', 'date_to', 'user_id', 'card_actions', 'card_outcomes'];
+        if (array_diff(array_keys($raw), $supported) !== []
+            || !is_string($raw['term'] ?? '')
+            || (isset($raw['user_id']) && ($userId === false || $userId <= 0))
+        ) {
+            $invalidCardFilter = true;
+        }
+    }
+
     return [
         'source' => $source,
+        'invalid_card_filter' => $invalidCardFilter,
+        'card_actions' => $cardFacets['card_actions'],
+        'card_outcomes' => $cardFacets['card_outcomes'],
         'types' => $types,
         'actions' => logsWhitelist($raw['actions'] ?? null, $allowedActions),
         // An empty selection means every event, like the other facets.
@@ -461,8 +542,8 @@ function logsNormalizeFilters(array $raw): array
         'user_id' => $userId === false || $userId <= 0 ? null : $userId,
         'folder_id' => $source === 'items' && $folderId !== false && $folderId > 0 ? $folderId : null,
         'scope' => $source === 'items' ? $scope : '',
-        // The Secure Send journal does not record the channel a link was created from.
-        'channel' => in_array($source, ['kb', 'secure_send'], true) ? '' : $channel,
+        // Only system and item activity offer a channel filter.
+        'channel' => in_array($source, ['kb', 'secure_send', 'payment_cards'], true) ? '' : $channel,
     ];
 }
 
@@ -487,6 +568,9 @@ function logsVisibleColumns(string $source, array $typeKeys): array
     }
     if ($source === 'secure_send') {
         return ['date', 'event', 'user', 'item', 'send', 'policy'];
+    }
+    if ($source === 'payment_cards') {
+        return ['date', 'label', 'outcome', 'user', 'card_id'];
     }
 
     $rule = logsSystemColumnRule();
@@ -523,7 +607,6 @@ function logsSystemColumnRule(): array
             'failed' => ['ip', 'channel', 'actions'],
             'errors' => [],
             'admin' => ['target'],
-            'payment_cards' => ['target'],
         ],
         'order' => logsAllowedSystemTypes(),
     ];
@@ -593,6 +676,35 @@ function buildSystemLogFilter(array $filters): WhereClause
         $where->add('l.qui = %s', (string) $filters['user_id']);
     }
     logsAddChannelClause($where, 'system', $filters['channel']);
+
+    return $where;
+}
+
+/**
+ * Limit both reads and administrator purges to the same payment card audit rows.
+ * The unfiltered view also preserves history from unrecognised event codes.
+ *
+ * @param array<string, mixed> $filters Validated output of logsNormalizeFilters().
+ * @param string $prefix Trusted column prefix ('l.' for reads, empty for purges).
+ *
+ * @return WhereClause Conditions on the payment card events, date range and user.
+ */
+function buildPaymentCardLogFilter(array $filters, string $prefix = 'l.'): WhereClause
+{
+    $where = new WhereClause('AND');
+    $where->add($prefix . 'type = %s', 'payment_card');
+    if ($filters['card_actions'] !== [] || $filters['card_outcomes'] !== []) {
+        $where->add($prefix . 'label IN %ls', array_keys(logsPaymentCardEvents($filters)));
+    }
+    if ($filters['date_from'] !== null) {
+        $where->add($prefix . 'date >= %i', $filters['date_from']);
+    }
+    if ($filters['date_to'] !== null) {
+        $where->add($prefix . 'date < %i', $filters['date_to']);
+    }
+    if ($filters['user_id'] !== null) {
+        $where->add($prefix . 'qui = %s', (string) $filters['user_id']);
+    }
 
     return $where;
 }
@@ -788,11 +900,16 @@ function buildLogsPurgeFilter(array $filters, ?string $userLogin = null, array $
     $userId = $filters['user_id'] ?? null;
 
     // The knowledge base keeps its own purge route: its logs are misc rows, not a log table.
-    if (in_array($source, ['system', 'items'], true) === false
+    if (in_array($source, ['system', 'items', 'payment_cards'], true) === false
+        || ($filters['invalid_card_filter'] ?? false)
         || $start === null || $end === null || $end <= $start
         || logsPurgeBlockingFacets($filters) !== []
     ) {
         return null;
+    }
+
+    if ($source === 'payment_cards') {
+        return ['table' => 'log_system', 'where' => buildPaymentCardLogFilter($filters, '')];
     }
 
     $where = new WhereClause('AND');

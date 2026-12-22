@@ -461,7 +461,7 @@ class LogsFilterLogicTest extends TestCase
         self::assertNull($this->purge(['source' => 'kb']));
 
         $dataTable = file_get_contents(__DIR__ . '/../../app/sources/logs.datatables.php');
-        self::assertStringContainsString("if (\$filters['source'] === 'kb') {", $dataTable);
+        self::assertStringContainsString("if (\$filters['source'] === 'kb' || \$filters['invalid_card_filter']) {", $dataTable);
 
         $kb = file_get_contents(__DIR__ . '/../../app/sources/kb.queries.php');
         self::assertStringContainsString('kbLogRowMatchesFilters(', $kb);
