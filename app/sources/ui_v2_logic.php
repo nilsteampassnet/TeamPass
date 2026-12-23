@@ -208,16 +208,17 @@ function uiV2SecureSendSettings(array $SETTINGS): array
  * @param int $canManageAllUsers   Allowed to manage all the users
  * @param int $canCreateRootFolder Allowed to create folders at the root
  * @param int $everyoneCreates     Setting enable_user_can_create_folders
+ * @param int $isReadOnly          Read-only account: no action on the shared folders, whatever its other rights
  *
  * @return array{managesFolders: bool, usesRoot: bool, createsAtRoot: bool}
  */
-function uiV2FolderRights(int $isManager, int $canManageAllUsers, int $canCreateRootFolder, int $everyoneCreates): array
+function uiV2FolderRights(int $isManager, int $canManageAllUsers, int $canCreateRootFolder, int $everyoneCreates, int $isReadOnly): array
 {
     return [
-        'managesFolders' => folderListUserCanManageSharedFolders(0, $isManager, $canManageAllUsers, $canCreateRootFolder, $everyoneCreates),
-        'usesRoot' => folderListUserCanUseRoot(0, $isManager, $canCreateRootFolder),
+        'managesFolders' => folderListUserCanManageSharedFolders(0, $isManager, $canManageAllUsers, $canCreateRootFolder, $everyoneCreates, $isReadOnly),
+        'usesRoot' => $isReadOnly !== 1 && folderListUserCanUseRoot(0, $isManager, $canCreateRootFolder),
         // Creation only looks at this right, managers included
-        'createsAtRoot' => $canCreateRootFolder === 1,
+        'createsAtRoot' => $isReadOnly !== 1 && $canCreateRootFolder === 1,
     ];
 }
 
