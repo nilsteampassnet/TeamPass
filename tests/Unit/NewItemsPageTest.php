@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License v3.0.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
+
+/**
+ * Passwords page of the new interface: who gets it, how it is wired, and what it is built from.
+ */
+final class NewItemsPageTest extends TestCase
+{
+    private const ROOT = __DIR__ . '/../..';
+    private const SETTLED = ['special' => 'none', 'is_ready_for_usage' => '1', 'personal_items_migrated' => '1'];
+
+    private static function source(string $path): string
+    {
+        return (string) file_get_contents(self::ROOT . '/' . $path);
+    }
+
+    private static function pageSources(): string
+    {
+        return implode("\n", array_map('file_get_contents', glob(self::ROOT . '/frontend/src/items/*') ?: []));
+    }
+
+    public function testThePageIsOffByDefaultAndIndependentOfTheLoginPage(): void
+    {
+        $dist = self::ROOT . '/public/dist';
+        self::assertTrue(uiV2PageIsEnabled('items', ['ui_v2_items' => '1'], false, false, $dist));
+        self::assertFalse(uiV2PageIsEnabled('items', ['ui_v2_login' => '1'], false, false, $dist));
+        self::assertFalse(uiV2PageIsEnabled('items', ['ui_v2_items' => '1'], false, true, $dist));
+
+        self::assertStringContainsString("array('admin', 'ui_v2_items', '0'),", self::source('public/install/install-steps/run.step5.php'));
+        self::assertMatchesRegularExpression(
+            "/INSERT IGNORE INTO `\" \. \\\$pre \. \"misc`[^;]+'ui_v2_items', '0'\)/",
+            self::source('public/install/upgrade_run_3.2.5.php')
+        );
+        self::assertStringContainsString("id='ui_v2_items'", self::source('app/pages/options.php'));
+    }
+
+    public function testAnAccountWithSomethingLeftToDoKeepsTheClassicPage(): void
+    {
+        self::assertTrue(uiV2AccountIsSettled(self::SETTLED, true, false, 'full'));
+        self::assertTrue(uiV2AccountIsSettled(['special' => null] + self::SETTLED, true, false, ''));
+
+        self::assertFalse(uiV2AccountIsSettled([], true, false, 'full'));
+        self::assertFalse(uiV2AccountIsSettled(self::SETTLED, false, false, 'full'));
+        self::assertFalse(uiV2AccountIsSettled(self::SETTLED, true, true, 'full'));
+        self::assertFalse(uiV2AccountIsSettled(self::SETTLED, true, false, 'sequential'));
+        foreach ([['special' => 'generate-keys'], ['is_ready_for_usage' => 0], ['personal_items_migrated' => 0]] as $change) {
+            self::assertFalse(uiV2AccountIsSettled($change + self::SETTLED, true, false, 'full'));
+        }
+    }
+
+    public function testTheTitlesOfTheFieldsLoseTheirJavaScriptEscapes(): void
+    {
+        self::assertSame(
+            [12 => ['title' => "Clé d'accès", 'category' => 'Le "serveur"']],
+            uiV2ItemFields([
+                ['id' => '3', 'title' => addslashes('Le "serveur"'), 'fields' => [['id' => '12', 'title' => addslashes("Clé d'accès")]]],
+                ['id' => '4', 'title' => 'Empty', 'fields' => []],
+            ])
+        );
+        self::assertSame([], uiV2ItemFields(null));
+    }
+
+    public function testTheMenuFollowsTheSettingsAndTheRoles(): void
+    {
+        self::assertSame(
+            [['search' => 'find', 'utilities.renewal' => 'renewal']],
+            uiV2ItemsMenu([], [''], false, false, true)
+        );
+
+        $settings = [
+            'enable_favourites' => '1', 'enable_kb' => '1', 'enable_suggestion' => '1', 'allow_import' => '1',
+            'allow_print' => '1', 'roles_allowed_to_print_select' => '["2","5"]', 'lapr_enabled' => '1',
+        ];
+        $user = array_merge(...uiV2ItemsMenu($settings, ['1', '3'], false, false, false));
+        self::assertArrayHasKey('import', $user);
+        foreach (['export', 'suggestion', 'lapr_accounts', 'users', 'utilities.logs'] as $page) {
+            self::assertArrayNotHasKey($page, $user);
+        }
+        $manager = array_merge(...uiV2ItemsMenu($settings, ['5'], true, true, true));
+        foreach (['export', 'suggestion', 'lapr_accounts', 'users', 'utilities.logs'] as $page) {
+            self::assertArrayHasKey($page, $manager);
+        }
+        // Without a role list, an empty role must not match an empty setting
+        self::assertArrayNotHasKey('export', array_merge(...uiV2ItemsMenu(['allow_print' => '1'], [''], false, false, false)));
+    }
+
+    /**
+     * The page is served before any output of index.php, never to an administrator, and runs the
+     * access checks of the classic page.
+     */
+    public function testIndexDecidesAndThePageChecksTheAccess(): void
+    {
+        $index = self::source('public/index.php');
+        $hook = (int) strpos($index, "include TEAMPASS_APP . '/core/items_v2.php';");
+        self::assertGreaterThan(0, $hook);
+        self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
+        self::assertStringContainsString("if (\$get['page'] === 'items' && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)", $index);
+
+        $page = self::source('app/core/items_v2.php');
+        self::assertStringContainsString("checkSession() === false || \$itemsV2Access->userAccessPage('items') === false", $page);
+        foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
+            self::assertStringContainsString($flag, $page);
+        }
+    }
+
+    public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
+    {
+        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::pageSources(), $used);
+        $used = array_unique($used[1]);
+        self::assertGreaterThan(60, count($used));
+        preg_match('/foreach \(\[(.+?)\] as \$itemsV2Key\)/s', self::source('app/core/items_v2.php'), $list);
+        preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
+        self::assertSame([], array_values(array_diff($used, $passed[1])), 'used by the page but not passed to it');
+        self::assertSame([], array_values(array_diff($passed[1], $used)), 'passed to the page but not used');
+
+        $english = include self::ROOT . '/app/includes/language/english.php';
+        $french = include self::ROOT . '/app/includes/language/french.php';
+        foreach (array_merge($passed[1], ['settings_ui_v2_items', 'settings_ui_v2_items_tip', 'vault_new_page']) as $key) {
+            self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
+            self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
+            preg_match_all('/#[a-z]+#/', (string) $english[$key], $tokens);
+            preg_match_all('/#[a-z]+#/', (string) $french[$key], $translated);
+            self::assertSame($tokens[0], $translated[0], $key);
+        }
+    }
+
+    /**
+     * Nothing is asked outside of the instance, and only sanitized nodes enter the page.
+     */
+    public function testTheBuildIsSelfContainedAndNoMarkupIsInjected(): void
+    {
+        $sources = self::pageSources();
+        $script = self::source('public/dist/items.js');
+        preg_match_all('/\bi-lucide-([a-z0-9-]+)/', $sources, $icons);
+        self::assertGreaterThan(40, count(array_unique($icons[1])));
+        foreach (array_unique($icons[1]) as $icon) {
+            self::assertTrue(str_contains($script, '"' . $icon . '":{"width"'), $icon . ' is not in the build');
+        }
+        self::assertSame(0, preg_match('/\bimport\s*\(\s*["\'`]|\bfrom\s*["\'`]\.\//', $script), 'items.js loads a chunk');
+        self::assertDoesNotMatchRegularExpression('/url\(\s*["\']?(?:https?:)?\/\/|@import/i', self::source('public/dist/items.css'));
+        self::assertDoesNotMatchRegularExpression('/v-html|innerHTML|insertAdjacentHTML/', $sources);
+        self::assertStringContainsString('purifier.sanitize(', $sources);
+    }
+}

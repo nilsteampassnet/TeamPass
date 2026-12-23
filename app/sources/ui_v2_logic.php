@@ -95,6 +95,102 @@ function uiV2PageIsEnabled(
 }
 
 /**
+ * Tell whether an account can use the new passwords page. An account with something left to do
+ * (keys to generate, password to change, items to migrate) stays on the classic page, the only one
+ * that offers these steps. So does one whose folders are loaded level by level.
+ *
+ * @param array<string, mixed> $account          Row of users: special, is_ready_for_usage, personal_items_migrated
+ * @param bool                 $passwordIsValid  The password has not expired
+ * @param bool                 $migrationPending The sharekeys of the account are being migrated
+ * @param string               $treeLoadStrategy 'full' or 'sequential'
+ *
+ * @return bool
+ */
+function uiV2AccountIsSettled(array $account, bool $passwordIsValid, bool $migrationPending, string $treeLoadStrategy): bool
+{
+    return in_array((string) ($account['special'] ?? ''), ['', 'none'], true) === true
+        && (int) ($account['is_ready_for_usage'] ?? 0) === 1
+        && (int) ($account['personal_items_migrated'] ?? 0) === 1
+        && $passwordIsValid === true
+        && $migrationPending === false
+        && $treeLoadStrategy !== 'sequential';
+}
+
+/**
+ * Custom fields the new passwords page can name, by field id. The session holds them already
+ * filtered by role, with titles escaped for the JavaScript of the classic page.
+ *
+ * @param mixed $categories Session value system-item_fields
+ *
+ * @return array<int, array{title: string, category: string}>
+ */
+function uiV2ItemFields(mixed $categories): array
+{
+    $fields = [];
+    foreach (is_array($categories) === true ? $categories : [] as $category) {
+        foreach ($category['fields'] ?? [] as $field) {
+            $fields[(int) $field['id']] = [
+                'title' => stripslashes((string) $field['title']),
+                'category' => stripslashes((string) ($category['title'] ?? '')),
+            ];
+        }
+    }
+
+    return $fields;
+}
+
+/**
+ * Other pages offered by the new passwords page, under the same conditions as the menu of
+ * index.php. The administrator has no access to the page, hence no administration entry.
+ *
+ * @param array<string, mixed> $SETTINGS      TeamPass settings
+ * @param array<int, string>   $roles         Role ids of the user
+ * @param bool                 $managesUsers  Manager or human resources
+ * @param bool                 $isManager     Manager
+ * @param bool                 $canManageLapr Allowed to manage the accounts of servers
+ *
+ * @return array<int, array<string, string>> Groups of entries, page => language key
+ */
+function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $isManager, bool $canManageLapr): array
+{
+    $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
+    $exportRoles = explode(',', str_replace(['"', '[', ']'], '', (string) ($SETTINGS['roles_allowed_to_print_select'] ?? '')));
+
+    $pages = ['search' => 'find'];
+    if ($isOn('enable_favourites')) {
+        $pages['favourites'] = 'favorites';
+    }
+    $pages['utilities.renewal'] = 'renewal';
+    if ($isOn('enable_kb')) {
+        $pages['kb'] = 'kb_menu';
+    }
+    if ($isOn('enable_suggestion') && $isManager) {
+        $pages['suggestion'] = 'suggestion_menu';
+    }
+    if ($isOn('security_dashboard_enabled')) {
+        $pages['dashboard'] = 'security_dashboard';
+    }
+
+    $transfers = $isOn('allow_import') ? ['import' => 'import'] : [];
+    if ($isOn('allow_print') && count(array_intersect(array_filter($roles), array_filter($exportRoles))) > 0) {
+        $transfers['export'] = 'export';
+    }
+
+    $lapr = $isOn('lapr_enabled') && $canManageLapr
+        ? ['lapr_endpoints' => 'lapr_endpoints', 'lapr_accounts' => 'lapr_accounts', 'lapr_policies' => 'lapr_policies']
+        : [];
+
+    $management = $managesUsers
+        ? [
+            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'access_reviews',
+            'utilities.database' => 'database', 'utilities.deletion' => 'deletion', 'utilities.logs' => 'logs',
+        ]
+        : [];
+
+    return array_values(array_filter([$pages, $transfers, $lapr, $management]));
+}
+
+/**
  * URL of a file of public/, versioned by its modification time: an upgrade never leaves a
  * browser with the previous build.
  *

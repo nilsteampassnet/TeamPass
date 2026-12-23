@@ -1483,6 +1483,18 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="new interface passwords items page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_items'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_items_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Items = (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_items' data-toggle-on='<?php echo $uiV2Items ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_items_input' value='<?php echo (int) $uiV2Items; ?>' />
+                            </div>
+                        </div>
+
                         <div class='row mb-2 option' data-keywords="new recent badge display knowledge base">
                             <div class='col-10'>
                                 <?php echo $lang->get('settings_show_new_badge'); ?>

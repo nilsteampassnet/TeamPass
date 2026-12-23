@@ -1,0 +1,109 @@
+import './main.css'
+import { createApp, reactive } from 'vue'
+import ui from '@nuxt/ui/vue-plugin'
+import App from './App.vue'
+import { createItemsFlow, createItemsState } from './flow.js'
+import { createNotices } from './notice.js'
+import { createCodec, get, post } from '../shared/server.js'
+import { decodeEntities, toText } from '../shared/text.js'
+
+const config = JSON.parse(document.getElementById('tp-data').textContent)
+for (const key of Object.keys(config.texts)) {
+  config.texts[key] = toText(config.texts[key])
+}
+for (const entry of config.menu.flat()) {
+  entry.label = toText(entry.label)
+}
+
+// Same cookie as the classic pages, which follow the system until the user chooses
+if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
+  document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches)
+}
+
+const store = window.store
+const shell = { toast: null }
+const notices = createNotices(() => shell.toast)
+window.toastr = notices.toastr
+window.TRANSLATIONS_CLIPBOARD = {
+  clipboard_cleared: config.texts.clipboard_cleared,
+  unable_to_clear_clipboard: config.texts.unable_to_clear_clipboard,
+  clipboard_unsafe: config.texts.clipboard_unsafe,
+  clipboard_clear_now: config.texts.clipboard_clear_now
+}
+
+const fromBase64 = value => {
+  const bytes = Uint8Array.from(atob(String(value ?? '')), character => character.charCodeAt(0))
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (error) {
+    // Values written before the Unicode versions of TeamPass
+    return new TextDecoder('windows-1252').decode(bytes)
+  }
+}
+
+const placeOf = () => {
+  const query = new URLSearchParams(window.location.search)
+  const number = name => Number.parseInt(query.get(name), 10) || 0
+  const folder = number('group')
+  return history.state?.tpItems ?? { folder, item: number('id'), itemFolder: folder, query: '' }
+}
+
+const collator = new Intl.Collator(document.documentElement.lang || undefined, { numeric: true, sensitivity: 'base' })
+const state = reactive(createItemsState(config))
+const flow = createItemsFlow(state, config, {
+  get,
+  post,
+  codec: createCodec(config.encrypted),
+  toText,
+  decodeEntities,
+  fromBase64,
+  compare: collator.compare,
+  copy: (value, clearAfter) => window.tpClipboardCopy(value, clearAfter),
+  notify: notices.notify,
+  navigate: url => window.location.assign(url),
+  setAddress: (place, push) => {
+    const query = new URLSearchParams({ page: 'items' })
+    const folder = place.item > 0 ? place.itemFolder || place.folder : place.folder
+    if (folder > 0) query.set('group', folder)
+    if (place.item > 0) query.set('id', place.item)
+    history[push ? 'pushState' : 'replaceState']({ tpItems: place }, '', 'index.php?' + query)
+  },
+  // Shared with the classic page: both open the folder used last
+  rememberedFolder: () => Number(store.get('teampassApplication')?.selectedFolder) || 0,
+  rememberFolder: id => store.update('teampassApplication', {}, saved => { saved.selectedFolder = id }),
+  now: () => Date.now(),
+  setTimeout: (callback, delay) => window.setTimeout(callback, delay),
+  clearTimeout: timer => window.clearTimeout(timer)
+})
+
+createApp(App, { config, state, flow, shell }).use(ui).mount('#app')
+document.documentElement.setAttribute('data-tp-started', '1')
+
+// Done by whichever page comes first after the sign-in
+const saveLocation = () => {
+  if (store.get('teampassUser')?.location_stored === 1) {
+    return
+  }
+  post('sources/main.queries.php', {
+    type: 'save_user_location',
+    type_category: 'action_user',
+    data: createCodec(config.encrypted).encode({ user_id: config.user.id, action: 'perform' }, config.sessionKey),
+    key: config.sessionKey
+  }).then(() => {
+    store.update('teampassUser', {}, user => { user.location_stored = 1 })
+  }).catch(() => {})
+}
+
+// Once csrfprotector.js has patched XMLHttpRequest, on DOMContentLoaded: a module script runs before
+const begin = async () => {
+  setInterval(flow.tick, 1000)
+  // A link opened with an address wins over what the browser kept in its history
+  await flow.start(placeOf())
+  window.addEventListener('popstate', () => flow.restore(placeOf()))
+  saveLocation()
+}
+if (document.readyState === 'complete') {
+  begin()
+} else {
+  window.addEventListener('load', begin, { once: true })
+}
