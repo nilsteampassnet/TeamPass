@@ -3022,9 +3022,9 @@ function dateToStamp(string $date, string $date_format): int
     $date = date_parse_from_format($date_format, $date);
     if ((int) $date['warning_count'] === 0 && (int) $date['error_count'] === 0) {
         return mktime(
-            empty($date['hour']) === false ? $date['hour'] : 23,
-            empty($date['minute']) === false ? $date['minute'] : 59,
-            empty($date['second']) === false ? $date['second'] : 59,
+            $date['hour'] !== false ? $date['hour'] : 23,
+            $date['minute'] !== false ? $date['minute'] : 59,
+            $date['second'] !== false ? $date['second'] : 59,
             $date['month'],
             $date['day'],
             $date['year']

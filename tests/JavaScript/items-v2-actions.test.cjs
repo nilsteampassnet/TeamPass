@@ -10,17 +10,17 @@ const FOLDERS = { 1: { readOnly: false }, 2: { readOnly: false }, 3: { readOnly:
 
 async function createPage ({ answers = {}, settings = {}, user = {}, item = {} } = {}) {
   const { createItemActions } = await load('actions.js')
-  const page = { sent: [], notices: [], saved: [], removed: [], dropped: [], changed: [], reports: [], copies: [] }
+  const page = { sent: [], notices: [], saved: [], removed: [], dropped: [], histories: [], changed: [], reports: [], copies: [] }
   const config = {
     sessionKey: 'KEY',
     address: 'https://tp.test/teampass/',
     user: { readOnly: false, ...user },
-    settings: { sendDays: 7, sendViews: 5, sendPassphrase: false, sendMaxFiles: 2, sendNoteFile: 100, sendEmail: true, dragDrop: true, ...settings },
+    settings: { sendDays: 7, sendViews: 5, sendPassphrase: false, sendMaxFiles: 2, sendNoteFile: 100, sendEmail: true, dragDrop: true, dateFormat: 'd/m/Y', ...settings },
     texts: new Proxy({ vault_copy_name: '#name# (copy)', renewal_notice_effective: '#days# days' }, { get: (target, key) => target[key] ?? String(key) })
   }
   const defaults = {
     delete_item: {}, move_item: { error: '' }, copy_item: { error: false, new_id: '50' }, send_email: {},
-    mass_move_items: {}, mass_delete_items: {},
+    history_entry_add: { error: false }, mass_move_items: {}, mass_delete_items: {},
     get_renewal_preview: { error: false, items: [] },
     list_secure_sends: { error: '', enabled: true, sends: [] },
     generate_OTV_url: { error: '', url: 'https://tp.test/x', otv_id: 8, has_passphrase: 1, description_truncated: false, email_queued: false },
@@ -55,6 +55,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
     copy: async (...values) => { page.copies.push(values); return true },
     report: error => page.reports.push(error.message),
     saved: async place => page.saved.push(place),
+    loadHistory: async id => page.histories.push(id),
     dropped: async (...place) => page.dropped.push(place),
     removed: async id => page.removed.push(id),
     itemsChanged: async ids => page.changed.push(ids),
@@ -371,4 +372,16 @@ test('an item being modified is not dropped, and a refusal is told', async () =>
   assert.deepEqual(refused.dropped, [])
   await refused.actions.drop(ROW, 2)
   assert.equal(refused.asked('move_item').length, 2)
+})
+
+test('an entry is added to the history with the date format of the instance', async () => {
+  const page = await createPage()
+  page.actions.open('history')
+  await page.actions.addHistory()
+  assert.deepEqual(page.sent, [])
+  Object.assign(page.state.dialog, { entry: ' Call: "done" ', when: '2026-12-23T10:00' })
+  await page.actions.addHistory()
+  assert.deepEqual(page.asked('history_entry_add')[0].data, { item_id: 10, label: 'Call: "done"', date: '23/12/2026', time: '10:00' })
+  assert.deepEqual(page.histories, [10])
+  assert.equal(page.state.dialog, null)
 })

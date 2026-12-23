@@ -7173,6 +7173,19 @@ switch ($inputData['type']) {
             break;
         }
 
+        // The browser sends the time as 14:05 or 14:05:00, whatever the display format of the instance
+        $entryDate = dateToStamp(
+            $date . ' ' . (substr_count((string) $time, ':') === 1 ? $time . ':00' : $time),
+            $SETTINGS['date_format'] . ' H:i:s'
+        );
+        if ($entryDate === 0) {
+            echo (string) prepareExchangedData(
+                array('error' => true, 'message' => $lang->get('all_fields_mandatory')),
+                'encode'
+            );
+            break;
+        }
+
         logItems(
             $SETTINGS,
             $item_id,
@@ -7182,7 +7195,7 @@ switch ($inputData['type']) {
             $session->get('user-login'),
             htmlspecialchars_decode($label, ENT_QUOTES),
             null,
-            (string) dateToStamp($date.' '.$time, $SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'])
+            (string) $entryDate
         );
 
         // Never read the history back: the newest row by date belongs to whoever wrote it last.
@@ -7883,7 +7896,8 @@ switch ($inputData['type']) {
                     );
                 }
             } elseif ($record['action'] === 'at_manual') {
-                $detail = $escapeDetail($reason[0]);
+                // Free text: what follows a colon belongs to it
+                $detail = $escapeDetail($record['raison']);
                 $action = $lang->get($record['action']);
             } elseif ($record['action'] === 'at_webauthn_credential_used') {
                 // The reason is the relying party the passkey signed in to

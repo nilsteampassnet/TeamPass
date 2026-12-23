@@ -4791,6 +4791,7 @@ return array(
     'vault_show' => 'Show: #what#',
     'vault_strength' => 'Password strength',
     'vault_tags_add' => 'Add, then Enter',
+    'vault_template_help' => 'When the item is opened, these fields take the place of the login, the password and the web address.',
     'vault_try_again' => 'Try again',
     'vault_web_address' => 'Web address',
 );

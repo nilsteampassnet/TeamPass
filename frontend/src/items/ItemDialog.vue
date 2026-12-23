@@ -30,6 +30,7 @@ const heading = computed(() => {
     case 'move': return { title: t.vault_move, help: dialog.value.item.label, action: t.vault_move, run: actions.move }
     case 'copy': return { title: t.vault_copy_item, help: dialog.value.item.label, action: t.vault_copy_item, run: actions.copy }
     case 'rotate': return { title: t.lapr_rotate_now, help: dialog.value.item.label, action: t.lapr_rotate_now, run: flow.rotations.rotate }
+    case 'history': return { title: t.history_insert_entry, help: dialog.value.item.label, action: t.save, run: actions.addHistory }
     case 'share': return { title: t.vault_share, help: name(t.vault_share_help), action: t.secure_send_send, run: actions.share }
     case 'send': return {
       title: t.secure_send_send_a_secret,
@@ -56,6 +57,7 @@ const blocked = computed(() => {
     copy: !target || label?.trim() === '',
     'many-move': !target || items?.every(one => one.folder === target),
     'folder-delete': !confirmed,
+    history: !dialog.value?.entry?.trim() || !dialog.value.when,
     share: !/^\S+@\S+$/.test(email?.trim() ?? '')
   }[type.value] === true
 })
@@ -131,6 +133,16 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
           <UAlert v-if="visible" id="d-visible" color="warning" variant="subtle" icon="i-lucide-users-round" :title="t.vault_personal_shared" :ui="alert" />
           <UAlert v-if="type === 'copy' && dialog.item.passkeys > 0" id="d-passkeys" color="info" variant="subtle" icon="i-lucide-fingerprint" :title="t.webauthn_copy_not_copied" :ui="alert" />
           <UAlert v-if="dialog.notice" id="d-renewal" :color="dialog.notice.late ? 'error' : 'info'" variant="subtle" icon="i-lucide-calendar-clock" :title="dialog.notice.text" :ui="alert" />
+        </template>
+
+        <template v-else-if="type === 'history'">
+          <UFormField :label="t.description">
+            <UInput id="d-entry" v-model="dialog.entry" size="xl" class="w-full" autocomplete="off" autofocus />
+          </UFormField>
+          <UFormField :label="t.date">
+            <UInput id="d-when" v-model="dialog.when" type="datetime-local" step="1" size="xl" class="w-full max-w-72" />
+          </UFormField>
+          <UAlert color="info" variant="subtle" icon="i-lucide-info" :title="t.info_about_history_insertion" :ui="alert" />
         </template>
 
         <template v-else-if="type === 'rotate'">

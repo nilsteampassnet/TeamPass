@@ -117,6 +117,8 @@ const emptyValues = (config, folder) => ({
   description: '',
   tags: [],
   fields: {},
+  // Category shown in place of the login and the password, 0 for none
+  template: 0,
   otpOn: false,
   otpSecret: '',
   otpAlgorithm: 'sha1',
@@ -240,7 +242,7 @@ export function buildPayload (form, config, toBase64, level) {
     renewal_period: values.renews ? values.renewalDays : 0,
     to_be_deleted_after_x_views: automatic === 'views' ? values.deletionViews : '',
     to_be_deleted_after_date: automatic === 'date' ? formatDate(values.deletionDate, config.settings.dateFormat) : '',
-    template_id: form.template,
+    template_id: values.template,
     user_id: config.user.id,
     uploaded_file_id: form.stagingId || '',
     attachment_file_ids: form.uploads.filter(file => file.id > 0).map(file => file.id),
@@ -319,7 +321,6 @@ export function createItemForm (state, config, env, page) {
       otpUnreadable: false,
       managed: false,
       credential: false,
-      template: 0,
       revision: '',
       leaseId: 0,
       stagingId: 0
@@ -454,6 +455,7 @@ export function createItemForm (state, config, env, page) {
       description: decode(data.description),
       tags: (data.tags ?? []).map(decode).filter(tag => tag !== ''),
       fields,
+      template: Number(data.template_id) || 0,
       otpOn: Number(more.otp_for_item_enabled) === 1,
       otpSecret: String(more.otp_secret ?? ''),
       otpAlgorithm: more.otp_algorithm || 'sha1',
@@ -470,7 +472,6 @@ export function createItemForm (state, config, env, page) {
     form.files = (more.attachments ?? []).map(file => ({ ...page.readFile(file), removed: false }))
     form.managed = data.lapr?.is_managed === true
     form.credential = data.lapr?.is_credential === true
-    form.template = Number(data.template_id) || 0
     form.revision = data.edition_revision
   }
 

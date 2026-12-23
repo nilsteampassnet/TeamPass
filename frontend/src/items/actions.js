@@ -2,6 +2,8 @@
 // items (move, delete). One dialog at a time, held in state.dialog; the ones about folders are in
 // folders.js. Like flow.js, this file never touches the DOM.
 
+import { formatDate } from './form.js'
+
 const ITEMS = 'sources/items.queries.php'
 
 /**
@@ -106,6 +108,9 @@ export function createItemActions (state, config, env, page) {
       target: type === 'copy' && page.folder(item.folder)?.readOnly === false ? item.folder : 0,
       label: type === 'copy' ? texts.vault_copy_name.replace('#name#', () => item.label) : '',
       notice: null,
+      // entry added to the history
+      entry: '',
+      when: '',
       // share by e-mail
       email: '',
       // Secure Send
@@ -309,6 +314,22 @@ export function createItemActions (state, config, env, page) {
     }
   })
 
+  // ---------------------------------------------------------------- history
+
+  const addHistory = () => perform(async dialog => {
+    const { id } = dialog.item
+    const [date, time] = dialog.when.split('T')
+    const label = dialog.entry.trim()
+    if (label === '' || !time) {
+      return
+    }
+    await page.ask('history_entry_add', { item_id: id, label, date: formatDate(date, settings.dateFormat), time })
+    finish(dialog, texts.vault_saved)
+    if (state.item?.id === id) {
+      await page.loadHistory(id)
+    }
+  })
+
   // ---------------------------------------------------------------- share
 
   const copyLink = () => {
@@ -487,6 +508,6 @@ export function createItemActions (state, config, env, page) {
   }
 
   return {
-    open, openNote, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, canDrag, canDrop, drop, copy, removeMany, moveMany, copyLink, share, send, anotherLink, revoke
+    open, openNote, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, canDrag, canDrop, drop, copy, removeMany, moveMany, addHistory, copyLink, share, send, anotherLink, revoke
   }
 }

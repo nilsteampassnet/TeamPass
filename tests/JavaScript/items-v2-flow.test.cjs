@@ -395,3 +395,18 @@ test('a dropped item leaves the list, and the user stays in the folder', async (
   assert.equal(page.state.openId, 10)
   assert.equal(page.requests.filter(request => request.url.endsWith('tree.php')).at(-1).force_refresh, 1)
 })
+
+test('the category chosen as the template is known, and the history is readable', async () => {
+  const page = await createPage({
+    config: { fields: { 5: { title: 'Port', category: 'Net', categoryId: 2 } } },
+    answers: {
+      show_details_item: request => details(request.sent.id, { template_id: 2, fields: [{ id: 5, value: '22' }] }),
+      load_item_history: { history: [{ action: 'Manual', detail: '<i>Call : &lt;done</i>' }] }
+    }
+  })
+  await page.flow.start(START)
+  await page.flow.openItem(10, 1)
+  assert.equal(page.state.item.template, 2)
+  assert.equal(page.state.item.fields[0].categoryId, 2)
+  assert.equal(page.state.history[0].detail, 'Call : <done')
+})
