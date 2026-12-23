@@ -179,4 +179,24 @@ final class NewLoginPageTest extends TestCase
         self::assertTrue(tpFileScopeIsRepositoryArtifact('frontend/src/login/App.vue'));
         self::assertFalse(tpFileScopeIsRepositoryArtifact('public/dist/login.js'));
     }
+
+    /** The switches of the new pages share one block, in the system settings. */
+    public function testTheSwitchesAreGroupedInTheSystemSettings(): void
+    {
+        $options = self::source('app/pages/options.php');
+        $start = strpos($options, "id='settings-tab-system'");
+        $end = strpos($options, "id='settings-tab-security'");
+        self::assertIsInt($start);
+        self::assertIsInt($end);
+        $system = substr($options, $start, $end - $start);
+        $block = strstr($system, 'settings_group_new_design');
+        self::assertIsString($block);
+        foreach (['login', 'items', 'profile', 'search'] as $page) {
+            self::assertSame(1, substr_count($options, "id='ui_v2_{$page}'"));
+            self::assertStringContainsString("id='ui_v2_{$page}'", $block);
+        }
+        foreach (['english', 'french'] as $language) {
+            self::assertStringContainsString("'settings_group_new_design' =>", self::source("app/includes/language/{$language}.php"));
+        }
+    }
 }
