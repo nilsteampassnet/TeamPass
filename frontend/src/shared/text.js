@@ -32,3 +32,17 @@ export function sizeText (bytes) {
   return new Intl.NumberFormat(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })
     .format(bytes < 1048576 ? bytes / 1024 : bytes / 1048576) + (bytes < 1048576 ? ' KB' : ' MB')
 }
+
+/**
+ * @param {*} value Text sent as base64
+ * @returns {string}
+ */
+export const fromBase64 = value => {
+  const bytes = Uint8Array.from(atob(String(value ?? '')), character => character.charCodeAt(0))
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (error) {
+    // Values written before the Unicode versions of TeamPass
+    return new TextDecoder('windows-1252').decode(bytes)
+  }
+}

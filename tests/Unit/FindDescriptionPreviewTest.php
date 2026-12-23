@@ -85,6 +85,11 @@ class FindDescriptionPreviewTest extends TestCase
         );
     }
 
+    public function testABlockThatFollowsTextStartsAnotherWord(): void
+    {
+        $this->assertSame('first second third', findBuildDescriptionPreview('first<div>second</div><div class="a">third</div>'));
+    }
+
     public function testEmptyDescriptionOrNonPositiveLimitReturnsEmptyPreview(): void
     {
         $this->assertSame('', findBuildDescriptionPreview(''));

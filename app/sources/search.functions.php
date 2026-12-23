@@ -41,6 +41,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/renewal_logic.php';
 require_once __DIR__ . '/stored_text_search.php';
 require_once __DIR__ . '/attachment_filenames.php';
+require_once __DIR__ . '/find.functions.php';
 
 // Fetch one extra row to tell the UI that more folder matches exist.
 const SEARCH_FOLDER_RESULTS_LIMIT = 20;
@@ -618,7 +619,7 @@ function searchHasActiveFacet(array $filters): bool
     $scalarKeys = [
         'attachment_has', 'attachment_name', 'created_from', 'created_to',
         'updated_from', 'updated_to', 'rotation_auto', 'favourites', 'recent',
-        'scope_perso',
+        'scope_perso', 'custom_field_value',
     ];
     foreach ($scalarKeys as $key) {
         $value = $filters[$key] ?? null;
@@ -910,4 +911,38 @@ function searchAttachmentNameRows(iterable $rows, string $name): Generator
             yield $row;
         }
     }
+}
+
+/**
+ * One result as data, for the search page of the new interface, which only renders text.
+ *
+ * @param array<string, mixed> $record           Row of the results query.
+ * @param bool                 $canMassOperate   Whether the user may move or delete the item with others.
+ * @param bool                 $overdue          Whether the renewal date of the password has passed.
+ * @param bool|null            $isFavourite      Null when the favourites are not offered.
+ * @param int|null             $newBadgeExpiry   When the item stops being new, null when it is not.
+ *
+ * @return array{id: int, folder: int, label: string, login: string, description: string, tags: array<int, string>, url: string, path: string, icon: string, selectable: bool, overdue: bool, favourite: bool|null, new_until: int, classification: int}
+ */
+function searchRowData(array $record, bool $canMassOperate, bool $overdue, ?bool $isFavourite, ?int $newBadgeExpiry): array
+{
+    $url = searchDecodeStoredText((string) $record['url']);
+
+    return [
+        'id' => (int) $record['id'],
+        'folder' => (int) $record['id_tree'],
+        'label' => searchDecodeStoredText((string) $record['label']),
+        'login' => searchDecodeStoredText((string) $record['login']),
+        'description' => findBuildDescriptionPreview((string) $record['description'], 120),
+        'tags' => preg_split('/\s+/u', searchDecodeStoredText(stripslashes((string) $record['tags'])), -1, PREG_SPLIT_NO_EMPTY) ?: [],
+        // The cache holds '0' for an item without an address
+        'url' => $url === '0' ? '' : $url,
+        'path' => searchDecodeFolderTitle((string) $record['folder']),
+        'icon' => searchDecodeStoredText((string) ($record['fa_icon'] ?? '')),
+        'selectable' => $canMassOperate,
+        'overdue' => $overdue,
+        'favourite' => $isFavourite,
+        'new_until' => (int) $newBadgeExpiry,
+        'classification' => (int) ($record['classification_level'] ?? 0),
+    ];
 }

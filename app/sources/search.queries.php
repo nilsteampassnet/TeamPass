@@ -262,7 +262,10 @@ if ($featureHealth === false) {
 if ($featureRotation === false) {
     $filters['rotation_status'] = [];
 }
-if ($featureCustomFields === false) {
+// Without any field to search in, the value would bound nothing
+if ($featureCustomFields === false
+    || ($filters['custom_field_value'] !== '' && searchVisibleCustomFields((string) $session->get('user-roles')) === [])
+) {
     $filters['custom_field_value'] = '';
     $filters['custom_field_id'] = [];
 }
@@ -568,7 +571,7 @@ $start = max(0, (int) $request->request->filter('start', 0, FILTER_SANITIZE_NUMB
 $length = (int) $request->request->filter('length', 25, FILTER_SANITIZE_NUMBER_INT);
 $length = ($length <= 0 || $length > 100) ? 100 : $length;
 
-$selectSql = 'SELECT c.id, c.label, c.login, c.description, c.tags, c.url, c.folder, i.created_at,
+$selectSql = 'SELECT c.id, c.label, c.login, c.description, c.tags, c.url, c.folder, i.created_at, i.fa_icon,
         c.id_tree, c.perso, c.author, c.restricted_to, ' . $effectivePeriodSql . ' AS renewal_period,
         ' . renewalBaseDateSql('c.timestamp') . ' AS timestamp'
     . $classificationSelect;
@@ -650,6 +653,8 @@ $canManageFavourites = searchCanManageFavourites($featureFavourites, (int) $sess
 $favouriteIds = $canManageFavourites ? array_fill_keys(array_map('intval', getUserFavorites($userId)), true) : [];
 
 $data = [];
+// The new interface asks for data instead of the cells of the classic table
+$wantsRows = $request->request->get('format') === 'rows';
 $showNewBadge = (int) ($SETTINGS['show_new_badge'] ?? 0) === 1;
 $now = time();
 foreach ($rows as $record) {
@@ -663,6 +668,17 @@ foreach ($rows as $record) {
     }
 
     $canMassOperate = ($folderAccessType[$folderId] ?? '') === 'W';
+
+    if ($wantsRows === true) {
+        $data[] = searchRowData(
+            $record,
+            $canMassOperate,
+            $expired === 1,
+            $canManageFavourites ? isset($favouriteIds[$itemId]) : null,
+            $showNewBadge ? newBadgeExpiresAt($record['created_at'], $now) : null
+        );
+        continue;
+    }
 
     // Column 0 — selection only. The row actions live in the last column, where
     // the eye ends its scan; the row itself opens the detail modal.

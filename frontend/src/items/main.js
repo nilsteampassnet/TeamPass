@@ -9,7 +9,7 @@ import { extensionBridge } from '../shared/extension.js'
 import { createMeasure } from '../shared/measure.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, get, post, postForm } from '../shared/server.js'
-import { decodeEntities, toText } from '../shared/text.js'
+import { decodeEntities, fromBase64, toText } from '../shared/text.js'
 import { reduceImage, sendFile } from '../shared/upload.js'
 
 const config = JSON.parse(document.getElementById('tp-data').textContent)
@@ -34,16 +34,6 @@ window.TRANSLATIONS_CLIPBOARD = {
   unable_to_clear_clipboard: config.texts.unable_to_clear_clipboard,
   clipboard_unsafe: config.texts.clipboard_unsafe,
   clipboard_clear_now: config.texts.clipboard_clear_now
-}
-
-const fromBase64 = value => {
-  const bytes = Uint8Array.from(atob(String(value ?? '')), character => character.charCodeAt(0))
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-  } catch (error) {
-    // Values written before the Unicode versions of TeamPass
-    return new TextDecoder('windows-1252').decode(bytes)
-  }
 }
 
 const toBase64 = value => {
