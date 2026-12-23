@@ -15,9 +15,11 @@ When the web server provides the credentials (**Automatic login using http heade
 
 ### Passwords page
 
-The new passwords page **only consults** for now: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
+The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
 
-- Creating, editing, sharing and the other actions open the classic page. **Edit** goes straight to the form of the item.
+- While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
+- `Ctrl+S` saves. Leaving a form with unsaved changes asks for a confirmation.
+- Deleting, moving in bulk, copying, sharing and the folder actions open the classic page. So does choosing the template of an item: saving on the new page keeps the current one.
 - Not on the new page yet: notifications, quick access, live updates, Secure Send and payment cards.
 - Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 

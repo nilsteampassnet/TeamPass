@@ -36,10 +36,10 @@ const quality = computed(() => {
   if (value.unassessed) return { text: t.vault_password_unassessed, class: 'text-muted' }
   return null
 })
-const classicUrl = action => 'index.php?' + new URLSearchParams({
-  page: 'items', group: item.value?.folder || state.folderId, id: state.openId, ...action, ui: 'classic-once'
+const classicUrl = () => 'index.php?' + new URLSearchParams({
+  page: 'items', group: item.value?.folder || state.folderId, id: state.openId, ui: 'classic-once'
 })
-const actions = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl({}) }])
+const actions = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl() }])
 
 const sections = computed(() => {
   const value = item.value
@@ -96,7 +96,7 @@ const vDescription = {
         <UDropdownMenu :items="actions" :content="{ align: 'end' }" size="xl">
           <UButton id="item-actions" icon="i-lucide-ellipsis" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_other_actions" />
         </UDropdownMenu>
-        <UButton v-if="item.canEdit" id="edit" icon="i-lucide-pencil" size="lg" class="min-h-11" :to="classicUrl({ action: 'edit' })">{{ t.vault_edit }}</UButton>
+        <UButton v-if="item.canEdit" id="edit" icon="i-lucide-pencil" size="lg" class="min-h-11" @click="flow.editItem()">{{ t.vault_edit }}</UButton>
       </template>
     </header>
 
@@ -104,7 +104,7 @@ const vDescription = {
       <div v-if="state.itemError" class="py-10 text-center">
         <UIcon name="i-lucide-circle-alert" class="size-10 text-error mx-auto" />
         <p id="item-error" class="mt-2 mb-4 text-highlighted whitespace-pre-line">{{ state.itemNeedsClassicPage ? t.vault_needs_classic : state.itemError }}</p>
-        <UButton v-if="state.itemNeedsClassicPage" size="xl" :to="classicUrl({})">{{ t.vault_classic_page }}</UButton>
+        <UButton v-if="state.itemNeedsClassicPage" size="xl" :to="classicUrl()">{{ t.vault_classic_page }}</UButton>
       </div>
       <template v-else>
         <div class="flex items-center gap-4">

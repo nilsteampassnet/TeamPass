@@ -3,8 +3,10 @@ import { createApp, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import { createItemsFlow, createItemsState } from './flow.js'
+import { isDirty } from './form.js'
 import { createNotices } from './notice.js'
-import { createCodec, get, post } from '../shared/server.js'
+import { reduceImage, sendFile } from './upload.js'
+import { createCodec, get, post, postForm } from '../shared/server.js'
 import { decodeEntities, toText } from '../shared/text.js'
 
 const config = JSON.parse(document.getElementById('tp-data').textContent)
@@ -21,7 +23,7 @@ if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
 }
 
 const store = window.store
-const shell = { toast: null }
+const shell = { toast: null, confirmLeave: null }
 const notices = createNotices(() => shell.toast)
 window.toastr = notices.toastr
 window.TRANSLATIONS_CLIPBOARD = {
@@ -41,6 +43,60 @@ const fromBase64 = value => {
   }
 }
 
+const toBase64 = value => {
+  let binary = ''
+  for (const byte of new TextEncoder().encode(value)) {
+    binary += String.fromCharCode(byte)
+  }
+  return btoa(binary)
+}
+
+// Same fair draw for every value: the last numbers of the range would come out more often
+const random = below => {
+  const limit = Math.floor(2 ** 32 / below) * below
+  const draw = new Uint32Array(1)
+  do {
+    crypto.getRandomValues(draw)
+  } while (draw[0] >= limit)
+  return draw[0] % below
+}
+
+// The measure of the classic page and of the server, too heavy to load before a form is open
+let measure = null
+const loadMeasure = () => {
+  measure ??= new Promise(resolve => {
+    const script = document.createElement('script')
+    script.src = config.strengthScript
+    script.onload = script.onerror = resolve
+    document.head.append(script)
+  })
+  return measure
+}
+const strength = password => {
+  try {
+    // Beyond this length the measure is slow and changes nothing
+    return window.zxcvbn ? window.zxcvbn(password.slice(0, 100)).score : -1
+  } catch (error) {
+    return -1
+  }
+}
+
+// An upload refused by the server carries its reason in the body
+const upload = async (file, fields, progress, wanted) => {
+  try {
+    return await sendFile(postForm, await reduceImage(file, config.settings.imageLimits), file.name, fields, progress, wanted)
+  } catch (error) {
+    if (error.answer) {
+      try {
+        error.reason = JSON.parse(error.answer).error.message
+      } catch (unreadable) {
+        // Not an answer of TeamPass
+      }
+    }
+    throw error
+  }
+}
+
 const placeOf = () => {
   const query = new URLSearchParams(window.location.search)
   const number = name => Number.parseInt(query.get(name), 10) || 0
@@ -49,14 +105,31 @@ const placeOf = () => {
 }
 
 const collator = new Intl.Collator(document.documentElement.lang || undefined, { numeric: true, sensitivity: 'base' })
+const codec = createCodec(config.encrypted)
 const state = reactive(createItemsState(config))
 const flow = createItemsFlow(state, config, {
   get,
   post,
-  codec: createCodec(config.encrypted),
+  codec,
   toText,
   decodeEntities,
   fromBase64,
+  toBase64,
+  random,
+  strength,
+  upload,
+  confirmLeave: () => shell.confirmLeave(),
+  // csrfprotector.js only completes XMLHttpRequest, which stops with the page
+  sendLast: (type, data) => {
+    const token = window.CSRFP ? { [window.CSRFP.CSRFP_TOKEN]: window.CSRFP._getAuthKey() } : {}
+    fetch('sources/items.queries.php', {
+      method: 'POST',
+      headers: token,
+      body: new URLSearchParams({ type, key: config.sessionKey, data: codec.encode(data, config.sessionKey) }),
+      keepalive: true
+    }).catch(() => {})
+  },
+  wait: delay => new Promise(resolve => window.setTimeout(resolve, delay)),
   compare: collator.compare,
   copy: (value, clearAfter) => window.tpClipboardCopy(value, clearAfter),
   notify: notices.notify,
@@ -76,7 +149,7 @@ const flow = createItemsFlow(state, config, {
   clearTimeout: timer => window.clearTimeout(timer)
 })
 
-createApp(App, { config, state, flow, shell }).use(ui).mount('#app')
+createApp(App, { config, state, flow, shell, loadMeasure, strength }).use(ui).mount('#app')
 document.documentElement.setAttribute('data-tp-started', '1')
 
 // Done by whichever page comes first after the sign-in
@@ -87,7 +160,7 @@ const saveLocation = () => {
   post('sources/main.queries.php', {
     type: 'save_user_location',
     type_category: 'action_user',
-    data: createCodec(config.encrypted).encode({ user_id: config.user.id, action: 'perform' }, config.sessionKey),
+    data: codec.encode({ user_id: config.user.id, action: 'perform' }, config.sessionKey),
     key: config.sessionKey
   }).then(() => {
     store.update('teampassUser', {}, user => { user.location_stored = 1 })
@@ -100,6 +173,12 @@ const begin = async () => {
   // A link opened with an address wins over what the browser kept in its history
   await flow.start(placeOf())
   window.addEventListener('popstate', () => flow.restore(placeOf()))
+  window.addEventListener('pagehide', () => flow.form.abandon())
+  window.addEventListener('beforeunload', event => {
+    if (isDirty(state.form)) {
+      event.preventDefault()
+    }
+  })
   saveLocation()
 }
 if (document.readyState === 'complete') {

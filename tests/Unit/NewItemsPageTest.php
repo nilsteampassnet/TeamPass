@@ -62,14 +62,42 @@ final class NewItemsPageTest extends TestCase
 
     public function testTheTitlesOfTheFieldsLoseTheirJavaScriptEscapes(): void
     {
+        $field = ['id' => '12', 'title' => addslashes("Clé d'accès"), 'type' => 'textarea', 'masked' => '1', 'is_mandatory' => '1', 'regex' => '^\\d+$'];
         self::assertSame(
-            [12 => ['title' => "Clé d'accès", 'category' => 'Le "serveur"']],
+            [12 => [
+                'title' => "Clé d'accès", 'category' => 'Le "serveur"', 'categoryId' => 3, 'order' => 0,
+                'type' => 'textarea', 'masked' => true, 'mandatory' => true, 'regex' => '^\\d+$',
+            ]],
             uiV2ItemFields([
-                ['id' => '3', 'title' => addslashes('Le "serveur"'), 'fields' => [['id' => '12', 'title' => addslashes("Clé d'accès")]]],
+                ['id' => '3', 'title' => addslashes('Le "serveur"'), 'fields' => [$field]],
                 ['id' => '4', 'title' => 'Empty', 'fields' => []],
             ])
         );
         self::assertSame([], uiV2ItemFields(null));
+    }
+
+    public function testTheAttachmentsFollowTheSettingsOfTheClassicForm(): void
+    {
+        self::assertSame(['fileTypes' => [], 'imageLimits' => null], uiV2AttachmentRules([]));
+        self::assertSame(
+            ['fileTypes' => ['pdf', 'txt', 'png'], 'imageLimits' => ['width' => 800, 'height' => 600, 'quality' => 90]],
+            uiV2AttachmentRules([
+                'upload_docext' => 'PDF, txt', 'upload_imagesext' => 'png,pdf', 'upload_all_extensions_file' => '0',
+                'upload_imageresize_options' => '1', 'upload_imageresize_width' => '800', 'upload_imageresize_height' => '600',
+            ])
+        );
+        self::assertNull(uiV2AttachmentRules(['upload_docext' => 'pdf', 'upload_all_extensions_file' => '1'])['fileTypes']);
+    }
+
+    /**
+     * Sent as an empty list, the role restrictions are removed; an item without a password needs no key.
+     */
+    public function testTheServerAcceptsWhatTheFormMaySend(): void
+    {
+        $handler = self::source('app/sources/items.queries.php');
+        self::assertStringContainsString("(count(\$post_restricted_to_roles) > 0 || (int) \$SETTINGS['restricted_to'] === 1)", $handler);
+        self::assertStringContainsString("intval(\$dataItem['perso']) !== 1 && (string) \$dataItem['pw'] !== ''", $handler);
+        self::assertStringContainsString("\$pwIsEmptyNormal = (string) \$dataItem['pw'] === '';", $handler);
     }
 
     public function testTheMenuFollowsTheSettingsAndTheRoles(): void

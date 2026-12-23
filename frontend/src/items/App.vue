@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CopyButton from './CopyButton.vue'
+import ItemForm from './ItemForm.vue'
 import ItemIcon from './ItemIcon.vue'
 import ItemView from './ItemView.vue'
 
@@ -8,12 +9,28 @@ const props = defineProps({
   config: { type: Object, required: true },
   state: { type: Object, required: true },
   flow: { type: Object, required: true },
-  shell: { type: Object, required: true }
+  shell: { type: Object, required: true },
+  loadMeasure: { type: Function, required: true },
+  strength: { type: Function, required: true }
 })
 const { config, flow } = props
 const state = props.state
 const t = config.texts
 props.shell.toast = useToast()
+
+// Asked before anything that would drop what the user typed
+const leaving = ref(false)
+let answerLeaving = null
+props.shell.confirmLeave = () => new Promise(resolve => {
+  answerLeaving?.(false)
+  answerLeaving = resolve
+  leaving.value = true
+})
+const answer = value => {
+  answerLeaving?.(value)
+  answerLeaving = null
+  leaving.value = false
+}
 
 const MENU_ICONS = {
   search: 'i-lucide-search',
@@ -78,6 +95,7 @@ const account = computed(() => [
   ],
   [{ label: t.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
 ])
+const canCreate = computed(() => !state.searching && folder.value && !folder.value.blocked && !folder.value.readOnly && !config.user.readOnly)
 const folderActions = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl('classic-once') }])
 const classicUrl = ui => page('items') + (state.folderId > 0 ? `&group=${state.folderId}` : '') + '&ui=' + ui
 
@@ -93,7 +111,11 @@ const cancelTyping = () => clearTimeout(typing)
 watch(search, value => {
   cancelTyping()
   if (value !== state.query) {
-    typing = setTimeout(() => flow.search(value), 300)
+    typing = setTimeout(async () => {
+      if (await flow.search(value) === false) {
+        search.value = state.query
+      }
+    }, 300)
   }
 })
 // Opening a folder and the Back button change the search too
@@ -105,7 +127,7 @@ watch([() => state.folderId, () => state.folders], () => {
   const parents = flow.path(state.folderId).map(parent => String(parent.id))
   expanded.value = [...new Set([...expanded.value, ...parents])]
 })
-watch(() => state.openId, () => { detail.value?.scrollTo(0, 0) })
+watch(() => [state.openId, state.form === null], () => { detail.value?.scrollTo(0, 0) })
 watch(() => [state.folderId, state.searching, state.query], () => { list.value?.scrollTo(0, 0) })
 
 const nearEnd = event => {
@@ -186,13 +208,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </UTree>
         </nav>
 
-        <section id="list" ref="list" :aria-label="title" class="h-full overflow-y-auto border-e border-default relative" :class="state.openId > 0 && 'max-lg:hidden'" @scroll.passive="nearEnd">
+        <section id="list" ref="list" :aria-label="title" class="h-full overflow-y-auto border-e border-default relative" :class="(state.openId > 0 || state.form) && 'max-lg:hidden'" @scroll.passive="nearEnd">
           <div class="sticky top-0 z-10 bg-default border-b border-default flex items-center gap-1 ps-4 pe-2 min-h-15">
             <div class="flex-1 min-w-0">
               <h1 class="text-lg font-bold text-highlighted leading-tight truncate">{{ title }}</h1>
               <p id="list-info" class="text-sm text-muted truncate" aria-live="polite">{{ state.listLoading && !state.rows.length ? t.loading : subtitle }}</p>
             </div>
             <UBadge v-if="!state.searching && folder?.readOnly" color="neutral" variant="subtle" size="lg" icon="i-lucide-eye">{{ t.read_only }}</UBadge>
+            <UButton v-if="canCreate" id="new-item" icon="i-lucide-plus" size="lg" class="min-h-11" :aria-label="t.vault_new_item" @click="flow.createItem()">{{ t.new }}</UButton>
             <UDropdownMenu v-if="!state.searching && folder" :items="folderActions" :content="{ align: 'end' }" size="xl">
               <UButton id="folder-actions" icon="i-lucide-ellipsis" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_other_actions" />
             </UDropdownMenu>
@@ -243,8 +266,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </div>
         </section>
 
-        <section id="detail" ref="detail" class="h-full overflow-y-auto" :class="state.openId > 0 || 'max-lg:hidden'">
-          <ItemView v-if="state.openId > 0" :config="config" :state="state" :flow="flow" />
+        <section id="detail" ref="detail" class="h-full overflow-y-auto" :class="state.openId > 0 || state.form || 'max-lg:hidden'">
+          <ItemForm v-if="state.form" :config="config" :state="state" :flow="flow" :load-measure="loadMeasure" :strength="strength" />
+          <ItemView v-else-if="state.openId > 0" :config="config" :state="state" :flow="flow" />
           <div v-else class="h-full grid place-content-center text-center p-8 text-muted">
             <UIcon name="i-lucide-mouse-pointer-click" class="size-10 text-dimmed mx-auto" />
             <p class="mt-3">{{ t.vault_choose_item }}</p>
@@ -252,5 +276,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </section>
       </div>
     </div>
+    <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+      <template #footer>
+        <UButton id="leave-stay" size="lg" class="min-h-11" autofocus @click="answer(false)">{{ t.vault_leave_stay }}</UButton>
+        <UButton id="leave-yes" size="lg" color="error" variant="outline" class="min-h-11" @click="answer(true)">{{ t.vault_leave }}</UButton>
+      </template>
+    </UModal>
   </UApp>
 </template>

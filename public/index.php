@@ -351,7 +351,7 @@ if (empty($get['page']) === true && empty($get['otv']) === true
     }
 }
 
-// New interface: the passwords page, read-only for now. Off by default (setting ui_v2_items).
+// New interface: the passwords page. Off by default (setting ui_v2_items).
 // ui=classic-once opens the classic page for this request only: the new page links to it for the
 // actions it does not offer yet.
 $uiV2ItemsLink = false;

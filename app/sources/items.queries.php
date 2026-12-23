@@ -1333,8 +1333,9 @@ switch ($inputData['type']) {
             $inputData['itemId'],
             $session->get('user-id')
             );
-        // If no sharekey found, and item is not personal, then stop the process
-        if (DB::count() === 0 && intval($dataItem['perso']) !== 1) {
+        // If no sharekey found, and item is not personal, then stop the process.
+        // An item whose password was removed has no sharekey
+        if (DB::count() === 0 && intval($dataItem['perso']) !== 1 && (string) $dataItem['pw'] !== '') {
             if (defined('LOG_TO_SERVER') && LOG_TO_SERVER === true) {
                 error_log('TEAMPASS | user '.$session->get('user-id').' has no sharekey for item '.$inputData['itemId']);
             }
@@ -2202,9 +2203,9 @@ switch ($inputData['type']) {
                 );
             }
 
-            // Manage retriction_to_roles
+            // Manage retriction_to_roles. An empty list removes the restrictions, as for the users
             if (
-                count($post_restricted_to_roles) > 0
+                (count($post_restricted_to_roles) > 0 || (int) $SETTINGS['restricted_to'] === 1)
                 && isset($SETTINGS['restricted_to_roles']) === true
                 && (int) $SETTINGS['restricted_to_roles'] === 1
             ) {
@@ -2259,9 +2260,9 @@ switch ($inputData['type']) {
                 }
 
                 if ((int) $SETTINGS['restricted_to'] === 1) {
-                    $diffRolesRestiction = array_diff(
-                        $arrayOfRestrictionRoles,
-                        $arrayOfRestrictionRolesOld
+                    $diffRolesRestiction = array_merge(
+                        array_diff($arrayOfRestrictionRoles, $arrayOfRestrictionRolesOld),
+                        array_diff($arrayOfRestrictionRolesOld, $arrayOfRestrictionRoles)
                     );
                 }
             }
@@ -3356,6 +3357,8 @@ switch ($inputData['type']) {
                 break;
             } else {
                 $pw = '';
+                // Without a password there is no key to wait for
+                $pwIsEmptyNormal = (string) $dataItem['pw'] === '';
             }
         } else {
             $pwIsEmptyNormal = true;
