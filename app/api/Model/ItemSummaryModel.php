@@ -93,7 +93,9 @@ final class ItemSummaryModel
         $scope = self::readScope($userData, $settings);
         $sql = 'SELECT i.id, i.id_tree, i.label, i.revision, i.login, i.url, i.favicon_url, i.fa_icon,
                 EXISTS (SELECT 1 FROM ' . prefixTable('items_otp') . ' AS o
-                    WHERE o.item_id = i.id AND o.enabled = 1) AS has_otp
+                    WHERE o.item_id = i.id AND o.enabled = 1) AS has_otp,
+                (SELECT GROUP_CONCAT(tg.tag ORDER BY tg.tag SEPARATOR \', \') FROM ' . prefixTable('tags') . ' AS tg
+                    WHERE tg.item_id = i.id) AS tags
             FROM ' . prefixTable('items') . ' AS i
             WHERE ' . $scope['sql'];
         $params = $scope['params'];
@@ -159,6 +161,8 @@ final class ItemSummaryModel
             'has_otp' => (int) $row['has_otp'],
             'favicon_url' => storedTextSearchDecode((string) $row['favicon_url']),
             'fa_icon' => storedTextSearchDecode((string) $row['fa_icon']),
+            // Same shape as item/inFolders: tags joined by ", ", empty when there are none.
+            'tags' => storedTextSearchDecode((string) ($row['tags'] ?? '')),
         ];
     }
 }
