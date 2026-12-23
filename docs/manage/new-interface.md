@@ -15,12 +15,14 @@ When the web server provides the credentials (**Automatic login using http heade
 
 ### Passwords page
 
-The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
+The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. The **…** menu of a folder creates a subfolder, edits, copies and deletes the folder, and selects several items to move or delete them together. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
 
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
 - `Ctrl+S` saves. Leaving a form with unsaved changes asks for a confirmation.
 - An item is shared in three ways: a copied link or an e-mail, both for someone who has an account and access to the folder, or a Secure Send for anyone, with the limits set by the administrator. The Secure Send window also lists the active links of the user, to revoke them.
-- The actions on several items and the actions on folders open the classic page. So does choosing the template of an item: saving on the new page keeps the current one.
+- The actions on folders follow the rights of the classic page: only the possible ones are offered. A folder stays in the shared folders or in the personal ones when it is moved. Copying a folder copies the label, the description, the login, the password and the address of its items, as on the classic page.
+- When several items are moved or deleted, those the user is not allowed to change stay where they are, and a message tells how many.
+- Choosing the template of an item opens the classic page: saving on the new page keeps the current one.
 - Not on the new page yet: notifications, quick access, live updates, the notes of Secure Send and payment cards.
 - Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 

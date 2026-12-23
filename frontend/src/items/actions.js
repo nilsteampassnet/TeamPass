@@ -1,21 +1,28 @@
-// Actions on the opened item: delete, move, copy, share by e-mail and Secure Send. One dialog at a
-// time, held in state.dialog. Like flow.js, this file never touches the DOM.
+// Actions on the opened item (delete, move, copy, share by e-mail, Secure Send) and on the selected
+// items (move, delete). One dialog at a time, held in state.dialog; the ones about folders are in
+// folders.js. Like flow.js, this file never touches the DOM.
 
 const ITEMS = 'sources/items.queries.php'
 
 /**
- * Folders an item can be put in, with their path.
+ * Folders an item or a folder can be put in, with their path.
  *
  * @param {Array<object>} roots Tree of folders
  * @param {number} keep Folder listed whatever its rights, 0 for none
+ * @param {object} options
+ * @param {function(object): boolean} options.accepts Whether a folder that can be written is listed
+ * @param {number} options.without Folder left out with its subfolders, 0 for none
  * @returns {Array<{label: string, value: number}>}
  */
-export function folderChoices (roots, keep = 0) {
+export function folderChoices (roots, keep = 0, { accepts = () => true, without = 0 } = {}) {
   const choices = []
   const add = (list, parents) => {
     for (const folder of list) {
+      if (folder.id === without) {
+        continue
+      }
       const path = [...parents, folder.title]
-      if ((!folder.blocked && !folder.readOnly) || folder.id === keep) {
+      if ((!folder.blocked && !folder.readOnly && accepts(folder)) || folder.id === keep) {
         choices.push({ label: path.join(' › '), value: folder.id })
       }
       add(folder.children, path)
@@ -23,6 +30,18 @@ export function folderChoices (roots, keep = 0) {
   }
   add(roots, [])
   return choices
+}
+
+/**
+ * How many of the selected items will have a password to renew once moved.
+ *
+ * @param {object} answer Answer of get_renewal_preview
+ * @param {object} texts Texts of the page
+ * @returns {{text: string, late: boolean}|null} null when there is none
+ */
+export function manyRenewalNotice (answer, texts) {
+  const late = Object.values(answer.items ?? {}).filter(item => item.expired === true).length
+  return late > 0 ? { text: texts.vault_many_overdue.replace('#count#', late), late: true } : null
 }
 
 /**
@@ -101,6 +120,16 @@ export function createItemActions (state, config, env, page) {
     }
   }
 
+  const openMany = type => {
+    const items = state.rows.filter(row => state.selection?.includes(row.id))
+      .map(({ id, folder, label }) => ({ id, folder, label }))
+    if (items.length === 0) {
+      return
+    }
+    noticeRequest++
+    state.dialog = { type, items, busy: false, problem: '', target: 0, notice: null }
+  }
+
   // An action under way has an answer to show
   const close = () => {
     if (state.dialog?.busy !== true) {
@@ -151,10 +180,12 @@ export function createItemActions (state, config, env, page) {
     dialog.notice = null
     try {
       const answer = await page.ask('get_renewal_preview', null, {
-        folder_id: dialog.target, 'item_ids[]': dialog.item.id, context: dialog.type === 'copy' ? 'copy' : ''
+        folder_id: dialog.target,
+        ...Object.fromEntries((dialog.items ?? [dialog.item]).map((item, index) => [`item_ids[${index}]`, item.id])),
+        context: dialog.type === 'copy' ? 'copy' : ''
       })
       if (turn === noticeRequest) {
-        dialog.notice = renewalNotice(answer, texts, env.toText)
+        dialog.notice = dialog.items ? manyRenewalNotice(answer, texts) : renewalNotice(answer, texts, env.toText)
       }
     } catch (error) {
       if (turn === noticeRequest && !page.isOver(error)) {
@@ -192,6 +223,39 @@ export function createItemActions (state, config, env, page) {
     await page.saved({
       id: Number(answer.new_id), folder: target, moved: true, preparing: page.folder(target)?.personal !== true
     })
+  })
+
+  // The server does what it can, then answers with an error that counts the items left out
+  const runMany = async (dialog, type, data, ids, message) => {
+    let refusal = null
+    try {
+      await page.ask(type, { item_ids: ids.join(';'), ...data })
+    } catch (error) {
+      if (!error.answer) {
+        throw error
+      }
+      refusal = error
+    }
+    if (refusal) {
+      if (isOpen(dialog)) {
+        state.dialog = null
+      }
+      page.report(refusal)
+    } else {
+      finish(dialog, message)
+    }
+    await page.itemsChanged(ids)
+  }
+
+  const removeMany = () => perform(dialog =>
+    runMany(dialog, 'mass_delete_items', {}, dialog.items.map(item => item.id), texts.vault_deleted))
+
+  const moveMany = () => perform(async dialog => {
+    const { target } = dialog
+    const ids = dialog.items.filter(item => item.folder !== target).map(item => item.id)
+    if (target > 0 && ids.length > 0) {
+      await runMany(dialog, 'mass_move_items', { folder_id: target }, ids, texts.vault_moved)
+    }
   })
 
   // ---------------------------------------------------------------- share
@@ -349,5 +413,7 @@ export function createItemActions (state, config, env, page) {
     }
   }
 
-  return { open, close, remove, chooseTarget, move, copy, copyLink, share, send, anotherLink, revoke }
+  return {
+    open, openMany, close, perform, finish, remove, chooseTarget, move, copy, removeMany, moveMany, copyLink, share, send, anotherLink, revoke
+  }
 }

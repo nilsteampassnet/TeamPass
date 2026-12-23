@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DescriptionEditor from './DescriptionEditor.vue'
-import ItemIcon from './ItemIcon.vue'
+import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
 import { LEVELS, fieldsOfFolder, isDirty } from './form.js'
 
@@ -26,17 +26,6 @@ const locked = computed(() => form.value.managed)
 
 // ---- folder
 const folders = computed(() => folderChoices(props.state.folders, values.value.folder))
-
-// ---- icon
-const ICONS = [
-  'key', 'lock', 'user', 'users', 'server', 'database', 'globe', 'cloud', 'envelope', 'wifi', 'network-wired', 'terminal',
-  'code', 'laptop', 'mobile-screen', 'print', 'camera', 'credit-card', 'building-columns', 'building', 'cart-shopping', 'file-lines', 'shield-halved', 'star'
-].map(name => ({ name: name.replaceAll('-', ' '), value: 'fa-solid fa-' + name }))
-const picking = ref(false)
-const pick = icon => {
-  values.value.icon = icon
-  picking.value = false
-}
 
 // ---- password
 const shown = ref(false)
@@ -144,15 +133,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
       <UFormField :label="t.label" :error="errors.label" required>
         <div class="flex gap-2">
-          <UPopover v-model:open="picking" :content="{ align: 'start' }">
-            <UButton id="pick-icon" color="neutral" variant="outline" size="xl" class="w-11 justify-center" :aria-label="t.vault_icon_choose"><ItemIcon :icon="values.icon" fallback="i-lucide-key-round" /></UButton>
-            <template #content>
-              <div class="grid grid-cols-6 gap-1 p-2">
-                <UButton v-for="icon in ICONS" :key="icon.value" :color="values.icon === icon.value ? 'primary' : 'neutral'" :variant="values.icon === icon.value ? 'soft' : 'ghost'" class="size-11 justify-center" :aria-label="t.vault_icon.replace('#name#', icon.name)" :title="icon.name" @click="pick(icon.value)"><ItemIcon :icon="icon.value" fallback="i-lucide-key-round" /></UButton>
-                <UButton color="neutral" variant="ghost" class="col-span-6 min-h-11 justify-center" @click="pick('')">{{ t.vault_icon_default }}</UButton>
-              </div>
-            </template>
-          </UPopover>
+          <IconPicker id="pick-icon" v-model="values.icon" :texts="t" fallback="i-lucide-key-round" />
           <UInput id="f-label" v-model="values.label" size="xl" class="flex-1" :autofocus="form.isNew" />
         </div>
       </UFormField>

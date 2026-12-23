@@ -5842,7 +5842,7 @@ switch ($inputData['type']) {
 
         // do query on this folder
         $data_this_folder = DB::queryFirstRow(
-            'SELECT id, personal_folder, title
+            'SELECT id, parent_id, personal_folder, title
             FROM ' . prefixTable('nested_tree') . '
             WHERE id = %s',
             $inputData['folderId']
@@ -6048,6 +6048,7 @@ switch ($inputData['type']) {
 
         $returnValues = array(
             'folderId' => (int) $inputData['folderId'],
+            'parentId' => (int) ($data_this_folder['parent_id'] ?? 0),
             'error' => false,
             'val' => $data !== null ? intval($data['valeur']) : 0,
             'visibility' => $visibilite,

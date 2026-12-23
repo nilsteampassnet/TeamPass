@@ -18,7 +18,7 @@ export function createNotices (toast) {
 
   return {
     notify: (kind, title, description = '') => {
-      add(kind, title, { description: description || undefined, duration: kind === 'error' ? 6000 : 2500 })
+      add(kind, title, { description: description || undefined, duration: ['error', 'warning'].includes(kind) ? 6000 : 2500 })
     },
     toastr: {
       success: message => add('success', message, { duration: 2000 }),

@@ -1,7 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import CopyButton from './CopyButton.vue'
+import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
+import { parentChoices } from './folders.js'
+import { LEVELS } from './form.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -18,7 +21,8 @@ const dialog = ref(null)
 watch(() => props.state.dialog, value => { dialog.value = value ?? dialog.value }, { immediate: true })
 
 const type = computed(() => dialog.value?.type ?? '')
-const name = text => text.replace('#name#', () => dialog.value.item.label)
+const name = text => text.replace('#name#', () => dialog.value.item?.label ?? dialog.value.folder.title)
+const many = text => text.replace('#count#', dialog.value.items.length)
 const heading = computed(() => {
   switch (type.value) {
     case 'delete': return { title: name(t.vault_delete_question), help: t.vault_delete_help, action: t.delete, run: actions.remove }
@@ -31,14 +35,25 @@ const heading = computed(() => {
       action: dialog.value.link ? t.vault_new_link : dialog.value.recipient.trim() !== '' ? t.secure_send_email_create : t.secure_send_generate_link,
       run: dialog.value.link ? actions.anotherLink : actions.send
     }
+    case 'many-delete': return { title: many(t.vault_many_delete), help: t.vault_delete_help, action: t.delete, run: actions.removeMany }
+    case 'many-move': return { title: many(t.vault_many_move), help: '', action: t.vault_move, run: actions.moveMany }
+    case 'folder-add': return { title: t.vault_folder_new, help: '', action: t.vault_folder_create, run: flow.folders.save }
+    case 'folder-edit': return { title: t.vault_folder_edit, help: dialog.value.folder.title, action: t.save, run: flow.folders.save }
+    case 'folder-copy': return { title: t.vault_folder_copy, help: dialog.value.folder.title, action: t.copy, run: flow.folders.copy }
+    case 'folder-delete': return { title: name(t.vault_delete_question), help: t.vault_folder_delete_help, action: t.delete, run: flow.folders.remove }
     default: return { title: '', help: '', action: '', run: () => {} }
   }
 })
 const blocked = computed(() => {
-  const { target, item, label, email } = dialog.value ?? {}
+  const { target, item, items, label, email, confirmed } = dialog.value ?? {}
+  if (['folder-add', 'folder-edit', 'folder-copy'].includes(type.value)) {
+    return !flow.folders.isReady(dialog.value)
+  }
   return {
     move: !target || target === item?.folder,
     copy: !target || label?.trim() === '',
+    'many-move': !target || items?.every(one => one.folder === target),
+    'folder-delete': !confirmed,
     share: !/^\S+@\S+$/.test(email?.trim() ?? '')
   }[type.value] === true
 })
@@ -52,8 +67,19 @@ const target = computed({
   get: () => dialog.value.target || undefined,
   set: value => actions.chooseTarget(value)
 })
+const parents = computed(() => parentChoices(dialog.value, props.state.folders, config.user, t))
+const parent = computed({
+  get: () => dialog.value.target ?? undefined,
+  set: value => flow.folders.chooseParent(value)
+})
+const levels = [t.complex_level1, t.complex_level2, t.complex_level3, t.complex_level4, t.complex_level5]
+  .map((label, index) => ({ label, value: LEVELS[index] }))
+const isDeletion = computed(() => ['delete', 'many-delete', 'folder-delete'].includes(type.value))
 const alone = computed(() => {
-  const { target, item } = dialog.value
+  const { target, item, items } = dialog.value
+  if (items) {
+    return flow.folder(target)?.personal === true && items.some(one => flow.folder(one.folder)?.personal !== true)
+  }
   return flow.folder(target)?.personal === true && (type.value === 'copy' || flow.folder(item.folder)?.personal !== true)
 })
 const chooseFile = (id, chosen) => {
@@ -68,9 +94,9 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
     :ui="{ footer: 'justify-end flex-wrap', title: 'text-lg break-words', description: 'text-base break-words' }"
     @update:open="open => { if (!open) actions.close() }"
   >
-    <template v-if="dialog && (type !== 'delete' || dialog.problem)" #body>
+    <template v-if="dialog && (!['delete', 'many-delete'].includes(type) || dialog.problem)" #body>
       <form id="dialog" class="space-y-5" novalidate @submit.prevent="submit">
-        <template v-if="type === 'move' || type === 'copy'">
+        <template v-if="['move', 'copy', 'many-move'].includes(type)">
           <UFormField v-if="type === 'copy'" :label="t.label">
             <UInput id="d-label" v-model="dialog.label" size="xl" class="w-full" maxlength="250" autocomplete="off" />
           </UFormField>
@@ -81,6 +107,28 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
           <UAlert v-if="type === 'copy' && dialog.item.passkeys > 0" id="d-passkeys" color="info" variant="subtle" icon="i-lucide-fingerprint" :title="t.webauthn_copy_not_copied" :ui="alert" />
           <UAlert v-if="dialog.notice" id="d-renewal" :color="dialog.notice.late ? 'error' : 'info'" variant="subtle" icon="i-lucide-calendar-clock" :title="dialog.notice.text" :ui="alert" />
         </template>
+
+        <template v-else-if="['folder-add', 'folder-edit', 'folder-copy'].includes(type)">
+          <UFormField :label="t.vault_folder_name">
+            <div class="flex gap-2">
+              <IconPicker v-if="type !== 'folder-copy'" id="d-icon" v-model="dialog.icon" :texts="t" fallback="i-lucide-folder" />
+              <UInput id="d-title" v-model="dialog.label" size="xl" class="flex-1" maxlength="250" autocomplete="off" autofocus />
+            </div>
+          </UFormField>
+          <UFormField :label="t.vault_folder_parent">
+            <USelectMenu id="d-parent" v-model="parent" value-key="value" :items="parents" size="xl" class="w-full" :placeholder="dialog.loading ? t.loading : t.vault_search_folder" :search-input="{ placeholder: t.vault_search_folder }" />
+          </UFormField>
+          <UAlert v-if="type === 'folder-copy' && !dialog.folder.personal && flow.folder(dialog.target)?.personal" id="d-alone" color="warning" variant="subtle" icon="i-lucide-user-round" :title="t.vault_personal_alone" :ui="alert" />
+          <template v-if="type === 'folder-copy'">
+            <USwitch id="d-subfolders" v-model="dialog.subfolders" size="lg" :label="t.vault_folder_with_subfolders" />
+            <USwitch id="d-items" v-model="dialog.withItems" size="lg" :label="t.vault_folder_with_items" :description="t.vault_folder_copy_help" />
+          </template>
+          <UFormField v-else :label="t.complex_asked">
+            <USelect id="d-level" v-model="dialog.level" :items="levels" size="xl" class="w-full" />
+          </UFormField>
+        </template>
+
+        <UCheckbox v-else-if="type === 'folder-delete'" id="d-confirm" v-model="dialog.confirmed" size="xl" :label="t.vault_folder_delete_confirm" />
 
         <UFormField v-else-if="type === 'share'" :label="t.email_address">
           <UInput id="d-email" v-model="dialog.email" type="email" size="xl" class="w-full" maxlength="254" autocomplete="off" autofocus />
@@ -148,7 +196,7 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
     </template>
     <template #footer>
       <UButton id="d-cancel" size="lg" color="neutral" variant="ghost" class="min-h-11" :disabled="dialog?.busy" @click="actions.close()">{{ dialog?.link ? t.close : t.cancel }}</UButton>
-      <UButton id="d-ok" size="lg" class="min-h-11" :color="type === 'delete' ? 'error' : 'primary'" :variant="dialog?.link ? 'outline' : 'solid'" :disabled="blocked" :loading="dialog?.busy" @click="submit">{{ heading.action }}</UButton>
+      <UButton id="d-ok" size="lg" class="min-h-11" :color="isDeletion ? 'error' : 'primary'" :variant="dialog?.link ? 'outline' : 'solid'" :disabled="blocked" :loading="dialog?.busy" @click="submit">{{ heading.action }}</UButton>
     </template>
   </UModal>
 </template>
