@@ -1,0 +1,19 @@
+{
+  "name": "teampass-mcp",
+  "version": "0.1.0",
+  "description": "Model Context Protocol (MCP) server for the TeamPass REST API",
+  "license": "GPL-3.0",
+  "type": "module",
+  "bin": { "teampass-mcp": "src/index.js" },
+  "main": "src/server.js",
+  "files": ["src", "README.md"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.0.0"
+  }
+}

@@ -166,6 +166,14 @@ class FileIntegrityLogicTest extends TestCase
         }
     }
 
+    public function testMcpServerIsARepositoryArtifact(): void
+    {
+        // The optional MCP server is a separate Node.js package, never deployed with the app.
+        self::assertTrue(tpFileScopeIsRepositoryArtifact('mcp/src/index.js'));
+        self::assertTrue(tpFileScopeIsRepositoryArtifact('mcp/package.json'));
+        self::assertFalse(tpFileScopeIsRepositoryArtifact('app/mcp/index.php'));
+    }
+
     public function testTopLevelHiddenDirectoriesAreRepositoryArtifacts(): void
     {
         // Enumerated today.
