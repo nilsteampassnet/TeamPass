@@ -14,7 +14,11 @@ function send (method, url, body, timeout) {
       if (request.status >= 200 && request.status < 300) {
         resolve(request.responseText)
       } else {
-        reject(Object.assign(new Error('HTTP ' + request.status), { status: request.status, answer: request.responseText }))
+        reject(Object.assign(new Error('HTTP ' + request.status), {
+          status: request.status,
+          answer: request.responseText,
+          retryAfter: Number(request.getResponseHeader('Retry-After')) || 0
+        }))
       }
     }
     request.onerror = () => reject(new Error('network'))

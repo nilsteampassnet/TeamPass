@@ -411,11 +411,7 @@ if ($get['page'] === 'profile' && empty($session->get('user-id')) === false) {
             'full'
         ) === true
     ) {
-        // A link to a section the new page does not have yet opens the classic one
-        if ((int) $session->get('ui-classic') !== 1
-            && ($_GET['ui'] ?? '') !== 'classic-once'
-            && in_array($get['tab'], ['extension', 'devices', 'advanced'], true) === false
-        ) {
+        if ((int) $session->get('ui-classic') !== 1) {
             include TEAMPASS_APP . '/core/profile_v2.php';
             exit;
         }

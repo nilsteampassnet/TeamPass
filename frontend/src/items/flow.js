@@ -9,6 +9,7 @@ import { createLive } from './live.js'
 import { createPanels } from './panels.js'
 import { createCards, createCardsState } from './cards.js'
 import { createClient, sessionLeft } from '../shared/client.js'
+import { createExtension, createExtensionState } from '../shared/extension.js'
 
 const ITEMS = 'sources/items.queries.php'
 const SEARCH_PAGE = 50
@@ -886,6 +887,10 @@ export function createItemsFlow (state, config, env) {
   const firstFolder = () => [...byId.values()].find(candidate => !candidate.blocked)?.id
 
   let firstPlace = null
+  const extension = config.extension
+    ? createExtension(createExtensionState(), { texts, ask, report, notify: env.notify, bridge: env.bridge })
+    : null
+
   const start = async place => {
     firstPlace = place
     await loadFolders()
@@ -894,6 +899,7 @@ export function createItemsFlow (state, config, env) {
     }
     panels.loadBell()
     live.start()
+    extension?.start(true)
     const first = [place.folder, env.rememberedFolder()].find(id => folder(id) && !folder(id).blocked)
       ?? firstFolder()
     if (first === undefined) {

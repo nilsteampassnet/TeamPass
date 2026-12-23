@@ -57,27 +57,62 @@ if ($profileV2Access->checkSession() === false || $profileV2Access->userAccessPa
     exit;
 }
 
-require_once TEAMPASS_APP . '/sources/api_device_logic.php';
+require_once TEAMPASS_APP . '/sources/device_pairing.functions.php';
+// The page holds the API key of the user
+header('Cache-Control: no-store');
 date_default_timezone_set($SETTINGS['timezone'] ?? 'UTC');
 
 $profileV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'avatar_deleted', 'avatar_upload_hint', 'cancel', 'complex_level1', 'complex_level2',
-    'complex_level3', 'complex_level4', 'complex_level5', 'created_items', 'current_password', 'delete',
-    'delete_current_avatar', 'delete_current_avatar_confirm', 'device_pairing_title', 'disconnect', 'email',
-    'error_not_allowed_to', 'index_change_pw', 'index_new_pw', 'index_pw_error_identical', 'items_opened',
-    'items_page_split_view_mode', 'language', 'lastname', 'me_classic_only', 'me_home', 'me_identity_managed',
-    'me_last_sign_in', 'me_none', 'me_passkeys_manage', 'me_password_again', 'me_password_changed',
-    'me_password_changed_today', 'me_password_rule', 'me_picture_choose', 'me_roles', 'me_search',
-    'modification_performed', 'my_profile', 'name', 'password', 'password_cannot_be_empty',
-    'password_policy_not_met', 'passwords_seen', 'profile_activity_tip', 'profile_glance_title',
-    'profile_my_account', 'profile_my_activity', 'profile_picture', 'profile_preferences_display',
-    'profile_preferences_identity', 'profile_section_activity', 'profile_section_advanced',
-    'profile_section_extension', 'profile_section_extension_tip', 'profile_section_overview',
-    'profile_section_preferences', 'profile_section_security', 'save', 'server_answer_error',
-    'show_subfolders_in_main_view', 'timezone_selection', 'vault_account', 'vault_classic_page', 'vault_hide',
-    'vault_login', 'vault_saved', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended',
-    'vault_session_left', 'vault_show', 'vault_strength', 'webauthn_login_passkeys',
+    'a11y_toggle_theme', 'api_session_revoke', 'api_session_revoke_confirm', 'avatar_deleted',
+    'avatar_upload_hint', 'cancel', 'clipboard_error', 'close', 'complex_level1', 'complex_level2',
+    'complex_level3', 'complex_level4', 'complex_level5', 'confirm', 'copy', 'created_items', 'current_password',
+    'delete', 'delete_current_avatar', 'delete_current_avatar_confirm', 'device_pairing_approve',
+    'device_pairing_associate', 'device_pairing_compare_tip', 'device_pairing_experimental',
+    'device_pairing_expires', 'device_pairing_intro', 'device_pairing_inventory', 'device_pairing_loading',
+    'device_pairing_modal_intro', 'device_pairing_network', 'device_pairing_new', 'device_pairing_no_devices',
+    'device_pairing_no_results', 'device_pairing_password', 'device_pairing_qr_label', 'device_pairing_refresh',
+    'device_pairing_reject', 'device_pairing_revoke', 'device_pairing_revoke_confirm', 'device_pairing_revoke_tip',
+    'device_pairing_revoke_title', 'device_pairing_search', 'device_pairing_session_ended',
+    'device_pairing_state_approved', 'device_pairing_state_awaiting_approval',
+    'device_pairing_state_awaiting_scan', 'device_pairing_state_cancelled', 'device_pairing_state_completed',
+    'device_pairing_state_delivered', 'device_pairing_state_expired', 'device_pairing_state_rejected',
+    'device_pairing_title', 'device_pairing_unnamed', 'device_pairing_valid_until', 'disconnect', 'done', 'email',
+    'error_not_allowed_to', 'expiration_date', 'extension_autoconfig_button',
+    'extension_autoconfig_confirm_pending', 'extension_autoconfig_download', 'extension_autoconfig_failed',
+    'extension_autoconfig_file_warning', 'extension_autoconfig_not_detected', 'extension_autoconfig_prompt',
+    'extension_autoconfig_success', 'extension_token_copy_once', 'extension_token_created',
+    'extension_token_generate', 'extension_token_last_used', 'extension_token_never_used', 'extension_token_none',
+    'extension_token_revoke', 'extension_token_revoke_confirm', 'extension_tokens', 'index_change_pw',
+    'index_new_pw', 'index_pw_error_identical', 'items_opened', 'items_page_split_view_mode', 'language',
+    'lastname', 'me_api_key_replace', 'me_classic_only', 'me_home', 'me_identity_managed', 'me_last_sign_in',
+    'me_none', 'me_password_again', 'me_password_changed', 'me_password_changed_today', 'me_password_rule',
+    'me_picture_choose', 'me_roles', 'me_search', 'modification_performed', 'my_profile', 'name', 'password',
+    'password_cannot_be_empty', 'password_policy_not_met', 'passwords_seen', 'personal_sharekeys_selfrepair_none',
+    'personal_sharekeys_selfrepair_report', 'profile_activity_tip', 'profile_advanced_notice',
+    'profile_api_connections_none', 'profile_api_connections_tip', 'profile_api_connections_title',
+    'profile_api_key_generate', 'profile_api_key_tip', 'profile_api_key_title', 'profile_extension_access_title',
+    'profile_extension_setup_tip', 'profile_extension_setup_title', 'profile_extension_status_absent',
+    'profile_extension_status_ready', 'profile_extension_status_todo', 'profile_glance_title',
+    'profile_my_account', 'profile_my_activity', 'profile_personal_items_check_button',
+    'profile_personal_items_check_tip', 'profile_personal_items_check_title', 'profile_picture',
+    'profile_preferences_display', 'profile_preferences_identity', 'profile_section_activity',
+    'profile_section_advanced', 'profile_section_extension', 'profile_section_extension_tip',
+    'profile_section_overview', 'profile_section_preferences', 'profile_section_security',
+    'profile_technical_details', 'save', 'server_answer_error', 'show_subfolders_in_main_view',
+    'timezone_selection', 'tree_load_strategy', 'vault_account', 'vault_classic_page', 'vault_hide', 'vault_login',
+    'vault_other_actions', 'vault_saved', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended',
+    'vault_session_left', 'vault_show', 'vault_strength', 'webauthn_created', 'webauthn_last_used',
+    'webauthn_login_add', 'webauthn_login_added', 'webauthn_login_already_registered',
+    'webauthn_login_browser_unsupported', 'webauthn_login_cancelled', 'webauthn_login_delete',
+    'webauthn_login_delete_confirm', 'webauthn_login_finish_later', 'webauthn_login_label_placeholder',
+    'webauthn_login_none', 'webauthn_login_notice_not_asked', 'webauthn_login_notice_single_device',
+    'webauthn_login_other_rp', 'webauthn_login_other_rp_tip', 'webauthn_login_passkeys',
+    'webauthn_login_passwordless_badge', 'webauthn_login_passwordless_disable',
+    'webauthn_login_passwordless_disable_confirm', 'webauthn_login_passwordless_enable',
+    'webauthn_login_passwordless_enabled', 'webauthn_login_rename', 'webauthn_login_security_error',
+    'webauthn_login_server_wrap_tip', 'webauthn_login_stepup_prompt', 'webauthn_login_stepup_title',
+    'webauthn_login_synced_badge', 'webauthn_login_verification_failed', 'webauthn_never_used',
 ] as $profileV2Key) {
     $profileV2Texts[$profileV2Key] = $lang->get($profileV2Key);
 }
@@ -108,6 +143,35 @@ $profileV2Sections = uiV2ProfileSections(
         'external_device'
     )
 );
+
+// Only offered when the server would accept: same conditions as sources/device_pairing.queries.php
+$profileV2Devices = null;
+if (in_array('devices', $profileV2Sections['sections'], true) === true) {
+    $profileV2Account = devicePairingAccount($profileV2UserId);
+    $profileV2Devices = ['allowed' => false, 'server' => '', 'reason' => ''];
+    if (apiDeviceAccountAllowed($SETTINGS, $profileV2Account) === false) {
+        $profileV2Devices['reason'] = $lang->get('device_pairing_error_unavailable');
+    } elseif ((int) ($profileV2Account['is_ready_for_usage'] ?? 0) !== 1
+        || in_array((string) $session->get('user-private_key'), ['', 'none'], true) === true
+    ) {
+        $profileV2Devices['reason'] = $lang->get('device_pairing_error_keys_unavailable');
+    } else {
+        try {
+            $profileV2Devices['server'] = devicePairingServerUrl($SETTINGS);
+            $profileV2Devices['allowed'] = apiDeviceIsHttps($_SERVER, $SETTINGS);
+        } catch (DevicePairingException $e) {
+            // The address of the instance is not usable
+        }
+        $profileV2Devices['reason'] = $lang->get('device_pairing_error_https_required');
+    }
+}
+
+// Read now rather than from the session: an administrator may change it while the user is signed in
+$profileV2ApiAccess = (int) DB::queryFirstField(
+    'SELECT enabled FROM ' . prefixTable('api') . ' WHERE user_id = %i',
+    $profileV2UserId
+) === 1;
+$profileV2PasskeysMode = (int) ($SETTINGS['webauthn_login_mode'] ?? 0);
 
 $profileV2User = DB::queryFirstRow(
     'SELECT avatar, last_pw_change FROM ' . prefixTable('users') . ' WHERE id = %i',
@@ -190,13 +254,43 @@ $profileV2Data = [
     'toolName' => TP_TOOL_NAME,
     'section' => in_array($profileV2Asked, $profileV2Sections['sections'], true) === true ? $profileV2Asked : 'overview',
     'sections' => $profileV2Sections['sections'],
-    'classicSections' => $profileV2Sections['classic'],
-    // Lines of the overview that lead to another section
-    'glance' => array_keys(array_filter([
-        'password' => $profileV2Sections['password'],
-        'passkeys' => $profileV2Sections['passkeys'],
-        'extension' => in_array('extension', $profileV2Sections['classic'], true),
-    ])),
+    'passkeys' => $profileV2Sections['passkeys'] === false ? null : [
+        'mode' => $profileV2PasskeysMode,
+        'tip' => $profileV2Decode($lang->get(match (true) {
+            $profileV2PasskeysMode === 0 => 'webauthn_login_tip_disabled',
+            $profileV2PasskeysMode === 1 => 'webauthn_login_tip_second_factor',
+            $profileV2AuthType === 'local' => 'webauthn_login_tip_passwordless',
+            default => 'webauthn_login_tip_directory',
+        })),
+    ],
+    'extension' => in_array('extension', $profileV2Sections['sections'], true) === false ? null : [
+        // Otherwise the tokens given before can only be revoked
+        'allowed' => $profileV2Sections['newTokens'],
+        'apiAccess' => $profileV2ApiAccess,
+        'tip' => $profileV2Decode($lang->get(match (true) {
+            $profileV2Sections['newTokens'] === false => 'extension_tokens_tip_revoke_only',
+            (int) ($SETTINGS['extension_token_all_auth_types'] ?? 0) === 1 => 'extension_tokens_tip_all_auth_types',
+            default => 'extension_tokens_tip',
+        })),
+    ],
+    'devices' => $profileV2Devices === null ? null : array_map(
+        static fn (bool|string $value): bool|string => is_string($value) === true ? $profileV2Decode($value) : $value,
+        $profileV2Devices
+    ),
+    'api' => (int) ($SETTINGS['api'] ?? 0) !== 1 ? null : [
+        'key' => (string) ($session->get('user-api_key') ?? ''),
+        // Why the API would refuse this key, the most blocking reason first
+        'warning' => $profileV2Decode(match (true) {
+            $profileV2ApiAccess === false => $lang->get('user_profile_api_access_disabled'),
+            $session->get('user-special') === 'recrypt-private-key' => $lang->get('user_profile_api_key_needs_recrypt'),
+            default => '',
+        }),
+        // The API only knows the directory password seen at the last web sign-in
+        'tip' => $profileV2AuthType === 'ldap' ? $profileV2Decode($lang->get('user_profile_api_key_ldap_tip')) : '',
+    ],
+    'personalItems' => (int) $session->get('user-personal_folder_enabled') === 1
+        && (int) ($SETTINGS['enable_pf_feature'] ?? 0) === 1,
+    'treeStrategy' => (string) ($session->get('user-tree_load_strategy') ?? ''),
     'user' => [
         'id' => $profileV2UserId,
         'login' => $profileV2Decode($session->get('user-login')),
@@ -249,11 +343,16 @@ $profileV2Language = (string) (DB::queryFirstField(
 ) ?? 'en');
 $profileV2Dark = ($_COOKIE['teampass_theme'] ?? 'light') === 'dark';
 $profileV2Escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
-$profileV2Scripts = [
-    'plugins/store.js/dist/store.everything.min.js',
-    'assets/lib/cryptojs/crypto-js.js',
-    'assets/lib/cryptojs/encryption.js',
-];
+$profileV2Scripts = array_merge(
+    [
+        'plugins/store.js/dist/store.everything.min.js',
+        'assets/lib/cryptojs/crypto-js.js',
+        'assets/lib/cryptojs/encryption.js',
+        'assets/js/secure-clipboard-cleaner.js',
+    ],
+    $profileV2PasskeysMode !== 0 ? ['assets/js/webauthn-login.js'] : [],
+    ($profileV2Devices['allowed'] ?? false) === true ? ['plugins/qrcodejs/qrcode.min.js'] : []
+);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $profileV2Escape($profileV2Language); ?>"<?php echo $profileV2Dark === true ? ' class="dark"' : ''; ?>>

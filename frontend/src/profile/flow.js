@@ -1,12 +1,18 @@
-// Data and decisions of the profile page: preferences, picture, password.
+// Data and decisions of the profile page: preferences, picture, password. The other sections have
+// their own file: passkeys.js, access.js, devices.js and shared/extension.js.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient, sessionLeft } from '../shared/client.js'
+import { createExtension, createExtensionState } from '../shared/extension.js'
+import { createAccess, createAccessState } from './access.js'
+import { createDevices, createDevicesState } from './devices.js'
+import { createPasskeys, createPasskeysState } from './passkeys.js'
 
 const USERS = 'sources/users.queries.php'
 const MAIN = 'sources/main.queries.php'
 const PICTURES = { 'image/png': 'png', 'image/jpeg': 'jpg' }
 const PICTURE_SIZE = 10 * 1024 * 1024
+const noDialog = () => ({ open: false, kind: '', title: '', subject: '', text: '', value: '', action: '', color: 'primary', problem: '' })
 const emptyPassword = () => ({ current: '', next: '', confirmation: '', problem: '', busy: false })
 
 /**
@@ -23,6 +29,11 @@ export function createProfileState (config) {
     picture: { ...config.picture, busy: false, asked: false },
     password: emptyPassword(),
     passwordSummary: config.passwordSummary,
+    passkeys: createPasskeysState(),
+    extension: createExtensionState(),
+    access: createAccessState(config),
+    devices: createDevicesState(),
+    dialog: noDialog(),
     sessionLeft: sessionLeft(config)
   }
 }
@@ -53,9 +64,52 @@ export function createProfileFlow (state, config, env) {
 
   const isDirty = () => Object.keys(state.values).some(name => state.values[name] !== state.saved[name])
 
+  // Resolves with what is typed (true when nothing is asked for), null when the user gives up
+  let answerDialog = () => {}
+  const prompt = question => new Promise(resolve => {
+    answerDialog(null)
+    answerDialog = resolve
+    state.dialog = { ...noDialog(), ...question, open: true }
+  })
+  const closeDialog = value => {
+    const answer = answerDialog
+    answerDialog = () => {}
+    state.dialog = noDialog()
+    answer(value)
+  }
+
+  const page = { texts, config, ask, read, report, isOver: client.isOver, notify: env.notify, bridge: env.bridge, env, prompt }
+  const passkeys = createPasskeys(state.passkeys, page)
+  const extension = createExtension(state.extension, page)
+  const access = createAccess(state.access, page)
+  const devices = createDevices(state.devices, page)
+
+  const load = section => ({
+    extension: access.loadTokens,
+    devices: devices.load,
+    advanced: config.api ? access.loadSessions : undefined
+  })[section]?.()
+
   const open = section => {
     state.section = section
     env.setSection(section)
+    load(section)
+  }
+
+  // Each set-up gives the extension an access of its own
+  const setUp = async action => {
+    await action()
+    await access.loadTokens()
+  }
+
+  const start = () => {
+    if (config.passkeys) {
+      passkeys.load()
+    }
+    if (config.extension?.allowed) {
+      extension.start(config.extension.apiAccess)
+    }
+    load(state.section)
   }
 
   const save = async () => {
@@ -194,16 +248,26 @@ export function createProfileFlow (state, config, env) {
   }
 
   return {
+    start,
     open,
+    confirm: () => closeDialog(state.dialog.kind === '' ? true : state.dialog.value),
+    giveUp: () => closeDialog(null),
+    passkeys,
+    extension: { configure: () => setUp(extension.configure), download: () => setUp(extension.download) },
+    access,
+    devices,
     isDirty,
     // The page is not leaving on its own: what is typed would be lost
-    mustAsk: () => !client.isLeaving() && (isDirty() || state.password.next !== ''),
+    mustAsk: () => !client.isLeaving() && (isDirty() || state.password.next !== '' || state.access.tokens.created !== ''),
     save,
     undo: () => { state.values = { ...state.saved } },
     changePassword,
     sendPicture,
     removePicture,
     extendSession: client.extendSession,
-    tick: () => { client.tick() }
+    tick: () => {
+      client.tick()
+      devices.tick()
+    }
   }
 }

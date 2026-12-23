@@ -33,7 +33,7 @@ final class NewItemsPageTest extends TestCase
     {
         return implode("\n", array_map('file_get_contents', array_merge(
             glob(self::ROOT . '/frontend/src/items/*') ?: [],
-            glob(self::ROOT . '/frontend/src/shared/*.js') ?: []
+            glob(self::ROOT . '/frontend/src/shared/*') ?: []
         )));
     }
 

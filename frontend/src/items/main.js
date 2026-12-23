@@ -5,6 +5,7 @@ import App from './App.vue'
 import { createItemsFlow, createItemsState } from './flow.js'
 import { isDirty } from './form.js'
 import { socketUrl } from './live.js'
+import { extensionBridge } from '../shared/extension.js'
 import { createMeasure } from '../shared/measure.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, get, post, postForm } from '../shared/server.js'
@@ -154,6 +155,7 @@ const flow = createItemsFlow(state, config, {
   compare: collator.compare,
   copy: (value, clearAfter) => window.tpClipboardCopy(value, clearAfter),
   notify: notices.notify,
+  bridge: extensionBridge(),
   navigate: url => window.location.assign(url),
   reload: () => window.location.reload(),
   // The client of the classic pages, which connects again by itself

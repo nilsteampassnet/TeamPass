@@ -1,6 +1,6 @@
 <script setup>
 // Buttons of a custom field of the opened item: show a masked value, copy it
-import CopyButton from './CopyButton.vue'
+import CopyButton from '../shared/CopyButton.vue'
 
 const props = defineProps({
   texts: { type: Object, required: true },

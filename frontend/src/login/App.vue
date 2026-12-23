@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { toText } from '../shared/text.js'
 import BrandPanel from './BrandPanel.vue'
-import TotpQrCode from './TotpQrCode.vue'
+import QrCode from '../shared/QrCode.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -156,7 +156,7 @@ watch(() => state.screen, () => { showPassword.value = false })
 
               <template v-else-if="state.screen === 'google'">
                 <p>{{ state.qrText !== '' ? t.login_qr_help : (isTemporaryCode ? t.login_code_email_help : t.login_code_app_help) }}</p>
-                <TotpQrCode v-if="state.qrText !== ''" :text="state.qrText" :label="t.login_qr_title" />
+                <QrCode v-if="state.qrText !== ''" :text="state.qrText" :label="t.login_qr_title" />
                 <UFormField v-if="isTemporaryCode" :label="t.login_code_temporary" name="ga_code" :error="state.badCode">
                   <UInput id="ga_code" v-model="state.code" name="ga_code" size="xl" class="w-full" icon="i-lucide-mail" autocomplete="off" autocapitalize="none" spellcheck="false" :readonly="locked" />
                 </UFormField>
