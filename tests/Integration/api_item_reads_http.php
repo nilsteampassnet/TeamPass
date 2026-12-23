@@ -39,7 +39,7 @@ function checkItemReads(
         attachmentCheck(array_is_list($rows), 'Expected a JSON array');
         foreach ($rows as $row) {
             attachmentCheck(array_keys($row) === ['id', 'folder_id', 'label', 'revision', 'login', 'url', 'has_otp',
-                'favicon_url', 'fa_icon'],
+                'favicon_url', 'fa_icon', 'tags'],
                 'Unexpected summary fields');
         }
         return $rows;
@@ -77,7 +77,7 @@ function checkItemReads(
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
     attachmentExpect(200, attachmentRequest($base, 'GET', $discovery, $reader), 'Discovery without private key');
     $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7,
-        'login' => '', 'url' => '', 'has_otp' => 0, 'favicon_url' => '', 'fa_icon' => '']];
+        'login' => '', 'url' => '', 'has_otp' => 0, 'favicon_url' => '', 'fa_icon' => '', 'tags' => '']];
     attachmentCheck($list($reader, 'folders=10&&_=123&label=mail&', 1) === $expected, 'Cache buster changed the result');
     attachmentCheck($list($reader, 'folders=10,30,999&label=mail', 1) === $expected, 'Mixed folder intersection');
     attachmentCheck($list($reader, 'folders=30,999&label=mail', 0) === [], 'Denied filter widened');
