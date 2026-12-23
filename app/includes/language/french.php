@@ -865,6 +865,7 @@ return array(
     'maintenance_operations' => 'Opérations de maintenance',
     'purge_temporary_files' => 'Purger les fichiers temporaires',
     'task_scheduling' => 'Planification des tâches',
+    'task_schedule_invalid' => 'Planification invalide. Sélectionnez une fréquence et une heure, ainsi qu’un jour pour une tâche mensuelle.',
     'frequency' => 'Fréquence',
     'in_minutes' => 'en minutes',
     'hourly' => 'Toutes les heures',

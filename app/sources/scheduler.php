@@ -51,6 +51,7 @@ require_once __DIR__.'/../config/settings.php';
 // Load library
 require_once __DIR__.'/../vendor/autoload.php';
 require_once __DIR__.'/main.functions.php';
+require_once __DIR__.'/maintenance_task_schedule.php';
 
 // Create a new scheduler
 $scheduler = new Scheduler();
@@ -128,16 +129,13 @@ foreach ($backgroundTasks as $taskName => $taskConfig) {
 // Ajouter les tâches de maintenance configurées
 foreach ($maintenanceTasks as $taskName => $taskConfig) {
     if (isset($SETTINGS[$taskConfig['setting']]) && !empty($SETTINGS[$taskConfig['setting']])) {
-        $maintenanceTaskParams = explode(';', $SETTINGS[$taskConfig['setting']]);
-        
-        if (count($maintenanceTaskParams) === 2) {
-            if ($maintenanceTaskParams[0] === 'hourly') {
-                $time = explode(':', $maintenanceTaskParams[1]);
-                $queueScript($taskConfig['script'])->hourly(is_numeric($time[0]) ? $time[0] : 0);
-            } elseif (!empty($maintenanceTaskParams[0])) {
-                $queueScript($taskConfig['script'])->{$maintenanceTaskParams[0]}($maintenanceTaskParams[1]);
-            }
+        // Never let the stored value name the method to call: some job options end up in a shell command
+        $schedule = maintenanceTaskParseSchedule($SETTINGS[$taskConfig['setting']]);
+        if ($schedule === null) {
+            error_log('TeamPass scheduler: invalid schedule ignored for ' . $taskConfig['setting']);
+            continue;
         }
+        maintenanceTaskApplySchedule($queueScript($taskConfig['script']), $schedule);
     }
 }
 
