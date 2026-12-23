@@ -5,7 +5,7 @@
   "license": "GPL-3.0-only",
   "engines": { "node": "^20.19.0 || >=22.12.0" },
   "scripts": {
-    "build": "vite build --mode login && vite build --mode items"
+    "build": "vite build --mode login && vite build --mode items && vite build --mode profile"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.169",

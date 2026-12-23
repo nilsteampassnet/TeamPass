@@ -31,7 +31,10 @@ final class NewItemsPageTest extends TestCase
 
     private static function pageSources(): string
     {
-        return implode("\n", array_map('file_get_contents', glob(self::ROOT . '/frontend/src/items/*') ?: []));
+        return implode("\n", array_map('file_get_contents', array_merge(
+            glob(self::ROOT . '/frontend/src/items/*') ?: [],
+            glob(self::ROOT . '/frontend/src/shared/*.js') ?: []
+        )));
     }
 
     public function testThePageIsOffByDefaultAndIndependentOfTheLoginPage(): void

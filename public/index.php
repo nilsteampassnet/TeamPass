@@ -387,6 +387,42 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
     }
 }
 
+// New interface: the profile page. Off by default (setting ui_v2_profile).
+$uiV2ProfileLink = false;
+if ($get['page'] === 'profile' && empty($session->get('user-id')) === false) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    $get['tab'] = is_string($_GET['tab'] ?? null) === true ? $_GET['tab'] : '';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php?' . http_build_query(array_filter(['page' => 'profile', 'tab' => $get['tab']])));
+        exit;
+    }
+    if (uiV2PageIsEnabled('profile', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && uiV2AccountIsSettled(
+            DB::queryFirstRow(
+                'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+                (int) $session->get('user-id')
+            ) ?? [],
+            (int) $session->get('user-validite_pw') === 1,
+            $session->get('phpseclibv3_migration_started') === true
+                || $session->get('phpseclibv3_migration_in_progress') === true,
+            // The page shows no folder
+            'full'
+        ) === true
+    ) {
+        // A link to a section the new page does not have yet opens the classic one
+        if ((int) $session->get('ui-classic') !== 1
+            && ($_GET['ui'] ?? '') !== 'classic-once'
+            && in_array($get['tab'], ['extension', 'devices', 'advanced'], true) === false
+        ) {
+            include TEAMPASS_APP . '/core/profile_v2.php';
+            exit;
+        }
+        $uiV2ProfileLink = true;
+    }
+}
+
 ?>
 <!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.0 Transitional//EN' 'http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd'>
 
@@ -1530,6 +1566,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                             include __DIR__ . '/error.php';
                         }
                     } elseif (empty($get['page']) === false && file_exists(TEAMPASS_APP . '/pages/' . $get['page'] . '.php') === true) {
+                        if ($uiV2ProfileLink === true) {
+                            echo '<div class="text-right px-3 pt-2"><a href="index.php?page=profile&amp;ui=new">'
+                                . htmlspecialchars($lang->get('vault_new_page'), ENT_QUOTES, 'UTF-8', false) . '</a></div>';
+                        }
                         // deepcode ignore FileInclusion: $get['page'] is tested against file_exists just below
                         include TEAMPASS_APP . '/pages/' . basename($get['page'] . '.php');
                     } else {

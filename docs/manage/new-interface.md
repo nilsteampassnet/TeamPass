@@ -8,6 +8,7 @@ The interface of TeamPass is being replaced one page at a time. Each new page ha
 |------|-------------|
 | Login page | **New login page** |
 | Passwords page | **New passwords page** |
+| Profile page | **New profile page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
@@ -40,13 +41,24 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 
 Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
 
+### Profile page
+
+The new profile page is served to everyone, administrators included. It shows the account, its roles, its activity counters and its last 40 actions, and changes:
+
+- the name, the email address and the picture, the language and the time zone. What the administrator does not let the users change (**Users can no longer edit their profile**, and the same settings for the language and the time zone) is not offered;
+- the password, for the accounts whose password is kept by TeamPass. The session goes on, and the open API connections are closed.
+
+The sign-in passkeys, the browser extension, the external devices and **Help and advanced** (API key, API connections, repair of the personal items) open the classic page. So does a link that leads directly to one of these sections.
+
+The going back works as for the passwords page: **Open the classic page** in the account menu, and **Use the new page** at the top of the classic page. An account with an action left to do keeps the classic page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, and `index.php?page=profile&ui=classic` for the profile page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 
