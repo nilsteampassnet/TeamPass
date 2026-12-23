@@ -5,10 +5,11 @@ import App from './App.vue'
 import { createItemsFlow, createItemsState } from './flow.js'
 import { isDirty } from './form.js'
 import { socketUrl } from './live.js'
-import { createNotices } from './notice.js'
-import { reduceImage, sendFile } from './upload.js'
+import { createMeasure } from '../shared/measure.js'
+import { createNotices } from '../shared/notice.js'
 import { createCodec, get, post, postForm } from '../shared/server.js'
 import { decodeEntities, toText } from '../shared/text.js'
+import { reduceImage, sendFile } from '../shared/upload.js'
 
 const config = JSON.parse(document.getElementById('tp-data').textContent)
 for (const key of Object.keys(config.texts)) {
@@ -62,27 +63,7 @@ const random = below => {
   return draw[0] % below
 }
 
-// The measure of the classic page and of the server, too heavy to load before a form is open
-let measureScript = null
-const loadMeasure = () => {
-  measureScript ??= new Promise(resolve => {
-    const script = document.createElement('script')
-    script.src = config.strengthScript
-    script.onload = script.onerror = resolve
-    document.head.append(script)
-  })
-  return measureScript
-}
-const measure = password => {
-  try {
-    // Beyond this length the measure is slow and changes nothing
-    const { score, guesses } = window.zxcvbn(password.slice(0, 100))
-    return { score, bits: Math.round(Math.log2(guesses)) }
-  } catch (error) {
-    // Not loaded
-    return { score: -1, bits: 0 }
-  }
-}
+const { load: loadMeasure, measure } = createMeasure(config.strengthScript)
 
 // An upload refused by the server carries its reason in the body
 const upload = async (file, fields, progress, wanted) => {

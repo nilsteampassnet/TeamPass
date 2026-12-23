@@ -8,13 +8,10 @@ import { createRotations, readLapr } from './lapr.js'
 import { createLive } from './live.js'
 import { createPanels } from './panels.js'
 import { createCards, createCardsState } from './cards.js'
+import { createClient, sessionLeft } from '../shared/client.js'
 
 const ITEMS = 'sources/items.queries.php'
 const SEARCH_PAGE = 50
-const EXPIRED = /For security reason, you have been disconnected|ERROR NOT ALLOWED|ERROR SESSION EXPIRED/
-
-/** The session ended on the server: the page is already leaving, nothing to tell the user. */
-class SessionOver extends Error {}
 
 /**
  * Turn the jsTree nodes of sources/tree.php into folders.
@@ -155,7 +152,7 @@ export function createItemsState (config) {
     cards: createCardsState(),
     // Who modifies or reads an item of the followed folders, by item
     live: { lost: false, failed: false, locks: {}, viewers: {} },
-    sessionLeft: config.sessionEnd > 0 ? config.sessionEnd - config.serverTime : 0
+    sessionLeft: sessionLeft(config)
   }
 }
 
@@ -169,66 +166,12 @@ export function createItemsFlow (state, config, env) {
   const { texts, sessionKey } = config
   const decode = env.decodeEntities
   let byId = new Map()
-  let sessionEnd = env.now() + state.sessionLeft * 1000
-  let lastSync = env.now()
-  let leaving = false
   let listRequest = 0
   let itemRequest = 0
   let secretTimer = null
 
-  // ---------------------------------------------------------------- server
-
-  const sessionIsOver = () => {
-    if (!leaving) {
-      leaving = true
-      env.navigate('index.php?session=expired')
-    }
-    throw new SessionOver()
-  }
-
-  const read = (answer, parse) => {
-    try {
-      return parse(answer)
-    } catch (error) {
-      if (EXPIRED.test(answer)) {
-        sessionIsOver()
-      }
-      throw new Error(texts.server_answer_error)
-    }
-  }
-
-  const request = async send => {
-    try {
-      return await send()
-    } catch (error) {
-      throw new Error(texts.server_answer_error)
-    }
-  }
-
-  // A refusal carries a message, sometimes with markup
-  const refuse = answer => {
-    if (answer.error !== undefined && answer.error !== false && answer.error !== '' && answer.error !== 0) {
-      const error = new Error(env.toText(answer.message) || texts.error_not_allowed_to)
-      error.answer = answer
-      throw error
-    }
-    return answer
-  }
-
-  const ask = async (type, data = null, fields = {}, url = ITEMS) => {
-    const body = { type, key: sessionKey, ...fields }
-    if (data !== null) {
-      body.data = env.codec.encode(data, sessionKey)
-    }
-    const answer = await request(() => env.post(url, body))
-    return refuse(read(answer, text => env.codec.decode(text, sessionKey)))
-  }
-
-  const report = error => {
-    if (!(error instanceof SessionOver)) {
-      env.notify('error', error.message)
-    }
-  }
+  const client = createClient(state, config, env, ITEMS)
+  const { ask, read, request, refuse, report, isOver, syncSession } = client
 
   // ---------------------------------------------------------------- folders
 
@@ -253,7 +196,7 @@ export function createItemsFlow (state, config, env) {
       byId = folders.byId
       state.folders = folders.roots
     } catch (error) {
-      if (!(error instanceof SessionOver)) {
+      if (!isOver(error)) {
         state.foldersError = error.message
       }
     }
@@ -341,7 +284,7 @@ export function createItemsFlow (state, config, env) {
         showPage(addRows(state.rows, page.raw), page)
       }
     } catch (error) {
-      if (turn === listRequest && !(error instanceof SessionOver)) {
+      if (turn === listRequest && !isOver(error)) {
         state.listError = error.message
         state.hasMore = false
       }
@@ -637,7 +580,7 @@ export function createItemsFlow (state, config, env) {
     try {
       await loadItem(id, folderId, turn)
     } catch (error) {
-      if (turn === itemRequest && !(error instanceof SessionOver)) {
+      if (turn === itemRequest && !isOver(error)) {
         if (state.item === null) {
           state.itemError = error.message
           // The keys of the account need an action that only the classic page offers
@@ -864,7 +807,6 @@ export function createItemsFlow (state, config, env) {
     await list
   }
 
-  const isOver = error => error instanceof SessionOver
   const actions = createItemActions(state, config, env, {
     ask, report, read, folder, copy, saved, dropped, loadHistory, reloadItem, removed, itemsChanged, isOver
   })
@@ -887,65 +829,18 @@ export function createItemsFlow (state, config, env) {
 
   // ---------------------------------------------------------------- session
 
-  const extendSession = async () => {
-    try {
-      const answer = read(
-        await request(() => env.post('sources/main.queries.php', {
-          type: 'increase_session_time', type_category: 'action_user', duration: 3600, key: sessionKey
-        })),
-        text => JSON.parse(text)
-      )
-      const end = Number(answer?.[0]?.new_value)
-      if (!end) {
-        sessionIsOver()
-      }
-      setSessionEnd(end)
-      env.notify('success', texts.vault_session_extended)
-    } catch (error) {
-      report(error)
-    }
-  }
-
-  // The clock of the browser may be wrong: only its difference with the server's is used
-  const offset = env.now() - config.serverTime * 1000
-  const setSessionEnd = end => {
-    sessionEnd = end * 1000 + offset
-    state.sessionLeft = Math.floor((sessionEnd - env.now()) / 1000)
-  }
-
-  // The session can be extended or shortened from another tab
-  const syncSession = async () => {
-    lastSync = env.now()
-    try {
-      const answer = await ask(
-        'user_get_session_time', { user_id: config.user.id }, { type_category: 'action_user' }, 'sources/main.queries.php'
-      )
-      if (Number(answer.timestamp) > 0) {
-        setSessionEnd(Number(answer.timestamp))
-      }
-    } catch (error) {
-      // Asked again two minutes later
-    }
-  }
-
   const live = createLive(state, config, env, {
     ask, folder, closeItem, reloadItem, refreshList, refreshFolders, syncSession, loadBell: panels.loadBell
   })
 
   const tick = () => {
-    if (leaving) {
-      return
-    }
-    state.sessionLeft = Math.floor((sessionEnd - env.now()) / 1000)
-    if (state.sessionLeft <= 0) {
-      leaving = true
-      env.navigate('index.php?session=expired')
+    const { over, synced } = client.tick()
+    if (over) {
       return
     }
     form.tick()
     live.tick()
-    if (env.now() - lastSync > 120000) {
-      syncSession()
+    if (synced) {
       panels.loadBell()
     }
     if (state.otp !== null) {
@@ -994,7 +889,7 @@ export function createItemsFlow (state, config, env) {
   const start = async place => {
     firstPlace = place
     await loadFolders()
-    if (leaving) {
+    if (client.isLeaving()) {
       return
     }
     panels.loadBell()
@@ -1052,6 +947,6 @@ export function createItemsFlow (state, config, env) {
     copyPassword,
     toggleFavorite,
     requestAccess,
-    extendSession
+    extendSession: client.extendSession
   }
 }

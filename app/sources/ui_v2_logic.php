@@ -294,6 +294,37 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
 }
 
 /**
+ * What the profile page shows to an account, under the conditions of app/pages/profile.php. The
+ * sections the new page does not have yet stay links to the classic one.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param string               $authType How the account signs in: local, ldap or oauth2
+ * @param int                  $passkeys Passkeys the user signs in with
+ * @param int                  $tokens   Tokens of the browser extension the user holds
+ * @param int                  $devices  Paired devices of the user
+ *
+ * @return array{password: bool, passkeys: bool, sections: array<int, string>, classic: array<int, string>}
+ */
+function uiV2ProfileSections(array $SETTINGS, string $authType, int $passkeys, int $tokens, int $devices): array
+{
+    $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
+    // Only an account TeamPass authenticates by itself changes its password here
+    $password = in_array($authType, ['', 'ldap', 'oauth2'], true) === false;
+    // Still offered when the feature is off and something remains, to delete it
+    $hasPasskeys = (int) ($SETTINGS['webauthn_login_mode'] ?? 0) !== 0 || $passkeys > 0;
+    $extension = $isOn('api')
+        && ($isOn('extension_token_all_auth_types') || ($isOn('oauth2_api_enabled') && $authType === 'oauth2') || $tokens > 0);
+    $pairing = (int) ($SETTINGS['device_pairing_schema'] ?? 0) >= 3 && ($isOn('device_pairing_enabled') || $devices > 0);
+
+    return [
+        'password' => $password,
+        'passkeys' => $hasPasskeys,
+        'sections' => array_merge(['overview'], $password || $hasPasskeys ? ['security'] : [], ['settings', 'timeline']),
+        'classic' => array_merge($extension ? ['extension'] : [], $pairing ? ['devices'] : [], ['advanced']),
+    ];
+}
+
+/**
  * Address of the WebSocket daemon as the browser reaches it: through the reverse proxy when the
  * daemon only listens on the server itself. Same rule as the classic pages (public/index.php).
  *

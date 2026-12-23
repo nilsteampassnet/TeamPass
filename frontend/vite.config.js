@@ -9,7 +9,7 @@ const path = relative => fileURLToPath(new URL(relative, import.meta.url))
 
 // Pages of the new interface, built one after the other (package.json): the first one empties the
 // output folder.
-const PAGES = ['login', 'items']
+const PAGES = ['login', 'items', 'profile']
 
 const NOTICES = path('../public/dist/THIRD-PARTY.txt')
 const SEPARATOR = '\n\n---\n\n'
@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => {
         autoImport: { dts: false },
         components: { dts: false },
         ui: { colors: { primary: 'brand', neutral: 'zinc' } },
-        icon: { clientBundle: { scan: { globInclude: [`src/${mode}/**/*.{vue,js}`] } } }
+        icon: { clientBundle: { scan: { globInclude: [`src/${mode}/**/*.{vue,js}`, 'src/shared/*.js'] } } }
       }),
       license({
         thirdParty: {

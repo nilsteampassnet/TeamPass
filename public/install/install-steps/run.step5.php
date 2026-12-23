@@ -668,6 +668,7 @@ class DatabaseInstaller
             array('admin', 'roles_access_resolution', 'restrictive'),
             array('admin', 'ui_v2_login', '0'),
             array('admin', 'ui_v2_items', '0'),
+            array('admin', 'ui_v2_profile', '0'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
             array('admin', 'secure_send_allow_notes', '0'),
