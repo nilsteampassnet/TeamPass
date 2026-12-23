@@ -142,6 +142,18 @@ if (null !== $post_type) {
         );
     }
 
+    // The handlers must act on the very account the guard below checks
+    if (receivedUserIdIsUnambiguous($dataReceived) === false) {
+        echo prepareExchangedData(
+            array(
+                'error' => true,
+                'message' => $lang->get('error_not_allowed_to'),
+            ),
+            'encode'
+        );
+        exit;
+    }
+
     // Non-manager user
     if ((int) $session->get('user-admin') !== 1 &&
         (int) $session->get('user-manager') !== 1 &&
