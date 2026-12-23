@@ -4,6 +4,7 @@
 import { createItemActions } from './actions.js'
 import { createFolderActions } from './folders.js'
 import { createItemForm } from './form.js'
+import { createRotations, readLapr } from './lapr.js'
 import { createLive } from './live.js'
 import { createPanels } from './panels.js'
 import { createCards, createCardsState } from './cards.js'
@@ -101,10 +102,11 @@ export function readRow (raw, decode, now) {
     path: decode(raw.folder),
     rights,
     denied: rights <= 10,
+    canMove: Number(raw.canMove) === 1,
     favorite: Number(raw.is_favourited ?? raw.is_favorite) === 1,
     isNew: Number(raw.new_badge_expires_at) > now,
     passkey: Number(raw.webauthn_count) > 0,
-    managed: raw.lapr?.is_managed === true,
+    lapr: readLapr(raw.lapr, decode),
     renewal: renewal ? { state: renewal.state, date: String(renewal.due_date ?? '') } : null,
     overdue: Number(raw.expired) === 1,
     corrupted: Number(raw.is_corrupted) === 1 ? decode(raw.corruption_reason_label) : ''
@@ -144,6 +146,8 @@ export function createItemsState (config) {
     oldPasswords: [],
     form: null,
     dialog: null,
+    // Ids of the items whose password is being changed on their server
+    rotating: [],
     bell: { unread: 0, rows: [] },
     quick: { open: false, scope: 'recent', rows: [], loading: false, problem: '' },
     cards: createCardsState(),
@@ -501,7 +505,7 @@ export function createItemsFlow (state, config, env) {
       reused: Number(health.reused) === 1,
       breached: config.settings.breachCheck && Number(data.hibp_status) === 2,
       renewal: state && state !== 'none' ? { state, date: String(data.renewal.due_date ?? '') } : null,
-      managed: data.lapr?.is_managed === true,
+      lapr: readLapr(data.lapr, decode),
       corrupted: data.corruption_notice?.display === true ? env.toText(data.corruption_notice.message) : '',
       canEdit: rights.edit === true && canModify,
       canCopy: canModify,
@@ -791,6 +795,16 @@ export function createItemsFlow (state, config, env) {
     await Promise.all([loadFolders(1), load(0)])
   }
 
+  // Moved by a drop: the user stays where they are
+  const dropped = async (id, folderId) => {
+    const opened = state.openId === id && openItem(id, folderId, { remember: false })
+    try {
+      await Promise.all([loadFolders(1), refreshList(), opened])
+    } catch (error) {
+      report(error)
+    }
+  }
+
   const refreshFolders = async () => {
     await loadFolders(1)
     // The displayed folder is gone, or the first one has just been given
@@ -820,9 +834,10 @@ export function createItemsFlow (state, config, env) {
 
   const isOver = error => error instanceof SessionOver
   const actions = createItemActions(state, config, env, {
-    ask, report, read, folder, copy, saved, removed, itemsChanged, isOver
+    ask, report, read, folder, copy, saved, dropped, removed, itemsChanged, isOver
   })
   const folders = createFolderActions(state, config, env, { ask, folder, foldersChanged, isOver }, actions)
+  const rotations = createRotations(state, config, env, { ask, report, reloadItem, isOver }, actions)
   const panels = createPanels(state, config, env, { ask, report, read, isOver })
   const cards = createCards(state, config, env)
   const form = createItemForm(state, config, env, {
@@ -991,6 +1006,7 @@ export function createItemsFlow (state, config, env) {
     editItem: () => form.edit(state.item.id, state.item.folder),
     form,
     actions,
+    rotations,
     panels,
     cards,
     folders: { ...folders, open: leavingForm(folders.open) },
