@@ -493,7 +493,7 @@ app/sources/favourites.queries.php d60b5681545670cbfb6fdad84cbdb00a
 app/sources/fields.queries.php 13a38758273044862b260fb7226f1315
 app/sources/file_integrity.functions.php 897e2cab5f5d41e434a04db880274eb7
 app/sources/file_permissions.functions.php 40af6b86d2a552150447485f3413ff14
-app/sources/file_scope.functions.php 3aab936fd33b26b1421c15afb4ba490f
+app/sources/file_scope.functions.php 45fbf21fa3bcf307366f2c7b4d8c4d6a
 app/sources/find.functions.php 34c8506e1ace2c210df7e28cba72d73f
 app/sources/find.queries.php c14c774d7a06a71e5953f7d55190c298
 app/sources/folder_cache_logic.php 92a899a9c43c536f5f72261fefc4d94f

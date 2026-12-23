@@ -44,6 +44,7 @@ function tpFileScopeRepositoryArtifactRules(): array
             '.github/',
             '.vscode/',
             '_tools/',
+            'mcp/',
             'docs/',
             'tests/',
         ],
