@@ -553,7 +553,11 @@ function userHandler(string $post_type, array $dataReceived, array $SETTINGS, st
                 $sessionCanManageTargetUser,
                 (string) filter_var($dataReceived['send_email'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 (string) filter_var($dataReceived['login'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                (string) filter_var($dataReceived['pwd'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                // Never sanitized: verified as typed, like the sign-in does
+                teampassDecodeTransportSecret(
+                    (string) ($dataReceived['pwd'] ?? ''),
+                    (int) ($dataReceived['pwd_is_b64'] ?? 0) === 1
+                ),
                 (string) filter_var($dataReceived['token'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 $SETTINGS
             );

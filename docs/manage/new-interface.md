@@ -10,7 +10,7 @@ The interface of TeamPass is being replaced one page at a time. Each new page ha
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
-When TeamPass signs users in from the web server (HTTP authentication), the classic page is always used.
+When the web server provides the credentials (**Automatic login using http header credentials**), the classic page is used.
 
 ---
 

@@ -248,6 +248,15 @@ test('the temporary code of a first enrolment leads to the QR code', async () =>
   assert.equal(page.state.code, '')
 })
 
+test('a new temporary code is asked with the password encoded, as for the sign-in', async () => {
+  const page = await createPage({ server: [answer({ error: false, email_result: 'Sent' })] })
+  typed(page)
+  await page.flow.sendTemporaryCode()
+  const { pwd, pwd_is_b64: encoded } = page.requests[0].sent.data
+  assert.deepEqual([page.requests[0].type, pwd, encoded], ['ga_generate_qr', 'enc-p<w>é', 1])
+  assert.equal(page.state.codeKind, 'temporary')
+})
+
 test('changing account leaves nothing of the previous attempt', async () => {
   const page = await createPage({ server: [answer({ error: '2fa_not_set', mfa_methods: { yubico: true } })] })
   typed(page)

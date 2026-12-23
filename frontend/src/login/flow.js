@@ -502,7 +502,11 @@ export function createLoginFlow (state, config, deps) {
       type: 'ga_generate_qr',
       type_category: 'action_user',
       data: deps.codec.encode({
-        login: state.login, pwd: state.pw, send_email: 1, token: deps.randomString(100)
+        login: state.login,
+        pwd: deps.encodePassword(state.pw),
+        pwd_is_b64: 1,
+        send_email: 1,
+        token: deps.randomString(100)
       }, sessionKey),
       key: sessionKey
     }), sessionKey)

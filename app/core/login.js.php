@@ -431,6 +431,7 @@ declare(strict_types=1);
         var autoLogin = parseInt(<?php echo $SETTINGS['oauth2_auto_login'] ?? 0; ?>);
         var loginForm = parseInt(<?php echo str_contains($session->get('user-initial_url') ?? '', 'loginForm') ? 1 : 0; ?>);
         var upgradePending = <?php echo $upgradePending === true ? 'true' : 'false'; ?>;
+        var httpRequestLogin = <?php echo ($loginHttpRequest ?? false) === true ? 'true' : 'false'; ?>;
         // Case of oauth2 login
         if (userOauth2Info !== null && userOauth2Info['oauth2TokenUsed'] === false) {
             // disable token
@@ -464,8 +465,13 @@ declare(strict_types=1);
                 'userOauth2Info', ''
             );
 
+            if (httpRequestLogin === true) {
+                // Credentials of the web server: not right after a logout, nor on the return from Duo
+                if (loginForm === 0 && upgradePending === false && $('#duo_code').val() === '') {
+                    launchIdentify(false, '<?php echo isset($nextUrl) === true ? $nextUrl : ''; ?>');
+                }
             // Auto login with OAuth2 provider, unless the server would refuse the sign-in anyway
-            if (autoLogin === 1 && loginForm === 0 && upgradePending === false) {
+            } else if (autoLogin === 1 && loginForm === 0 && upgradePending === false) {
                 launchIdentify(false, '<?php echo isset($nextUrl) === true ? $nextUrl : ''; ?>', false, true);
             }
         }
@@ -1206,7 +1212,8 @@ declare(strict_types=1);
 
         // Other values
         mfaData['login'] = ($('#login').val());
-        mfaData['pw'] = ($('#pw').val());
+        // No password field when the web server provides the credentials
+        mfaData['pw'] = ($('#pw').val() ?? '');
         mfaData['duree_session'] = ($('#session_duration').val());
         mfaData['screenHeight'] = $('body').innerHeight();
         mfaData['randomstring'] = randomstring;
@@ -1979,7 +1986,9 @@ declare(strict_types=1);
 
         data = {
             'login': $("#login").val(),
-            'pwd': $("#pw").val(),
+            // Encoded as for the sign-in: a password must not go through any text filter
+            'pwd': btoa(unescape(encodeURIComponent($("#pw").val() ?? ''))),
+            'pwd_is_b64': 1,
             'send_email': 1,
             'token': CreateRandomString(100)
         }

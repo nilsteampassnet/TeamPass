@@ -325,6 +325,7 @@ if (empty($get['page']) === true && empty($get['otv']) === true
         || $session->get('user-validite_pw') === 0)
 ) {
     require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    require_once TEAMPASS_APP . '/sources/http_request_login_logic.php';
     $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
     if ($requestedInterface !== '') {
         $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
@@ -340,7 +341,7 @@ if (empty($get['page']) === true && empty($get['otv']) === true
         __DIR__ . '/dist'
     ) === true
         && isset($_GET['session_over']) === false
-        && ((int) ($SETTINGS['enable_http_request_login'] ?? 0) === 0 || $request->getUser() === null)
+        && httpRequestLoginIsActive($SETTINGS, $request->getUser(), $request->getPassword()) === false
     ) {
         // login.php handles the OAuth2 callback, then hands over to login_v2.php
         $tpUiV2Login = true;

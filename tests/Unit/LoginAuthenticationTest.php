@@ -143,6 +143,22 @@ class LoginAuthenticationTest extends TestCase
     // 2. identifyGetUserCredentials — credential resolution
     // =========================================================================
 
+    /**
+     * The stub is a copy: a change of the real function must reach it, or these tests prove nothing.
+     */
+    public function testTheStubIsTheProductionCode(): void
+    {
+        $body = static function (string $file): string {
+            $code = (string) file_get_contents(__DIR__ . '/../../' . $file);
+            $start = strpos($code, 'function identifyGetUserCredentials(');
+            self::assertIsInt($start, $file);
+
+            return substr($code, $start, (int) strpos($code, "\n}\n", $start) - $start);
+        };
+
+        $this->assertSame($body('app/sources/identify.php'), $body('tests/Stubs/auth_pure_functions.php'));
+    }
+
     public function testUsesFormCredentialsWhenHttpLoginDisabled(): void
     {
         $settings = ['enable_http_request_login' => 0, 'maintenance_mode' => 0];
@@ -153,47 +169,56 @@ class LoginAuthenticationTest extends TestCase
         $this->assertSame('formPw', $result['passwordClear']);
     }
 
-    public function testUsesFormCredentialsWhenMaintenanceModeOff(): void
+    /**
+     * What the form sends always wins: OAuth2 and Duo returns submit their own credentials.
+     */
+    public function testATypedPasswordWinsOverTheHttpCredentials(): void
     {
-        // HTTP login enabled but maintenance mode OFF → form credentials win
         $settings = ['enable_http_request_login' => 1, 'maintenance_mode' => 0];
 
         $result = identifyGetUserCredentials($settings, 'user@domain.com', 'httpPw', 'formPw', 'formUser');
 
-        $this->assertSame('formUser', $result['username']);
-        $this->assertSame('formPw', $result['passwordClear']);
+        $this->assertSame(['username' => 'formUser', 'passwordClear' => 'formPw'], $result);
     }
 
-    public function testExtractsUsernameFromEmailFormatHttpAuth(): void
+    public function testTheLoginIsReadFromEveryHttpUserFormat(): void
     {
-        $settings = ['enable_http_request_login' => 1, 'maintenance_mode' => 1];
+        $settings = ['enable_http_request_login' => 1, 'maintenance_mode' => 0];
 
-        $result = identifyGetUserCredentials($settings, 'john.doe@example.com', 'secret', '', '');
-
-        $this->assertSame('john.doe', $result['username']);
-        $this->assertSame('secret', $result['passwordClear']);
+        foreach (['john.doe', 'john.doe@example.com', 'DOMAIN\\john.doe'] as $authUser) {
+            $result = identifyGetUserCredentials($settings, $authUser, 's<e>c&"ret', '', '');
+            $this->assertSame(['username' => 'john.doe', 'passwordClear' => 's<e>c&"ret'], $result, $authUser);
+        }
     }
 
-    public function testExtractsUsernameFromDomainBackslashFormat(): void
+    public function testHttpCredentialsAreIgnoredUnlessTheyMustBeUsed(): void
     {
-        $settings = ['enable_http_request_login' => 1, 'maintenance_mode' => 1];
-
-        $result = identifyGetUserCredentials($settings, 'DOMAIN\\john.doe', 'secret', '', '');
-
-        $this->assertSame('john.doe', $result['username']);
-        $this->assertSame('secret', $result['passwordClear']);
+        foreach ([
+            [['enable_http_request_login' => 0], 'john', 'secret'],
+            [[], 'john', 'secret'],
+            [['enable_http_request_login' => 1, 'maintenance_mode' => 1], 'john', 'secret'],
+            [['enable_http_request_login' => 1], '', 'secret'],
+            [['enable_http_request_login' => 1], '@example.com', 'secret'],
+            [['enable_http_request_login' => 1], 'john', ''],
+        ] as [$settings, $authUser, $authPassword]) {
+            $this->assertSame(
+                ['username' => 'formUser', 'passwordClear' => ''],
+                identifyGetUserCredentials($settings, $authUser, $authPassword, '', 'formUser')
+            );
+        }
     }
 
-    public function testFallsBackToPasswordAsUsernameWhenNoSeparator(): void
+    /**
+     * A new temporary code is refused unless the password is verified exactly as typed.
+     */
+    public function testTheTemporaryCodeRequestDoesNotSanitizeThePassword(): void
     {
-        // HTTP auth active + maintenance, but user string has no '@' or '\\'
-        $settings = ['enable_http_request_login' => 1, 'maintenance_mode' => 1];
+        $queries = (string) file_get_contents(__DIR__ . '/../../app/sources/main.queries.php');
+        $start = (int) strpos($queries, "case 'ga_generate_qr'");
+        $case = substr($queries, $start, (int) strpos($queries, 'case ', $start + 10) - $start);
 
-        $result = identifyGetUserCredentials($settings, 'plainnamenoatsep', 'fallback', '', '');
-
-        // The production code returns $serverPHPAuthPw as both username and password
-        $this->assertSame('fallback', $result['username']);
-        $this->assertSame('fallback', $result['passwordClear']);
+        $this->assertStringNotContainsString("filter_var(\$dataReceived['pwd']", $case);
+        $this->assertStringContainsString("(int) (\$dataReceived['pwd_is_b64'] ?? 0) === 1", $case);
     }
 
     // =========================================================================
