@@ -4,7 +4,9 @@
 
 The interface of TeamPass is being replaced one page at a time. Each new page has its own setting, **off by default**, and the classic page stays available next to it.
 
-| Page | Setting (**Settings → Options**) |
+The settings are in **Settings → Options → System settings & maintenance**, in the **New design (beta)** block.
+
+| Page | Setting |
 |------|-------------|
 | Login page | **New login page** |
 | Passwords page | **New passwords page** |

@@ -422,6 +422,60 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row settings-subgroup mt-2 mb-2'>
+                            <div class='col-12'>
+                                <h6 class='text-info text-uppercase font-weight-bold mb-2 pb-2 border-bottom'><i class="fa-solid fa-wand-magic-sparkles mr-2"></i><?php echo $lang->get('settings_group_new_design'); ?></h6>
+                            </div>
+                        </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface login page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_login'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_login_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Login = (int) ($SETTINGS['ui_v2_login'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_login' data-toggle-on='<?php echo $uiV2Login ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_login_input' value='<?php echo (int) $uiV2Login; ?>' />
+                            </div>
+                        </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface passwords items page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_items'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_items_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Items = (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_items' data-toggle-on='<?php echo $uiV2Items ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_items_input' value='<?php echo (int) $uiV2Items; ?>' />
+                            </div>
+                        </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface profile account page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_profile'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_profile_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Profile = (int) ($SETTINGS['ui_v2_profile'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_profile' data-toggle-on='<?php echo $uiV2Profile ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_profile_input' value='<?php echo (int) $uiV2Profile; ?>' />
+                            </div>
+                        </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface search find page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_search'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_search_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Search = (int) ($SETTINGS['ui_v2_search'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_search' data-toggle-on='<?php echo $uiV2Search ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_search_input' value='<?php echo (int) $uiV2Search; ?>' />
+                            </div>
+                        </div>
+
                     </div>
                     <!-- /.card-body -->
                 </div>
@@ -1468,54 +1522,6 @@ $zones = timezone_list();
                             </div>
                             <div class='col-2'>
                                 <div class='toggle toggle-modern' id='copy_to_clipboard_small_icons' data-toggle-on='<?php echo isset($SETTINGS['copy_to_clipboard_small_icons']) === true && (int) $SETTINGS['copy_to_clipboard_small_icons'] === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='copy_to_clipboard_small_icons_input' value='<?php echo isset($SETTINGS['copy_to_clipboard_small_icons']) && (int) $SETTINGS['copy_to_clipboard_small_icons'] === 1 ? 1 : 0; ?>' />
-                            </div>
-                        </div>
-
-                        <div class='row mb-2 option' data-keywords="new interface login page display">
-                            <div class='col-10'>
-                                <?php echo $lang->get('settings_ui_v2_login'); ?>
-                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_login_tip'); ?></small>
-                            </div>
-                            <div class='col-2'>
-                                <?php $uiV2Login = (int) ($SETTINGS['ui_v2_login'] ?? 0) === 1; ?>
-                                <div class='toggle toggle-modern' id='ui_v2_login' data-toggle-on='<?php echo $uiV2Login ? 'true' : 'false'; ?>'></div>
-                                <input type='hidden' id='ui_v2_login_input' value='<?php echo (int) $uiV2Login; ?>' />
-                            </div>
-                        </div>
-
-                        <div class='row mb-2 option' data-keywords="new interface passwords items page display">
-                            <div class='col-10'>
-                                <?php echo $lang->get('settings_ui_v2_items'); ?>
-                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_items_tip'); ?></small>
-                            </div>
-                            <div class='col-2'>
-                                <?php $uiV2Items = (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1; ?>
-                                <div class='toggle toggle-modern' id='ui_v2_items' data-toggle-on='<?php echo $uiV2Items ? 'true' : 'false'; ?>'></div>
-                                <input type='hidden' id='ui_v2_items_input' value='<?php echo (int) $uiV2Items; ?>' />
-                            </div>
-                        </div>
-
-                        <div class='row mb-2 option' data-keywords="new interface profile account page display">
-                            <div class='col-10'>
-                                <?php echo $lang->get('settings_ui_v2_profile'); ?>
-                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_profile_tip'); ?></small>
-                            </div>
-                            <div class='col-2'>
-                                <?php $uiV2Profile = (int) ($SETTINGS['ui_v2_profile'] ?? 0) === 1; ?>
-                                <div class='toggle toggle-modern' id='ui_v2_profile' data-toggle-on='<?php echo $uiV2Profile ? 'true' : 'false'; ?>'></div>
-                                <input type='hidden' id='ui_v2_profile_input' value='<?php echo (int) $uiV2Profile; ?>' />
-                            </div>
-                        </div>
-
-                        <div class='row mb-2 option' data-keywords="new interface search find page display">
-                            <div class='col-10'>
-                                <?php echo $lang->get('settings_ui_v2_search'); ?>
-                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_search_tip'); ?></small>
-                            </div>
-                            <div class='col-2'>
-                                <?php $uiV2Search = (int) ($SETTINGS['ui_v2_search'] ?? 0) === 1; ?>
-                                <div class='toggle toggle-modern' id='ui_v2_search' data-toggle-on='<?php echo $uiV2Search ? 'true' : 'false'; ?>'></div>
-                                <input type='hidden' id='ui_v2_search_input' value='<?php echo (int) $uiV2Search; ?>' />
                             </div>
                         </div>
 

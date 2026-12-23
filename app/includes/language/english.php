@@ -523,6 +523,7 @@ return array(
     'settings_category_governance_goal' => 'Enterprise oversight: leaver risk, rotation, compliance reports, access reviews and data classification.',
     'settings_group_items_lifecycle' => 'Creation & duplication',
     'settings_group_items_display' => 'Tree & item display',
+    'settings_group_new_design' => 'New design (beta)',
     'settings_group_items_search' => 'Search',
     'settings_group_security_posture' => 'Security posture & user coaching',
     'settings_group_governance_lifecycle' => 'Lifecycle & leavers',

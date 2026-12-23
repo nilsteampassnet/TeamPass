@@ -2536,6 +2536,7 @@ return array(
     'settings_category_governance_goal' => 'Supervision d’entreprise : risque de départ, rotation, rapports de conformité, revues d’accès et classification des données.',
     'settings_group_items_lifecycle' => 'Création & duplication',
     'settings_group_items_display' => 'Affichage de l’arborescence',
+    'settings_group_new_design' => 'Nouveau design (bêta)',
     'settings_group_items_search' => 'Recherche',
     'settings_group_security_posture' => 'Posture de sécurité & sensibilisation',
     'settings_group_governance_lifecycle' => 'Cycle de vie & départs',
