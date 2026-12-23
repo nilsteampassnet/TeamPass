@@ -7,10 +7,21 @@ The interface of TeamPass is being replaced one page at a time. Each new page ha
 | Page | Setting (**Settings → Options**) |
 |------|-------------|
 | Login page | **New login page** |
+| Passwords page | **New passwords page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
 When the web server provides the credentials (**Automatic login using http header credentials**), the classic page is used.
+
+### Passwords page
+
+The new passwords page **only consults** for now: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
+
+- Creating, editing, sharing and the other actions open the classic page. **Edit** goes straight to the form of the item.
+- Not on the new page yet: notifications, quick access, live updates, Secure Send and payment cards.
+- Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
+
+Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
 
 ---
 
@@ -18,7 +29,7 @@ When the web server provides the credentials (**Automatic login using http heade
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 

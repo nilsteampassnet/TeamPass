@@ -1,4 +1,4 @@
-import '../shared/main.css'
+import './main.css'
 import { createApp, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'

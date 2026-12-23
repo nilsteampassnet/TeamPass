@@ -1,20 +1,14 @@
 /* global Encryption, XMLHttpRequest */
 
-/**
- * POST a form. XMLHttpRequest on purpose: csrfprotector.js adds the CSRF token to it, not to fetch.
- *
- * @param {string} url Handler, relative to the page
- * @param {object} fields Form fields
- * @param {number} timeout Milliseconds, 0 for none
- * @returns {Promise<string>} Raw answer
- */
-export function post (url, fields, timeout = 0) {
+function send (method, url, body, timeout) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
     // `true` spelled out: the open() of csrfprotector.js makes it synchronous otherwise
-    request.open('POST', url, true)
+    request.open(method, url, true)
     request.timeout = timeout
-    request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8')
+    if (body !== null) {
+      request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8')
+    }
     request.setRequestHeader('X-Requested-With', 'XMLHttpRequest')
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
@@ -25,8 +19,32 @@ export function post (url, fields, timeout = 0) {
     }
     request.onerror = () => reject(new Error('network'))
     request.ontimeout = () => reject(new Error('timeout'))
-    request.send(new URLSearchParams(fields).toString())
+    request.send(body)
   })
+}
+
+/**
+ * POST a form. XMLHttpRequest on purpose: csrfprotector.js adds the CSRF token to it, not to fetch.
+ *
+ * @param {string} url Handler, relative to the page
+ * @param {object} fields Form fields
+ * @param {number} timeout Milliseconds, 0 for none
+ * @returns {Promise<string>} Raw answer
+ */
+export function post (url, fields, timeout = 0) {
+  return send('POST', url, new URLSearchParams(fields).toString(), timeout)
+}
+
+/**
+ * GET a handler that only reads.
+ *
+ * @param {string} url Handler, relative to the page
+ * @param {object} fields Query parameters
+ * @param {number} timeout Milliseconds, 0 for none
+ * @returns {Promise<string>} Raw answer
+ */
+export function get (url, fields, timeout = 0) {
+  return send('GET', url + '?' + new URLSearchParams(fields).toString(), null, timeout)
 }
 
 /**

@@ -351,6 +351,42 @@ if (empty($get['page']) === true && empty($get['otv']) === true
     }
 }
 
+// New interface: the passwords page, read-only for now. Off by default (setting ui_v2_items).
+// ui=classic-once opens the classic page for this request only: the new page links to it for the
+// actions it does not offer yet.
+$uiV2ItemsLink = false;
+if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php?' . http_build_query(array_filter([
+            'page' => 'items',
+            'group' => $request->query->getInt('group'),
+            'id' => $request->query->getInt('id'),
+        ])));
+        exit;
+    }
+    if (uiV2PageIsEnabled('items', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && uiV2AccountIsSettled(
+            DB::queryFirstRow(
+                'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+                (int) $session->get('user-id')
+            ) ?? [],
+            (int) $session->get('user-validite_pw') === 1,
+            $session->get('phpseclibv3_migration_started') === true
+                || $session->get('phpseclibv3_migration_in_progress') === true,
+            (string) $session->get('user-tree_load_strategy')
+        ) === true
+    ) {
+        if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
+            include TEAMPASS_APP . '/core/items_v2.php';
+            exit;
+        }
+        $uiV2ItemsLink = true;
+    }
+}
+
 ?>
 <!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.0 Transitional//EN' 'http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd'>
 
@@ -1463,6 +1499,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                     if ($get['page'] === 'items') {
                         // SHow page with Items
                         if ((int) $session_user_admin !== 1) {
+                            if ($uiV2ItemsLink === true) {
+                                echo '<div class="text-right px-3 pt-2"><a href="index.php?page=items&amp;ui=new">'
+                                    . htmlspecialchars($lang->get('vault_new_page'), ENT_QUOTES, 'UTF-8', false) . '</a></div>';
+                            }
                             include TEAMPASS_APP . '/pages/items.php';
                         } elseif ((int) $session_user_admin === 1) {
                             include TEAMPASS_APP . '/pages/admin.php';

@@ -146,11 +146,11 @@ mysqli_query(
      VALUES ('admin', 'show_new_badge', '0')"
 );
 
-// The new login page stays off until an administrator opts in. A replay preserves that choice.
+// The pages of the new interface stay off until an administrator opts in. A replay preserves that choice.
 mysqli_query(
     $db_link,
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
-     VALUES ('admin', 'ui_v2_login', '0')"
+     VALUES ('admin', 'ui_v2_login', '0'), ('admin', 'ui_v2_items', '0')"
 );
 ConfigManager::invalidateCache();
 
