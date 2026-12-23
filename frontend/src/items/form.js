@@ -1,22 +1,11 @@
 // Creation and modification of an item. As in flow.js, nothing here touches the DOM.
 // The server decides everything (rights, strength, lengths): the checks below only save a round trip.
+import { LEVELS, applyRules, drawOf, makePhrase } from './generator.js'
 
 const MAIN = 'sources/main.queries.php'
 const RENEW_LEASE = 30000
 const FORBIDDEN_IN_TAGS = /[.|,;:!=+*/#"'&]/
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** Levels of TeamPass (TP_PW_STRENGTH_*), in the order of the scores of zxcvbn. */
-export const LEVELS = [0, 20, 38, 48, 60]
-
-// Same minimum as the classic page for each level of folder
-const PHRASES = {
-  0: { words: 3, capitals: false, suffix: false },
-  20: { words: 3, capitals: false, suffix: false },
-  38: { words: 3, capitals: true, suffix: false },
-  48: { words: 4, capitals: true, suffix: false },
-  60: { words: 4, capitals: true, suffix: true }
-}
 
 /**
  * Write a date the way the server reads it back (setting date_format).
@@ -90,20 +79,6 @@ export function readOtpAddress (secret) {
     found.otpPeriod = period
   }
   return found
-}
-
-/**
- * @param {Array<string>} words Word list
- * @param {number} count Number of words asked for
- * @param {number} level Level the folder asks for
- * @param {function(number): number} random Unbiased random number below its argument
- * @returns {string} Passphrase
- */
-export function makePhrase (words, count, level, random) {
-  const rules = PHRASES[LEVELS.findLast(value => value <= level) ?? 0]
-  const picked = Array.from({ length: Math.max(count, rules.words) }, () => words[random(words.length)])
-  const phrase = picked.map(word => rules.capitals ? word.charAt(0).toUpperCase() + word.slice(1) : word).join('-')
-  return rules.suffix ? phrase + random(10) + '!@#$%&*?'[random(8)] : phrase
 }
 
 const emptyValues = (config, folder) => ({
@@ -523,28 +498,42 @@ export function createItemForm (state, config, env, page) {
 
   // ---------------------------------------------------------------- password and code
 
-  const generate = async options => {
+  let draws = 0
+  /**
+   * Fill the password of the form.
+   *
+   * @param {object} choices Options of the generator
+   * @returns {Promise<?object>} How the password was drawn, null when it was not
+   */
+  const generate = async choices => {
     const form = state.form
+    const turn = ++draws
+    const options = applyRules(choices, form.level, config.settings.passwordLength)
     if (options.phrase) {
-      form.values.password = makePhrase(config.words, options.words, form.level, env.random)
-      return
+      form.values.password = makePhrase(config.words, options, form.level, env.random)
+      return drawOf(options, form.level, config.words.length)
     }
     try {
       const answer = await ask('generate_smart_password', null, {
         type_category: 'action_user',
         folder_id: form.values.folder,
         size: options.size,
-        lowercase: true,
-        capitalize: true,
-        numerals: true,
+        lowercase: options.lower,
+        capitalize: options.upper,
+        numerals: options.digits,
         symbols: options.symbols,
         secure_pwd: false
       }, MAIN)
-      if (isOpen(form)) {
-        form.values.password = String(answer.key ?? '')
+      // Only the last request counts
+      if (!isOpen(form) || turn !== draws) {
+        return null
       }
+      form.values.password = String(answer.key ?? '')
+      const { size, lowercase, capitalize, numerals, symbols } = answer.effective_options
+      return drawOf({ size: Number(size), lower: lowercase, upper: capitalize, digits: numerals, symbols }, form.level, 0)
     } catch (error) {
       report(error)
+      return null
     }
   }
 
@@ -698,7 +687,7 @@ export function createItemForm (state, config, env, page) {
     form.saving = true
     let answer
     try {
-      const level = form.values.password === '' ? 0 : LEVELS[Math.max(0, env.strength(form.values.password))]
+      const level = form.values.password === '' ? 0 : LEVELS[Math.max(0, env.measure(form.values.password).score)]
       answer = await ask(form.isNew ? 'new_item' : 'update_item', buildPayload(form, config, env.toBase64, level))
     } catch (error) {
       answer = error.answer

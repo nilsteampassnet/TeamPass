@@ -4,7 +4,7 @@ import CopyButton from './CopyButton.vue'
 import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
 import { parentChoices } from './folders.js'
-import { LEVELS } from './form.js'
+import { LEVELS } from './generator.js'
 import { sizeText } from '../shared/text.js'
 
 const props = defineProps({

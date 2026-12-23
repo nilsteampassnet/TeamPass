@@ -1,9 +1,10 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import DescriptionEditor from './DescriptionEditor.vue'
 import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
-import { LEVELS, fieldsOfFolder, isDirty } from './form.js'
+import { fieldsOfFolder, isDirty } from './form.js'
+import { KINDS, LEVELS, MAX_WORDS, SEPARATORS, adviceOf, applyRules, delayOf, isStrong, readOptions, rulesOf, saveOptions } from './generator.js'
 import { sizeText } from '../shared/text.js'
 
 const props = defineProps({
@@ -12,7 +13,7 @@ const props = defineProps({
   flow: { type: Object, required: true },
   // Loads the measure of the passwords, then measures
   loadMeasure: { type: Function, required: true },
-  strength: { type: Function, required: true }
+  measure: { type: Function, required: true }
 })
 const { config, flow } = props
 const { settings } = config
@@ -30,21 +31,77 @@ const folders = computed(() => folderChoices(props.state.folders, values.value.f
 
 // ---- password
 const shown = ref(false)
-const options = ref(false)
-const phrase = ref(false)
-const size = ref(20)
-const words = ref(4)
-const symbols = ref(true)
 const measured = ref(false)
 props.loadMeasure().then(() => { measured.value = true })
 const names = [t.complex_level1, t.complex_level2, t.complex_level3, t.complex_level4, t.complex_level5]
-const score = computed(() => measured.value && values.value.password !== '' ? props.strength(values.value.password) : -1)
+const measures = computed(() => measured.value && values.value.password !== '' ? props.measure(values.value.password) : { score: -1, bits: 0 })
+const score = computed(() => measures.value.score)
 const needed = computed(() => LEVELS.findLastIndex(level => level <= form.value.level))
 const tooWeak = computed(() => score.value >= 0 && score.value < needed.value)
+
+// ---- generator
+const tuning = ref(false)
+const options = reactive(readOptions(name => window.localStorage.getItem(name), settings.passwordDefault))
+const rules = computed(() => rulesOf(form.value.level))
+const used = computed(() => applyRules(options, form.value.level, settings.passwordLength))
+const kinds = computed(() => {
+  const chosen = Object.keys(KINDS).filter(name => used.value[name])
+  return [['lower', t.vault_generator_lower], ['upper', t.vault_generator_upper], ['digits', t.vault_generator_digits], ['symbols', t.vault_generator_symbols]]
+    .map(([name, label]) => {
+      const needed = rules.value.kinds.includes(name)
+      return { name, label, needed, fixed: needed || (chosen.length === 1 && chosen[0] === name) }
+    })
+})
+// An empty value is not accepted by the list
+const separators = SEPARATORS.map(value => ({
+  value: value || 'none', label: value === ' ' ? t.passphrase_separator_space : value || t.passphrase_separator_none
+}))
+const separator = computed({
+  get: () => options.separator || 'none',
+  set: value => { options.separator = value === 'none' ? '' : value }
+})
+const drawn = ref({ password: '', draw: null })
 const generate = async () => {
-  await actions.generate({ phrase: phrase.value, size: size.value, words: words.value, symbols: symbols.value })
-  shown.value = true
+  const draw = await actions.generate(options)
+  if (draw !== null) {
+    drawn.value = { password: values.value.password, draw }
+    shown.value = true
+  }
 }
+// A password typed by hand, or already there, is only replaced by the button
+// The sliders say they are released before giving their value
+const tuned = () => {
+  saveOptions((name, value) => window.localStorage.setItem(name, value), options)
+  if (values.value.password !== '' && values.value.password === drawn.value.password) {
+    return generate()
+  }
+}
+const set = (name, value) => {
+  options[name] = value
+  tuned()
+}
+const delays = [
+  t.passphrase_coach_time_instant, t.passphrase_coach_time_seconds, t.passphrase_coach_time_minutes, t.passphrase_coach_time_hours,
+  t.passphrase_coach_time_days, t.passphrase_coach_time_months, t.passphrase_coach_time_years, t.passphrase_coach_time_centuries,
+  t.passphrase_coach_time_ages
+]
+const advice = computed(() => {
+  const { password, draw } = drawn.value
+  const own = draw !== null && password === values.value.password
+  if (!own && score.value < 0) {
+    return null
+  }
+  const { bits, more, delay } = own ? adviceOf(draw) : { bits: measures.value.bits, more: 0, delay: 0 }
+  const [one, many] = options.phrase
+    ? [t.passphrase_coach_add_word_one, t.passphrase_coach_add_word_many]
+    : [t.passphrase_coach_add_char_one, t.passphrase_coach_add_char_many]
+  return {
+    summary: t.passphrase_coach_summary.replace('%bits%', bits).replace('%time%', delays[delayOf(bits)]),
+    tip: more > 0
+      ? (more === 1 ? one : many).replace('%count%', more).replace('%time%', delays[delay])
+      : isStrong(bits) ? t.passphrase_coach_strong : ''
+  }
+})
 
 // ---- one-time code
 const profile = ref(false)
@@ -164,16 +221,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <span id="f-strength" class="text-sm text-muted">{{ names[score] }}</span>
           </div>
           <p v-if="needed > 0 && !form.personal" id="f-needed" class="text-sm mt-1" :class="tooWeak ? 'text-warning' : 'text-muted'">{{ t.vault_level_needed.replace('#level#', names[needed]) }}</p>
+          <p v-if="advice" id="f-advice" class="text-sm text-muted mt-1">{{ advice.summary }} {{ advice.tip }}</p>
           <div class="flex gap-2 mt-2">
             <UButton id="generate" icon="i-lucide-sparkles" color="neutral" variant="outline" size="lg" class="min-h-11" loading-auto @click="generate">{{ t.generate }}</UButton>
-            <UButton id="generate-options" color="neutral" variant="ghost" size="lg" class="min-h-11" :trailing-icon="options ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" :aria-expanded="options" @click="options = !options">{{ t.vault_generator_options }}</UButton>
+            <UButton id="generate-options" color="neutral" variant="ghost" size="lg" class="min-h-11" :trailing-icon="tuning ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" :aria-expanded="tuning" @click="tuning = !tuning">{{ t.vault_generator_options }}</UButton>
           </div>
-          <div v-if="options" class="mt-3 rounded-lg bg-muted p-4 space-y-4">
-            <USwitch id="f-phrase" v-model="phrase" size="lg" :label="t.vault_generator_phrase" />
-            <UFormField v-if="phrase" :label="t.vault_generator_words.replace('#size#', words)"><USlider v-model="words" :min="3" :max="10" class="py-3" /></UFormField>
+          <div v-if="tuning" class="mt-3 rounded-lg bg-muted p-4 space-y-4">
+            <USwitch id="f-phrase" :model-value="options.phrase" size="lg" :label="t.vault_generator_phrase" @update:model-value="set('phrase', $event)" />
+            <template v-if="options.phrase">
+              <UFormField :label="t.vault_generator_words.replace('#size#', used.words)"><USlider id="g-words" :model-value="used.words" :min="rules.words" :max="MAX_WORDS" class="py-3" @update:model-value="options.words = $event" @change="nextTick(tuned)" /></UFormField>
+              <UFormField :label="t.passphrase_separator"><USelect id="g-separator" v-model="separator" :items="separators" size="xl" class="w-full" @update:model-value="tuned" /></UFormField>
+              <USwitch id="g-capitals" :model-value="used.capitals" size="lg" :label="t.passphrase_capitalize" :disabled="rules.capitals" :description="rules.capitals ? t.vault_generator_needed : undefined" @update:model-value="set('capitals', $event)" />
+            </template>
             <template v-else>
-              <UFormField :label="t.vault_generator_length.replace('#size#', size)"><USlider v-model="size" :min="8" :max="Math.max(8, Math.min(64, settings.passwordLength || 64))" class="py-3" /></UFormField>
-              <USwitch v-model="symbols" size="lg" :label="t.vault_generator_symbols" />
+              <UFormField :label="t.vault_generator_length.replace('#size#', used.size)"><USlider id="g-size" :model-value="used.size" :min="rules.size" :max="Math.max(rules.size, settings.passwordLength || 64)" class="py-3" @update:model-value="options.size = $event" @change="nextTick(tuned)" /></UFormField>
+              <USwitch v-for="item in kinds" :id="'g-' + item.name" :key="item.name" :model-value="used[item.name]" size="lg" :label="item.label" :disabled="item.fixed" :description="item.needed ? t.vault_generator_needed : undefined" @update:model-value="set(item.name, $event)" />
             </template>
           </div>
         </template>

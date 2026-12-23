@@ -2,7 +2,7 @@
 // state.dialog. Like flow.js, this file never touches the DOM.
 
 import { folderChoices } from './actions.js'
-import { LEVELS } from './form.js'
+import { LEVELS } from './generator.js'
 
 const FOLDERS = 'sources/folders.queries.php'
 

@@ -49,7 +49,7 @@ async function createForm ({ answers = {}, settings = {}, stay = false } = {}) {
     toBase64: base64,
     toText: String,
     random: below => below - 1,
-    strength: () => 3,
+    measure: () => ({ score: 3, bits: 50 }),
     now: () => page.time,
     confirmLeave: async () => { page.questions++; return !stay },
     sendLast: (...request) => page.last.push(request),
@@ -90,12 +90,6 @@ test('an otpauth address fills the profile, anything else leaves it', async () =
   const { readOtpAddress } = await load('form.js')
   assert.deepEqual(readOtpAddress('otpauth://totp/x?secret=A&algorithm=SHA256&digits=8&period=60'), { otpAlgorithm: 'sha256', otpDigits: 8, otpPeriod: 60 })
   assert.deepEqual(readOtpAddress('JBSWY3DP'), {})
-})
-
-test('a passphrase is as long as the folder requires', async () => {
-  const { makePhrase } = await load('form.js')
-  assert.equal(makePhrase(['ab', 'cd'], 2, 0, () => 0), 'ab-ab-ab')
-  assert.equal(makePhrase(['ab', 'cd'], 5, 60, () => 1), 'Cd-Cd-Cd-Cd-Cd1@')
 })
 
 test('tags are stored in lower case, once each', async () => {
@@ -240,4 +234,36 @@ test('the template of an item is kept, and changing it is a change', async () =>
   page.state.form.values.template = 0
   assert.equal(isDirty(page.state.form), true)
   assert.equal(buildPayload(page.state.form, page.config, base64, 0).template_id, 0)
+})
+
+test('the generator asks for what the folder needs and keeps the last answer only', async () => {
+  const waiting = []
+  const { state, form, page } = await createForm({
+    answers: { generate_smart_password: () => new Promise(resolve => { waiting.push(resolve) }) }
+  })
+  await form.create(1)
+  const choices = { phrase: false, size: 6, lower: true, upper: false, digits: false, symbols: false, words: 3, separator: ' ', capitals: false }
+  const answer = (key, size) => ({ key, effective_options: { size, lowercase: true, capitalize: true, numerals: true, symbols: false } })
+  const first = form.generate(choices)
+  const second = form.generate(choices)
+  await new Promise(resolve => setImmediate(resolve))
+  waiting[1](answer('second', 12))
+  waiting[0](answer('first', 12))
+  assert.equal(await first, null)
+  assert.deepEqual(await second, { count: 12, unit: Math.log2(62), extra: 0 })
+  assert.equal(state.form.values.password, 'second')
+  const [sent] = page.asked('generate_smart_password')
+  assert.deepEqual([sent.size, sent.lowercase, sent.capitalize, sent.numerals, sent.symbols, sent.folder_id], [12, true, true, true, false, 1])
+
+  const draw = await form.generate({ ...choices, phrase: true })
+  assert.equal(state.form.values.password, 'Ef Ef Ef')
+  assert.deepEqual(draw, { count: 3, unit: Math.log2(3), extra: 0 })
+})
+
+test('a refusal of the generator leaves the password as it was', async () => {
+  const { state, form, page } = await createForm({ answers: { generate_smart_password: new Error('no') } })
+  await form.create(1)
+  state.form.values.password = 'mine'
+  assert.equal(await form.generate({ phrase: false, size: 20 }), null)
+  assert.deepEqual([state.form.values.password, page.reports], ['mine', ['no']])
 })
