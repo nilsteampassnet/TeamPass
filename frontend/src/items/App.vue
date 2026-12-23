@@ -17,7 +17,7 @@ const props = defineProps({
   flow: { type: Object, required: true },
   shell: { type: Object, required: true },
   loadMeasure: { type: Function, required: true },
-  strength: { type: Function, required: true }
+  measure: { type: Function, required: true }
 })
 const { config, flow } = props
 const state = props.state
@@ -405,7 +405,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </section>
 
         <section id="detail" ref="detail" class="h-full overflow-y-auto" :class="state.openId > 0 || state.form || 'max-lg:hidden'">
-          <ItemForm v-if="state.form" :config="config" :state="state" :flow="flow" :load-measure="loadMeasure" :strength="strength" />
+          <ItemForm v-if="state.form" :config="config" :state="state" :flow="flow" :load-measure="loadMeasure" :measure="measure" />
           <ItemView v-else-if="state.openId > 0" :config="config" :state="state" :flow="flow" />
           <div v-else class="h-full grid place-content-center text-center p-8 text-muted">
             <UIcon name="i-lucide-mouse-pointer-click" class="size-10 text-dimmed mx-auto" />

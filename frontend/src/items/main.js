@@ -63,22 +63,24 @@ const random = below => {
 }
 
 // The measure of the classic page and of the server, too heavy to load before a form is open
-let measure = null
+let measureScript = null
 const loadMeasure = () => {
-  measure ??= new Promise(resolve => {
+  measureScript ??= new Promise(resolve => {
     const script = document.createElement('script')
     script.src = config.strengthScript
     script.onload = script.onerror = resolve
     document.head.append(script)
   })
-  return measure
+  return measureScript
 }
-const strength = password => {
+const measure = password => {
   try {
     // Beyond this length the measure is slow and changes nothing
-    return window.zxcvbn ? window.zxcvbn(password.slice(0, 100)).score : -1
+    const { score, guesses } = window.zxcvbn(password.slice(0, 100))
+    return { score, bits: Math.round(Math.log2(guesses)) }
   } catch (error) {
-    return -1
+    // Not loaded
+    return { score: -1, bits: 0 }
   }
 }
 
@@ -144,7 +146,7 @@ const flow = createItemsFlow(state, config, {
   fromBase64,
   toBase64,
   random,
-  strength,
+  measure,
   upload,
   postFile: (url, fields, name, file) => {
     const form = new FormData()
@@ -217,7 +219,7 @@ const flow = createItemsFlow(state, config, {
   clearTimeout: timer => window.clearTimeout(timer)
 })
 
-createApp(App, { config, state, flow, shell, loadMeasure, strength }).use(ui).mount('#app')
+createApp(App, { config, state, flow, shell, loadMeasure, measure }).use(ui).mount('#app')
 document.documentElement.setAttribute('data-tp-started', '1')
 
 // Done by whichever page comes first after the sign-in
