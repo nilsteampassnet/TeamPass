@@ -4,6 +4,7 @@
 import { createItemActions } from './actions.js'
 import { createFolderActions } from './folders.js'
 import { createItemForm } from './form.js'
+import { createPanels } from './panels.js'
 
 const ITEMS = 'sources/items.queries.php'
 const SEARCH_PAGE = 50
@@ -141,6 +142,8 @@ export function createItemsState (config) {
     oldPasswords: [],
     form: null,
     dialog: null,
+    bell: { unread: 0, rows: [] },
+    quick: { open: false, scope: 'recent', rows: [], loading: false, problem: '' },
     sessionLeft: config.sessionEnd > 0 ? config.sessionEnd - config.serverTime : 0
   }
 }
@@ -587,8 +590,8 @@ export function createItemsFlow (state, config, env) {
   // ---------------------------------------------------------------- secrets
 
   // Each call is written in the log of the item by the server, as a copy or as a display
-  const askPassword = async (id, action) => {
-    const answer = await ask('get_item_password', null, { item_id: id, action })
+  const askPassword = async (id, action, origin = '') => {
+    const answer = await ask('get_item_password', null, { item_id: id, action, ...(origin && { origin }) })
     if (answer.password_error) {
       throw new Error(env.toText(answer.password_error))
     }
@@ -620,9 +623,10 @@ export function createItemsFlow (state, config, env) {
     return copied
   }
 
-  const copyPassword = async id => {
+  // The quick access tells where it comes from: such a copy counts as a use of the item
+  const copyPassword = async (id, origin = '') => {
     try {
-      const secret = await askPassword(id, 'at_password_copied')
+      const secret = await askPassword(id, 'at_password_copied', origin)
       if (secret === '') {
         env.notify('info', texts.password_is_empty)
         return false
@@ -740,11 +744,19 @@ export function createItemsFlow (state, config, env) {
     }
   }
 
+  // An item out of the displayed list, with its folder behind it
+  const goTo = async (id, folderId) => {
+    const list = folder(folderId) && (folderId !== state.folderId || state.searching) ? openFolder(folderId) : null
+    await openItem(id, folderId)
+    await list
+  }
+
   const isOver = error => error instanceof SessionOver
   const actions = createItemActions(state, config, env, {
     ask, report, read, folder, copy, saved, removed, itemsChanged, isOver
   })
   const folders = createFolderActions(state, config, env, { ask, folder, foldersChanged, isOver }, actions)
+  const panels = createPanels(state, config, env, { ask, report, read, isOver })
   const form = createItemForm(state, config, env, {
     ask, report, read, readFile, askDetails, askPassword, saved, isOver
   })
@@ -814,6 +826,7 @@ export function createItemsFlow (state, config, env) {
     form.tick()
     if (env.now() - lastSync > 120000) {
       syncSession()
+      panels.loadBell()
     }
     if (state.otp !== null) {
       const left = Math.ceil((state.otp.until - env.now()) / 1000)
@@ -864,6 +877,7 @@ export function createItemsFlow (state, config, env) {
     if (leaving) {
       return
     }
+    panels.loadBell()
     const first = [place.folder, env.rememberedFolder()].find(id => folder(id) && !folder(id).blocked)
       ?? firstFolder()
     if (first === undefined) {
@@ -896,12 +910,14 @@ export function createItemsFlow (state, config, env) {
     loadMore,
     reload: () => load(0),
     openItem: leavingForm(openItem),
+    goTo: leavingForm(goTo),
     closeItem,
     step,
     createItem: leavingForm(() => form.create(state.folderId)),
     editItem: () => form.edit(state.item.id, state.item.folder),
     form,
     actions,
+    panels,
     folders: { ...folders, open: leavingForm(folders.open) },
     setSelecting,
     toggleRow,

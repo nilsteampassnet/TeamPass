@@ -1,10 +1,12 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import BellPanel from './BellPanel.vue'
 import CopyButton from './CopyButton.vue'
 import ItemDialog from './ItemDialog.vue'
 import ItemForm from './ItemForm.vue'
 import ItemIcon from './ItemIcon.vue'
 import ItemView from './ItemView.vue'
+import QuickPanel from './QuickPanel.vue'
 import { chosenIcon, folderRights } from './folders.js'
 
 const props = defineProps({
@@ -106,6 +108,10 @@ const createFolder = async () => {
   drawer.value = false
   await flow.folders.open('folder-add')
 }
+const openQuick = () => {
+  drawer.value = false
+  flow.panels.openQuick()
+}
 const allSelected = computed(() => {
   const chosen = state.selection?.length ?? 0
   return chosen > 0 && (chosen === state.rows.filter(row => !row.denied).length || 'indeterminate')
@@ -193,6 +199,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </template>
         </UInput>
         <span class="hidden lg:block flex-1" />
+        <BellPanel v-if="config.settings.notifications" :texts="t" :bell="state.bell" :panels="flow.panels" />
         <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
           <button id="account" type="button" class="size-11 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="t.vault_account.replace('#name#', config.user.name)">
             <span class="grid place-items-center size-9 rounded-full bg-white text-brand-700 font-bold text-sm"><template v-if="initials">{{ initials }}</template><UIcon v-else name="i-lucide-user-round" class="size-5" /></span>
@@ -215,6 +222,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <UDropdownMenu v-if="pages.length" :items="pages" size="xl" :content="{ align: 'start' }">
             <UButton id="pages" block size="lg" icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="justify-start min-h-11" trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'ms-auto' }">{{ t.vault_other_pages }}</UButton>
           </UDropdownMenu>
+          <UButton v-if="config.settings.quickAccess" id="quick-access" block size="lg" icon="i-lucide-zap" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openQuick">{{ t.quick_access_title }}</UButton>
           <div class="mt-3 mb-1 ps-2.5 flex items-center min-h-11">
             <h2 class="flex-1 font-semibold text-highlighted">{{ t.folders }}</h2>
             <UButton v-if="canCreateFolder" id="new-folder" icon="i-lucide-folder-plus" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_folder_new" :title="t.vault_folder_new" @click="createFolder" />
@@ -318,6 +326,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </section>
       </div>
     </div>
+    <QuickPanel :config="config" :quick="state.quick" :flow="flow" />
     <ItemDialog :config="config" :state="state" :flow="flow" />
     <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
       <template #footer>

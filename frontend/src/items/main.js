@@ -144,6 +144,21 @@ const flow = createItemsFlow(state, config, {
   // Shared with the classic page: both open the folder used last
   rememberedFolder: () => Number(store.get('teampassApplication')?.selectedFolder) || 0,
   rememberFolder: id => store.update('teampassApplication', {}, saved => { saved.selectedFolder = id }),
+  // Shared with the classic page too
+  rememberedScope: () => {
+    try {
+      return window.localStorage.getItem('tpQuickAccessScope')
+    } catch (error) {
+      return null
+    }
+  },
+  rememberScope: scope => {
+    try {
+      window.localStorage.setItem('tpQuickAccessScope', scope)
+    } catch (error) {
+      // Private browsing: the tab is not remembered
+    }
+  },
   now: () => Date.now(),
   setTimeout: (callback, delay) => window.setTimeout(callback, delay),
   clearTimeout: timer => window.clearTimeout(timer)

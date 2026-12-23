@@ -23,7 +23,8 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - The actions on folders follow the rights of the classic page: only the possible ones are offered. A folder stays in the shared folders or in the personal ones when it is moved. Copying a folder copies the label, the description, the login, the password and the address of its items, as on the classic page.
 - When several items are moved or deleted, those the user is not allowed to change stay where they are, and a message tells how many.
 - Choosing the template of an item opens the classic page: saving on the new page keeps the current one.
-- Not on the new page yet: notifications, quick access, live updates, the notes of Secure Send and payment cards.
+- The notifications and the quick access (recent, most used and favourite items) are those of the classic page, with the same settings. The notifications are read again every two minutes.
+- Not on the new page yet: live updates, the notes of Secure Send and payment cards.
 - Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 
 Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
