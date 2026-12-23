@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import CopyButton from './CopyButton.vue'
+import CopyButton from '../shared/CopyButton.vue'
 import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
 import { parentChoices } from './folders.js'

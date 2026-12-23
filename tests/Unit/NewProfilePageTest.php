@@ -22,7 +22,10 @@ final class NewProfilePageTest extends TestCase
 
     private static function pageSources(): string
     {
-        return implode("\n", array_map('file_get_contents', glob(self::ROOT . '/frontend/src/profile/*') ?: []));
+        return implode("\n", array_map('file_get_contents', array_merge(
+            glob(self::ROOT . '/frontend/src/profile/*') ?: [],
+            glob(self::ROOT . '/frontend/src/shared/*') ?: []
+        )));
     }
 
     public function testThePageIsOffByDefaultAndIndependentOfTheOthers(): void
@@ -39,32 +42,44 @@ final class NewProfilePageTest extends TestCase
     public function testTheSectionsFollowTheAccountAndTheSettings(): void
     {
         self::assertSame(
-            ['password' => true, 'passkeys' => false, 'sections' => ['overview', 'security', 'settings', 'timeline'], 'classic' => ['advanced']],
+            ['password' => true, 'passkeys' => false, 'newTokens' => false, 'sections' => ['overview', 'security', 'settings', 'timeline', 'advanced']],
             uiV2ProfileSections([], 'local', 0, 0, 0)
         );
+        $sections = static fn (array $settings, string $type, int $passkeys = 0, int $tokens = 0, int $devices = 0): array
+            => uiV2ProfileSections($settings, $type, $passkeys, $tokens, $devices)['sections'];
         // A directory or a provider keeps the password: nothing to secure here without passkeys
         foreach (['ldap', 'oauth2', ''] as $type) {
-            self::assertNotContains('security', uiV2ProfileSections([], $type, 0, 0, 0)['sections']);
+            self::assertNotContains('security', $sections([], $type));
             self::assertFalse(uiV2ProfileSections(['webauthn_login_mode' => '1'], $type, 0, 0, 0)['password']);
-            self::assertContains('security', uiV2ProfileSections(['webauthn_login_mode' => '1'], $type, 0, 0, 0)['sections']);
+            self::assertContains('security', $sections(['webauthn_login_mode' => '1'], $type));
         }
         // What remains after a feature was turned off can still be removed
         self::assertTrue(uiV2ProfileSections([], 'ldap', 1, 0, 0)['passkeys']);
-        self::assertContains('extension', uiV2ProfileSections(['api' => '1'], 'local', 0, 1, 0)['classic']);
-        self::assertContains('devices', uiV2ProfileSections(['device_pairing_schema' => '3'], 'local', 0, 0, 1)['classic']);
+        self::assertContains('extension', $sections(['api' => '1'], 'local', 0, 1));
+        self::assertFalse(uiV2ProfileSections(['api' => '1'], 'local', 0, 1, 0)['newTokens']);
+        self::assertContains('devices', $sections(['device_pairing_schema' => '3'], 'local', 0, 0, 1));
 
-        self::assertNotContains('extension', uiV2ProfileSections(['extension_token_all_auth_types' => '1'], 'local', 0, 1, 0)['classic']);
-        self::assertContains('extension', uiV2ProfileSections(['api' => '1', 'extension_token_all_auth_types' => '1'], 'local', 0, 0, 0)['classic']);
-        $provider = ['api' => '1', 'oauth2_api_enabled' => '1'];
-        self::assertContains('extension', uiV2ProfileSections($provider, 'oauth2', 0, 0, 0)['classic']);
-        self::assertNotContains('extension', uiV2ProfileSections($provider, 'local', 0, 0, 0)['classic']);
-        self::assertNotContains('devices', uiV2ProfileSections(['device_pairing_enabled' => '1'], 'local', 0, 0, 1)['classic']);
-        self::assertContains('devices', uiV2ProfileSections(['device_pairing_schema' => '3', 'device_pairing_enabled' => '1'], 'local', 0, 0, 0)['classic']);
+        self::assertNotContains('extension', $sections(['extension_token_all_auth_types' => '1'], 'local', 0, 1));
+        self::assertContains('extension', $sections(['api' => '1', 'extension_token_all_auth_types' => '1'], 'local'));
+        self::assertNotContains('devices', $sections(['device_pairing_enabled' => '1'], 'local', 0, 0, 1));
+        self::assertContains('devices', $sections(['device_pairing_schema' => '3', 'device_pairing_enabled' => '1'], 'local'));
+    }
+
+    /**
+     * Same gate as the handlers that give an access to the extension.
+     */
+    public function testTheExtensionIsAllowedLikeOnTheServer(): void
+    {
+        self::assertTrue(uiV2ExtensionIsAllowed(['api' => '1', 'extension_token_all_auth_types' => '1'], 'local'));
+        self::assertTrue(uiV2ExtensionIsAllowed(['api' => '1', 'oauth2_api_enabled' => '1'], 'oauth2'));
+        self::assertFalse(uiV2ExtensionIsAllowed(['api' => '1', 'oauth2_api_enabled' => '1'], 'local'));
+        self::assertFalse(uiV2ExtensionIsAllowed(['extension_token_all_auth_types' => '1', 'oauth2_api_enabled' => '1'], 'oauth2'));
+        self::assertStringContainsString('uiV2ExtensionIsAllowed($SETTINGS', self::source('app/core/items_v2.php'));
     }
 
     /**
      * The page is served before any output of index.php, and runs the access checks of the classic
-     * page. A link to a section it does not have opens the classic page.
+     * page.
      */
     public function testIndexDecidesAndThePageChecksTheAccess(): void
     {
@@ -73,20 +88,21 @@ final class NewProfilePageTest extends TestCase
         self::assertGreaterThan(0, $hook);
         self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
         self::assertStringContainsString("if (\$get['page'] === 'profile' && empty(\$session->get('user-id')) === false)", $index);
-        self::assertStringContainsString("in_array(\$get['tab'], ['extension', 'devices', 'advanced'], true) === false", $index);
 
         $page = self::source('app/core/profile_v2.php');
         self::assertStringContainsString("checkSession() === false || \$profileV2Access->userAccessPage('profile') === false", $page);
         foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
             self::assertStringContainsString($flag, $page);
         }
+        // It holds the API key
+        self::assertStringContainsString("header('Cache-Control: no-store');", $page);
         // Compared as an integer, an IP address would match the id of a user
         self::assertStringContainsString("WHERE qui = %s", $page);
     }
 
     public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
     {
-        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::pageSources() . self::source('frontend/src/shared/client.js'), $used);
+        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::pageSources(), $used);
         $used = array_unique($used[1]);
         self::assertGreaterThan(50, count($used));
         preg_match('/foreach \(\[(.+?)\] as \$profileV2Key\)/s', self::source('app/core/profile_v2.php'), $list);
@@ -106,7 +122,7 @@ final class NewProfilePageTest extends TestCase
     {
         $sources = self::pageSources();
         $script = self::source('public/dist/profile.js');
-        preg_match_all('/\bi-lucide-([a-z0-9-]+)/', $sources . self::source('frontend/src/shared/notice.js'), $icons);
+        preg_match_all('/\bi-lucide-([a-z0-9-]+)/', $sources, $icons);
         self::assertGreaterThan(20, count(array_unique($icons[1])));
         foreach (array_unique($icons[1]) as $icon) {
             self::assertTrue(str_contains($script, '"' . $icon . '":{"width"'), $icon . ' is not in the build');

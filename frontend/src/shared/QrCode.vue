@@ -1,7 +1,11 @@
 <script setup>
 import { onMounted, useTemplateRef, watch } from 'vue'
 
-const props = defineProps({ text: { type: String, required: true }, label: { type: String, required: true } })
+const props = defineProps({
+  text: { type: String, required: true },
+  label: { type: String, required: true },
+  size: { type: Number, default: 192 }
+})
 const canvas = useTemplateRef('canvas')
 
 // Drawn in the browser by qrcode.min.js: the secret is never sent to an external service
@@ -13,7 +17,7 @@ const draw = () => {
   }
   // eslint-disable-next-line no-new
   new window.QRCode(canvas.value, {
-    text: props.text, width: 192, height: 192, correctLevel: window.QRCode.CorrectLevel.M
+    text: props.text, width: props.size, height: props.size, correctLevel: window.QRCode.CorrectLevel.M
   })
   // The library puts the secret in the title of its container
   canvas.value.removeAttribute('title')
@@ -24,6 +28,6 @@ watch(() => props.text, draw)
 
 <template>
   <div class="mx-auto w-fit rounded-lg bg-white text-black p-4 ring ring-default break-all">
-    <div id="totp-qr" ref="canvas" role="img" :aria-label="label" />
+    <div id="qr-code" ref="canvas" role="img" :aria-label="label" />
   </div>
 </template>

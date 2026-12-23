@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import CopyButton from './CopyButton.vue'
+import CopyButton from '../shared/CopyButton.vue'
 import { expiryText, groupDigits } from './cards.js'
 
 const props = defineProps({

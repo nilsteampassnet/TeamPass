@@ -1,5 +1,9 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import AdvancedSection from './AdvancedSection.vue'
+import DevicesSection from './DevicesSection.vue'
+import ExtensionSection from './ExtensionSection.vue'
+import PasskeysCard from './PasskeysCard.vue'
 import PasswordInput from './PasswordInput.vue'
 import { followsRule } from './flow.js'
 
@@ -38,15 +42,21 @@ const dark = ref(document.documentElement.classList.contains('dark'))
 const picker = ref(null)
 const measured = ref(false)
 
-const classicUrl = (section, ui) => 'index.php?' + new URLSearchParams({ page: 'profile', tab: section, ui })
-const own = computed(() => config.sections.map(section => ({
+const menu = computed(() => [config.sections.map(section => ({
   label: NAMES[section], icon: ICONS[section], active: state.section === section, onSelect: () => flow.open(section)
-})))
-// Not on the new page yet: each one opens the classic page
-const others = config.classicSections.map(section => ({
-  label: NAMES[section], icon: ICONS[section], to: classicUrl(section, 'classic-once'), trailingIcon: 'i-lucide-external-link'
-}))
-const menu = computed(() => others.length > 0 ? [own.value, others] : [own.value])
+}))])
+
+const extensionStatus = computed(() => !state.extension.probed || !config.extension?.allowed
+  ? ''
+  : !state.extension.detected
+      ? t.profile_extension_status_absent
+      : state.extension.configured ? t.profile_extension_status_ready : t.profile_extension_status_todo)
+const passkeyNames = computed(() => state.passkeys.list.map(passkey => passkey.label).join(', '))
+const glance = computed(() => [
+  config.rights.password && ['password', 'security', 'i-lucide-lock', t.password, state.passwordSummary || t.index_change_pw],
+  config.passkeys && ['passkeys', 'security', 'i-lucide-fingerprint', t.webauthn_login_passkeys, passkeyNames.value || (state.passkeys.loaded ? t.webauthn_login_none : '')],
+  config.extension && ['extension', 'extension', 'i-lucide-puzzle', t.profile_section_extension, extensionStatus.value || t.profile_section_extension_tip]
+].filter(Boolean))
 
 const fullName = computed(() => `${state.saved.name} ${state.saved.lastname}`.trim() || config.user.login)
 const initials = computed(() => fullName.value.split(/\s+/).map(word => word[0]).slice(0, 2).join('').toUpperCase())
@@ -55,7 +65,7 @@ const account = computed(() => [
   [
     { label: t.vault_session_left.replace('#minutes#', Math.ceil(state.sessionLeft / 60)), icon: 'i-lucide-clock', onSelect: () => flow.extendSession() },
     { label: t.a11y_toggle_theme, icon: dark.value ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: toggleTheme },
-    { label: t.vault_classic_page, icon: 'i-lucide-undo-2', to: classicUrl(state.section, 'classic') }
+    { label: t.vault_classic_page, icon: 'i-lucide-undo-2', to: 'index.php?' + new URLSearchParams({ page: 'profile', tab: state.section, ui: 'classic' }) }
   ],
   [{ label: t.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
 ])
@@ -85,6 +95,13 @@ const toggleTheme = () => {
   dark.value = !dark.value
   document.documentElement.classList.toggle('dark', dark.value)
   document.cookie = `teampass_theme=${dark.value ? 'dark' : 'light'};max-age=31536000;secure`
+}
+const copy = async value => {
+  const copied = await window.tpClipboardCopy(value)
+  if (!copied) {
+    props.shell.toast.add({ title: t.clipboard_error, color: 'error' })
+  }
+  return copied
 }
 const picked = event => {
   flow.sendPicture(event.target.files[0])
@@ -132,7 +149,6 @@ const picked = event => {
 
           <UDropdownMenu :items="menu" size="xl" :content="{ align: 'start' }" :ui="{ content: 'w-(--reka-dropdown-menu-trigger-width)' }">
             <UButton id="sections-menu" block size="xl" color="neutral" variant="outline" class="lg:hidden justify-start mb-4" :icon="ICONS[state.section]" trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'ms-auto' }">{{ NAMES[state.section] }}</UButton>
-            <template #item-trailing="{ item }"><UIcon v-if="item.to" name="i-lucide-external-link" class="size-5 text-dimmed" /></template>
           </UDropdownMenu>
           <nav id="sections" :aria-label="t.my_profile" class="max-lg:hidden">
             <UNavigationMenu orientation="vertical" :items="menu" :ui="{ link: 'min-h-11 text-base' }" />
@@ -141,22 +157,15 @@ const picked = event => {
 
         <main class="space-y-4 min-w-0">
           <template v-if="state.section === 'overview'">
-            <UCard v-if="config.glance.length" :ui="{ body: 'p-0 sm:p-0' }">
+            <UCard v-if="glance.length" :ui="{ body: 'p-0 sm:p-0' }">
               <template #header><h2 class="font-semibold text-highlighted">{{ t.profile_glance_title }}</h2></template>
               <ul class="divide-y divide-default">
-                <li v-if="config.glance.includes('password')">
-                  <button id="glance-password" type="button" class="w-full flex items-center gap-4 px-4 sm:px-6 py-3 text-start cursor-pointer hover:bg-elevated/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" @click="flow.open('security')">
-                    <UIcon name="i-lucide-lock" class="size-5 text-primary shrink-0" />
-                    <span class="flex-1 min-w-0"><span class="block font-medium text-highlighted">{{ t.password }}</span><span class="block text-sm text-muted">{{ state.passwordSummary || t.index_change_pw }}</span></span>
+                <li v-for="[name, section, icon, title, text] in glance" :key="name">
+                  <button :id="'glance-' + name" type="button" class="w-full flex items-center gap-4 px-4 sm:px-6 py-3 text-start cursor-pointer hover:bg-elevated/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" @click="flow.open(section)">
+                    <UIcon :name="icon" class="size-5 text-primary shrink-0" />
+                    <span class="flex-1 min-w-0"><span class="block font-medium text-highlighted">{{ title }}</span><span class="block text-sm text-muted break-words">{{ text }}</span></span>
                     <UIcon name="i-lucide-chevron-right" class="size-5 text-dimmed" />
                   </button>
-                </li>
-                <li v-for="entry in [['passkeys', 'security', 'i-lucide-fingerprint', t.webauthn_login_passkeys, t.me_passkeys_manage], ['extension', 'extension', 'i-lucide-puzzle', t.profile_section_extension, t.profile_section_extension_tip]].filter(row => config.glance.includes(row[0]))" :key="entry[0]">
-                  <a :id="'glance-' + entry[0]" :href="classicUrl(entry[1], 'classic-once')" class="flex items-center gap-4 px-4 sm:px-6 py-3 hover:bg-elevated/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
-                    <UIcon :name="entry[2]" class="size-5 text-primary shrink-0" />
-                    <span class="flex-1 min-w-0"><span class="block font-medium text-highlighted">{{ entry[3] }}</span><span class="block text-sm text-muted">{{ entry[4] }}</span></span>
-                    <UIcon name="i-lucide-external-link" class="size-5 text-dimmed" />
-                  </a>
                 </li>
               </ul>
             </UCard>
@@ -199,10 +208,7 @@ const picked = event => {
                 <UButton id="p-save" type="submit" size="xl" :loading="state.password.busy">{{ t.index_change_pw }}</UButton>
               </form>
             </UCard>
-            <UCard v-if="config.glance.includes('passkeys')">
-              <template #header><h2 class="font-semibold text-highlighted">{{ t.webauthn_login_passkeys }}</h2></template>
-              <UButton id="passkeys" :to="classicUrl('security', 'classic-once')" size="xl" color="neutral" variant="outline" icon="i-lucide-fingerprint" trailing-icon="i-lucide-external-link">{{ t.me_passkeys_manage }}</UButton>
-            </UCard>
+            <PasskeysCard v-if="config.passkeys" :config="config" :state="state.passkeys" :flow="flow.passkeys" />
           </template>
 
           <form v-else-if="state.section === 'settings'" id="settings-form" class="space-y-4" @submit.prevent="flow.save()">
@@ -242,6 +248,10 @@ const picked = event => {
             </div>
           </form>
 
+          <ExtensionSection v-else-if="state.section === 'extension'" :config="config" :state="state" :flow="flow" :copy="copy" :status="extensionStatus" />
+          <DevicesSection v-else-if="state.section === 'devices'" :config="config" :state="state.devices" :flow="flow.devices" />
+          <AdvancedSection v-else-if="state.section === 'advanced'" :config="config" :state="state.access" :flow="flow.access" :copy="copy" />
+
           <UCard v-else :ui="{ body: 'p-0 sm:p-0' }">
             <template #header>
               <h2 class="font-semibold text-highlighted">{{ t.profile_section_activity }}</h2>
@@ -263,6 +273,22 @@ const picked = event => {
       <template #footer>
         <UButton id="d-cancel" size="lg" class="min-h-11" color="neutral" variant="outline" autofocus @click="state.picture.asked = false">{{ t.cancel }}</UButton>
         <UButton id="d-ok" size="lg" class="min-h-11" color="error" :loading="state.picture.busy" @click="flow.removePicture()">{{ t.delete }}</UButton>
+      </template>
+    </UModal>
+
+    <UModal :open="state.dialog.open" :title="state.dialog.title" :description="state.dialog.text" :close="false" @update:open="value => value || flow.giveUp()">
+      <template v-if="state.dialog.subject || state.dialog.kind" #body>
+        <p v-if="state.dialog.subject" class="font-medium text-highlighted break-words">{{ state.dialog.subject }}</p>
+        <form v-if="state.dialog.kind" id="dialog-form" class="space-y-3" @submit.prevent="flow.confirm()">
+          <input v-if="state.dialog.kind === 'password'" type="text" name="username" autocomplete="username" :value="config.user.login" class="hidden" readonly>
+          <PasswordInput v-if="state.dialog.kind === 'password'" id="dialog-password" v-model="state.dialog.value" :label="t.current_password" autocomplete="current-password" :texts="t" />
+          <UInput v-else id="dialog-text" v-model="state.dialog.value" size="xl" maxlength="100" class="w-full" :aria-label="state.dialog.title" autocomplete="off" />
+          <p v-if="state.dialog.problem" id="dialog-problem" role="alert" class="text-error">{{ state.dialog.problem }}</p>
+        </form>
+      </template>
+      <template #footer>
+        <UButton id="dialog-cancel" size="lg" class="min-h-11" color="neutral" variant="outline" @click="flow.giveUp()">{{ t.cancel }}</UButton>
+        <UButton id="dialog-ok" size="lg" class="min-h-11" :color="state.dialog.color" v-bind="state.dialog.kind ? { type: 'submit', form: 'dialog-form' } : { onClick: () => flow.confirm() }">{{ state.dialog.action }}</UButton>
       </template>
     </UModal>
   </UApp>

@@ -37,6 +37,7 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - With the WebSocket server enabled, the page shows live who is reading or modifying an item, and reads again the folders, the list and the opened item when someone else changes them. A form being filled in is never replaced: a message tells that the item has changed. When the connection is lost, an icon appears in the header.
 - **Send a secret**, above the folders, sends a note, a password or a file by Secure Send without creating an item, when the administrator allows the notes.
 - **Payment cards**, above the folders too, opens the cards of the user, under the same conditions as on the classic page: HTTPS, personal folder and registered passkey. The recovery code and the cards are the same on both pages. The vault locks after two minutes, or as soon as the panel is closed.
+- When the browser extension is installed but not set up, the page offers to do it once per browser session, or does it by itself on the managed computers, as the classic pages do.
 - Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 
 Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
@@ -46,9 +47,13 @@ Each user can choose: **Open the classic page** in the account menu keeps the cl
 The new profile page is served to everyone, administrators included. It shows the account, its roles, its activity counters and its last 40 actions, and changes:
 
 - the name, the email address and the picture, the language and the time zone. What the administrator does not let the users change (**Users can no longer edit their profile**, and the same settings for the language and the time zone) is not offered;
-- the password, for the accounts whose password is kept by TeamPass. The session goes on, and the open API connections are closed.
+- the password, for the accounts whose password is kept by TeamPass. The session goes on, and the open API connections are closed;
+- the sign-in passkeys: add, rename and delete them, and let one sign in without the password. TeamPass asks for the password first;
+- the browser extension: its set-up in one click, or with a file when it does not answer, and the tokens given to it;
+- the external devices: pair one with a QR code, and revoke it;
+- under **Help and advanced**, the API key, the open API connections and the check of the personal items. The API key is hidden until it is asked for, and replacing it asks for a confirmation.
 
-The sign-in passkeys, the browser extension, the external devices and **Help and advanced** (API key, API connections, repair of the personal items) open the classic page. So does a link that leads directly to one of these sections.
+Each section is shown under the same conditions as on the classic page, and the same server handlers answer both.
 
 The going back works as for the passwords page: **Open the classic page** in the account menu, and **Use the new page** at the top of the classic page. An account with an action left to do keeps the classic page.
 

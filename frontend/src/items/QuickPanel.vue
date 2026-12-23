@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import CopyButton from './CopyButton.vue'
+import CopyButton from '../shared/CopyButton.vue'
 import ItemIcon from './ItemIcon.vue'
 import { relativeTime } from './panels.js'
 

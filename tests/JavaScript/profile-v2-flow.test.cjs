@@ -46,6 +46,7 @@ async function createPage ({ answers = {}, rights = {} } = {}) {
     navigate: url => page.visited.push(url),
     reload: () => { page.reloads++ },
     setSection: section => page.visited.push(section),
+    bridge: { listen () {} },
     remember: value => page.remembered.push(value.language),
     passwordChanged: () => page.remembered.push('password'),
     now: () => page.clock

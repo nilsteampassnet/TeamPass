@@ -294,8 +294,23 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
 }
 
 /**
- * What the profile page shows to an account, under the conditions of app/pages/profile.php. The
- * sections the new page does not have yet stay links to the classic one.
+ * Whether an account can give the browser extension an access of its own. Same gate as
+ * build_extension_autoconfig and generate_extension_token, which decide.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param string               $authType How the account signs in: local, ldap or oauth2
+ *
+ * @return bool
+ */
+function uiV2ExtensionIsAllowed(array $SETTINGS, string $authType): bool
+{
+    return (int) ($SETTINGS['api'] ?? 0) === 1
+        && ((int) ($SETTINGS['extension_token_all_auth_types'] ?? 0) === 1
+            || ((int) ($SETTINGS['oauth2_api_enabled'] ?? 0) === 1 && $authType === 'oauth2'));
+}
+
+/**
+ * What the profile page shows to an account, under the conditions of app/pages/profile.php.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
  * @param string               $authType How the account signs in: local, ldap or oauth2
@@ -303,7 +318,7 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
  * @param int                  $tokens   Tokens of the browser extension the user holds
  * @param int                  $devices  Paired devices of the user
  *
- * @return array{password: bool, passkeys: bool, sections: array<int, string>, classic: array<int, string>}
+ * @return array{password: bool, passkeys: bool, newTokens: bool, sections: array<int, string>}
  */
 function uiV2ProfileSections(array $SETTINGS, string $authType, int $passkeys, int $tokens, int $devices): array
 {
@@ -312,15 +327,22 @@ function uiV2ProfileSections(array $SETTINGS, string $authType, int $passkeys, i
     $password = in_array($authType, ['', 'ldap', 'oauth2'], true) === false;
     // Still offered when the feature is off and something remains, to delete it
     $hasPasskeys = (int) ($SETTINGS['webauthn_login_mode'] ?? 0) !== 0 || $passkeys > 0;
-    $extension = $isOn('api')
-        && ($isOn('extension_token_all_auth_types') || ($isOn('oauth2_api_enabled') && $authType === 'oauth2') || $tokens > 0);
+    $newTokens = uiV2ExtensionIsAllowed($SETTINGS, $authType);
     $pairing = (int) ($SETTINGS['device_pairing_schema'] ?? 0) >= 3 && ($isOn('device_pairing_enabled') || $devices > 0);
 
     return [
         'password' => $password,
         'passkeys' => $hasPasskeys,
-        'sections' => array_merge(['overview'], $password || $hasPasskeys ? ['security'] : [], ['settings', 'timeline']),
-        'classic' => array_merge($extension ? ['extension'] : [], $pairing ? ['devices'] : [], ['advanced']),
+        'newTokens' => $newTokens,
+        'sections' => array_keys(array_filter([
+            'overview' => true,
+            'security' => $password || $hasPasskeys,
+            'extension' => $newTokens || ($isOn('api') && $tokens > 0),
+            'devices' => $pairing,
+            'settings' => true,
+            'timeline' => true,
+            'advanced' => true,
+        ])),
     ];
 }
 

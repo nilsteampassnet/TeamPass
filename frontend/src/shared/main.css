@@ -1,7 +1,8 @@
 @import "tailwindcss" theme(static) source(none);
 @import "@nuxt/ui";
+@source "./";
 
-/* Each page scans its own sources: its style sheet holds nothing of the other pages. */
+/* Each page scans its own sources and the shared ones: its style sheet holds nothing of the other pages. */
 @theme static {
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --color-brand-50: #e9f6fe;

@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BellPanel from './BellPanel.vue'
 import CardsPanel from './CardsPanel.vue'
-import CopyButton from './CopyButton.vue'
+import CopyButton from '../shared/CopyButton.vue'
 import ImagePreview from './ImagePreview.vue'
 import ItemDialog from './ItemDialog.vue'
 import ItemForm from './ItemForm.vue'

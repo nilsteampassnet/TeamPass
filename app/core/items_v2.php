@@ -67,12 +67,15 @@ foreach ([
     'complex_level5', 'copy', 'custom_fields_preserved_undecryptable', 'date', 'decryption_failed_for_some_fields',
     'delete', 'description', 'disconnect', 'download', 'edition_lock_lost', 'email', 'email_address',
     'enabled_otp_for_item', 'error_item_currently_being_updated', 'error_label', 'error_not_allowed_to',
-    'error_tags', 'favorite', 'fields', 'folder', 'folder_created', 'folders', 'generate', 'history',
-    'history_insert_entry', 'index_password', 'info_about_history_insertion', 'item_attachments_drop_hint',
-    'item_attachments_max_size', 'item_attachments_remove_pending', 'item_attachments_removed_pending_save',
-    'item_attachments_undo_removal', 'item_attachments_uploaded_pending_save', 'item_form_unsaved_changes',
-    'item_renewal_enable', 'item_renewal_help', 'item_renewal_period', 'item_view_next_item',
-    'item_view_previous_item', 'item_view_viewed_times', 'item_viewed_by', 'label', 'lapr_badge_credential',
+    'error_tags', 'extension_autoconfig_button', 'extension_autoconfig_confirm_pending',
+    'extension_autoconfig_failed', 'extension_autoconfig_not_detected', 'extension_autoconfig_prompt',
+    'extension_autoconfig_success', 'favorite', 'fields', 'folder', 'folder_created', 'folders', 'generate',
+    'history', 'history_insert_entry', 'index_password', 'info_about_history_insertion',
+    'item_attachments_drop_hint', 'item_attachments_max_size', 'item_attachments_remove_pending',
+    'item_attachments_removed_pending_save', 'item_attachments_undo_removal',
+    'item_attachments_uploaded_pending_save', 'item_form_unsaved_changes', 'item_renewal_enable',
+    'item_renewal_help', 'item_renewal_period', 'item_view_next_item', 'item_view_previous_item',
+    'item_view_viewed_times', 'item_viewed_by', 'label', 'lapr_badge_credential',
     'lapr_endpoint_paused_rotation_warning', 'lapr_hostkey_mismatch_blocked', 'lapr_item_credential_notice',
     'lapr_item_endpoint_paused', 'lapr_item_endpoint_unavailable', 'lapr_item_scheduler_disabled',
     'lapr_manual_resync_required', 'lapr_next_rotation', 'lapr_policy', 'lapr_rotate_confirm', 'lapr_rotate_now',
@@ -275,6 +278,12 @@ $itemsV2Data = [
     'words' => loadBip39Wordlist((string) ($session->get('user-language') ?? 'english')),
     'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', TEAMPASS_ROOT . '/public'),
     'live' => $itemsV2Live,
+    // The browser extension is offered its set-up on the first page, as on the classic ones
+    'extension' => uiV2ExtensionIsAllowed($SETTINGS, (string) $session->get('user-auth_type')) === true
+        && (int) DB::queryFirstField(
+            'SELECT enabled FROM ' . prefixTable('api') . ' WHERE user_id = %i',
+            (int) $session->get('user-id')
+        ) === 1,
     'cards' => $itemsV2Cards === null
         ? null
         : ['banks' => uiV2AssetUrl('assets/data/payment-card-banks.json', TEAMPASS_ROOT . '/public')],
