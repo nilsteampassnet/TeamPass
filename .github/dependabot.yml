@@ -6,3 +6,13 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+
+  # New interface: one grouped pull request a week. The build of public/dist/ must be committed
+  # with it (see docs/manage/new-interface.md), the "New interface build" check says so otherwise.
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    groups:
+      frontend:
+        patterns: ["*"]

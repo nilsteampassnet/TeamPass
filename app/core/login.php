@@ -127,6 +127,12 @@ $loginBackgroundStyle = $loginBackgroundUrl === ''
     ? ''
     : ' style="background-image: url(\'' . htmlspecialchars($loginBackgroundUrl, ENT_QUOTES, 'UTF-8') . '\');"';
 
+// New interface (setting ui_v2_login, decided by index.php): everything above is shared.
+if (($tpUiV2Login ?? false) === true) {
+    require TEAMPASS_APP . '/core/login_v2.php';
+    return;
+}
+
 echo '
 <body class="hold-transition login-page '.($theme_body ?? '').'"'.$loginBackgroundStyle.'>
 <div class="login-box">

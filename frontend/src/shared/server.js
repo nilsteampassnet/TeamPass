@@ -1,0 +1,54 @@
+/* global Encryption, XMLHttpRequest */
+
+/**
+ * POST a form. XMLHttpRequest on purpose: csrfprotector.js adds the CSRF token to it, not to fetch.
+ *
+ * @param {string} url Handler, relative to the page
+ * @param {object} fields Form fields
+ * @param {number} timeout Milliseconds, 0 for none
+ * @returns {Promise<string>} Raw answer
+ */
+export function post (url, fields, timeout = 0) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    // `true` spelled out: the open() of csrfprotector.js makes it synchronous otherwise
+    request.open('POST', url, true)
+    request.timeout = timeout
+    request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8')
+    request.setRequestHeader('X-Requested-With', 'XMLHttpRequest')
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        resolve(request.responseText)
+      } else {
+        reject(new Error('HTTP ' + request.status))
+      }
+    }
+    request.onerror = () => reject(new Error('network'))
+    request.ontimeout = () => reject(new Error('timeout'))
+    request.send(new URLSearchParams(fields).toString())
+  })
+}
+
+/**
+ * The exchanged data format of TeamPass: JSON, encrypted with the session key unless the
+ * administrator turned the client-server encryption off (prepareExchangedData() on both sides).
+ *
+ * @param {boolean} encrypted Whether the exchange is encrypted
+ * @returns {{encode: function(object, string): string, decode: function(string, string): object}}
+ */
+export function createCodec (encrypted) {
+  return {
+    encode: (data, key) => {
+      const json = JSON.stringify(data)
+      return encrypted ? new Encryption().encrypt(json, key) : json
+    },
+    // Throws when the answer cannot be read, with a stale key for instance
+    decode: (answer, key) => {
+      const data = JSON.parse(encrypted ? new Encryption().decrypt(answer, key) : answer)
+      if (data === null || typeof data !== 'object') {
+        throw new Error('unexpected answer')
+      }
+      return data
+    }
+  }
+}

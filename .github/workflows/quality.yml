@@ -114,6 +114,37 @@ jobs:
       - name: Run JavaScript regression tests
         run: node --test tests/JavaScript/*.test.cjs
 
+  frontend-build:
+    name: New interface build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Install the locked dependencies
+        working-directory: frontend
+        run: npm ci --no-fund
+
+      - name: Look for known vulnerabilities
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+      # Installations never run Node.js: public/dist/ is committed, and must be the build of the
+      # sources next to it.
+      - name: Verify that public/dist/ is up to date
+        run: |
+          set -euo pipefail
+          npm --prefix frontend run build
+          if [ -n "$(git status --porcelain -- public/dist)" ]; then
+            git status --short -- public/dist
+            echo "::error::public/dist/ does not match frontend/. Run 'npm ci && npm run build' in frontend/ and commit the result."
+            exit 1
+          fi
+
   static-analysis:
     name: PHPStan (level 4)
     runs-on: ubuntu-latest
