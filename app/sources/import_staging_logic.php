@@ -29,16 +29,16 @@ declare(strict_types=1);
  * @see       https://www.teampass.net
  */
 
-// Hours after which the staged rows of an unfinished import are purged.
+// Hours after which the staged rows of an unfinished import or PDF export are purged.
 const IMPORT_STAGING_LIFETIME_HOURS = 24;
 
 /**
- * Encrypt a password with the instance key before it is staged in items_importations.
+ * Encrypt a password with the instance key before it is staged in items_importations or export.
  *
- * Rows of an import the user leaves unfinished stay in the table until they are purged,
+ * Rows of an import or a PDF export the user leaves unfinished stay in the table until they are purged,
  * so the password must never be readable from the database or one of its backups.
  *
- * @param string $password Clear password read from the import file.
+ * @param string $password Clear password read from the import file or from the exported item.
  *
  * @return string Ciphertext, or an empty string when there is no password.
  *
@@ -59,9 +59,9 @@ function importStagedPasswordEncrypt(string $password): string
 }
 
 /**
- * Decrypt a password staged in items_importations.
+ * Decrypt a password staged in items_importations or export.
  *
- * @param string $stagedPassword Value of the pwd column.
+ * @param string $stagedPassword Value of the pwd (items_importations) or pw (export) column.
  *
  * @return string Clear password, or an empty string when there is no password.
  *
@@ -92,6 +92,24 @@ function importStagingPurgeAbandoned(): int
 {
     DB::query(
         'DELETE FROM ' . prefixTable('items_importations') . '
+        WHERE created_at < NOW() - INTERVAL %i HOUR',
+        IMPORT_STAGING_LIFETIME_HOURS
+    );
+
+    return (int) DB::affectedRows();
+}
+
+/**
+ * Delete the staged rows of PDF exports that were never finished.
+ *
+ * The age is computed by the database, which also sets created_at.
+ *
+ * @return int Number of deleted rows.
+ */
+function exportStagingPurgeAbandoned(): int
+{
+    DB::query(
+        'DELETE FROM ' . prefixTable('export') . '
         WHERE created_at < NOW() - INTERVAL %i HOUR',
         IMPORT_STAGING_LIFETIME_HOURS
     );

@@ -82,3 +82,6 @@ An `Extend` button resets the countdown to the duration initially chosen, so con
 
 > 💡 Offline mode must be enabled by the administrator (setting **Enable offline mode**). See [Settings](../manage/settings.md).
 
+### Unfinished PDF exports
+
+While a PDF export is prepared, the items are kept in a staging table. Passwords are encrypted there with the instance key. The rows are deleted when the PDF is built. If the export is not finished, the background tasks delete them after 24 hours. An upgrade also empties the staging table.
