@@ -134,6 +134,11 @@ export function createItemActions (state, config, env, page) {
     }
   }
 
+  const openPasskey = passkey => {
+    const { id, folder, label } = state.item
+    show('passkey', { id, folder, label, passkey })
+  }
+
   const openMany = type => {
     const items = state.rows.filter(row => state.selection?.includes(row.id))
       .map(({ id, folder, label }) => ({ id, folder, label }))
@@ -313,6 +318,48 @@ export function createItemActions (state, config, env, page) {
       await runMany(dialog, 'mass_move_items', { folder_id: target }, ids, texts.vault_moved)
     }
   })
+
+  // ---------------------------------------------------------------- passkey, e-mails, images
+
+  const removePasskey = () => perform(async dialog => {
+    const { id, passkey } = dialog.item
+    await page.ask('delete_webauthn_credential', { credential_id: passkey.id })
+    finish(dialog, texts.vault_deleted)
+    // The password may have been replaced by this passkey
+    if (state.item?.id === id) {
+      await page.reloadItem()
+    }
+  })
+
+  // An e-mail at each change made by someone else
+  const follow = async () => {
+    const { item } = state
+    const followed = !item.followed
+    try {
+      await page.ask('save_notification_status', { item_id: item.id, notification_status: followed ? 1 : 0 })
+      item.followed = followed
+      env.notify('success', followed ? texts.vault_followed : texts.vault_unfollowed)
+    } catch (error) {
+      page.report(error)
+    }
+  }
+
+  const seeImage = async ({ id, name }) => {
+    state.preview = { id, name, source: '' }
+    const { preview } = state
+    try {
+      const { file_type: type, file_content: content } = await page.ask('image_preview_preparation', null, { id })
+      // The type comes from whoever sent the file
+      preview.source = `data:${/^image\/[\w.+-]+$/.test(type) ? type : 'image/png'};base64,${content}`
+    } catch (error) {
+      if (state.preview === preview) {
+        state.preview = null
+        page.report(error)
+      }
+    }
+  }
+
+  const closeImage = () => { state.preview = null }
 
   // ---------------------------------------------------------------- history
 
@@ -508,6 +555,6 @@ export function createItemActions (state, config, env, page) {
   }
 
   return {
-    open, openNote, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, canDrag, canDrop, drop, copy, removeMany, moveMany, addHistory, copyLink, share, send, anotherLink, revoke
+    open, openNote, openPasskey, removePasskey, follow, seeImage, closeImage, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, canDrag, canDrop, drop, copy, removeMany, moveMany, addHistory, copyLink, share, send, anotherLink, revoke
   }
 }

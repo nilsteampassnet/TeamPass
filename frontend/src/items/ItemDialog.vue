@@ -23,6 +23,7 @@ watch(() => props.state.dialog, value => { dialog.value = value ?? dialog.value 
 
 const type = computed(() => dialog.value?.type ?? '')
 const name = text => text.replace('#name#', () => dialog.value.item?.label ?? dialog.value.folder.title)
+const passkeyHelp = () => t.webauthn_delete_confirm.replace(/<\/?b>/g, '').replace('#site#', () => dialog.value.item.passkey.site)
 const many = text => text.replace('#count#', dialog.value.items.length)
 const heading = computed(() => {
   switch (type.value) {
@@ -31,6 +32,7 @@ const heading = computed(() => {
     case 'copy': return { title: t.vault_copy_item, help: dialog.value.item.label, action: t.vault_copy_item, run: actions.copy }
     case 'rotate': return { title: t.lapr_rotate_now, help: dialog.value.item.label, action: t.lapr_rotate_now, run: flow.rotations.rotate }
     case 'history': return { title: t.history_insert_entry, help: dialog.value.item.label, action: t.save, run: actions.addHistory }
+    case 'passkey': return { title: t.webauthn_delete, help: passkeyHelp(), action: t.delete, run: actions.removePasskey }
     case 'share': return { title: t.vault_share, help: name(t.vault_share_help), action: t.secure_send_send, run: actions.share }
     case 'send': return {
       title: t.secure_send_send_a_secret,
@@ -78,7 +80,7 @@ const parent = computed({
 })
 const levels = [t.complex_level1, t.complex_level2, t.complex_level3, t.complex_level4, t.complex_level5]
   .map((label, index) => ({ label, value: LEVELS[index] }))
-const isDeletion = computed(() => ['delete', 'many-delete', 'folder-delete'].includes(type.value))
+const isDeletion = computed(() => ['delete', 'passkey', 'many-delete', 'folder-delete'].includes(type.value))
 const alone = computed(() => {
   const { target, item, items } = dialog.value
   if (items) {
@@ -120,7 +122,7 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
     :ui="{ header: 'shrink-0', footer: 'justify-end flex-wrap', title: 'text-lg break-words', description: 'text-base break-words' }"
     @update:open="open => { if (!open) actions.close() }"
   >
-    <template v-if="dialog && (!['delete', 'many-delete'].includes(type) || dialog.problem)" #body>
+    <template v-if="dialog && (!['delete', 'passkey', 'many-delete'].includes(type) || dialog.problem)" #body>
       <form id="dialog" class="space-y-5" novalidate @submit.prevent="submit">
         <template v-if="['move', 'copy', 'many-move'].includes(type)">
           <UFormField v-if="type === 'copy'" :label="t.label">

@@ -10,7 +10,7 @@ const FOLDERS = { 1: { readOnly: false }, 2: { readOnly: false }, 3: { readOnly:
 
 async function createPage ({ answers = {}, settings = {}, user = {}, item = {} } = {}) {
   const { createItemActions } = await load('actions.js')
-  const page = { sent: [], notices: [], saved: [], removed: [], dropped: [], histories: [], changed: [], reports: [], copies: [] }
+  const page = { sent: [], notices: [], saved: [], removed: [], dropped: [], histories: [], reloads: 0, changed: [], reports: [], copies: [] }
   const config = {
     sessionKey: 'KEY',
     address: 'https://tp.test/teampass/',
@@ -20,7 +20,8 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
   }
   const defaults = {
     delete_item: {}, move_item: { error: '' }, copy_item: { error: false, new_id: '50' }, send_email: {},
-    history_entry_add: { error: false }, mass_move_items: {}, mass_delete_items: {},
+    history_entry_add: { error: false }, delete_webauthn_credential: { error: false }, save_notification_status: { error: false },
+    image_preview_preparation: { error: false, file_type: 'image/gif', file_content: 'QUJD' }, mass_move_items: {}, mass_delete_items: {},
     get_renewal_preview: { error: false, items: [] },
     list_secure_sends: { error: '', enabled: true, sends: [] },
     generate_OTV_url: { error: '', url: 'https://tp.test/x', otv_id: 8, has_passphrase: 1, description_truncated: false, email_queued: false },
@@ -56,6 +57,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
     report: error => page.reports.push(error.message),
     saved: async place => page.saved.push(place),
     loadHistory: async id => page.histories.push(id),
+    reloadItem: async () => { page.reloads++ },
     dropped: async (...place) => page.dropped.push(place),
     removed: async id => page.removed.push(id),
     itemsChanged: async ids => page.changed.push(ids),
@@ -384,4 +386,48 @@ test('an entry is added to the history with the date format of the instance', as
   assert.deepEqual(page.asked('history_entry_add')[0].data, { item_id: 10, label: 'Call: "done"', date: '23/12/2026', time: '10:00' })
   assert.deepEqual(page.histories, [10])
   assert.equal(page.state.dialog, null)
+})
+
+test('a deleted passkey leaves the item, which is read again', async () => {
+  const page = await createPage()
+  page.actions.openPasskey({ id: 6, site: 'bank.test' })
+  assert.deepEqual([page.state.dialog.type, page.state.dialog.item.passkey.site], ['passkey', 'bank.test'])
+  await page.actions.removePasskey()
+  assert.deepEqual(page.asked('delete_webauthn_credential')[0].data, { credential_id: 6 })
+  assert.deepEqual([page.state.dialog, page.reloads, page.notices], [null, 1, [['success', 'vault_deleted']]])
+
+  const refused = await createPage({ answers: { delete_webauthn_credential: new Error('busy') } })
+  refused.actions.openPasskey({ id: 6, site: 'bank.test' })
+  await refused.actions.removePasskey()
+  assert.deepEqual([refused.state.dialog.problem, refused.reloads], ['busy', 0])
+})
+
+test('the e-mails about an item are turned on, then off', async () => {
+  const page = await createPage({ item: { followed: false } })
+  await page.actions.follow()
+  assert.equal(page.state.item.followed, true)
+  await page.actions.follow()
+  assert.equal(page.state.item.followed, false)
+  assert.deepEqual(page.asked('save_notification_status').map(request => request.data.notification_status), [1, 0])
+  assert.deepEqual(page.notices.map(notice => notice[1]), ['vault_followed', 'vault_unfollowed'])
+
+  const refused = await createPage({ item: { followed: false }, answers: { save_notification_status: new Error('No') } })
+  await refused.actions.follow()
+  assert.deepEqual([refused.state.item.followed, refused.reports], [false, ['No']])
+})
+
+test('an image is shown with a type of image only, and a refusal closes the window', async () => {
+  const page = await createPage()
+  await page.actions.seeImage({ id: 3, name: 'a.gif' })
+  assert.deepEqual(page.state.preview, { id: 3, name: 'a.gif', source: 'data:image/gif;base64,QUJD' })
+  page.actions.closeImage()
+  assert.equal(page.state.preview, null)
+
+  const odd = await createPage({ answers: { image_preview_preparation: { error: false, file_type: 'text/html;x', file_content: 'QUJD' } } })
+  await odd.actions.seeImage({ id: 3, name: 'a.gif' })
+  assert.equal(odd.state.preview.source, 'data:image/png;base64,QUJD')
+
+  const refused = await createPage({ answers: { image_preview_preparation: new Error('No') } })
+  await refused.actions.seeImage({ id: 3, name: 'a.gif' })
+  assert.deepEqual([refused.state.preview, refused.reports], [null, ['No']])
 })

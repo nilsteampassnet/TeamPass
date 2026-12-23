@@ -50,6 +50,7 @@ const actions = computed(() => {
   return [
     [
       { label: t.vault_copy_link, icon: 'i-lucide-link', onSelect: () => flow.actions.copyLink() },
+      { label: item.value.followed ? t.vault_unfollow : t.vault_follow, icon: item.value.followed ? 'i-lucide-bell-off' : 'i-lucide-bell', onSelect: () => flow.actions.follow() },
       !config.user.readOnly && dialog('share', t.vault_share, 'i-lucide-mail'),
       config.settings.secureSend && ready && dialog('send', t.secure_send_send_a_secret, 'i-lucide-send')
     ],
@@ -240,14 +241,18 @@ const vDescription = {
               <li v-for="file in item.files" :key="file.id" class="flex items-center gap-3 rounded-lg border border-default ps-3 py-1">
                 <UIcon name="i-lucide-file-text" class="size-5 text-muted shrink-0" />
                 <span class="flex-1 min-w-0"><span class="block truncate" :title="file.name">{{ file.name }}</span><span class="text-sm text-muted">{{ file.size }}</span></span>
+                <UButton v-if="file.isImage" icon="i-lucide-eye" color="neutral" variant="ghost" class="see-image size-11 justify-center" :aria-label="`${t.see} : ${file.name}`" @click="flow.actions.seeImage(file)" />
                 <UButton icon="i-lucide-download" color="neutral" variant="ghost" class="size-11 justify-center" :to="file.url" target="_blank" :aria-label="`${t.download} : ${file.name}`" />
               </li>
             </ul>
 
             <ul v-else-if="section.value === 'passkeys'" class="space-y-3">
-              <li v-for="key in item.passkeys" :key="key.id">
-                <span class="block text-highlighted">{{ key.site }}<template v-if="key.user">, {{ key.user }}</template></span>
-                <span class="text-sm text-muted">{{ t.vault_passkey_created.replace('#date#', key.created) }}<template v-if="key.used">. {{ t.webauthn_last_used }} : {{ key.used }}</template></span>
+              <li v-for="key in item.passkeys" :key="key.id" class="flex items-center gap-2">
+                <div class="flex-1 min-w-0 break-words">
+                  <span class="block text-highlighted">{{ key.site }}<template v-if="key.user">, {{ key.user }}</template></span>
+                  <span class="text-sm text-muted">{{ t.vault_passkey_created.replace('#date#', key.created) }}<template v-if="key.used">. {{ t.webauthn_last_used }} : {{ key.used }}</template></span>
+                </div>
+                <UButton v-if="item.canEdit" icon="i-lucide-trash-2" color="error" variant="ghost" class="delete-passkey size-11 justify-center" :aria-label="`${t.webauthn_delete} : ${key.site}`" @click="flow.actions.openPasskey(key)" />
               </li>
             </ul>
 
@@ -256,6 +261,7 @@ const vDescription = {
               <p v-if="item.tags.length" class="flex flex-wrap gap-2"><UBadge v-for="tag in item.tags" :key="tag" color="neutral" variant="soft" size="lg">{{ tag }}</UBadge></p>
               <p v-if="item.articles.length">{{ t.vault_articles }} : <template v-for="(article, index) in item.articles" :key="article.id">{{ index ? ', ' : '' }}<a class="text-primary underline" :href="`index.php?page=kb&id=${article.id}`">{{ article.label }}</a></template></p>
               <p v-if="item.author" class="text-muted">{{ t.vault_created_by.replace('#name#', item.author) }}</p>
+              <p v-if="item.followed" id="item-followed" class="text-muted">{{ t.vault_followed }}</p>
               <p class="text-muted">{{ t.item_view_viewed_times.replace('%s', item.views) }}</p>
             </div>
 

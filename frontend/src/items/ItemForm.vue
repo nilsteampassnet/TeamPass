@@ -300,6 +300,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <li v-for="file in form.files" :key="file.id" class="flex items-center gap-3 rounded-lg border border-default ps-3 py-1">
             <UIcon name="i-lucide-file-text" class="size-5 text-muted shrink-0" />
             <span class="flex-1 min-w-0"><span class="block truncate" :class="file.removed && 'line-through text-muted'" :title="file.name">{{ file.name }}</span><span class="text-sm" :class="file.removed ? 'text-warning' : 'text-muted'">{{ file.removed ? t.item_attachments_removed_pending_save : file.size }}</span></span>
+            <UButton v-if="file.isImage" icon="i-lucide-eye" color="neutral" variant="ghost" class="see-image size-11 justify-center" :aria-label="`${t.see} : ${file.name}`" @click="flow.actions.seeImage(file)" />
             <UButton :icon="file.removed ? 'i-lucide-undo-2' : 'i-lucide-x'" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="`${file.removed ? t.item_attachments_undo_removal : t.item_attachments_remove_pending} : ${file.name}`" @click="file.removed = !file.removed" />
           </li>
           <li v-for="(file, index) in form.uploads" :key="'new' + index" class="flex items-center gap-3 rounded-lg border border-default ps-3 py-1">

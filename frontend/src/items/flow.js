@@ -146,6 +146,8 @@ export function createItemsState (config) {
     oldPasswords: [],
     form: null,
     dialog: null,
+    // Image being looked at: { id, name, source }
+    preview: null,
     // Ids of the items whose password is being changed on their server
     rotating: [],
     bell: { unread: 0, rows: [] },
@@ -449,6 +451,7 @@ export function createItemsFlow (state, config, env) {
     state.history = []
     state.oldPasswords = []
     state.dialog = null
+    state.preview = null
   }
 
   const readFields = data => {
@@ -517,6 +520,7 @@ export function createItemsFlow (state, config, env) {
       author: decode(data.author),
       views: Number(data.viewed_no) || 0,
       favorite: false,
+      followed: data.notification_status === true,
       hasOtp: false,
       files: [],
       passkeys: []
@@ -527,6 +531,8 @@ export function createItemsFlow (state, config, env) {
     id: Number(file.id),
     name: env.fromBase64(file.filename_b64),
     size: String(file.size ?? ''),
+    // The browsers do not display this format
+    isImage: Number(file.is_image) === 1 && !/\.tiff$/i.test(env.fromBase64(file.filename_b64)),
     url: 'sources/downloadFile.php?' + new URLSearchParams({ fileid: file.id, key: sessionKey, key_tmp: file.key })
   })
 
@@ -540,6 +546,24 @@ export function createItemsFlow (state, config, env) {
     page: 'items',
     rights: state.rows.find(row => row.id === id)?.rights ?? 10
   })
+
+  // The known result is too old: the server asks again, the card does not wait for it
+  const checkBreach = async data => {
+    const { breachCheck, breachDays } = config.settings
+    const { item } = state
+    const age = env.now() / 1000 - (Number(data.hibp_checked_at) || 0)
+    if (!breachCheck || !item.hasPassword || (Number(data.hibp_status) > 0 && age <= breachDays * 86400)) {
+      return
+    }
+    try {
+      const { status } = await ask('check_hibp_password', null, { id: item.id })
+      if (['pwned', 'safe'].includes(status)) {
+        item.breached = status === 'pwned'
+      }
+    } catch (error) {
+      // Asked again at the next opening
+    }
+  }
 
   const loadItem = async (id, folderId, turn) => {
     const current = () => turn === itemRequest
@@ -558,6 +582,7 @@ export function createItemsFlow (state, config, env) {
       return
     }
     state.item = readItem(data, rights)
+    checkBreach(data)
     address(null)
     // The card is readable: a failure of what follows only leaves its sections out
     const more = await ask('showDetailsStep2', null, { id })
@@ -841,7 +866,7 @@ export function createItemsFlow (state, config, env) {
 
   const isOver = error => error instanceof SessionOver
   const actions = createItemActions(state, config, env, {
-    ask, report, read, folder, copy, saved, dropped, loadHistory, removed, itemsChanged, isOver
+    ask, report, read, folder, copy, saved, dropped, loadHistory, reloadItem, removed, itemsChanged, isOver
   })
   const folders = createFolderActions(state, config, env, { ask, folder, foldersChanged, isOver }, actions)
   const rotations = createRotations(state, config, env, { ask, report, reloadItem, isOver }, actions)

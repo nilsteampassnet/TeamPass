@@ -27,6 +27,10 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - When the templates are enabled, the form can use a category of custom fields as the template of the item, as on the classic page: once the item is opened, its fields take the place of the login, the password and the web address.
 - The options of the password generator are those of the classic page: kinds of characters, length, and for a passphrase the number of words, the separator and the capitals. What the folder requires is turned on and cannot be removed. The last choices are remembered in the browser, for both pages. Changing an option only replaces a password that has just been generated.
 - **Insert in History** adds an entry to the history of an item, when the administrator allows it and the user can modify the item. The date and the time are those typed.
+- **Email me the changes**, in the **…** menu of an item, sends an e-mail to the user when someone else changes it, as **Notify** does on the classic page.
+- An attached image can be looked at without downloading it, and a passkey can be deleted by the users who can modify the item.
+- When the check for leaked passwords is enabled, opening an item asks for a new check if the last result is older than the interval of the settings.
+- The **Server** action of the classic page (**Enable server password change**) is not taken over: **LAPR** changes the passwords on the servers.
 - The articles of the knowledge base linked to an item are listed under **About**. The link is made from the article.
 - The notifications and the quick access (recent, most used and favourite items) are those of the classic page, with the same settings. The notifications are read again every two minutes.
 - With the WebSocket server enabled, the page shows live who is reading or modifying an item, and reads again the folders, the list and the opened item when someone else changes them. A form being filled in is never replaced: a message tells that the item has changed. When the connection is lost, an icon appears in the header.
