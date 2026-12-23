@@ -87,15 +87,23 @@ export function createItemActions (state, config, env, page) {
 
   const open = type => {
     const { id, folder, label, hasOtp, files, passkeys } = state.item
+    show(type, { id, folder, label, hasOtp, files, passkeys: passkeys.length })
+  }
+
+  // A secret typed here and sent by Secure Send, without any item
+  const openNote = () => show('send', null, { title: '', login: '', secret: '', url: '', text: '', file: null })
+
+  const show = (type, item, note = null) => {
     noticeRequest++
     state.dialog = {
       type,
-      item: { id, folder, label, hasOtp, files, passkeys: passkeys.length },
+      item,
+      note,
       busy: false,
       problem: '',
       // move and copy
-      target: type === 'copy' && page.folder(folder)?.readOnly === false ? folder : 0,
-      label: type === 'copy' ? texts.vault_copy_name.replace('#name#', () => label) : '',
+      target: type === 'copy' && page.folder(item.folder)?.readOnly === false ? item.folder : 0,
+      label: type === 'copy' ? texts.vault_copy_name.replace('#name#', () => item.label) : '',
       notice: null,
       // share by e-mail
       email: '',
@@ -281,6 +289,8 @@ export function createItemActions (state, config, env, page) {
   const refusals = {
     email_not_allowed: texts.secure_send_email_not_allowed,
     passphrase_required: texts.secure_send_passphrase_required_error,
+    empty_note: texts.secure_send_empty_note_error,
+    notes_not_allowed: texts.error_not_allowed_to,
     invalid_attachment: texts.secure_send_invalid_attachment,
     attachment_too_large: texts.secure_send_attachment_too_large,
     attachments_not_allowed: texts.secure_send_attachments_not_allowed,
@@ -296,15 +306,18 @@ export function createItemActions (state, config, env, page) {
   }
 
   // These handlers answer in plain JSON, with a code instead of a message
-  const askSend = async (type, data) => {
+  const askSend = async (type, data, file = null) => {
     const body = { type, key: config.sessionKey }
     if (data) {
       body.data = env.codec.encode(data, config.sessionKey)
     }
     let raw
     try {
-      raw = await env.post(ITEMS, body)
+      raw = await (file ? env.postFile(ITEMS, body, 'secure_send_file', file) : env.post(ITEMS, body))
     } catch (error) {
+      if (file && error.status === 413) {
+        throw new Error(refusals.attachment_too_large)
+      }
       throw Object.assign(new Error(texts.server_answer_error), { lost: true })
     }
     const answer = page.read(raw, text => JSON.parse(text))
@@ -345,7 +358,22 @@ export function createItemActions (state, config, env, page) {
     }
   }
 
+  const refuseFile = file => {
+    if (file.size === 0) return refusals.invalid_attachment
+    return file.size > settings.sendNoteFile ? refusals.attachment_too_large : ''
+  }
+
+  const attachFile = files => {
+    const { dialog } = state
+    dialog.problem = files.length > 1 ? texts.secure_send_single_attachment : refuseFile(files[0])
+    if (dialog.problem === '') {
+      dialog.note.file = files[0]
+    }
+  }
+
   const refuseSend = dialog => {
+    const { note } = dialog
+    if (note && !note.file && note.secret.trim() === '' && note.text.trim() === '') return refusals.empty_note
     if (settings.sendPassphrase && dialog.passphrase.trim() === '') return refusals.passphrase_required
     if (new TextEncoder().encode(dialog.passphrase).length > 1024) return refusals.invalid_payload
     if (dialog.sentFiles.length > settings.sendMaxFiles) {
@@ -359,21 +387,23 @@ export function createItemActions (state, config, env, page) {
     if (problem !== '') {
       throw new Error(problem)
     }
+    const { note } = dialog
     const recipient = settings.sendEmail ? dialog.recipient.trim() : ''
     const data = {
-      send_type: 'item',
-      id: dialog.item.id,
+      ...(note
+        ? { send_type: 'note', payload: { title: note.title, secret: note.secret, note: note.text, login: note.login, url: note.url } }
+        : { send_type: 'item', id: dialog.item.id }),
       passphrase: dialog.passphrase,
       days: Number(dialog.days) || settings.sendDays,
       views: Number(dialog.views) || 1,
       shared_globaly: dialog.publicAddress ? 1 : 0,
-      include_totp: dialog.item.hasOtp && dialog.includeOtp && !config.user.readOnly ? 1 : 0
+      include_totp: dialog.item?.hasOtp && dialog.includeOtp && !config.user.readOnly ? 1 : 0
     }
     if (recipient !== '') data.recipient_email = recipient
     if (dialog.sentFiles.length > 0) data.attachment_ids = [...dialog.sentFiles]
     let answer
     try {
-      answer = await askSend('generate_OTV_url', data)
+      answer = await askSend('generate_OTV_url', data, note?.file)
     } catch (error) {
       if (error.lost && recipient !== '') {
         error.message = texts.secure_send_email_network_unknown
@@ -414,6 +444,6 @@ export function createItemActions (state, config, env, page) {
   }
 
   return {
-    open, openMany, close, perform, finish, remove, chooseTarget, move, copy, removeMany, moveMany, copyLink, share, send, anotherLink, revoke
+    open, openNote, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, copy, removeMany, moveMany, copyLink, share, send, anotherLink, revoke
   }
 }

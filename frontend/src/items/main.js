@@ -98,6 +98,33 @@ const upload = async (file, fields, progress, wanted) => {
   }
 }
 
+// Scripts of the classic page: the cards are encrypted the same way on both, and the clipboard is
+// shared with it
+/* global ClipboardCleaner */
+const cards = config.cards && window.tpPaymentCards && {
+  tools: window.tpPaymentCards,
+  passkeys: window.tpWebauthnLogin,
+  crypto: window.crypto,
+  // Sent even while the page is being left
+  lock: data => {
+    fetch('sources/payment_cards.queries.php', {
+      method: 'POST',
+      body: new URLSearchParams({ key: config.sessionKey, data: JSON.stringify(data) }),
+      keepalive: true
+    }).catch(() => {})
+  },
+  copy: async (value, clearAfter) => {
+    try {
+      const text = value.then(number => new Blob([number], { type: 'text/plain' }))
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })])
+      ClipboardCleaner.recordCopy(clearAfter)
+      return true
+    } catch (error) {
+      return false
+    }
+  }
+}
+
 const placeOf = () => {
   const query = new URLSearchParams(window.location.search)
   const number = name => Number.parseInt(query.get(name), 10) || 0
@@ -119,6 +146,16 @@ const flow = createItemsFlow(state, config, {
   random,
   strength,
   upload,
+  postFile: (url, fields, name, file) => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(fields)) {
+      form.append(key, value)
+    }
+    form.append(name, file)
+    return postForm(url, form)
+  },
+  cards,
+  language: document.documentElement.lang || undefined,
   confirmLeave: () => shell.confirmLeave(),
   // csrfprotector.js only completes XMLHttpRequest, which stops with the page
   sendLast: (type, data) => {
@@ -205,6 +242,7 @@ const begin = async () => {
   await flow.start(placeOf())
   window.addEventListener('popstate', () => flow.restore(placeOf()))
   window.addEventListener('pagehide', () => flow.form.abandon())
+  window.addEventListener('pagehide', () => { if (state.cards.open) flow.cards.close() })
   window.addEventListener('beforeunload', event => {
     if (isDirty(state.form)) {
       event.preventDefault()

@@ -25,7 +25,8 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - Choosing the template of an item opens the classic page: saving on the new page keeps the current one.
 - The notifications and the quick access (recent, most used and favourite items) are those of the classic page, with the same settings. The notifications are read again every two minutes.
 - With the WebSocket server enabled, the page shows live who is reading or modifying an item, and reads again the folders, the list and the opened item when someone else changes them. A form being filled in is never replaced: a message tells that the item has changed. When the connection is lost, an icon appears in the header.
-- Not on the new page yet: the notes of Secure Send and payment cards.
+- **Send a secret**, above the folders, sends a note, a password or a file by Secure Send without creating an item, when the administrator allows the notes.
+- **Payment cards**, above the folders too, opens the cards of the user, under the same conditions as on the classic page: HTTPS, personal folder and registered passkey. The recovery code and the cards are the same on both pages. The vault locks after two minutes, or as soon as the panel is closed.
 - Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 
 Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.

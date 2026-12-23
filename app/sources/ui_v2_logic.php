@@ -179,7 +179,7 @@ function uiV2AttachmentRules(array $SETTINGS): array
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
  *
- * @return array{secureSend: bool, sendDays: int, sendViews: int, sendPassphrase: bool, sendFiles: bool, sendMaxFiles: int, sendEmail: bool}
+ * @return array{secureSend: bool, sendDays: int, sendViews: int, sendPassphrase: bool, sendFiles: bool, sendMaxFiles: int, sendNotes: bool, sendNoteFile: int, sendEmail: bool}
  */
 function uiV2SecureSendSettings(array $SETTINGS): array
 {
@@ -193,6 +193,9 @@ function uiV2SecureSendSettings(array $SETTINGS): array
         'sendPassphrase' => $isOn('secure_send_require_passphrase'),
         'sendFiles' => $isOn('secure_send_allow_attachments'),
         'sendMaxFiles' => SECURE_SEND_MAX_ATTACHMENTS,
+        'sendNotes' => $isOn('otv_is_enabled') && $isOn('secure_send_allow_notes'),
+        // Largest file joined to a note, 0 when the notes take none
+        'sendNoteFile' => $isOn('secure_send_allow_attachments') ? secureSendUploadLimit($SETTINGS) : 0,
         'sendEmail' => $isOn('secure_send_allow_email') && secureSendEmailIsConfigured($SETTINGS),
     ];
 }

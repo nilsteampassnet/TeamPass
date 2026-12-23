@@ -62,14 +62,14 @@ if ($itemsV2Access->checkSession() === false || $itemsV2Access->userAccessPage('
 $itemsV2Texts = [];
 foreach ([
     'a11y_toggle_theme', 'anounce_item_by_email', 'anyone_can_modify', 'attachments', 'cancel',
-    'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
-    'clipboard_will_be_cleared', 'close', 'complex_asked', 'complex_level1', 'complex_level2', 'complex_level3',
-    'complex_level4', 'complex_level5', 'copy', 'custom_fields_preserved_undecryptable',
-    'decryption_failed_for_some_fields', 'delete', 'description', 'disconnect', 'download', 'edition_lock_lost',
-    'email', 'email_address', 'enabled_otp_for_item', 'error_item_currently_being_updated', 'error_label',
-    'error_not_allowed_to', 'error_tags', 'favorite', 'fields', 'folder', 'folder_created', 'folders', 'generate',
-    'history', 'index_password', 'item_attachments_drop_hint', 'item_attachments_max_size',
-    'item_attachments_remove_pending', 'item_attachments_removed_pending_save', 'item_attachments_undo_removal',
+    'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe', 'clipboard_will_be_cleared',
+    'close', 'complex_asked', 'complex_level1', 'complex_level2', 'complex_level3', 'complex_level4',
+    'complex_level5', 'copy', 'custom_fields_preserved_undecryptable', 'decryption_failed_for_some_fields',
+    'delete', 'description', 'disconnect', 'download', 'edition_lock_lost', 'email', 'email_address',
+    'enabled_otp_for_item', 'error_item_currently_being_updated', 'error_label', 'error_not_allowed_to',
+    'error_tags', 'favorite', 'fields', 'folder', 'folder_created', 'folders', 'generate', 'history',
+    'index_password', 'item_attachments_drop_hint', 'item_attachments_max_size', 'item_attachments_remove_pending',
+    'item_attachments_removed_pending_save', 'item_attachments_undo_removal',
     'item_attachments_uploaded_pending_save', 'item_form_unsaved_changes', 'item_renewal_enable',
     'item_renewal_help', 'item_renewal_period', 'item_view_next_item', 'item_view_previous_item',
     'item_view_viewed_times', 'item_viewed_by', 'label', 'link', 'loading', 'my_profile', 'new',
@@ -82,60 +82,72 @@ foreach ([
     'notification_type_security_nudge', 'notification_type_task_completed', 'notification_type_task_failed',
     'notification_type_user_keys_ready', 'number_of_days', 'number_of_times', 'open_website', 'otp_algorithm',
     'otp_code', 'otp_digits', 'otp_period', 'otp_remove_unreadable_secret', 'otp_secret_unreadable',
-    'password_cannot_be_empty', 'password_is_empty', 'phone_number', 'quick_access_empty_frequent',
-    'quick_access_empty_recent', 'quick_access_empty_starred', 'quick_access_filter', 'quick_access_frequent',
-    'quick_access_no_match', 'quick_access_recent', 'quick_access_title', 'quick_access_uses', 'read_only',
-    'remaining_lock_time', 'renewal_notice_due', 'renewal_notice_effective', 'renewal_notice_expired',
-    'renewal_notice_source_folder', 'renewal_notice_source_item', 'renewal_notice_source_lapr',
-    'renewal_notice_unavailable', 'renewal_notice_unknown', 'renewal_period_invalid', 'request_access', 'root',
-    'save', 'search_results', 'seconds', 'secure_send_attachment_count_limit', 'secure_send_attachment_too_large',
-    'secure_send_attachments', 'secure_send_attachments_not_allowed', 'secure_send_cannot_decrypt',
+    'password_cannot_be_empty', 'password_is_empty', 'payment_cards_bank', 'payment_cards_bank_none',
+    'payment_cards_bank_unavailable', 'payment_cards_bank_unknown', 'payment_cards_browser',
+    'payment_cards_copy_failed', 'payment_cards_copy_number', 'payment_cards_delete_confirm',
+    'payment_cards_delete_title', 'payment_cards_details', 'payment_cards_empty',
+    'payment_cards_existing_key_help', 'payment_cards_expired_edit', 'payment_cards_expired_saving',
+    'payment_cards_expired_unsaved', 'payment_cards_expiry', 'payment_cards_expiry_format', 'payment_cards_holder',
+    'payment_cards_invalid', 'payment_cards_key', 'payment_cards_key_not_saved', 'payment_cards_key_saved',
+    'payment_cards_label_help', 'payment_cards_limit', 'payment_cards_lock', 'payment_cards_locked',
+    'payment_cards_luhn_warning', 'payment_cards_new', 'payment_cards_new_key', 'payment_cards_new_key_help',
+    'payment_cards_number', 'payment_cards_number_copied', 'payment_cards_number_copied_clearing',
+    'payment_cards_passkey_failed', 'payment_cards_passkey_required', 'payment_cards_passkeys_disabled',
+    'payment_cards_read_only', 'payment_cards_saved_locked', 'payment_cards_server', 'payment_cards_stale',
+    'payment_cards_title', 'payment_cards_unavailable', 'payment_cards_unlock', 'payment_cards_view',
+    'payment_cards_wrong_key', 'phone_number', 'quick_access_empty_frequent', 'quick_access_empty_recent',
+    'quick_access_empty_starred', 'quick_access_filter', 'quick_access_frequent', 'quick_access_no_match',
+    'quick_access_recent', 'quick_access_title', 'quick_access_uses', 'read_only', 'remaining_lock_time',
+    'renewal_notice_due', 'renewal_notice_effective', 'renewal_notice_expired', 'renewal_notice_source_folder',
+    'renewal_notice_source_item', 'renewal_notice_source_lapr', 'renewal_notice_unavailable',
+    'renewal_notice_unknown', 'renewal_period_invalid', 'request_access', 'root', 'save', 'search_results',
+    'seconds', 'secure_send_attachment_count_limit', 'secure_send_attachment_too_large', 'secure_send_attachments',
+    'secure_send_attachments_not_allowed', 'secure_send_cannot_decrypt', 'secure_send_choose_attachment',
     'secure_send_description_truncated', 'secure_send_download_pending', 'secure_send_email_accepted',
     'secure_send_email_create', 'secure_send_email_failed', 'secure_send_email_hint', 'secure_send_email_invalid',
     'secure_send_email_network_unknown', 'secure_send_email_not_allowed', 'secure_send_email_not_configured',
     'secure_send_email_not_sent', 'secure_send_email_queued', 'secure_send_email_queued_help',
     'secure_send_email_rate_limited', 'secure_send_email_recipient', 'secure_send_email_requires_https',
-    'secure_send_email_unknown', 'secure_send_expires_on', 'secure_send_generate_link',
-    'secure_send_include_totp', 'secure_send_include_totp_hint', 'secure_send_invalid_attachment',
-    'secure_send_invalid_payload', 'secure_send_invalid_public_url', 'secure_send_inventory_unavailable',
-    'secure_send_my_sends', 'secure_send_no_active', 'secure_send_passphrase', 'secure_send_passphrase_hint',
-    'secure_send_passphrase_reminder', 'secure_send_passphrase_required_error',
+    'secure_send_email_unknown', 'secure_send_empty_note_error', 'secure_send_expires_on',
+    'secure_send_generate_link', 'secure_send_include_totp', 'secure_send_include_totp_hint', 'secure_send_intro',
+    'secure_send_invalid_attachment', 'secure_send_invalid_payload', 'secure_send_invalid_public_url',
+    'secure_send_inventory_unavailable', 'secure_send_my_sends', 'secure_send_no_active', 'secure_send_passphrase',
+    'secure_send_passphrase_hint', 'secure_send_passphrase_reminder', 'secure_send_passphrase_required_error',
     'secure_send_passphrase_required_label', 'secure_send_protected', 'secure_send_remaining_views_count',
-    'secure_send_revoke', 'secure_send_revoke_confirm', 'secure_send_revoke_failed', 'secure_send_send',
-    'secure_send_send_a_secret', 'secure_send_suspended', 'secure_send_totp_unusable',
-    'secure_send_use_public_url', 'select_all', 'select_destination_folder', 'server_answer_error', 'tags',
-    'unable_to_clear_clipboard', 'unfavorite', 'vault_about', 'vault_account', 'vault_articles',
-    'vault_auto_deletion', 'vault_back', 'vault_bell_unread', 'vault_by_api', 'vault_choose_item',
-    'vault_choose_subfolder', 'vault_classic_page', 'vault_clear_search', 'vault_copied', 'vault_copy',
-    'vault_copy_item', 'vault_copy_link', 'vault_copy_name', 'vault_count', 'vault_created_by',
-    'vault_delete_help', 'vault_delete_question', 'vault_deleted', 'vault_deletion_date',
+    'secure_send_remove_attachment', 'secure_send_revoke', 'secure_send_revoke_confirm',
+    'secure_send_revoke_failed', 'secure_send_send', 'secure_send_send_a_secret', 'secure_send_single_attachment',
+    'secure_send_suspended', 'secure_send_totp_unusable', 'secure_send_use_public_url', 'select_all',
+    'select_destination_folder', 'server_answer_error', 'tags', 'unable_to_clear_clipboard', 'unfavorite',
+    'vault_about', 'vault_account', 'vault_articles', 'vault_auto_deletion', 'vault_back', 'vault_bell_unread',
+    'vault_by_api', 'vault_choose_item', 'vault_choose_subfolder', 'vault_classic_page', 'vault_clear_search',
+    'vault_copied', 'vault_copy', 'vault_copy_item', 'vault_copy_link', 'vault_copy_name', 'vault_count',
+    'vault_created_by', 'vault_delete_help', 'vault_delete_question', 'vault_deleted', 'vault_deletion_date',
     'vault_deletion_date_missing', 'vault_deletion_never', 'vault_deletion_views', 'vault_deletion_views_count',
     'vault_denied_help', 'vault_denied_title', 'vault_edit', 'vault_editor_bold', 'vault_editor_clear',
     'vault_editor_italic', 'vault_editor_list', 'vault_editor_numbers', 'vault_favorites', 'vault_field_format',
     'vault_field_mandatory', 'vault_field_unreadable', 'vault_file_empty', 'vault_file_failed', 'vault_file_size',
     'vault_file_type', 'vault_folder_copied', 'vault_folder_copy', 'vault_folder_copy_help',
     'vault_folder_copy_missing', 'vault_folder_create', 'vault_folder_delete', 'vault_folder_delete_confirm',
-    'vault_folder_delete_help', 'vault_folder_edit', 'vault_folder_empty', 'vault_folder_name',
-    'vault_folder_new', 'vault_folder_parent', 'vault_folder_same_place', 'vault_folder_with_items',
-    'vault_folder_with_subfolders', 'vault_form_more', 'vault_generator_length', 'vault_generator_options',
-    'vault_generator_phrase', 'vault_generator_symbols', 'vault_generator_words', 'vault_hide', 'vault_icon',
-    'vault_icon_choose', 'vault_icon_default', 'vault_item_copied', 'vault_leave', 'vault_leave_help',
-    'vault_leave_question', 'vault_leave_stay', 'vault_level_needed', 'vault_load_more', 'vault_login',
-    'vault_managed', 'vault_managed_fields', 'vault_many_delete', 'vault_many_move', 'vault_many_overdue',
-    'vault_many_select', 'vault_many_selected', 'vault_maximum', 'vault_move', 'vault_moved',
-    'vault_needs_classic', 'vault_new_item', 'vault_new_link', 'vault_no_choice', 'vault_no_folder',
-    'vault_no_login', 'vault_no_result', 'vault_no_result_help', 'vault_not_ready', 'vault_old_password_date',
-    'vault_old_passwords', 'vault_only_here', 'vault_open_folders', 'vault_other_actions', 'vault_other_pages',
-    'vault_otp_help', 'vault_otp_secret', 'vault_passkey_created', 'vault_password_breached',
-    'vault_password_reused', 'vault_password_unassessed', 'vault_password_weak', 'vault_personal_alone',
-    'vault_personal_folder', 'vault_quick_help', 'vault_renew_on', 'vault_renew_overdue', 'vault_request_sent',
-    'vault_reserved', 'vault_restricted', 'vault_restricted_help', 'vault_restricted_to', 'vault_role',
-    'vault_saved', 'vault_search', 'vault_search_folder', 'vault_send_help', 'vault_session_ends',
-    'vault_session_extend', 'vault_session_extended', 'vault_session_left', 'vault_share', 'vault_share_help',
-    'vault_share_sent', 'vault_show', 'vault_strength', 'vault_tags_add', 'vault_try_again', 'vault_web_address',
-    'webauthn_copy_not_copied', 'webauthn_last_used', 'webauthn_passkeys', 'webauthn_password_replaced',
-    'ws_being_edited_by', 'ws_click_to_reload', 'ws_fields_updated', 'ws_item_draft_conflict',
-    'ws_item_reloading', 'ws_item_unavailable', 'ws_realtime_disconnected',
+    'vault_folder_delete_help', 'vault_folder_edit', 'vault_folder_empty', 'vault_folder_name', 'vault_folder_new',
+    'vault_folder_parent', 'vault_folder_same_place', 'vault_folder_with_items', 'vault_folder_with_subfolders',
+    'vault_form_more', 'vault_generator_length', 'vault_generator_options', 'vault_generator_phrase',
+    'vault_generator_symbols', 'vault_generator_words', 'vault_hide', 'vault_icon', 'vault_icon_choose',
+    'vault_icon_default', 'vault_item_copied', 'vault_leave', 'vault_leave_help', 'vault_leave_question',
+    'vault_leave_stay', 'vault_level_needed', 'vault_load_more', 'vault_login', 'vault_managed',
+    'vault_managed_fields', 'vault_many_delete', 'vault_many_move', 'vault_many_overdue', 'vault_many_select',
+    'vault_many_selected', 'vault_maximum', 'vault_move', 'vault_moved', 'vault_needs_classic', 'vault_new_item',
+    'vault_new_link', 'vault_no_choice', 'vault_no_folder', 'vault_no_login', 'vault_no_result',
+    'vault_no_result_help', 'vault_not_ready', 'vault_old_password_date', 'vault_old_passwords', 'vault_only_here',
+    'vault_open_folders', 'vault_other_actions', 'vault_other_pages', 'vault_otp_help', 'vault_otp_secret',
+    'vault_passkey_created', 'vault_password_breached', 'vault_password_reused', 'vault_password_unassessed',
+    'vault_password_weak', 'vault_personal_alone', 'vault_personal_folder', 'vault_quick_help', 'vault_renew_on',
+    'vault_renew_overdue', 'vault_request_sent', 'vault_reserved', 'vault_restricted', 'vault_restricted_help',
+    'vault_restricted_to', 'vault_role', 'vault_saved', 'vault_search', 'vault_search_folder', 'vault_send_help',
+    'vault_session_ends', 'vault_session_extend', 'vault_session_extended', 'vault_session_left', 'vault_share',
+    'vault_share_help', 'vault_share_sent', 'vault_show', 'vault_strength', 'vault_tags_add', 'vault_try_again',
+    'vault_web_address', 'webauthn_copy_not_copied', 'webauthn_last_used', 'webauthn_passkeys',
+    'webauthn_password_replaced', 'ws_being_edited_by', 'ws_click_to_reload', 'ws_fields_updated',
+    'ws_item_draft_conflict', 'ws_item_reloading', 'ws_item_unavailable', 'ws_realtime_disconnected',
 ] as $itemsV2Key) {
     $itemsV2Texts[$itemsV2Key] = $lang->get($itemsV2Key);
 }
@@ -166,11 +178,18 @@ $itemsV2UserName = html_entity_decode(
 );
 // What a Secure Send shows to its recipient, and the address it may use
 require_once TEAMPASS_APP . '/sources/secure_send_email.php';
+require_once TEAMPASS_APP . '/sources/secure_send_attachments.php';
 $itemsV2Entity = brandingPublicEntityName((string) ($SETTINGS['public_entity_name'] ?? ''));
 try {
     $itemsV2PublicAddress = secureSendBaseUrl($SETTINGS, true);
 } catch (InvalidArgumentException $e) {
     $itemsV2PublicAddress = '';
+}
+// Same condition as the classic page
+$itemsV2Cards = null;
+if ((int) ($SETTINGS['enable_payment_cards'] ?? 0) === 1) {
+    require_once TEAMPASS_APP . '/sources/payment_cards.functions.php';
+    $itemsV2Cards = paymentCardsContext((int) $session->get('user-id'), (string) $session->get('key'));
 }
 // Same daemon and same kind of credential as the classic pages
 $itemsV2Live = null;
@@ -236,6 +255,9 @@ $itemsV2Data = [
     'words' => loadBip39Wordlist((string) ($session->get('user-language') ?? 'english')),
     'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', TEAMPASS_ROOT . '/public'),
     'live' => $itemsV2Live,
+    'cards' => $itemsV2Cards === null
+        ? null
+        : ['banks' => uiV2AssetUrl('assets/data/payment-card-banks.json', TEAMPASS_ROOT . '/public')],
     'menu' => array_map(
         static fn (array $group): array => array_map(
             static fn (string $page, string $key): array => ['page' => $page, 'label' => $lang->get($key)],
@@ -262,6 +284,9 @@ $itemsV2Scripts = [
 ];
 if ($itemsV2Live !== null) {
     $itemsV2Scripts[] = 'assets/js/teampass-websocket.js';
+}
+if ($itemsV2Cards !== null) {
+    array_push($itemsV2Scripts, 'assets/js/webauthn-login.js', 'assets/js/payment-cards.js');
 }
 ?>
 <!DOCTYPE html>

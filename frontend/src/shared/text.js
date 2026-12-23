@@ -23,3 +23,12 @@ export function decodeEntities (value) {
   return String(value ?? '').replace(/&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);/gi, entity =>
     new DOMParser().parseFromString(entity, 'text/html').documentElement.textContent || entity)
 }
+
+/**
+ * @param {number} bytes Size of a file
+ * @returns {string} Such as "1.5 MB", written in the language of the page
+ */
+export function sizeText (bytes) {
+  return new Intl.NumberFormat(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })
+    .format(bytes < 1048576 ? bytes / 1024 : bytes / 1048576) + (bytes < 1048576 ? ' KB' : ' MB')
+}

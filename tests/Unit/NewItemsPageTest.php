@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
 require_once __DIR__ . '/../../app/sources/secure_send_email.php';
 require_once __DIR__ . '/../../app/sources/secure_send_input.php';
+require_once __DIR__ . '/../../app/sources/secure_send_attachments.php';
 
 /**
  * Passwords page of the new interface: who gets it, how it is wired, and what it is built from.
@@ -107,7 +108,7 @@ final class NewItemsPageTest extends TestCase
     {
         $default = uiV2SecureSendSettings([]);
         self::assertSame(
-            ['secureSend' => false, 'sendDays' => 7, 'sendViews' => 5, 'sendPassphrase' => false, 'sendFiles' => false, 'sendMaxFiles' => SECURE_SEND_MAX_ATTACHMENTS, 'sendEmail' => false],
+            ['secureSend' => false, 'sendDays' => 7, 'sendViews' => 5, 'sendPassphrase' => false, 'sendFiles' => false, 'sendMaxFiles' => SECURE_SEND_MAX_ATTACHMENTS, 'sendNotes' => false, 'sendNoteFile' => 0, 'sendEmail' => false],
             $default
         );
         foreach ([[], ['otv_expiration_period' => '0', 'secure_send_max_views' => '0'], ['otv_expiration_period' => '30', 'secure_send_max_views' => '9']] as $settings) {
@@ -115,6 +116,11 @@ final class NewItemsPageTest extends TestCase
             $limits = secureSendLimits($settings, ['days' => 9999, 'views' => 9999], 0);
             self::assertSame([$limits['days'], $limits['views']], [$shown['sendDays'], $shown['sendViews']]);
         }
+        // The notes have their own setting, and only take a file when the attachments are allowed
+        self::assertFalse(uiV2SecureSendSettings(['secure_send_allow_notes' => '1'])['sendNotes']);
+        $notes = uiV2SecureSendSettings(['otv_is_enabled' => '1', 'secure_send_allow_notes' => '1', 'secure_send_allow_attachments' => '1']);
+        self::assertTrue($notes['sendNotes']);
+        self::assertSame(secureSendUploadLimit([]), $notes['sendNoteFile']);
         // Allowed by the administrator, but no sending address
         self::assertFalse(uiV2SecureSendSettings(['secure_send_allow_email' => '1'])['sendEmail']);
     }
@@ -152,6 +158,19 @@ final class NewItemsPageTest extends TestCase
         $refresh = strpos($case, 'refreshUserFolderPermissionScope($SETTINGS);');
         self::assertIsInt($refresh);
         self::assertGreaterThan($refresh, strpos($case, 'READ ONLY'));
+    }
+
+    /**
+     * A card written on one page must open on the other: one script encrypts for both.
+     */
+    public function testThePaymentCardsUseTheEncryptionAndTheConditionsOfTheClassicPage(): void
+    {
+        $page = self::source('app/core/items_v2.php');
+        self::assertStringContainsString("(int) (\$SETTINGS['enable_payment_cards'] ?? 0) === 1", $page);
+        self::assertStringContainsString("paymentCardsContext((int) \$session->get('user-id'), (string) \$session->get('key'))", $page);
+        self::assertStringContainsString("'assets/js/webauthn-login.js', 'assets/js/payment-cards.js'", $page);
+        self::assertStringContainsString('window.tpPaymentCards = { attach, ...tools };', self::source('public/assets/js/payment-cards.js'));
+        self::assertDoesNotMatchRegularExpression('/subtle\.(?:encrypt|decrypt)/', self::pageSources());
     }
 
     public function testTheSenderKnowsWhichNameIsShown(): void

@@ -5,6 +5,7 @@ import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
 import { parentChoices } from './folders.js'
 import { LEVELS } from './form.js'
+import { sizeText } from '../shared/text.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -31,7 +32,7 @@ const heading = computed(() => {
     case 'share': return { title: t.vault_share, help: name(t.vault_share_help), action: t.secure_send_send, run: actions.share }
     case 'send': return {
       title: t.secure_send_send_a_secret,
-      help: name(t.vault_send_help),
+      help: dialog.value.note ? t.secure_send_intro : name(t.vault_send_help),
       action: dialog.value.link ? t.vault_new_link : dialog.value.recipient.trim() !== '' ? t.secure_send_email_create : t.secure_send_generate_link,
       run: dialog.value.link ? actions.anotherLink : actions.send
     }
@@ -85,13 +86,30 @@ const alone = computed(() => {
 const chooseFile = (id, chosen) => {
   dialog.value.sentFiles = chosen ? [...dialog.value.sentFiles, id] : dialog.value.sentFiles.filter(other => other !== id)
 }
+const picker = ref(null)
+const over = ref(false)
+const attach = files => {
+  if (files.length > 0) {
+    actions.attachFile([...files])
+  }
+}
+const choose = event => {
+  attach(event.target.files)
+  event.target.value = ''
+}
+const drop = event => {
+  over.value = false
+  attach(event.dataTransfer.files)
+}
+// A click beside the window must not lose what was typed
+const dismissible = computed(() => dialog.value?.busy !== true && (!dialog.value?.note || dialog.value.link !== null))
 const alert = { title: 'text-highlighted', description: 'text-default opacity-100' }
 </script>
 
 <template>
   <UModal
-    :open="state.dialog !== null" :title="heading.title" :description="heading.help" :close="false" :dismissible="dialog?.busy !== true"
-    :ui="{ footer: 'justify-end flex-wrap', title: 'text-lg break-words', description: 'text-base break-words' }"
+    :open="state.dialog !== null" :title="heading.title" :description="heading.help" :close="false" :dismissible="dismissible"
+    :ui="{ header: 'shrink-0', footer: 'justify-end flex-wrap', title: 'text-lg break-words', description: 'text-base break-words' }"
     @update:open="open => { if (!open) actions.close() }"
   >
     <template v-if="dialog && (!['delete', 'many-delete'].includes(type) || dialog.problem)" #body>
@@ -145,6 +163,42 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
             <UAlert v-if="dialog.link.truncated" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="t.secure_send_description_truncated" :ui="alert" />
           </div>
           <template v-else>
+            <template v-if="dialog.note">
+              <UFormField :label="t.label">
+                <UInput id="d-title" v-model="dialog.note.title" size="xl" class="w-full" autocomplete="off" autofocus />
+              </UFormField>
+              <UFormField :label="t.vault_login">
+                <UInput id="d-note-login" v-model="dialog.note.login" size="xl" class="w-full" autocomplete="off" />
+              </UFormField>
+              <UFormField :label="t.index_password">
+                <UInput id="d-note-secret" v-model="dialog.note.secret" size="xl" class="w-full" autocomplete="off" spellcheck="false" />
+              </UFormField>
+              <UFormField :label="t.vault_web_address">
+                <UInput id="d-note-url" v-model="dialog.note.url" size="xl" class="w-full" autocomplete="off" />
+              </UFormField>
+              <UFormField :label="t.description">
+                <UTextarea id="d-note-text" v-model="dialog.note.text" size="xl" class="w-full" :rows="3" autoresize :maxrows="12" />
+              </UFormField>
+              <div v-if="settings.sendNoteFile > 0">
+                <div v-if="dialog.note.file" id="d-note-file" class="rounded-lg border border-default flex items-center gap-3 ps-4 pe-1 py-1">
+                  <UIcon name="i-lucide-paperclip" class="size-5 text-muted shrink-0" />
+                  <span class="flex-1 min-w-0">
+                    <span class="block break-all text-highlighted">{{ dialog.note.file.name }}</span>
+                    <span class="text-sm text-muted">{{ sizeText(dialog.note.file.size) }}</span>
+                  </span>
+                  <UButton id="d-note-file-remove" icon="i-lucide-x" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.secure_send_remove_attachment" :title="t.secure_send_remove_attachment" @click="dialog.note.file = null" />
+                </div>
+                <button
+                  v-else id="d-note-drop" type="button" class="w-full rounded-lg border border-dashed p-4 text-center text-muted cursor-pointer hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-primary"
+                  :class="over ? 'border-primary bg-primary/10' : 'border-accented'" @click="picker.click()" @dragover.prevent="over = true" @dragleave="over = false" @drop.prevent="drop"
+                >
+                  <UIcon name="i-lucide-upload" class="size-6 mx-auto" />
+                  <span class="block">{{ t.secure_send_choose_attachment }}</span>
+                  <span class="block text-sm">{{ t.item_attachments_max_size.replace('%s', sizeText(settings.sendNoteFile)) }}</span>
+                </button>
+                <input id="d-note-picker" ref="picker" type="file" hidden :aria-label="t.secure_send_choose_attachment" @change="choose">
+              </div>
+            </template>
             <div class="grid grid-cols-2 gap-4 items-end">
               <UFormField :label="t.number_of_days" :help="t.vault_maximum.replace('#count#', settings.sendDays)">
                 <UInputNumber id="d-days" v-model="dialog.days" :min="1" :max="settings.sendDays" size="xl" class="w-full" />
@@ -156,9 +210,9 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
             <UFormField :label="settings.sendPassphrase ? t.secure_send_passphrase_required_label : t.secure_send_passphrase" :help="t.secure_send_passphrase_hint">
               <UInput id="d-passphrase" v-model="dialog.passphrase" size="xl" class="w-full" maxlength="1024" autocomplete="off" />
             </UFormField>
-            <USwitch v-if="dialog.item.hasOtp && !config.user.readOnly" id="d-otp" v-model="dialog.includeOtp" size="lg" :label="t.secure_send_include_totp" :description="t.secure_send_include_totp_hint" />
+            <USwitch v-if="dialog.item?.hasOtp && !config.user.readOnly" id="d-otp" v-model="dialog.includeOtp" size="lg" :label="t.secure_send_include_totp" :description="t.secure_send_include_totp_hint" />
             <USwitch v-if="settings.sendPublicAddress" id="d-public" v-model="dialog.publicAddress" size="lg" :label="t.secure_send_use_public_url" :description="settings.sendPublicAddress" />
-            <fieldset v-if="settings.sendFiles && dialog.item.files.length" id="d-files" class="space-y-2">
+            <fieldset v-if="settings.sendFiles && dialog.item?.files.length" id="d-files" class="space-y-2">
               <legend class="text-sm font-medium mb-1">{{ t.secure_send_attachments }}</legend>
               <UCheckbox v-for="file in dialog.item.files" :key="file.id" size="xl" :model-value="dialog.sentFiles.includes(file.id)" :label="file.name" :description="file.size" :ui="{ label: 'break-all' }" @update:model-value="chosen => chooseFile(file.id, chosen === true)" />
             </fieldset>
