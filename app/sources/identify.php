@@ -123,6 +123,9 @@ if ($post_type === 'identify_user') {
     if ($session->get('key') === null) {
         $session->set('key', bin2hex(random_bytes(16)));
     }
+    // Set by index.php only: without it a brand new session reads the encrypted
+    // credentials as plain JSON, and the replayed submission fails again.
+    $session->set('encryptClientServer', (int) ($SETTINGS['encryptClientServer'] ?? 1));
 
     echo json_encode([
         'error' => false,
