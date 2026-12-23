@@ -1,5 +1,7 @@
-// Data and decisions of the passwords page, read-only part: folders, list, search, opened item.
+// Data and decisions of the passwords page: folders, list, search, opened item. The form is in form.js.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
+
+import { createItemForm } from './form.js'
 
 const ITEMS = 'sources/items.queries.php'
 const SEARCH_PAGE = 50
@@ -130,6 +132,7 @@ export function createItemsState (config) {
     otp: null,
     history: [],
     oldPasswords: [],
+    form: null,
     sessionLeft: config.sessionEnd > 0 ? config.sessionEnd - config.serverTime : 0
   }
 }
@@ -207,11 +210,11 @@ export function createItemsFlow (state, config, env) {
 
   // ---------------------------------------------------------------- folders
 
-  const loadFolders = async () => {
+  const loadFolders = async (refresh = 0) => {
     state.foldersError = ''
     try {
       const answer = read(
-        await request(() => env.get('sources/tree.php', { force_refresh: 0 })),
+        await request(() => env.get('sources/tree.php', { force_refresh: refresh })),
         text => JSON.parse(text)
       )
       if (!Array.isArray(answer.tree)) {
@@ -429,7 +432,7 @@ export function createItemsFlow (state, config, env) {
       renewal: state && state !== 'none' ? { state, date: String(data.renewal.due_date ?? '') } : null,
       managed: data.lapr?.is_managed === true,
       corrupted: data.corruption_notice?.display === true ? env.toText(data.corruption_notice.message) : '',
-      canEdit: rights.edit === true && Number(data.user_can_modify) === 1,
+      canEdit: rights.edit === true && Number(data.user_can_modify) === 1 && !config.user.readOnly,
       restrictedNames: [],
       author: decode(data.author),
       views: Number(data.viewed_no) || 0,
@@ -440,20 +443,29 @@ export function createItemsFlow (state, config, env) {
     }
   }
 
+  const readFile = file => ({
+    id: Number(file.id),
+    name: env.fromBase64(file.filename_b64),
+    size: String(file.size ?? ''),
+    url: 'sources/downloadFile.php?' + new URLSearchParams({ fileid: file.id, key: sessionKey, key_tmp: file.key })
+  })
+
+  const askDetails = (id, folderId) => ask('show_details_item', {
+    id,
+    folder_id: folderId,
+    salt_key_required: 0,
+    expired_item: '',
+    restricted: '',
+    folder_access_level: '',
+    page: 'items',
+    rights: state.rows.find(row => row.id === id)?.rights ?? 10
+  })
+
   const loadItem = async (id, folderId, turn) => {
     const current = () => turn === itemRequest
     const rights = await ask('check_current_access_rights', { itemId: id, treeId: folderId, action: 'show' })
     if (!current()) return
-    const data = await ask('show_details_item', {
-      id,
-      folder_id: folderId,
-      salt_key_required: 0,
-      expired_item: '',
-      restricted: '',
-      folder_access_level: '',
-      page: 'items',
-      rights: state.rows.find(row => row.id === id)?.rights ?? 10
-    })
+    const data = await askDetails(id, folderId)
     if (!current()) return
     if (Number(data.show_details) !== 1) {
       state.item = {
@@ -473,12 +485,7 @@ export function createItemsFlow (state, config, env) {
     Object.assign(state.item, {
       favorite: Number(more.favourite) === 1,
       hasOtp: Number(more.otp_for_item_enabled) === 1,
-      files: (more.attachments ?? []).map(file => ({
-        id: Number(file.id),
-        name: env.fromBase64(file.filename_b64),
-        size: String(file.size ?? ''),
-        url: 'sources/downloadFile.php?' + new URLSearchParams({ fileid: file.id, key: sessionKey, key_tmp: file.key })
-      })),
+      files: (more.attachments ?? []).map(readFile),
       restrictedNames: [
         ...namesOf(more.users_list, data.id_restricted_to),
         ...namesOf(more.roles_list, data.id_restricted_to_roles)
@@ -501,7 +508,7 @@ export function createItemsFlow (state, config, env) {
       action: decode(entry.action),
       who: decode(entry.name).trim() || decode(entry.login),
       date: String(entry.date ?? ''),
-      detail: entry.attachment_name_b64 ? env.fromBase64(entry.attachment_name_b64) : env.toText(entry.detail),
+      detail: entry.attachment_name_b64 ? env.fromBase64(entry.attachment_name_b64) : env.toText(entry.detail).replace(/^at_\w+$/, ''),
       api: entry.is_api === true
     }))
     state.oldPasswords = (log.previous_passwords ?? [])
@@ -638,6 +645,55 @@ export function createItemsFlow (state, config, env) {
     }
   }
 
+  // ---------------------------------------------------------------- form
+
+  // The keys of a shared item are written in the background: the server holds the item meanwhile
+  const waitForKeys = async (id, folderId, turn) => {
+    for (let tries = 0; tries < 8 && turn === itemRequest; tries++) {
+      const rights = await ask('check_current_access_rights', { itemId: id, treeId: folderId, action: 'show' })
+      if (rights.edit === true) {
+        return
+      }
+      await env.wait(1000)
+    }
+  }
+
+  const saved = async ({ id, folder: folderId, moved, preparing }) => {
+    if (moved) {
+      // The counts of the folders changed
+      await loadFolders(1)
+    }
+    const list = moved && folder(folderId) ? openFolder(folderId) : load(0)
+    clearItem()
+    const turn = itemRequest
+    state.openId = id
+    state.itemLoading = true
+    if (preparing) {
+      try {
+        await waitForKeys(id, folderId, turn)
+      } catch (error) {
+        // Opening the item tells what is wrong
+      }
+    }
+    if (turn === itemRequest) {
+      await openItem(id, folderId)
+    }
+    await list
+  }
+
+  const form = createItemForm(state, config, env, {
+    ask, report, read, readFile, askDetails, askPassword, saved, isOver: error => error instanceof SessionOver
+  })
+
+  // Whatever replaces the form asks first: false when the user stays on it
+  const leavingForm = action => async (...values) => {
+    if (!await form.leave()) {
+      return false
+    }
+    await action(...values)
+    return true
+  }
+
   // ---------------------------------------------------------------- session
 
   const extendSession = async () => {
@@ -691,6 +747,7 @@ export function createItemsFlow (state, config, env) {
       env.navigate('index.php?session=expired')
       return
     }
+    form.tick()
     if (env.now() - lastSync > 120000) {
       syncSession()
     }
@@ -713,6 +770,10 @@ export function createItemsFlow (state, config, env) {
 
   // What the address designates: { folder, item, itemFolder, query }
   const restore = async place => {
+    if (!await form.leave()) {
+      address(true)
+      return
+    }
     const query = place.query ?? ''
     if (query !== state.query || (query === '' && place.folder !== state.folderId)) {
       clearItem()
@@ -757,8 +818,29 @@ export function createItemsFlow (state, config, env) {
   }
 
   return {
-    start, restore, tick, folder, path, retry: () => start(firstPlace), openFolder, search, setLimited, loadMore,
-    reload: () => load(0), openItem, closeItem, step, showSecret, hideSecret, copy, copyPassword,
-    toggleFavorite, requestAccess, extendSession
+    start,
+    restore,
+    tick,
+    folder,
+    path,
+    retry: () => start(firstPlace),
+    openFolder: leavingForm(openFolder),
+    search: leavingForm(search),
+    setLimited,
+    loadMore,
+    reload: () => load(0),
+    openItem: leavingForm(openItem),
+    closeItem,
+    step,
+    createItem: leavingForm(() => form.create(state.folderId)),
+    editItem: () => form.edit(state.item.id, state.item.folder),
+    form,
+    showSecret,
+    hideSecret,
+    copy,
+    copyPassword,
+    toggleFavorite,
+    requestAccess,
+    extendSession
   }
 }

@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Passwords page of the new interface (setting ui_v2_items), read-only for now. Included by
+ * Passwords page of the new interface (setting ui_v2_items). Included by
  * index.php, which has already checked the setting and the account. This file only passes the
  * settings and the texts to the application built from frontend/ into public/dist/items.js: the
  * folders and the items come from the same handlers as on the classic page.
@@ -61,23 +61,41 @@ if ($itemsV2Access->checkSession() === false || $itemsV2Access->userAccessPage('
 
 $itemsV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'attachments', 'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error',
-    'clipboard_unsafe', 'clipboard_will_be_cleared', 'decryption_failed_for_some_fields', 'description',
-    'disconnect', 'download', 'email', 'error_not_allowed_to', 'favorite', 'fields', 'folders',
-    'history', 'index_password', 'item_view_next_item', 'item_view_previous_item',
-    'item_view_viewed_times', 'loading', 'my_profile', 'new', 'open_website', 'otp_code',
-    'password_is_empty', 'read_only', 'request_access', 'search_results', 'server_answer_error',
-    'unable_to_clear_clipboard', 'unfavorite', 'vault_about', 'vault_account', 'vault_articles',
-    'vault_back', 'vault_by_api', 'vault_choose_item', 'vault_choose_subfolder', 'vault_classic_page',
-    'vault_clear_search', 'vault_copied', 'vault_copy', 'vault_count', 'vault_created_by',
-    'vault_denied_help', 'vault_denied_title', 'vault_edit', 'vault_folder_empty', 'vault_hide', 'vault_load_more',
-    'vault_login', 'vault_managed', 'vault_needs_classic', 'vault_no_folder', 'vault_no_login', 'vault_no_result',
-    'vault_no_result_help', 'vault_not_ready', 'vault_old_password_date', 'vault_old_passwords',
-    'vault_only_here', 'vault_open_folders', 'vault_other_actions', 'vault_other_pages', 'vault_passkey_created',
-    'vault_password_breached', 'vault_password_reused', 'vault_password_unassessed',
-    'vault_password_weak', 'vault_personal_folder', 'vault_renew_on', 'vault_renew_overdue',
-    'vault_request_sent', 'vault_reserved', 'vault_restricted_to', 'vault_search', 'vault_session_ends',
-    'vault_session_extend', 'vault_session_extended', 'vault_session_left', 'vault_show', 'vault_try_again',
+    'a11y_toggle_theme', 'anounce_item_by_email', 'anyone_can_modify', 'attachments', 'cancel',
+    'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
+    'clipboard_will_be_cleared', 'complex_level1', 'complex_level2', 'complex_level3', 'complex_level4',
+    'complex_level5', 'custom_fields_preserved_undecryptable', 'decryption_failed_for_some_fields',
+    'description', 'disconnect', 'download', 'edition_lock_lost', 'email', 'enabled_otp_for_item',
+    'error_item_currently_being_updated', 'error_label', 'error_not_allowed_to', 'error_tags', 'favorite',
+    'fields', 'folder', 'folders', 'generate', 'history', 'index_password', 'item_attachments_drop_hint',
+    'item_attachments_max_size', 'item_attachments_remove_pending', 'item_attachments_removed_pending_save',
+    'item_attachments_undo_removal', 'item_attachments_uploaded_pending_save', 'item_form_unsaved_changes',
+    'item_renewal_enable', 'item_renewal_help', 'item_renewal_period', 'item_view_next_item',
+    'item_view_previous_item', 'item_view_viewed_times', 'label', 'loading', 'my_profile', 'new',
+    'open_website', 'otp_algorithm', 'otp_code', 'otp_digits', 'otp_period', 'otp_remove_unreadable_secret',
+    'otp_secret_unreadable', 'password_cannot_be_empty', 'password_is_empty', 'phone_number', 'read_only',
+    'remaining_lock_time', 'renewal_period_invalid', 'request_access', 'save', 'search_results', 'seconds',
+    'server_answer_error', 'tags', 'unable_to_clear_clipboard', 'unfavorite', 'vault_about', 'vault_account',
+    'vault_articles', 'vault_auto_deletion', 'vault_back', 'vault_by_api', 'vault_choose_item',
+    'vault_choose_subfolder', 'vault_classic_page', 'vault_clear_search', 'vault_copied', 'vault_copy',
+    'vault_count', 'vault_created_by', 'vault_deletion_date', 'vault_deletion_date_missing',
+    'vault_deletion_never', 'vault_deletion_views', 'vault_deletion_views_count', 'vault_denied_help',
+    'vault_denied_title', 'vault_edit', 'vault_editor_bold', 'vault_editor_clear', 'vault_editor_italic',
+    'vault_editor_list', 'vault_editor_numbers', 'vault_field_format', 'vault_field_mandatory',
+    'vault_field_unreadable', 'vault_file_empty', 'vault_file_failed', 'vault_file_size', 'vault_file_type',
+    'vault_folder_empty', 'vault_form_more', 'vault_generator_length', 'vault_generator_options',
+    'vault_generator_phrase', 'vault_generator_symbols', 'vault_generator_words', 'vault_hide', 'vault_icon',
+    'vault_icon_choose', 'vault_icon_default', 'vault_leave', 'vault_leave_help', 'vault_leave_question',
+    'vault_leave_stay', 'vault_level_needed', 'vault_load_more', 'vault_login', 'vault_managed',
+    'vault_managed_fields', 'vault_needs_classic', 'vault_new_item', 'vault_no_choice', 'vault_no_folder',
+    'vault_no_login', 'vault_no_result', 'vault_no_result_help', 'vault_not_ready', 'vault_old_password_date',
+    'vault_old_passwords', 'vault_only_here', 'vault_open_folders', 'vault_other_actions', 'vault_other_pages',
+    'vault_otp_help', 'vault_otp_secret', 'vault_passkey_created', 'vault_password_breached',
+    'vault_password_reused', 'vault_password_unassessed', 'vault_password_weak', 'vault_personal_folder',
+    'vault_renew_on', 'vault_renew_overdue', 'vault_request_sent', 'vault_reserved', 'vault_restricted',
+    'vault_restricted_help', 'vault_restricted_to', 'vault_role', 'vault_saved', 'vault_search',
+    'vault_search_folder', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended',
+    'vault_session_left', 'vault_show', 'vault_strength', 'vault_tags_add', 'vault_try_again',
     'vault_web_address', 'webauthn_last_used', 'webauthn_passkeys', 'webauthn_password_replaced',
 ] as $itemsV2Key) {
     $itemsV2Texts[$itemsV2Key] = $lang->get($itemsV2Key);
@@ -90,6 +108,18 @@ $itemsV2Menu = uiV2ItemsMenu(
     $session_user_manager === 1,
     (int) $session->get('user-can_manage_lapr') === 1
 );
+// Categories of custom fields asked for by each folder of the user
+$itemsV2FolderCategories = [];
+$itemsV2Folders = array_map('intval', (array) $session->get('user-accessible_folders'));
+if ((int) ($SETTINGS['item_extra_fields'] ?? 0) === 1 && $itemsV2Folders !== []) {
+    foreach (DB::query(
+        'SELECT id_folder, id_category FROM ' . prefixTable('categories_folders') . ' WHERE id_folder IN %li',
+        $itemsV2Folders
+    ) as $itemsV2Row) {
+        $itemsV2FolderCategories[(int) $itemsV2Row['id_folder']][] = (int) $itemsV2Row['id_category'];
+    }
+}
+require_once TEAMPASS_APP . '/includes/libraries/bip39/loader.php';
 $itemsV2Data = [
     'sessionKey' => (string) $session->get('key'),
     'encrypted' => (int) ($SETTINGS['encryptClientServer'] ?? 1) === 1,
@@ -114,8 +144,23 @@ $itemsV2Data = [
         'copyButtons' => (int) ($SETTINGS['copy_to_clipboard_small_icons'] ?? 0) === 1,
         'favorites' => (int) ($SETTINGS['enable_favourites'] ?? 0) === 1,
         'breachCheck' => (int) ($SETTINGS['hibp_enabled'] ?? 0) === 1,
+        'dateFormat' => (string) ($SETTINGS['date_format'] ?? 'd/m/Y'),
+        'automaticDeletion' => (int) ($SETTINGS['enable_delete_after_consultation'] ?? 0) === 1,
+        'everyoneEdits' => (int) ($SETTINGS['anyone_can_modify'] ?? 0) === 1,
+        'everyoneEditsByDefault' => (int) ($SETTINGS['anyone_can_modify_bydefault'] ?? 0) === 1,
+        // Same condition as new_item and update_item
+        'emptyPassword' => null === $session->get('user-create_item_without_password')
+            || (int) $session->get('user-create_item_without_password') === 1,
+        'passwordLength' => (int) ($SETTINGS['pwd_maximum_length'] ?? 0),
+        'fileSize' => itemAttachmentUploadLimit($SETTINGS),
+        'otpMaxPeriod' => ITEM_TOTP_MAX_PERIOD,
+        ...uiV2AttachmentRules($SETTINGS),
     ],
     'fields' => (object) uiV2ItemFields($session->get('system-item_fields')),
+    'folderCategories' => (object) $itemsV2FolderCategories,
+    // For the passphrases, in the language of the user
+    'words' => loadBip39Wordlist((string) ($session->get('user-language') ?? 'english')),
+    'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', TEAMPASS_ROOT . '/public'),
     'menu' => array_map(
         static fn (array $group): array => array_map(
             static fn (string $page, string $key): array => ['page' => $page, 'label' => $lang->get($key)],

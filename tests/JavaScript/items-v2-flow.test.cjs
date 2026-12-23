@@ -19,7 +19,7 @@ const row = (id, label, extra = {}) => ({
 })
 const details = (id, extra = {}) => ({ show_details: 1, id, folder: 1, label: 'Item ' + id, pw_length: 8, item_ready: true, user_can_modify: 1, ...extra })
 
-async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1, 'Two')], config = {}, remembered = 0 } = {}) {
+async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1, 'Two')], config = {}, remembered = 0, stay = false } = {}) {
   const { createItemsFlow, createItemsState } = await load('flow.js')
   const page = { requests: [], visited: [], notices: [], addresses: [], copies: [], timers: [], time: 5000000, remembered }
   const settings = { pageSize: 2, limitedSearch: false, showDelay: 4, clipboardDelay: 10, breachCheck: true }
@@ -69,7 +69,8 @@ async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1,
     rememberFolder: id => { page.remembered = id },
     now: () => page.time,
     setTimeout: (callback, delay) => page.timers.push([callback, delay]),
-    clearTimeout: () => {}
+    clearTimeout: () => {},
+    confirmLeave: async () => { page.questions = (page.questions ?? 0) + 1; return !stay }
   })
   page.asked = type => page.requests.filter(request => request.type === type)
   return page
@@ -247,6 +248,24 @@ test('the one-time code is renewed once when it ends, and not asked for a read-o
   await reader.flow.openItem(10, 1)
   assert.equal(reader.asked('show_opt_code').length, 0)
   assert.equal(reader.state.otp, null)
+})
+
+test('a form with unsaved changes holds the page until the user agrees', async () => {
+  const answers = {
+    check_current_access_rights: { access: true, edit: true, create: true, edition_lease_id: 3 },
+    get_complixity_level: { val: 0, usersList: [], rolesList: [] },
+    show_details_item: request => details(request.sent.id, { edition_revision: '1' }),
+    handle_item_edition_lock: {}
+  }
+  const page = await createPage({ answers, stay: true, config: { folderCategories: {} } })
+  await page.flow.start(START)
+  await page.flow.openItem(10, 1)
+  await page.flow.editItem()
+  assert.equal(page.state.form.id, 10)
+  page.state.form.values.login = 'typed'
+  assert.equal(await page.flow.openFolder(2), false)
+  assert.equal(await page.flow.search('x'), false)
+  assert.deepEqual([page.questions, page.state.folderId, page.state.form.values.login], [2, 1, 'typed'])
 })
 
 test('an account that needs the classic page is told so', async () => {

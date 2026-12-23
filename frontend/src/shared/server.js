@@ -6,7 +6,7 @@ function send (method, url, body, timeout) {
     // `true` spelled out: the open() of csrfprotector.js makes it synchronous otherwise
     request.open(method, url, true)
     request.timeout = timeout
-    if (body !== null) {
+    if (typeof body === 'string') {
       request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8')
     }
     request.setRequestHeader('X-Requested-With', 'XMLHttpRequest')
@@ -14,7 +14,7 @@ function send (method, url, body, timeout) {
       if (request.status >= 200 && request.status < 300) {
         resolve(request.responseText)
       } else {
-        reject(new Error('HTTP ' + request.status))
+        reject(Object.assign(new Error('HTTP ' + request.status), { status: request.status, answer: request.responseText }))
       }
     }
     request.onerror = () => reject(new Error('network'))
@@ -33,6 +33,17 @@ function send (method, url, body, timeout) {
  */
 export function post (url, fields, timeout = 0) {
   return send('POST', url, new URLSearchParams(fields).toString(), timeout)
+}
+
+/**
+ * POST a form that holds a file.
+ *
+ * @param {string} url Handler, relative to the page
+ * @param {FormData} form Form
+ * @returns {Promise<string>} Raw answer
+ */
+export function postForm (url, form) {
+  return send('POST', url, form, 0)
 }
 
 /**

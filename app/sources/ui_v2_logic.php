@@ -122,21 +122,54 @@ function uiV2AccountIsSettled(array $account, bool $passwordIsValid, bool $migra
  *
  * @param mixed $categories Session value system-item_fields
  *
- * @return array<int, array{title: string, category: string}>
+ * @return array<int, array{title: string, category: string, categoryId: int, order: int, type: string, masked: bool, mandatory: bool, regex: string}>
  */
 function uiV2ItemFields(mixed $categories): array
 {
     $fields = [];
+    $order = 0;
     foreach (is_array($categories) === true ? $categories : [] as $category) {
         foreach ($category['fields'] ?? [] as $field) {
             $fields[(int) $field['id']] = [
                 'title' => stripslashes((string) $field['title']),
                 'category' => stripslashes((string) ($category['title'] ?? '')),
+                'categoryId' => (int) ($category['id'] ?? 0),
+                'order' => $order++,
+                'type' => (string) ($field['type'] ?? 'text'),
+                'masked' => (int) ($field['masked'] ?? 0) === 1,
+                'mandatory' => (int) ($field['is_mandatory'] ?? 0) === 1,
+                'regex' => (string) ($field['regex'] ?? ''),
             ];
         }
     }
 
     return $fields;
+}
+
+/**
+ * What an attachment must respect before it is sent. The upload handler checks it again.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array{fileTypes: array<int, string>|null, imageLimits: array{width: int, height: int, quality: int}|null}
+ */
+function uiV2AttachmentRules(array $SETTINGS): array
+{
+    $types = [];
+    foreach (['upload_docext', 'upload_imagesext', 'upload_pkgext', 'upload_otherext'] as $setting) {
+        $types = array_merge($types, explode(',', strtolower((string) ($SETTINGS[$setting] ?? ''))));
+    }
+    $width = (int) ($SETTINGS['upload_imageresize_width'] ?? 0);
+    $height = (int) ($SETTINGS['upload_imageresize_height'] ?? 0);
+
+    return [
+        'fileTypes' => (int) ($SETTINGS['upload_all_extensions_file'] ?? 0) === 1
+            ? null
+            : array_values(array_unique(array_filter(array_map('trim', $types)))),
+        'imageLimits' => (int) ($SETTINGS['upload_imageresize_options'] ?? 0) === 1 && $width > 0 && $height > 0
+            ? ['width' => $width, 'height' => $height, 'quality' => (int) ($SETTINGS['upload_imageresize_quality'] ?? 0) ?: 90]
+            : null,
+    ];
 }
 
 /**
