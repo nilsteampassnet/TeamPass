@@ -3831,6 +3831,7 @@ return array(
     'error_item_creation_failed' => 'Item creation failed due to an internal error. Please try again.',
     'error_no_sharekey_yet' => 'Decryption key not yet available for this field',
     'nothing_to_do' => 'Nothing to perform',
+    'mass_operation_items_locked' => '#nb# item(s) skipped because someone else is modifying them',
     'mass_operation_partially_denied' => '#nb# item(s) skipped due to insufficient permissions',
     'error_hibp_check_failed' => 'Password breach check could not be completed (service unreachable)',
     'error_no_access_to_item' => 'You are not allowed to access this item',

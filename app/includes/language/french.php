@@ -2591,6 +2591,7 @@ return array(
     'error_item_creation_failed' => 'La création de l’élément a échoué suite à une erreur interne. Veuillez réessayer.',
     'error_no_sharekey_yet' => 'Clé de déchiffrement pas encore disponible pour ce champ',
     'nothing_to_do' => 'Aucune action à réaliser',
+    'mass_operation_items_locked' => '#nb# élément(s) ignoré(s) car quelqu’un d’autre les modifie',
     'mass_operation_partially_denied' => '#nb# élément(s) ignoré(s) par manque de permissions',
     'error_hibp_check_failed' => 'La vérification de compromission du mot de passe n’a pas pu aboutir (service injoignable)',
     'error_no_access_to_item' => 'Vous n’êtes pas autorisé à accéder à cet élément',

@@ -6612,6 +6612,9 @@ switch ($inputData['type']) {
         // Track items skipped because the user lacks the required rights (#5275)
         $deniedItems = 0;
 
+        // Track items skipped because someone else is modifying them, like the single paths
+        $lockedItems = 0;
+
         // Track items left in place because their encryption keys could not be recovered
         $failedItems = 0;
 
@@ -6634,6 +6637,7 @@ switch ($inputData['type']) {
         // loop on items to move
         foreach (explode(';', $post_item_ids) as $item_id) {
             if (empty($item_id) === false) {
+                $editionGuard = null;
                 // get data about item
                 $dataSource = DB::queryFirstRow(
                     'SELECT i.pw, f.personal_folder,i.id_tree, f.title,i.label
@@ -6681,6 +6685,13 @@ switch ($inputData['type']) {
                     || (bool) ($laprRelation['is_credential'] ?? false) === true
                 ) {
                     $laprBlockedItems++;
+                    continue;
+                }
+
+                // Held until the end of this item, so that nobody opens it for edition meanwhile
+                $editionGuard = guardItemForBulkChange((int) $item_id, $session);
+                if ($editionGuard === null) {
+                    $lockedItems++;
                     continue;
                 }
 
@@ -6791,6 +6802,8 @@ switch ($inputData['type']) {
         require_once TEAMPASS_APP . '/sources/main.functions.php';
         updateCacheTable('reload', null);
 
+        unset($editionGuard);
+
         // Refresh tree counters for all affected folders (#5221)
         foreach ($folderCounterDeltas as $folderId => $folderDelta) {
             adjustFolderItemsCounter((int) $folderId, (int) $folderDelta);
@@ -6802,6 +6815,9 @@ switch ($inputData['type']) {
         $massMoveMessages = [];
         if ($deniedItems > 0) {
             $massMoveMessages[] = str_replace('#nb#', (string) $deniedItems, $lang->get('mass_operation_partially_denied'));
+        }
+        if ($lockedItems > 0) {
+            $massMoveMessages[] = str_replace('#nb#', (string) $lockedItems, $lang->get('mass_operation_items_locked'));
         }
         if ($laprBlockedItems > 0) {
             $massMoveMessages[] = str_replace('#nb#', (string) $laprBlockedItems, $lang->get('lapr_mass_operation_items_skipped'));
@@ -6870,6 +6886,9 @@ switch ($inputData['type']) {
         // Track items skipped because the user lacks the delete right (#5275)
         $deniedItems = 0;
 
+        // Track items skipped because someone else is modifying them, like the single paths
+        $lockedItems = 0;
+
         // LAPR: an item still referenced by a managed account or an enrolled endpoint
         // cannot be deleted — the relationship has no FK and would be orphaned. The
         // whole batch is resolved in one pass, exactly like the single delete_item path.
@@ -6882,6 +6901,7 @@ switch ($inputData['type']) {
         // loop on items to delete
         foreach (explode(';', $post_item_ids) as $item_id) {
             if (empty($item_id) === false) {
+                $editionGuard = null;
                 // get info
                 $dataSource = DB::queryFirstRow(
                     'SELECT label, id_tree
@@ -6922,6 +6942,13 @@ switch ($inputData['type']) {
                     continue;
                 }
 
+                // Held until the end of this item, so that nobody opens it for edition meanwhile
+                $editionGuard = guardItemForBulkChange((int) $item_id, $session);
+                if ($editionGuard === null) {
+                    $lockedItems++;
+                    continue;
+                }
+
                 // delete item consists in disabling it
                 DB::update(
                     prefixTable('items'),
@@ -6952,6 +6979,8 @@ switch ($inputData['type']) {
             }
         }
 
+        unset($editionGuard);
+
         // Refresh tree counters for all affected folders (#5221)
         foreach ($folderCounterDeltas as $folderId => $folderDelta) {
             adjustFolderItemsCounter((int) $folderId, (int) $folderDelta);
@@ -6962,6 +6991,9 @@ switch ($inputData['type']) {
         $massDeleteMessages = [];
         if ($deniedItems > 0) {
             $massDeleteMessages[] = str_replace('#nb#', (string) $deniedItems, $lang->get('mass_operation_partially_denied'));
+        }
+        if ($lockedItems > 0) {
+            $massDeleteMessages[] = str_replace('#nb#', (string) $lockedItems, $lang->get('mass_operation_items_locked'));
         }
         if ($laprBlockedItems > 0) {
             $massDeleteMessages[] = str_replace('#nb#', (string) $laprBlockedItems, $lang->get('lapr_mass_operation_items_skipped'));
@@ -8284,6 +8316,7 @@ switch ($inputData['type']) {
             $folderCounterDeltas = [];
 
             foreach( $selectedItemIds as $itemId) {
+                $editionGuard = null;
                 // Check that user can access this item
                 $granted = accessToItemIsGranted((int) $itemId, $SETTINGS);
                 if ($granted !== true) {
@@ -8318,6 +8351,20 @@ switch ($inputData['type']) {
                     continue;
                 }
 
+                // Someone else is modifying this item
+                $editionGuard = guardItemForBulkChange((int) $itemId, $session);
+                if ($editionGuard === null) {
+                    $failedDeletions[$itemId] = $lang->get('error_item_currently_being_updated');
+                    continue;
+                }
+
+                // LAPR: same guard as delete_item, a referenced item cannot be deleted
+                $laprDeletionBlocker = laprItemsDeletionBlocker([(int) $itemId], $SETTINGS);
+                if ($laprDeletionBlocker !== '') {
+                    $failedDeletions[$itemId] = $lang->get($laprDeletionBlocker);
+                    continue;
+                }
+
                 // delete item consists in disabling it
                 DB::update(
                     prefixTable('items'),
@@ -8348,6 +8395,8 @@ switch ($inputData['type']) {
                 // Ajouter l'item à la liste des succès
                 $successfulDeletions[] = $itemId;
             }
+
+            unset($editionGuard);
 
             // Refresh tree counters for all affected folders (#5221)
             foreach ($folderCounterDeltas as $folderId => $folderDelta) {
@@ -8808,6 +8857,24 @@ function getItemEditionLockSaveStatus(int $itemId, int $userId, int $leaseId = 0
     return $selectedLease !== null
         ? ['allowed' => true, 'lease_id' => $selectedLease]
         : ['allowed' => false, 'reason' => 'missing_active_lock'];
+}
+
+/**
+ * Keep an item from being opened for edition while a bulk action changes it.
+ *
+ * @param int   $itemId  Item
+ * @param mixed $session Session of the user
+ *
+ * @return EditionLockGuard|null Null when someone else is modifying the item
+ */
+function guardItemForBulkChange(int $itemId, $session): ?EditionLockGuard
+{
+    $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+    if ($guard === null || isItemLocked($itemId, $session, (int) $session->get('user-id'))['status'] === true) {
+        return null;
+    }
+
+    return $guard;
 }
 
 /**
