@@ -666,6 +666,7 @@ class DatabaseInstaller
             array('admin', 'syslog_port', '514'),
             array('admin', 'manager_move_item', '0'),
             array('admin', 'roles_access_resolution', 'restrictive'),
+            array('admin', 'ui_v2_login', '0'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
             array('admin', 'secure_send_allow_notes', '0'),

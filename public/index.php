@@ -317,6 +317,40 @@ $theme_body = $theme === 'dark' ? 'dark-mode' : '';
 $theme_meta = $theme === 'dark' ? '#343a40' : '#fff';
 $theme_navbar = $theme === 'dark' ? 'navbar-dark' : 'navbar-white navbar-light';
 
+// New interface, one page at a time: the login page. Off by default (setting ui_v2_login).
+// index.php?ui=classic brings the classic page back for this browser session, without signing in.
+if (empty($get['page']) === true && empty($get['otv']) === true
+    && (empty($session->get('user-id')) === true
+        || null === $session->get('user-validite_pw')
+        || $session->get('user-validite_pw') === 0)
+) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    require_once TEAMPASS_APP . '/sources/http_request_login_logic.php';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php');
+        exit;
+    }
+    // Sign-in by HTTP authentication and the logout redirection stay on the classic page
+    if (uiV2PageIsEnabled(
+        'login',
+        $SETTINGS,
+        (int) $session->get('ui-classic') === 1,
+        uiV2IsForcedClassic(),
+        __DIR__ . '/dist'
+    ) === true
+        && isset($_GET['session_over']) === false
+        && httpRequestLoginIsActive($SETTINGS, $request->getUser(), $request->getPassword()) === false
+    ) {
+        // login.php handles the OAuth2 callback, then hands over to login_v2.php
+        $tpUiV2Login = true;
+        ob_start();
+        include TEAMPASS_APP . '/core/login.php';
+        exit;
+    }
+}
+
 ?>
 <!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.0 Transitional//EN' 'http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd'>
 

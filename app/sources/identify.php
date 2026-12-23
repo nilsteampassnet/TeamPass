@@ -45,6 +45,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 // Load functions
 require_once 'main.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
+require_once __DIR__ . '/http_request_login_logic.php';
 require_once __DIR__ . '/webauthn_login.functions.php';
 require_once __DIR__ . '/oauth2_identity_logic.php';
 require_once __DIR__ . '/oauth2_self_register_logic.php';
@@ -123,6 +124,9 @@ if ($post_type === 'identify_user') {
     if ($session->get('key') === null) {
         $session->set('key', bin2hex(random_bytes(16)));
     }
+    // Set by index.php only: without it a brand new session reads the encrypted
+    // credentials as plain JSON, and the replayed submission fails again.
+    $session->set('encryptClientServer', (int) ($SETTINGS['encryptClientServer'] ?? 1));
 
     echo json_encode([
         'error' => false,
@@ -3187,6 +3191,18 @@ function debugIdentify(bool $enabled, string $dbgFile, string $text): void
 
 
 
+/**
+ * Credentials to verify: those of the form or, when it sent no password and the setting allows
+ * it, those the web server received.
+ *
+ * @param array<string, mixed> $SETTINGS          TeamPass settings
+ * @param string               $serverPHPAuthUser User name of the HTTP authentication
+ * @param string               $serverPHPAuthPw   Password of the HTTP authentication
+ * @param string               $userPassword      Password sent by the login page
+ * @param string               $userLogin         Login sent by the login page
+ *
+ * @return array{username: string, passwordClear: string}
+ */
 function identifyGetUserCredentials(
     array $SETTINGS,
     string $serverPHPAuthUser,
@@ -3195,29 +3211,15 @@ function identifyGetUserCredentials(
     string $userLogin
 ): array
 {
-    if ((int) $SETTINGS['enable_http_request_login'] === 1
-        && (int) $SETTINGS['maintenance_mode'] === 1
+    if ($userPassword === ''
+        && httpRequestLoginIsActive($SETTINGS, $serverPHPAuthUser, $serverPHPAuthPw) === true
     ) {
-        if (strpos($serverPHPAuthUser, '@') !== false) {
-            return [
-                'username' => explode('@', $serverPHPAuthUser)[0],
-                'passwordClear' => $serverPHPAuthPw
-            ];
-        }
-        
-        if (strpos($serverPHPAuthUser, '\\') !== false) {
-            return [
-                'username' => explode('\\', $serverPHPAuthUser)[1],
-                'passwordClear' => $serverPHPAuthPw
-            ];
-        }
-
         return [
-            'username' => $serverPHPAuthPw,
+            'username' => (string) filter_var(httpRequestLoginUsername($serverPHPAuthUser), FILTER_SANITIZE_FULL_SPECIAL_CHARS),
             'passwordClear' => $serverPHPAuthPw
         ];
     }
-    
+
     return [
         'username' => $userLogin,
         'passwordClear' => $userPassword

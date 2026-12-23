@@ -45,6 +45,7 @@ function tpFileScopeRepositoryArtifactRules(): array
             '.vscode/',
             '_tools/',
             'docs/',
+            'frontend/',
             'tests/',
         ],
         'exact' => [

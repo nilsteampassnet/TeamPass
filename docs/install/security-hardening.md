@@ -65,7 +65,7 @@ Check one more value on an instance installed with an older version: **Maximum l
 
 - **Enable multi-factor authentication** (Settings → MFA). Once a method is enabled, every user must provide a code, unless **MFA is requested for users in Roles** limits it to the users of some roles; exceptions can also be granted to administrators globally and to individual users. Review the users list regularly: a user exempted from MFA is marked with a red fingerprint. See [Authentication](../features/authentication.md#multi-factor-authentication-mfa).
 - **Set the anti-bruteforce thresholds** — see the table below.
-- **Keep automatic login from HTTP credentials disabled**: **Automatic login using http header credentials** (`enable_http_request_login`) is off by default.
+- **Keep automatic login from HTTP credentials disabled**: **Automatic login using http header credentials** (`enable_http_request_login`) is off by default. When it is on, the login page signs users in with the HTTP Basic credentials the web server passes to PHP; the usual password check still applies. The normal form comes back during a maintenance, and logging out does not sign the user in again until they click.
 - **Keep sessions short**: **Default session expiration** and **Maximum session expiration** default to 60 minutes. See [Session management](../misc/session-management.md).
 
 The anti-bruteforce settings are in **Settings → Options → Security & authentication**, group *Anti-bruteforce*. The same counters protect the API authentication, and current locks are listed in **Utilities → Logs**.

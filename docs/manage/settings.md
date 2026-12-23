@@ -188,6 +188,7 @@ Item and folder behaviour.
 | **Allow users to create folders** | Standard users can create sub-folders within their accessible tree |
 | **Enable favourites** | Activates the Favourites feature (see [Favourites](../features/favourites.md)) |
 | **Show copy icons** | Displays quick copy-to-clipboard icons on the item list row |
+| **New login page** | Serves the login page of the new interface to everyone. Default: off. See [New interface](new-interface.md) |
 | **Show a New badge on items and knowledge base articles** | Marks accessible items and articles for 24 hours after creation in their lists and in item search results. Default: off |
 | **Show item description** | Displays the description field in the item list |
 | **Show counters in folder tree** | Shows three numbers next to each folder: items in the folder, items including its subfolders, and subfolders. A folder reached only through individual item access shows the number of items the user can open there. The option applies to every folder, read-only ones included. Changing it rebuilds each user's cached tree on their next folder load |

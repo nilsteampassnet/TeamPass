@@ -45,6 +45,7 @@
 - **Manage**
 - [Administrator live activity](manage/admin-live-activity.md)
 - [Settings](manage/settings.md)
+- [New interface](manage/new-interface.md)
 - [Email templates](manage/email-templates.md)
   - [Email transports](manage/email-transports.md)
   - [Email troubleshooting](manage/email-troubleshooting.md)
