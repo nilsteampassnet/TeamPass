@@ -387,6 +387,36 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
     }
 }
 
+// New interface: the search page. Off by default (setting ui_v2_search).
+$uiV2SearchLink = false;
+if ($get['page'] === 'search' && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php?page=search');
+        exit;
+    }
+    if (uiV2PageIsEnabled('search', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && uiV2AccountIsSettled(
+            DB::queryFirstRow(
+                'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+                (int) $session->get('user-id')
+            ) ?? [],
+            (int) $session->get('user-validite_pw') === 1,
+            $session->get('phpseclibv3_migration_started') === true
+                || $session->get('phpseclibv3_migration_in_progress') === true,
+            (string) $session->get('user-tree_load_strategy')
+        ) === true
+    ) {
+        if ((int) $session->get('ui-classic') !== 1) {
+            include TEAMPASS_APP . '/core/search_v2.php';
+            exit;
+        }
+        $uiV2SearchLink = true;
+    }
+}
+
 // New interface: the profile page. Off by default (setting ui_v2_profile).
 $uiV2ProfileLink = false;
 if ($get['page'] === 'profile' && empty($session->get('user-id')) === false) {
@@ -1562,8 +1592,8 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                             include __DIR__ . '/error.php';
                         }
                     } elseif (empty($get['page']) === false && file_exists(TEAMPASS_APP . '/pages/' . $get['page'] . '.php') === true) {
-                        if ($uiV2ProfileLink === true) {
-                            echo '<div class="text-right px-3 pt-2"><a href="index.php?page=profile&amp;ui=new">'
+                        if ($uiV2ProfileLink === true || $uiV2SearchLink === true) {
+                            echo '<div class="text-right px-3 pt-2"><a href="index.php?page=' . ($uiV2SearchLink === true ? 'search' : 'profile') . '&amp;ui=new">'
                                 . htmlspecialchars($lang->get('vault_new_page'), ENT_QUOTES, 'UTF-8', false) . '</a></div>';
                         }
                         // deepcode ignore FileInclusion: $get['page'] is tested against file_exists just below

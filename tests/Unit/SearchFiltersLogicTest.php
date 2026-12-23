@@ -406,6 +406,12 @@ class SearchFiltersLogicTest extends TestCase
         $this->assertStringNotContainsString('search_cf', $built['sql']);
     }
 
+    public function testACustomFieldValueIsEnoughToSearch(): void
+    {
+        $this->assertTrue(searchHasActiveFacet(searchNormalizeFilters(['custom_field_value' => 'acme'])));
+        $this->assertFalse(searchHasActiveFacet(searchNormalizeFilters(['custom_field_value' => ''])));
+    }
+
     public function testPersonalScopeFilter(): void
     {
         $personal = searchBuildWhere(searchNormalizeFilters(['scope_perso' => 'personal']), $this->context());

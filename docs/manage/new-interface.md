@@ -9,6 +9,7 @@ The interface of TeamPass is being replaced one page at a time. Each new page ha
 | Login page | **New login page** |
 | Passwords page | **New passwords page** |
 | Profile page | **New profile page** |
+| Search page | **New search page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
@@ -57,13 +58,26 @@ Each section is shown under the same conditions as on the classic page, and the 
 
 The going back works as for the passwords page: **Open the classic page** in the account menu, and **Use the new page** at the top of the classic page. An account with an action left to do keeps the classic page.
 
+### Search page
+
+The new search page finds the items and the folders the user can open, with the same rules as the classic one: the same server handler answers both.
+
+- The results come while the user is typing, from 2 characters, or as soon as a filter is chosen. They are sorted by label, login, folder, tag or web address, and read 50 at a time.
+- The filters are those of the classic page: folder, tags, shared or personal items, favourites, recent items, custom fields, attachments, dates, and the classification, the security and the rotation when these features are enabled. The ones in use are listed above the results, to be removed one by one. The last day of a period is included.
+- An opened result shows its login, its password, its web address, its tags and its description. **Open the item** leads to the item itself, with everything else. Showing or copying a password is written in the log of the item.
+- Several items can be moved or deleted together when the administrator allows it (**Allow user to perform massive move and delete operations**).
+- The last search is found again after a visit to an item. It is forgotten when the tab is closed.
+- Administrators, who do not have access to the items, and the accounts that keep the classic passwords page, keep the classic search page too.
+
+The going back works as for the passwords page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, and `index.php?page=profile&ui=classic` for the profile page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, and `index.php?page=search&ui=classic` for the search page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 

@@ -1507,6 +1507,18 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="new interface search find page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_search'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_search_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Search = (int) ($SETTINGS['ui_v2_search'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_search' data-toggle-on='<?php echo $uiV2Search ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_search_input' value='<?php echo (int) $uiV2Search; ?>' />
+                            </div>
+                        </div>
+
                         <div class='row mb-2 option' data-keywords="new recent badge display knowledge base">
                             <div class='col-10'>
                                 <?php echo $lang->get('settings_show_new_badge'); ?>

@@ -57,7 +57,7 @@ class FacetedStoredTextSearchTest extends TestCase
     {
         DB::reset();
         DB::$connection->exec('CREATE TABLE faceted_fixture_nested_tree (id INTEGER PRIMARY KEY,title TEXT,nlevel INTEGER,nleft INTEGER);
-            CREATE TABLE faceted_fixture_items (id INTEGER PRIMARY KEY,id_tree INTEGER,deleted_at INTEGER,restricted_to TEXT DEFAULT "",renewal_period INTEGER DEFAULT 0,created_at INTEGER DEFAULT 0);
+            CREATE TABLE faceted_fixture_items (id INTEGER PRIMARY KEY,id_tree INTEGER,deleted_at INTEGER,restricted_to TEXT DEFAULT "",renewal_period INTEGER DEFAULT 0,created_at INTEGER DEFAULT 0,fa_icon TEXT DEFAULT NULL);
             CREATE TABLE faceted_fixture_cache (id INTEGER PRIMARY KEY,label TEXT,login TEXT DEFAULT "",description TEXT DEFAULT "",tags TEXT DEFAULT "",url TEXT DEFAULT "",folder TEXT DEFAULT "",id_tree INTEGER,perso INTEGER DEFAULT 0,author TEXT DEFAULT "7",restricted_to TEXT DEFAULT "",renewal_period INTEGER DEFAULT 0,timestamp TEXT DEFAULT "0");
             CREATE TABLE faceted_fixture_restriction_to_roles (item_id INTEGER,role_id INTEGER);
             INSERT INTO faceted_fixture_nested_tree VALUES (10,"Shared",1,1),(99,"Hidden",1,2);');

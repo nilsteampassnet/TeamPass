@@ -347,6 +347,26 @@ function uiV2ProfileSections(array $SETTINGS, string $authType, int $passkeys, i
 }
 
 /**
+ * Filters of the search page that depend on a feature. Same conditions as search.queries.php, which
+ * ignores the others whatever the page sends.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array{classification: bool, health: bool, rotation: bool, favourites: bool}
+ */
+function uiV2SearchFeatures(array $SETTINGS): array
+{
+    $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
+
+    return [
+        'classification' => $isOn('data_classification_enabled'),
+        'health' => $isOn('security_dashboard_enabled'),
+        'rotation' => $isOn('leaver_risk_enabled') || $isOn('rotation_tracking_enabled'),
+        'favourites' => $isOn('enable_favourites'),
+    ];
+}
+
+/**
  * Address of the WebSocket daemon as the browser reaches it: through the reverse proxy when the
  * daemon only listens on the server itself. Same rule as the classic pages (public/index.php).
  *

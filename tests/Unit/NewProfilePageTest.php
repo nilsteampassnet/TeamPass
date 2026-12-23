@@ -35,7 +35,7 @@ final class NewProfilePageTest extends TestCase
         self::assertFalse(uiV2PageIsEnabled('profile', ['ui_v2_login' => '1', 'ui_v2_items' => '1'], false, false, $dist));
 
         self::assertStringContainsString("array('admin', 'ui_v2_profile', '0'),", self::source('public/install/install-steps/run.step5.php'));
-        self::assertStringContainsString("('admin', 'ui_v2_profile', '0')\"", self::source('public/install/upgrade_run_3.2.5.php'));
+        self::assertStringContainsString("('admin', 'ui_v2_profile', '0')", self::source('public/install/upgrade_run_3.2.5.php'));
         self::assertStringContainsString("id='ui_v2_profile'", self::source('app/pages/options.php'));
     }
 
