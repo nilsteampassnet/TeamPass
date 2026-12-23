@@ -4,6 +4,7 @@
 import { createItemActions } from './actions.js'
 import { createFolderActions } from './folders.js'
 import { createItemForm } from './form.js'
+import { createLive } from './live.js'
 import { createPanels } from './panels.js'
 
 const ITEMS = 'sources/items.queries.php'
@@ -144,6 +145,8 @@ export function createItemsState (config) {
     dialog: null,
     bell: { unread: 0, rows: [] },
     quick: { open: false, scope: 'recent', rows: [], loading: false, problem: '' },
+    // Who modifies or reads an item of the followed folders, by item
+    live: { lost: false, failed: false, locks: {}, viewers: {} },
     sessionLeft: config.sessionEnd > 0 ? config.sessionEnd - config.serverTime : 0
   }
 }
@@ -255,21 +258,22 @@ export function createItemsFlow (state, config, env) {
 
   // ---------------------------------------------------------------- list
 
-  const addRows = raw => {
+  const addRows = (before, raw) => {
     const now = env.now() / 1000
-    const known = new Set(state.rows.map(row => row.id))
+    const rows = [...before]
+    const known = new Set(rows.map(row => row.id))
     for (const value of Object.values(raw ?? {})) {
       const row = readRow(value, decode, now)
       // Same rule as the classic list: what the user may not even see is not a line
       if (row.id > 0 && !known.has(row.id) && row.rights > 0 && value.user_restriction_allowed_for_user !== false) {
-        state.rows.push(row)
+        rows.push(row)
       }
     }
     // The server sorts the stored labels, entities included
-    state.rows.sort((a, b) => env.compare(a.label, b.label))
+    return rows.sort((a, b) => env.compare(a.label, b.label))
   }
 
-  const loadPage = async (start, turn) => {
+  const readPage = async start => {
     if (state.searching) {
       const answer = read(
         await request(() => env.get('sources/find.queries.php', {
@@ -282,14 +286,10 @@ export function createItemsFlow (state, config, env) {
         })),
         text => env.codec.decode(text, sessionKey)
       )
-      if (turn === listRequest) {
-        refuse(answer)
-        addRows(answer.html_json)
-        state.nextStart = start + SEARCH_PAGE
-        // `total` counts an item once per custom field: it only tells whether a page is left
-        state.hasMore = Number(answer.total) > state.nextStart
-      }
-      return
+      refuse(answer)
+      const next = start + SEARCH_PAGE
+      // `total` counts an item once per custom field: it only tells whether a page is left
+      return { raw: answer.html_json, next, more: Number(answer.total) > next, access: 0 }
     }
     const answer = await ask('do_items_list_in_folder', {
       id: state.folderId,
@@ -297,12 +297,19 @@ export function createItemsFlow (state, config, env) {
       start,
       nb_items_to_display_once: config.settings.pageSize
     })
-    if (turn === listRequest) {
-      addRows(answer.html_json)
-      state.access = Number(answer.access_level) || 0
-      state.nextStart = Number(answer.next_start) || 0
-      state.hasMore = Number(answer.list_to_be_continued) === 1
+    return {
+      raw: answer.html_json,
+      next: Number(answer.next_start) || 0,
+      more: Number(answer.list_to_be_continued) === 1,
+      access: Number(answer.access_level) || 0
     }
+  }
+
+  const showPage = (rows, page) => {
+    state.rows = rows
+    state.nextStart = page.next
+    state.hasMore = page.more
+    state.access = page.access
   }
 
   const load = async start => {
@@ -321,7 +328,10 @@ export function createItemsFlow (state, config, env) {
     }
     state.listLoading = true
     try {
-      await loadPage(start, turn)
+      const page = await readPage(start)
+      if (turn === listRequest) {
+        showPage(addRows(state.rows, page.raw), page)
+      }
     } catch (error) {
       if (turn === listRequest && !(error instanceof SessionOver)) {
         state.listError = error.message
@@ -330,6 +340,33 @@ export function createItemsFlow (state, config, env) {
     }
     if (turn === listRequest) {
       state.listLoading = false
+    }
+  }
+
+  // The same lines read again, without emptying the list nor losing the selection
+  const refreshList = async () => {
+    if (!state.searching && folder(state.folderId)?.blocked !== false) {
+      return
+    }
+    const turn = ++listRequest
+    const count = state.rows.length
+    let rows = []
+    let page = { next: 0 }
+    let start
+    do {
+      start = page.next
+      page = await readPage(start)
+      if (turn !== listRequest) {
+        return
+      }
+      rows = addRows(rows, page.raw)
+    } while (page.more && page.next > start && rows.length < count)
+    state.listError = ''
+    showPage(rows, page)
+    state.selection = state.selection?.filter(id => rows.some(row => row.id === id)) ?? null
+    const opened = rows.find(row => row.id === state.item?.id)
+    if (opened) {
+      state.item.favorite = opened.favorite
     }
   }
 
@@ -441,6 +478,7 @@ export function createItemsFlow (state, config, env) {
     const canModify = Number(data.user_can_modify) === 1 && !config.user.readOnly
     return {
       id: Number(data.id),
+      revision: data.edition_revision,
       folder: Number(data.folder),
       label: decode(data.label),
       icon: decode(data.fa_icon),
@@ -570,6 +608,25 @@ export function createItemsFlow (state, config, env) {
         } else {
           report(error)
         }
+      }
+    }
+    if (turn === itemRequest) {
+      state.itemLoading = false
+    }
+  }
+
+  // Changed by someone else: the card stays on screen while it is read again
+  const reloadItem = async () => {
+    const turn = ++itemRequest
+    const { id, folder: folderId } = state.item
+    hideSecret()
+    state.otp = null
+    state.itemLoading = true
+    try {
+      await loadItem(id, folderId, turn)
+    } catch (error) {
+      if (turn === itemRequest) {
+        report(error)
       }
     }
     if (turn === itemRequest) {
@@ -732,6 +789,14 @@ export function createItemsFlow (state, config, env) {
     await Promise.all([loadFolders(1), load(0)])
   }
 
+  const refreshFolders = async () => {
+    await loadFolders(1)
+    // The displayed folder is gone, or the first one has just been given
+    if (state.form === null && !folder(state.folderId)) {
+      await foldersChanged()
+    }
+  }
+
   const foldersChanged = async (wanted = 0) => {
     await loadFolders(1)
     const next = [wanted, state.folderId].find(id => folder(id)) ?? firstFolder()
@@ -813,6 +878,10 @@ export function createItemsFlow (state, config, env) {
     }
   }
 
+  const live = createLive(state, config, env, {
+    ask, folder, closeItem, reloadItem, refreshList, refreshFolders, syncSession, loadBell: panels.loadBell
+  })
+
   const tick = () => {
     if (leaving) {
       return
@@ -824,6 +893,7 @@ export function createItemsFlow (state, config, env) {
       return
     }
     form.tick()
+    live.tick()
     if (env.now() - lastSync > 120000) {
       syncSession()
       panels.loadBell()
@@ -878,6 +948,7 @@ export function createItemsFlow (state, config, env) {
       return
     }
     panels.loadBell()
+    live.start()
     const first = [place.folder, env.rememberedFolder()].find(id => folder(id) && !folder(id).blocked)
       ?? firstFolder()
     if (first === undefined) {

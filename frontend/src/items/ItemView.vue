@@ -19,6 +19,8 @@ const row = computed(() => state.rows.find(other => other.id === state.openId))
 const label = computed(() => item.value?.label || row.value?.label || (item.value?.denied ? t.vault_reserved : ''))
 const position = computed(() => state.rows.findIndex(other => other.id === state.openId))
 const folder = computed(() => flow.folder(item.value?.folder ?? 0))
+const lock = computed(() => state.live.locks[state.openId])
+const viewers = computed(() => state.live.viewers[state.openId])
 const readOnly = computed(() => folder.value?.readOnly === true)
 const path = computed(() => flow.path(item.value?.folder ?? 0).map(other => other.title).join(' › '))
 const website = computed(() => openableUrl(item.value?.url ?? ''))
@@ -144,6 +146,8 @@ const vDescription = {
 
       <template v-else-if="item">
         <div class="flex flex-wrap gap-2 mt-4 empty:hidden">
+          <UBadge v-if="lock" id="item-lock" color="warning" variant="subtle" size="lg" icon="i-lucide-lock">{{ t.ws_being_edited_by }} {{ lock.name }}</UBadge>
+          <UBadge v-if="viewers" id="item-viewers" color="neutral" variant="subtle" size="lg" icon="i-lucide-users-round">{{ t.item_viewed_by }} {{ viewers.names.join(', ') }}</UBadge>
           <UBadge v-if="readOnly" color="neutral" variant="subtle" size="lg" icon="i-lucide-eye">{{ t.read_only }}</UBadge>
           <UBadge v-if="item.managed" color="info" variant="subtle" size="lg" icon="i-lucide-refresh-cw">{{ t.vault_managed }}</UBadge>
           <UBadge v-if="renewal" :color="renewal.late ? 'error' : renewal.soon ? 'warning' : 'neutral'" variant="subtle" size="lg" icon="i-lucide-calendar-clock">{{ renewal.text }}</UBadge>
