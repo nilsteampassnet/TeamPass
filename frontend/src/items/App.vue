@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BellPanel from './BellPanel.vue'
+import CardsPanel from './CardsPanel.vue'
 import CopyButton from './CopyButton.vue'
 import ItemDialog from './ItemDialog.vue'
 import ItemForm from './ItemForm.vue'
@@ -116,6 +117,14 @@ const openQuick = () => {
   drawer.value = false
   flow.panels.openQuick()
 }
+const openCards = () => {
+  drawer.value = false
+  flow.cards.open()
+}
+const sendNote = () => {
+  drawer.value = false
+  flow.actions.openNote()
+}
 const allSelected = computed(() => {
   const chosen = state.selection?.length ?? 0
   return chosen > 0 && (chosen === state.rows.filter(row => !row.denied).length || 'indeterminate')
@@ -228,6 +237,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <UButton id="pages" block size="lg" icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="justify-start min-h-11" trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'ms-auto' }">{{ t.vault_other_pages }}</UButton>
           </UDropdownMenu>
           <UButton v-if="config.settings.quickAccess" id="quick-access" block size="lg" icon="i-lucide-zap" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openQuick">{{ t.quick_access_title }}</UButton>
+          <UButton v-if="config.settings.sendNotes" id="send-note" block size="lg" icon="i-lucide-send" color="neutral" variant="ghost" class="justify-start min-h-11" @click="sendNote">{{ t.secure_send_send_a_secret }}</UButton>
+          <UButton v-if="config.cards" id="cards" block size="lg" icon="i-lucide-credit-card" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openCards">{{ t.payment_cards_title }}</UButton>
           <div class="mt-3 mb-1 ps-2.5 flex items-center min-h-11">
             <h2 class="flex-1 font-semibold text-highlighted">{{ t.folders }}</h2>
             <UButton v-if="canCreateFolder" id="new-folder" icon="i-lucide-folder-plus" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_folder_new" :title="t.vault_folder_new" @click="createFolder" />
@@ -334,6 +345,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </div>
     <QuickPanel :config="config" :quick="state.quick" :flow="flow" />
+    <CardsPanel v-if="config.cards" :texts="t" :cards="state.cards" :actions="flow.cards" />
     <ItemDialog :config="config" :state="state" :flow="flow" />
     <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
       <template #footer>

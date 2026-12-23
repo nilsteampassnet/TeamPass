@@ -4,6 +4,7 @@ import DescriptionEditor from './DescriptionEditor.vue'
 import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
 import { LEVELS, fieldsOfFolder, isDirty } from './form.js'
+import { sizeText } from '../shared/text.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -67,8 +68,6 @@ const drop = event => {
   over.value = false
   actions.addFiles([...event.dataTransfer.files])
 }
-const sizeText = bytes => new Intl.NumberFormat(document.documentElement.lang || undefined, { maximumFractionDigits: 1 })
-  .format(bytes < 1048576 ? bytes / 1024 : bytes / 1048576) + (bytes < 1048576 ? ' KB' : ' MB')
 
 // ---- access
 const people = computed(() => {

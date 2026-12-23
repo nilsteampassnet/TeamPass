@@ -15,7 +15,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
     sessionKey: 'KEY',
     address: 'https://tp.test/teampass/',
     user: { readOnly: false, ...user },
-    settings: { sendDays: 7, sendViews: 5, sendPassphrase: false, sendMaxFiles: 2, sendEmail: true, ...settings },
+    settings: { sendDays: 7, sendViews: 5, sendPassphrase: false, sendMaxFiles: 2, sendNoteFile: 100, sendEmail: true, ...settings },
     texts: new Proxy({ vault_copy_name: '#name# (copy)', renewal_notice_effective: '#days# days' }, { get: (target, key) => target[key] ?? String(key) })
   }
   const defaults = {
@@ -43,6 +43,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
     toText: String,
     codec: { encode: JSON.stringify },
     notify: (...notice) => page.notices.push(notice),
+    postFile: async (url, body, name, file) => JSON.stringify(await answer(body.type, JSON.parse(body.data), { [name]: file })),
     post: async (url, body) => JSON.stringify(await answer(body.type, body.data ? JSON.parse(body.data) : null))
   }, {
     ask: answer,
@@ -261,4 +262,46 @@ test('without an answer the dialog of the selection stays open', async () => {
   page.state.selection = []
   page.actions.openMany('many-delete')
   assert.equal(page.state.dialog, null)
+})
+
+test('a note is sent without any item', async () => {
+  const page = await createPage()
+  page.state.item = null
+  page.actions.openNote()
+  await page.actions.send()
+  assert.equal(page.state.dialog.problem, 'secure_send_empty_note_error')
+  assert.equal(page.asked('generate_OTV_url').length, 0)
+  Object.assign(page.state.dialog.note, { title: 'Wi-Fi', secret: ' <a&b> ', login: 'guest' })
+  await page.actions.send()
+  const { data } = page.asked('generate_OTV_url')[0]
+  assert.deepEqual(data.payload, { title: 'Wi-Fi', secret: ' <a&b> ', note: '', login: 'guest', url: '' })
+  assert.deepEqual([data.send_type, data.include_totp, 'id' in data], ['note', 0, false])
+  assert.equal(page.state.dialog.link.url, 'https://tp.test/x')
+  // The same note, for someone else
+  page.actions.anotherLink()
+  assert.equal(page.state.dialog.note.secret, ' <a&b> ')
+})
+
+test('a note may only hold a file, within the limits', async () => {
+  const page = await createPage()
+  page.actions.openNote()
+  page.actions.attachFile([{ size: 101 }])
+  assert.equal(page.state.dialog.problem, 'secure_send_attachment_too_large')
+  page.actions.attachFile([{ size: 0 }])
+  assert.equal(page.state.dialog.problem, 'secure_send_invalid_attachment')
+  page.actions.attachFile([{ size: 1 }, { size: 1 }])
+  assert.equal(page.state.dialog.problem, 'secure_send_single_attachment')
+  assert.equal(page.state.dialog.note.file, null)
+  const file = { size: 100 }
+  page.actions.attachFile([file])
+  await page.actions.send()
+  assert.equal(page.asked('generate_OTV_url')[0].secure_send_file, file)
+})
+
+test('a file refused by the web server is said to be too large', async () => {
+  const page = await createPage({ answers: { generate_OTV_url: () => Object.assign(new Error('HTTP 413'), { status: 413 }) } })
+  page.actions.openNote()
+  page.actions.attachFile([{ size: 100 }])
+  await page.actions.send()
+  assert.equal(page.state.dialog.problem, 'secure_send_attachment_too_large')
 })

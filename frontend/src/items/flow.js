@@ -6,6 +6,7 @@ import { createFolderActions } from './folders.js'
 import { createItemForm } from './form.js'
 import { createLive } from './live.js'
 import { createPanels } from './panels.js'
+import { createCards, createCardsState } from './cards.js'
 
 const ITEMS = 'sources/items.queries.php'
 const SEARCH_PAGE = 50
@@ -145,6 +146,7 @@ export function createItemsState (config) {
     dialog: null,
     bell: { unread: 0, rows: [] },
     quick: { open: false, scope: 'recent', rows: [], loading: false, problem: '' },
+    cards: createCardsState(),
     // Who modifies or reads an item of the followed folders, by item
     live: { lost: false, failed: false, locks: {}, viewers: {} },
     sessionLeft: config.sessionEnd > 0 ? config.sessionEnd - config.serverTime : 0
@@ -822,6 +824,7 @@ export function createItemsFlow (state, config, env) {
   })
   const folders = createFolderActions(state, config, env, { ask, folder, foldersChanged, isOver }, actions)
   const panels = createPanels(state, config, env, { ask, report, read, isOver })
+  const cards = createCards(state, config, env)
   const form = createItemForm(state, config, env, {
     ask, report, read, readFile, askDetails, askPassword, saved, isOver
   })
@@ -989,6 +992,7 @@ export function createItemsFlow (state, config, env) {
     form,
     actions,
     panels,
+    cards,
     folders: { ...folders, open: leavingForm(folders.open) },
     setSelecting,
     toggleRow,
