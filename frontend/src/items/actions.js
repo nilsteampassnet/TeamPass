@@ -1,0 +1,353 @@
+// Actions on the opened item: delete, move, copy, share by e-mail and Secure Send. One dialog at a
+// time, held in state.dialog. Like flow.js, this file never touches the DOM.
+
+const ITEMS = 'sources/items.queries.php'
+
+/**
+ * Folders an item can be put in, with their path.
+ *
+ * @param {Array<object>} roots Tree of folders
+ * @param {number} keep Folder listed whatever its rights, 0 for none
+ * @returns {Array<{label: string, value: number}>}
+ */
+export function folderChoices (roots, keep = 0) {
+  const choices = []
+  const add = (list, parents) => {
+    for (const folder of list) {
+      const path = [...parents, folder.title]
+      if ((!folder.blocked && !folder.readOnly) || folder.id === keep) {
+        choices.push({ label: path.join(' › '), value: folder.id })
+      }
+      add(folder.children, path)
+    }
+  }
+  add(roots, [])
+  return choices
+}
+
+/**
+ * What the destination changes to the renewal of the password.
+ *
+ * @param {object} answer Answer of get_renewal_preview
+ * @param {object} texts Texts of the page
+ * @param {function(string): string} toText Removes the markup
+ * @returns {{text: string, late: boolean}|null} null when no renewal applies
+ */
+export function renewalNotice (answer, texts, toText) {
+  const item = Object.values(answer.items ?? {})[0]
+  if (!item || item.source === 'none') {
+    return null
+  }
+  if (item.source === 'lapr') {
+    return { text: texts.renewal_notice_source_lapr, late: false }
+  }
+  return {
+    text: [
+      texts.renewal_notice_effective.replace('#days#', item.days),
+      item.source === 'item' ? texts.renewal_notice_source_item : texts.renewal_notice_source_folder,
+      item.due_date ? texts.renewal_notice_due.replace('#date#', toText(item.due_date)) : texts.renewal_notice_unknown,
+      item.expired ? texts.renewal_notice_expired : ''
+    ].filter(Boolean).join(' '),
+    late: item.expired === true
+  }
+}
+
+/**
+ * @param {object} state Reactive state of the page
+ * @param {object} config Data written by app/core/items_v2.php
+ * @param {object} env Access to the browser and to the server
+ * @param {object} page Functions of flow.js
+ * @returns {object} Actions of the dialogs
+ */
+export function createItemActions (state, config, env, page) {
+  const { texts, settings } = config
+  let noticeRequest = 0
+  let listRequest = 0
+
+  const isOpen = dialog => state.dialog === dialog
+
+  const open = type => {
+    const { id, folder, label, hasOtp, files, passkeys } = state.item
+    noticeRequest++
+    state.dialog = {
+      type,
+      item: { id, folder, label, hasOtp, files, passkeys: passkeys.length },
+      busy: false,
+      problem: '',
+      // move and copy
+      target: type === 'copy' && page.folder(folder)?.readOnly === false ? folder : 0,
+      label: type === 'copy' ? texts.vault_copy_name.replace('#name#', () => label) : '',
+      notice: null,
+      // share by e-mail
+      email: '',
+      // Secure Send
+      days: settings.sendDays,
+      views: 1,
+      passphrase: '',
+      publicAddress: false,
+      includeOtp: false,
+      sentFiles: [],
+      recipient: '',
+      link: null,
+      sends: null,
+      sendsProblem: '',
+      revoking: 0
+    }
+    if (type === 'copy' && state.dialog.target > 0) {
+      preview()
+    }
+    if (type === 'send') {
+      loadSends()
+    }
+  }
+
+  // An action under way has an answer to show
+  const close = () => {
+    if (state.dialog?.busy !== true) {
+      state.dialog = null
+    }
+  }
+
+  const perform = async work => {
+    const dialog = state.dialog
+    if (dialog === null || dialog.busy) {
+      return
+    }
+    dialog.busy = true
+    dialog.problem = ''
+    try {
+      await work(dialog)
+    } catch (error) {
+      if (!page.isOver(error)) {
+        dialog.problem = error.message
+        // The dialog went away with the Back button: say it all the same
+        if (!isOpen(dialog)) {
+          page.report(error)
+        }
+      }
+    }
+    dialog.busy = false
+  }
+
+  const finish = (dialog, message) => {
+    if (isOpen(dialog)) {
+      state.dialog = null
+    }
+    env.notify('success', message)
+  }
+
+  // ---------------------------------------------------------------- delete, move, copy
+
+  const remove = () => perform(async dialog => {
+    const { id, folder } = dialog.item
+    await page.ask('delete_item', { item_id: id, item_key: '', folder_id: folder, access_level: '' })
+    finish(dialog, texts.vault_deleted)
+    await page.removed(id)
+  })
+
+  async function preview () {
+    const turn = ++noticeRequest
+    const dialog = state.dialog
+    dialog.notice = null
+    try {
+      const answer = await page.ask('get_renewal_preview', null, {
+        folder_id: dialog.target, 'item_ids[]': dialog.item.id, context: dialog.type === 'copy' ? 'copy' : ''
+      })
+      if (turn === noticeRequest) {
+        dialog.notice = renewalNotice(answer, texts, env.toText)
+      }
+    } catch (error) {
+      if (turn === noticeRequest && !page.isOver(error)) {
+        dialog.notice = { text: texts.renewal_notice_unavailable, late: false }
+      }
+    }
+  }
+
+  const chooseTarget = folder => {
+    state.dialog.target = folder
+    state.dialog.problem = ''
+    return preview()
+  }
+
+  const move = () => perform(async dialog => {
+    const { id, folder } = dialog.item
+    const { target } = dialog
+    if (!(target > 0) || target === folder) {
+      return
+    }
+    await page.ask('move_item', { item_id: id, folder_id: target })
+    finish(dialog, texts.vault_moved)
+    await page.saved({ id, folder: target, moved: true, preparing: false })
+  })
+
+  const copy = () => perform(async dialog => {
+    const { id, folder } = dialog.item
+    const { target } = dialog
+    const label = dialog.label.trim()
+    if (!(target > 0) || label === '') {
+      return
+    }
+    const answer = await page.ask('copy_item', { item_id: id, source_id: folder, dest_id: target, new_label: label })
+    finish(dialog, texts.vault_item_copied)
+    await page.saved({
+      id: Number(answer.new_id), folder: target, moved: true, preparing: page.folder(target)?.personal !== true
+    })
+  })
+
+  // ---------------------------------------------------------------- share
+
+  const copyLink = () => {
+    const { id, folder } = state.item
+    return page.copy(
+      config.address.replace(/\/+$/, '') + '/index.php?' + new URLSearchParams({ page: 'items', group: folder, id }), texts.link
+    )
+  }
+
+  const share = () => perform(async dialog => {
+    const receipt = dialog.email.trim()
+    if (receipt === '') {
+      return
+    }
+    await page.ask('send_email', { id: dialog.item.id, receipt, cat: 'share_this_item' })
+    finish(dialog, texts.vault_share_sent)
+  })
+
+  // ---------------------------------------------------------------- Secure Send
+
+  const refusals = {
+    email_not_allowed: texts.secure_send_email_not_allowed,
+    passphrase_required: texts.secure_send_passphrase_required_error,
+    invalid_attachment: texts.secure_send_invalid_attachment,
+    attachment_too_large: texts.secure_send_attachment_too_large,
+    attachments_not_allowed: texts.secure_send_attachments_not_allowed,
+    invalid_public_url: texts.secure_send_invalid_public_url,
+    cannot_decrypt: texts.secure_send_cannot_decrypt,
+    totp_unusable: texts.secure_send_totp_unusable,
+    invalid_payload: texts.secure_send_invalid_payload,
+    not_allowed: texts.error_not_allowed_to,
+    invalid_email: texts.secure_send_email_invalid,
+    email_rate_limited: texts.secure_send_email_rate_limited,
+    email_not_configured: texts.secure_send_email_not_configured,
+    email_requires_https: texts.secure_send_email_requires_https
+  }
+
+  // These handlers answer in plain JSON, with a code instead of a message
+  const askSend = async (type, data) => {
+    const body = { type, key: config.sessionKey }
+    if (data) {
+      body.data = env.codec.encode(data, config.sessionKey)
+    }
+    let raw
+    try {
+      raw = await env.post(ITEMS, body)
+    } catch (error) {
+      throw Object.assign(new Error(texts.server_answer_error), { lost: true })
+    }
+    const answer = page.read(raw, text => JSON.parse(text))
+    if (answer?.error !== '') {
+      throw new Error(refusals[answer?.error] ?? texts.server_answer_error)
+    }
+    return answer
+  }
+
+  async function loadSends () {
+    const turn = ++listRequest
+    const dialog = state.dialog
+    try {
+      const answer = await askSend('list_secure_sends')
+      if (turn === listRequest) {
+        dialog.sendsProblem = ''
+        dialog.sends = answer.sends.map(send => ({
+          id: Number(send.id),
+          label: env.decodeEntities(send.label),
+          locked: Number(send.has_passphrase) === 1,
+          suspended: send.suspended === true,
+          pending: send.download_pending === true,
+          views: Number(send.remaining_views) || 0,
+          expires: String(send.expires_label ?? ''),
+          email: ({
+            not_sent: texts.secure_send_email_not_sent,
+            queued: texts.secure_send_email_queued,
+            accepted: texts.secure_send_email_accepted,
+            failed: texts.secure_send_email_failed,
+            unknown: texts.secure_send_email_unknown
+          })[send.email_status] ?? ''
+        }))
+      }
+    } catch (error) {
+      if (turn === listRequest && !page.isOver(error)) {
+        dialog.sendsProblem = texts.secure_send_inventory_unavailable
+      }
+    }
+  }
+
+  const refuseSend = dialog => {
+    if (settings.sendPassphrase && dialog.passphrase.trim() === '') return refusals.passphrase_required
+    if (new TextEncoder().encode(dialog.passphrase).length > 1024) return refusals.invalid_payload
+    if (dialog.sentFiles.length > settings.sendMaxFiles) {
+      return texts.secure_send_attachment_count_limit.replace('#COUNT#', settings.sendMaxFiles)
+    }
+    return ''
+  }
+
+  const send = () => perform(async dialog => {
+    const problem = refuseSend(dialog)
+    if (problem !== '') {
+      throw new Error(problem)
+    }
+    const recipient = settings.sendEmail ? dialog.recipient.trim() : ''
+    const data = {
+      send_type: 'item',
+      id: dialog.item.id,
+      passphrase: dialog.passphrase,
+      days: Number(dialog.days) || settings.sendDays,
+      views: Number(dialog.views) || 1,
+      shared_globaly: dialog.publicAddress ? 1 : 0,
+      include_totp: dialog.item.hasOtp && dialog.includeOtp && !config.user.readOnly ? 1 : 0
+    }
+    if (recipient !== '') data.recipient_email = recipient
+    if (dialog.sentFiles.length > 0) data.attachment_ids = [...dialog.sentFiles]
+    let answer
+    try {
+      answer = await askSend('generate_OTV_url', data)
+    } catch (error) {
+      if (error.lost && recipient !== '') {
+        error.message = texts.secure_send_email_network_unknown
+      }
+      throw error
+    }
+    if (!isOpen(dialog)) {
+      // Nobody saw this link: it must not stay open to whoever finds it
+      if (recipient === '') {
+        await askSend('revoke_secure_send', { id: Number(answer.otv_id) })
+      }
+      return
+    }
+    dialog.link = {
+      url: String(answer.url),
+      locked: Number(answer.has_passphrase) === 1,
+      truncated: answer.description_truncated === true,
+      mailed: answer.email_queued === true
+    }
+    await loadSends()
+  })
+
+  const anotherLink = () => Object.assign(state.dialog, { link: null, recipient: '' })
+
+  const revoke = async id => {
+    const dialog = state.dialog
+    dialog.revoking = 0
+    try {
+      await askSend('revoke_secure_send', { id })
+    } catch (error) {
+      if (!page.isOver(error)) {
+        env.notify('error', texts.secure_send_revoke_failed)
+      }
+    }
+    if (isOpen(dialog)) {
+      await loadSends()
+    }
+  }
+
+  return { open, close, remove, chooseTarget, move, copy, copyLink, share, send, anotherLink, revoke }
+}

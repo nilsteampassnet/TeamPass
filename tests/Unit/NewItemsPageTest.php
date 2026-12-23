@@ -12,6 +12,8 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
+require_once __DIR__ . '/../../app/sources/secure_send_email.php';
+require_once __DIR__ . '/../../app/sources/secure_send_input.php';
 
 /**
  * Passwords page of the new interface: who gets it, how it is wired, and what it is built from.
@@ -97,7 +99,34 @@ final class NewItemsPageTest extends TestCase
         $handler = self::source('app/sources/items.queries.php');
         self::assertStringContainsString("(count(\$post_restricted_to_roles) > 0 || (int) \$SETTINGS['restricted_to'] === 1)", $handler);
         self::assertStringContainsString("intval(\$dataItem['perso']) !== 1 && (string) \$dataItem['pw'] !== ''", $handler);
+        self::assertStringContainsString("if (\$userKey === null && \$sourceHasPassword === true)", $handler);
         self::assertStringContainsString("\$pwIsEmptyNormal = (string) \$dataItem['pw'] === '';", $handler);
+    }
+
+    public function testASecureSendFollowsTheLimitsOfTheServer(): void
+    {
+        $default = uiV2SecureSendSettings([]);
+        self::assertSame(
+            ['secureSend' => false, 'sendDays' => 7, 'sendViews' => 5, 'sendPassphrase' => false, 'sendFiles' => false, 'sendMaxFiles' => SECURE_SEND_MAX_ATTACHMENTS, 'sendEmail' => false],
+            $default
+        );
+        foreach ([[], ['otv_expiration_period' => '0', 'secure_send_max_views' => '0'], ['otv_expiration_period' => '30', 'secure_send_max_views' => '9']] as $settings) {
+            $shown = uiV2SecureSendSettings($settings);
+            $limits = secureSendLimits($settings, ['days' => 9999, 'views' => 9999], 0);
+            self::assertSame([$limits['days'], $limits['views']], [$shown['sendDays'], $shown['sendViews']]);
+        }
+        // Allowed by the administrator, but no sending address
+        self::assertFalse(uiV2SecureSendSettings(['secure_send_allow_email' => '1'])['sendEmail']);
+    }
+
+    public function testTheSenderKnowsWhichNameIsShown(): void
+    {
+        self::assertSame('secure_send_public_identity_disabled', uiV2SecureSendIdentity(false, 'Ann', ''));
+        self::assertSame('secure_send_public_identity_disabled_entity', uiV2SecureSendIdentity(false, 'Ann', 'ACME'));
+        self::assertSame('secure_send_public_identity_notice', uiV2SecureSendIdentity(true, 'Ann', ''));
+        self::assertSame('secure_send_public_identity_notice_entity', uiV2SecureSendIdentity(true, 'Ann', 'ACME'));
+        self::assertSame('secure_send_public_identity_missing', uiV2SecureSendIdentity(true, '', ''));
+        self::assertSame('secure_send_public_identity_entity_only', uiV2SecureSendIdentity(true, '', 'ACME'));
     }
 
     public function testTheMenuFollowsTheSettingsAndTheRoles(): void

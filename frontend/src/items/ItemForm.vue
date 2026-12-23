@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DescriptionEditor from './DescriptionEditor.vue'
 import ItemIcon from './ItemIcon.vue'
+import { folderChoices } from './actions.js'
 import { LEVELS, fieldsOfFolder, isDirty } from './form.js'
 
 const props = defineProps({
@@ -24,19 +25,7 @@ const dirty = computed(() => isDirty(form.value))
 const locked = computed(() => form.value.managed)
 
 // ---- folder
-const folders = computed(() => {
-  const choices = []
-  const add = list => {
-    for (const folder of list) {
-      if ((!folder.blocked && !folder.readOnly) || folder.id === values.value.folder) {
-        choices.push({ label: flow.path(folder.id).map(other => other.title).join(' › '), value: folder.id })
-      }
-      add(folder.children)
-    }
-  }
-  add(props.state.folders)
-  return choices
-})
+const folders = computed(() => folderChoices(props.state.folders, values.value.folder))
 
 // ---- icon
 const ICONS = [
