@@ -33,6 +33,8 @@ declare(strict_types=1);
  * @see       https://www.teampass.net
  */
 
+require_once __DIR__ . '/folder_list_logic.php';
+
 /**
  * Interface asked for in the URL (index.php?ui=classic or index.php?ui=new).
  *
@@ -192,6 +194,27 @@ function uiV2SecureSendSettings(array $SETTINGS): array
         'sendFiles' => $isOn('secure_send_allow_attachments'),
         'sendMaxFiles' => SECURE_SEND_MAX_ATTACHMENTS,
         'sendEmail' => $isOn('secure_send_allow_email') && secureSendEmailIsConfigured($SETTINGS),
+    ];
+}
+
+/**
+ * What the user can do on the shared folders, under the conditions of folders.queries.php and of
+ * FolderManager. No administrator here: they have no access to the page.
+ *
+ * @param int $isManager           Manager
+ * @param int $canManageAllUsers   Allowed to manage all the users
+ * @param int $canCreateRootFolder Allowed to create folders at the root
+ * @param int $everyoneCreates     Setting enable_user_can_create_folders
+ *
+ * @return array{managesFolders: bool, usesRoot: bool, createsAtRoot: bool}
+ */
+function uiV2FolderRights(int $isManager, int $canManageAllUsers, int $canCreateRootFolder, int $everyoneCreates): array
+{
+    return [
+        'managesFolders' => folderListUserCanManageSharedFolders(0, $isManager, $canManageAllUsers, $canCreateRootFolder, $everyoneCreates),
+        'usesRoot' => folderListUserCanUseRoot(0, $isManager, $canCreateRootFolder),
+        // Creation only looks at this right, managers included
+        'createsAtRoot' => $canCreateRootFolder === 1,
     ];
 }
 

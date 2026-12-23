@@ -2,6 +2,7 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createItemActions } from './actions.js'
+import { createFolderActions } from './folders.js'
 import { createItemForm } from './form.js'
 
 const ITEMS = 'sources/items.queries.php'
@@ -33,6 +34,7 @@ export function buildFolders (nodes, { decode, toText, readOnlyAccount }) {
       parent: number(node.parent),
       title: link ? decode(link['data-title']) : toText(html),
       icon: decode((/data-folder="([^"]*)"/.exec(html) || [])[1]),
+      iconOpen: decode((/data-folder-selected="([^"]*)"/.exec(html) || [])[1]),
       // A folder without a link only leads to its subfolders
       blocked: !link,
       restricted: (/^ListerItems\(\d+, (\d+)/.exec(link?.onclick ?? '') || [])[1] ?? '',
@@ -116,7 +118,11 @@ export function createItemsState (config) {
     foldersReady: false,
     foldersError: '',
     folderId: 0,
+    // Level of access of the user to the folder (roleAccessListScore), 0 until the list is there
+    access: 0,
     rows: [],
+    // Ids of the chosen rows, null outside of the selection of several items
+    selection: null,
     listLoading: false,
     listError: '',
     hasMore: false,
@@ -240,8 +246,9 @@ export function createItemsFlow (state, config, env) {
     state.foldersReady = true
   }
 
-  const folder = id => byId.get(id)
-  const path = id => folderPath(byId, id)
+  // state.folders is read for the page: byId does not tell it that the folders were loaded again
+  const folder = id => state.folders && byId.get(id)
+  const path = id => state.folders && folderPath(byId, id)
 
   // ---------------------------------------------------------------- list
 
@@ -289,6 +296,7 @@ export function createItemsFlow (state, config, env) {
     })
     if (turn === listRequest) {
       addRows(answer.html_json)
+      state.access = Number(answer.access_level) || 0
       state.nextStart = Number(answer.next_start) || 0
       state.hasMore = Number(answer.list_to_be_continued) === 1
     }
@@ -300,6 +308,8 @@ export function createItemsFlow (state, config, env) {
     if (start === 0) {
       state.rows = []
       state.hasMore = false
+      state.selection = null
+      state.access = 0
     }
     // Nothing to ask for: no folder, or one that only leads to its subfolders
     if (!state.searching && (state.folderId === 0 || folder(state.folderId)?.blocked !== false)) {
@@ -358,6 +368,20 @@ export function createItemsFlow (state, config, env) {
   const setLimited = value => {
     state.limited = value
     return state.searching ? load(0) : Promise.resolve()
+  }
+
+  // ---------------------------------------------------------------- selection of several items
+
+  const setSelecting = value => {
+    state.selection = value ? [] : null
+  }
+
+  const toggleRow = id => {
+    state.selection = state.selection.includes(id) ? state.selection.filter(other => other !== id) : [...state.selection, id]
+  }
+
+  const selectAll = value => {
+    state.selection = value ? state.rows.filter(row => !row.denied).map(row => row.id) : []
   }
 
   // ---------------------------------------------------------------- opened item
@@ -690,14 +714,37 @@ export function createItemsFlow (state, config, env) {
 
   const removed = async id => {
     state.rows = state.rows.filter(row => row.id !== id)
+    state.selection = state.selection?.filter(other => other !== id) ?? null
     if (state.openId === id) {
       closeItem()
     }
     await loadFolders(1)
   }
 
+  const itemsChanged = async ids => {
+    if (ids.includes(state.openId)) {
+      closeItem()
+    }
+    await Promise.all([loadFolders(1), load(0)])
+  }
+
+  const foldersChanged = async (wanted = 0) => {
+    await loadFolders(1)
+    const next = [wanted, state.folderId].find(id => folder(id)) ?? firstFolder()
+    if (next === undefined) {
+      clearItem()
+      state.folderId = 0
+      await load(0)
+    } else if (next !== state.folderId || state.searching) {
+      await openFolder(next)
+    }
+  }
+
   const isOver = error => error instanceof SessionOver
-  const actions = createItemActions(state, config, env, { ask, report, read, folder, copy, saved, removed, isOver })
+  const actions = createItemActions(state, config, env, {
+    ask, report, read, folder, copy, saved, removed, itemsChanged, isOver
+  })
+  const folders = createFolderActions(state, config, env, { ask, folder, foldersChanged, isOver }, actions)
   const form = createItemForm(state, config, env, {
     ask, report, read, readFile, askDetails, askPassword, saved, isOver
   })
@@ -808,6 +855,8 @@ export function createItemsFlow (state, config, env) {
     }
   }
 
+  const firstFolder = () => [...byId.values()].find(candidate => !candidate.blocked)?.id
+
   let firstPlace = null
   const start = async place => {
     firstPlace = place
@@ -816,7 +865,7 @@ export function createItemsFlow (state, config, env) {
       return
     }
     const first = [place.folder, env.rememberedFolder()].find(id => folder(id) && !folder(id).blocked)
-      ?? [...byId.values()].find(candidate => !candidate.blocked)?.id
+      ?? firstFolder()
     if (first === undefined) {
       return
     }
@@ -853,6 +902,11 @@ export function createItemsFlow (state, config, env) {
     editItem: () => form.edit(state.item.id, state.item.folder),
     form,
     actions,
+    folders: { ...folders, open: leavingForm(folders.open) },
+    setSelecting,
+    toggleRow,
+    selectAll,
+    openMany: leavingForm(actions.openMany),
     showSecret,
     hideSecret,
     copy,

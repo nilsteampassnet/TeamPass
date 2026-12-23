@@ -119,6 +119,18 @@ final class NewItemsPageTest extends TestCase
         self::assertFalse(uiV2SecureSendSettings(['secure_send_allow_email' => '1'])['sendEmail']);
     }
 
+    public function testTheFolderActionsFollowTheRulesOfTheServer(): void
+    {
+        $none = ['managesFolders' => false, 'usesRoot' => false, 'createsAtRoot' => false];
+        self::assertSame($none, uiV2FolderRights(0, 0, 0, 0));
+        self::assertSame(['managesFolders' => true] + $none, uiV2FolderRights(0, 1, 0, 0));
+        self::assertSame(['managesFolders' => true] + $none, uiV2FolderRights(0, 0, 0, 1));
+        self::assertSame(['managesFolders' => true, 'usesRoot' => true] + $none, uiV2FolderRights(1, 0, 0, 0));
+        self::assertSame(['managesFolders' => true, 'usesRoot' => true, 'createsAtRoot' => true], uiV2FolderRights(0, 0, 1, 0));
+        // The page never guesses where a folder is: a wrong parent would move it
+        self::assertStringContainsString("'parentId' => (int) (\$data_this_folder['parent_id'] ?? 0),", self::source('app/sources/items.queries.php'));
+    }
+
     public function testTheSenderKnowsWhichNameIsShown(): void
     {
         self::assertSame('secure_send_public_identity_disabled', uiV2SecureSendIdentity(false, 'Ann', ''));

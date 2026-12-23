@@ -10,7 +10,7 @@ const FOLDERS = { 1: { readOnly: false }, 2: { readOnly: false }, 3: { readOnly:
 
 async function createPage ({ answers = {}, settings = {}, user = {}, item = {} } = {}) {
   const { createItemActions } = await load('actions.js')
-  const page = { sent: [], notices: [], saved: [], removed: [], reports: [], copies: [] }
+  const page = { sent: [], notices: [], saved: [], removed: [], changed: [], reports: [], copies: [] }
   const config = {
     sessionKey: 'KEY',
     address: 'https://tp.test/teampass/',
@@ -20,6 +20,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
   }
   const defaults = {
     delete_item: {}, move_item: { error: '' }, copy_item: { error: false, new_id: '50' }, send_email: {},
+    mass_move_items: {}, mass_delete_items: {},
     get_renewal_preview: { error: false, items: [] },
     list_secure_sends: { error: '', enabled: true, sends: [] },
     generate_OTV_url: { error: '', url: 'https://tp.test/x', otv_id: 8, has_passphrase: 1, description_truncated: false, email_queued: false },
@@ -51,6 +52,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
     report: error => page.reports.push(error.message),
     saved: async place => page.saved.push(place),
     removed: async id => page.removed.push(id),
+    itemsChanged: async ids => page.changed.push(ids),
     isOver: () => false
   })
   page.asked = type => page.sent.filter(request => request.type === type)
@@ -107,7 +109,7 @@ test('moving needs another folder, and tells the renewal that will apply', async
   assert.deepEqual(page.state.dialog.notice, {
     text: '30 days renewal_notice_source_folder renewal_notice_due renewal_notice_expired', late: true
   })
-  assert.equal(page.asked('get_renewal_preview')[0]['item_ids[]'], 10)
+  assert.equal(page.asked('get_renewal_preview')[0]['item_ids[0]'], 10)
   await page.actions.move()
   assert.deepEqual(page.asked('move_item')[0].data, { item_id: 10, folder_id: 2 })
   assert.deepEqual(page.saved, [{ id: 10, folder: 2, moved: true, preparing: false }])
@@ -212,4 +214,51 @@ test('the active links are listed and revoked', async () => {
   }])
   await page.actions.revoke(8)
   assert.deepEqual(page.state.dialog.sends, [])
+})
+
+async function createSelection (options = {}) {
+  const page = await createPage(options)
+  page.state.rows = [{ id: 10, folder: 1, label: 'A' }, { id: 11, folder: 2, label: 'B' }, { id: 12, folder: 1, label: 'C' }]
+  page.state.selection = [10, 11]
+  return page
+}
+
+test('the selected items move together, those already there stay out', async () => {
+  const page = await createSelection({
+    answers: { get_renewal_preview: { error: false, items: [{ expired: true }, { expired: false }] } }
+  })
+  page.actions.openMany('many-move')
+  assert.deepEqual(page.state.dialog.items.map(item => item.label), ['A', 'B'])
+  await page.actions.moveMany()
+  assert.equal(page.asked('mass_move_items').length, 0)
+  await page.actions.chooseTarget(2)
+  assert.equal(page.asked('get_renewal_preview')[0]['item_ids[1]'], 11)
+  assert.deepEqual(page.state.dialog.notice, { text: 'vault_many_overdue', late: true })
+  await page.actions.moveMany()
+  assert.deepEqual(page.asked('mass_move_items')[0].data, { item_ids: '10', folder_id: 2 })
+  assert.deepEqual(page.changed, [[10]])
+  assert.equal(page.state.dialog, null)
+})
+
+test('a deletion done in part is told, and the list is read again', async () => {
+  const page = await createSelection({
+    answers: { mass_delete_items: Object.assign(new Error('1 item skipped'), { answer: { error: true } }) }
+  })
+  page.actions.openMany('many-delete')
+  await page.actions.removeMany()
+  assert.deepEqual(page.asked('mass_delete_items')[0].data, { item_ids: '10;11' })
+  assert.deepEqual([page.reports, page.notices, page.changed], [['1 item skipped'], [], [[10, 11]]])
+  assert.equal(page.state.dialog, null)
+})
+
+test('without an answer the dialog of the selection stays open', async () => {
+  const page = await createSelection({ answers: { mass_delete_items: new Error('network') } })
+  page.actions.openMany('many-delete')
+  await page.actions.removeMany()
+  assert.equal(page.state.dialog.problem, 'network')
+  assert.deepEqual(page.changed, [])
+  page.actions.close()
+  page.state.selection = []
+  page.actions.openMany('many-delete')
+  assert.equal(page.state.dialog, null)
 })

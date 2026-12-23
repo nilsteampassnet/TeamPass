@@ -5,6 +5,7 @@ import ItemDialog from './ItemDialog.vue'
 import ItemForm from './ItemForm.vue'
 import ItemIcon from './ItemIcon.vue'
 import ItemView from './ItemView.vue'
+import { chosenIcon, folderRights } from './folders.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -97,7 +98,30 @@ const account = computed(() => [
   [{ label: t.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
 ])
 const canCreate = computed(() => !state.searching && folder.value && !folder.value.blocked && !folder.value.readOnly && !config.user.readOnly)
-const folderActions = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl('classic-once') }])
+const classicEntry = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl('classic-once') }])
+const rights = computed(() => folderRights(folder.value, config.user, state.access))
+const canSelect = computed(() => !config.user.readOnly && (state.searching || folder.value?.readOnly === false) && state.rows.some(row => !row.denied))
+const canCreateFolder = computed(() => state.foldersReady && !config.user.readOnly && (config.user.managesFolders || state.folders.some(root => root.personal)))
+const createFolder = async () => {
+  drawer.value = false
+  await flow.folders.open('folder-add')
+}
+const allSelected = computed(() => {
+  const chosen = state.selection?.length ?? 0
+  return chosen > 0 && (chosen === state.rows.filter(row => !row.denied).length || 'indeterminate')
+})
+const folderActions = computed(() => [
+  canSelect.value ? [{ label: t.vault_many_select, icon: 'i-lucide-list-checks', onSelect: () => flow.setSelecting(true) }] : [],
+  state.searching
+    ? []
+    : [
+        rights.value.add && { label: t.vault_folder_new, icon: 'i-lucide-folder-plus', onSelect: () => flow.folders.open('folder-add') },
+        rights.value.edit && { label: t.vault_folder_edit, icon: 'i-lucide-pencil', onSelect: () => flow.folders.open('folder-edit') },
+        rights.value.copy && { label: t.vault_folder_copy, icon: 'i-lucide-copy', onSelect: () => flow.folders.open('folder-copy') },
+        rights.value.remove && { label: t.vault_folder_delete, icon: 'i-lucide-trash-2', color: 'error', onSelect: () => flow.folders.open('folder-delete') }
+      ].filter(Boolean),
+  classicEntry.value
+].filter(group => group.length > 0))
 const classicUrl = ui => page('items') + (state.folderId > 0 ? `&group=${state.folderId}` : '') + '&ui=' + ui
 
 // Same cookie as the classic pages
@@ -191,7 +215,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <UDropdownMenu v-if="pages.length" :items="pages" size="xl" :content="{ align: 'start' }">
             <UButton id="pages" block size="lg" icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="justify-start min-h-11" trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'ms-auto' }">{{ t.vault_other_pages }}</UButton>
           </UDropdownMenu>
-          <h2 class="mt-3 mb-1 ps-2.5 font-semibold text-highlighted">{{ t.folders }}</h2>
+          <div class="mt-3 mb-1 ps-2.5 flex items-center min-h-11">
+            <h2 class="flex-1 font-semibold text-highlighted">{{ t.folders }}</h2>
+            <UButton v-if="canCreateFolder" id="new-folder" icon="i-lucide-folder-plus" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_folder_new" :title="t.vault_folder_new" @click="createFolder" />
+          </div>
           <div v-if="state.foldersError" class="p-2.5">
             <p class="text-error mb-2">{{ state.foldersError }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.retry()">{{ t.vault_try_again }}</UButton>
@@ -199,7 +226,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <p v-else-if="!state.foldersReady" class="p-2.5 text-muted" role="status">{{ t.loading }}</p>
           <UTree v-else v-model:expanded="expanded" :model-value="selected" :items="tree" :get-key="node => node.value" size="lg" :ui="{ link: 'min-h-11 text-base' }">
             <template #item-leading="{ item, expanded: open }">
-              <ItemIcon :icon="item.folder.icon === 'fas fa-folder' ? '' : item.folder.icon" :fallback="open && item.children ? 'i-lucide-folder-open' : 'i-lucide-folder'" :class="item.folder.blocked && 'opacity-50'" class="w-5 shrink-0" />
+              <ItemIcon :icon="chosenIcon(item.folder.icon)" :fallback="open && item.children ? 'i-lucide-folder-open' : 'i-lucide-folder'" :class="item.folder.blocked && 'opacity-50'" class="w-5 shrink-0" />
             </template>
             <template #item-trailing="{ item, expanded: open }">
               <UIcon v-if="item.folder.readOnly" name="i-lucide-eye" class="size-4 text-muted" role="img" :aria-label="t.read_only" />
@@ -210,14 +237,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </nav>
 
         <section id="list" ref="list" :aria-label="title" class="h-full overflow-y-auto border-e border-default relative" :class="(state.openId > 0 || state.form) && 'max-lg:hidden'" @scroll.passive="nearEnd">
-          <div class="sticky top-0 z-10 bg-default border-b border-default flex items-center gap-1 ps-4 pe-2 min-h-15">
+          <div v-if="state.selection" id="selection" class="sticky top-0 z-10 bg-default border-b border-default flex items-center gap-1 ps-4 pe-2 min-h-15">
+            <UCheckbox id="select-all" size="xl" class="py-2.5" :model-value="allSelected" :aria-label="t.select_all" :title="t.select_all" @update:model-value="flow.selectAll(allSelected !== true)" />
+            <p class="flex-1 min-w-0 ps-3 font-semibold text-highlighted" aria-live="polite">{{ t.vault_many_selected.replace('#count#', state.selection.length) }}</p>
+            <UButton id="many-move" icon="i-lucide-folder-input" color="neutral" variant="ghost" class="size-11 justify-center" :disabled="!state.selection.length" :aria-label="t.vault_move" :title="t.vault_move" @click="flow.openMany('many-move')" />
+            <UButton id="many-delete" icon="i-lucide-trash-2" color="error" variant="ghost" class="size-11 justify-center" :disabled="!state.selection.length" :aria-label="t.delete" :title="t.delete" @click="flow.openMany('many-delete')" />
+            <UButton id="many-stop" icon="i-lucide-x" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.cancel" :title="t.cancel" @click="flow.setSelecting(false)" />
+          </div>
+          <div v-else class="sticky top-0 z-10 bg-default border-b border-default flex items-center gap-1 ps-4 pe-2 min-h-15">
             <div class="flex-1 min-w-0">
               <h1 class="text-lg font-bold text-highlighted leading-tight truncate">{{ title }}</h1>
               <p id="list-info" class="text-sm text-muted truncate" aria-live="polite">{{ state.listLoading && !state.rows.length ? t.loading : subtitle }}</p>
             </div>
             <UBadge v-if="!state.searching && folder?.readOnly" color="neutral" variant="subtle" size="lg" icon="i-lucide-eye">{{ t.read_only }}</UBadge>
             <UButton v-if="canCreate" id="new-item" icon="i-lucide-plus" size="lg" class="min-h-11" :aria-label="t.vault_new_item" @click="flow.createItem()">{{ t.new }}</UButton>
-            <UDropdownMenu v-if="!state.searching && folder" :items="folderActions" :content="{ align: 'end' }" size="xl">
+            <UDropdownMenu v-if="folder && (!state.searching || canSelect)" :items="folderActions" :content="{ align: 'end' }" size="xl">
               <UButton id="folder-actions" icon="i-lucide-ellipsis" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_other_actions" />
             </UDropdownMenu>
           </div>
@@ -229,7 +263,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </div>
           <ul class="divide-y divide-default">
             <li v-for="row in state.rows" :key="row.id" class="group relative flex items-center" :class="state.openId === row.id ? 'bg-primary/10' : 'hover:bg-elevated/60'">
-              <button type="button" :data-item="row.id" :aria-current="state.openId === row.id ? 'true' : undefined" class="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 text-start cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" @click="flow.openItem(row.id, row.folder)">
+              <label v-if="state.selection" :data-select="row.id" class="flex-1 min-w-0 flex items-center gap-3 px-4 py-3" :class="row.denied ? 'opacity-50' : 'cursor-pointer'">
+                <UCheckbox size="xl" :model-value="state.selection.includes(row.id)" :disabled="row.denied" :aria-label="row.label" @update:model-value="flow.toggleRow(row.id)" />
+                <span class="flex-1 min-w-0">
+                  <span class="block truncate font-medium text-highlighted">{{ row.label }}</span>
+                  <span class="block truncate text-sm text-muted">{{ state.searching ? row.path : row.login || t.vault_no_login }}</span>
+                </span>
+              </label>
+              <button v-else type="button" :data-item="row.id" :aria-current="state.openId === row.id ? 'true' : undefined" class="flex-1 min-w-0 flex items-center gap-3 px-4 py-3 text-start cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" @click="flow.openItem(row.id, row.folder)">
                 <span class="grid place-items-center size-10 rounded-lg bg-elevated text-toned shrink-0"><ItemIcon :icon="row.icon" fallback="i-lucide-key-round" /></span>
                 <span class="flex-1 min-w-0">
                   <span class="flex items-center gap-2">
@@ -247,7 +288,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 </span>
                 <UIcon name="i-lucide-chevron-right" class="size-5 text-dimmed lg:hidden" />
               </button>
-              <span v-if="config.settings.copyButtons && !row.denied" class="hidden lg:group-hover:flex lg:group-focus-within:flex absolute end-2 bg-default rounded-lg shadow-md ring ring-default">
+              <span v-if="config.settings.copyButtons && !row.denied && !state.selection" class="hidden lg:group-hover:flex lg:group-focus-within:flex absolute end-2 bg-default rounded-lg shadow-md ring ring-default">
                 <CopyButton v-if="row.login" :copy="() => flow.copy(row.login, t.vault_login)" :label="t.vault_copy.replace('#what#', t.vault_login)" icon="i-lucide-user-round" />
                 <CopyButton :copy="() => flow.copyPassword(row.id)" :label="t.vault_copy.replace('#what#', t.index_password)" icon="i-lucide-key-round" />
               </span>
