@@ -94,7 +94,7 @@ final class ItemSummaryModel
         $sql = 'SELECT i.id, i.id_tree, i.label, i.revision, i.login, i.url, i.favicon_url, i.fa_icon,
                 EXISTS (SELECT 1 FROM ' . prefixTable('items_otp') . ' AS o
                     WHERE o.item_id = i.id AND o.enabled = 1) AS has_otp,
-                (SELECT GROUP_CONCAT(tg.tag SEPARATOR \', \') FROM ' . prefixTable('tags') . ' AS tg
+                (SELECT GROUP_CONCAT(tg.tag ORDER BY tg.tag SEPARATOR \', \') FROM ' . prefixTable('tags') . ' AS tg
                     WHERE tg.item_id = i.id) AS tags
             FROM ' . prefixTable('items') . ' AS i
             WHERE ' . $scope['sql'];

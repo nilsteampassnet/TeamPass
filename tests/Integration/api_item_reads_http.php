@@ -218,6 +218,8 @@ function checkItemReads(
     $add(209, 'Mailbox', 10, [42, 45], ['restricted_to' => '45']);
     $add(211, 'Mailbox', 10, [42], ['pw' => '']);
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 209, 'role_id' => 2]);
+    DB::insert(prefixTable('tags'), ['item_id' => 202, 'tag' => 'r&amp;d']);
+    DB::insert(prefixTable('tags'), ['item_id' => 202, 'tag' => 'o&#039;brien']);
     DB::insert(prefixTable('items_otp'), ['item_id' => 202, 'secret' => 'opaque', 'enabled' => 1]);
     DB::insert(prefixTable('items_otp'), ['item_id' => 209, 'secret' => 'opaque', 'enabled' => 0]);
     DB::insert(prefixTable('categories_items'), ['id' => 202, 'item_id' => 202, 'encryption_type' => 'encrypted']);
@@ -228,7 +230,7 @@ function checkItemReads(
         attachmentCheck($rows[0]['label'] === 'R&D O\'Brien "<100%_>" Résumé', 'Decoded label mismatch');
     }
     attachmentCheck(array_slice(array_values($rows[0]), 4)
-        === ["o'brien", 'https://example.test/?a=1&b=2', 1, 'https://example.test/i.png', 'fa-solid fa-key'],
+        === ["o'brien", 'https://example.test/?a=1&b=2', 1, 'https://example.test/i.png', 'fa-solid fa-key', 'o\'brien, r&d'],
         'Wrong card metadata');
     $disabled = array_column($list($reader, 'label=mail', 2), null, 'id')[209];
     attachmentCheck([$disabled['login'], $disabled['url'], $disabled['has_otp']] === ['', '', 0],
@@ -268,6 +270,7 @@ function checkItemReads(
 
     DB::delete(prefixTable('log_items'), 'id_item >= 201');
     DB::delete(prefixTable('items_otp'), 'item_id IN (202, 209)');
+    DB::delete(prefixTable('tags'), 'item_id = 202');
     DB::delete(prefixTable('categories_items'), 'item_id = 202');
     DB::delete(prefixTable('restriction_to_roles'), 'item_id = 209');
     DB::delete(prefixTable('sharekeys_items'), 'object_id >= 201');
