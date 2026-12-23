@@ -1,0 +1,154 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import CopyButton from './CopyButton.vue'
+import { folderChoices } from './actions.js'
+
+const props = defineProps({
+  config: { type: Object, required: true },
+  state: { type: Object, required: true },
+  flow: { type: Object, required: true }
+})
+const { config, flow } = props
+const { settings } = config
+const actions = flow.actions
+const t = config.texts
+
+// Kept while the window closes, so that its content does not vanish before it
+const dialog = ref(null)
+watch(() => props.state.dialog, value => { dialog.value = value ?? dialog.value }, { immediate: true })
+
+const type = computed(() => dialog.value?.type ?? '')
+const name = text => text.replace('#name#', () => dialog.value.item.label)
+const heading = computed(() => {
+  switch (type.value) {
+    case 'delete': return { title: name(t.vault_delete_question), help: t.vault_delete_help, action: t.delete, run: actions.remove }
+    case 'move': return { title: t.vault_move, help: dialog.value.item.label, action: t.vault_move, run: actions.move }
+    case 'copy': return { title: t.vault_copy_item, help: dialog.value.item.label, action: t.vault_copy_item, run: actions.copy }
+    case 'share': return { title: t.vault_share, help: name(t.vault_share_help), action: t.secure_send_send, run: actions.share }
+    case 'send': return {
+      title: t.secure_send_send_a_secret,
+      help: name(t.vault_send_help),
+      action: dialog.value.link ? t.vault_new_link : dialog.value.recipient.trim() !== '' ? t.secure_send_email_create : t.secure_send_generate_link,
+      run: dialog.value.link ? actions.anotherLink : actions.send
+    }
+    default: return { title: '', help: '', action: '', run: () => {} }
+  }
+})
+const blocked = computed(() => {
+  const { target, item, label, email } = dialog.value ?? {}
+  return {
+    move: !target || target === item?.folder,
+    copy: !target || label?.trim() === '',
+    share: !/^\S+@\S+$/.test(email?.trim() ?? '')
+  }[type.value] === true
+})
+const submit = () => {
+  if (!blocked.value) {
+    heading.value.run()
+  }
+}
+const folders = computed(() => folderChoices(props.state.folders))
+const target = computed({
+  get: () => dialog.value.target || undefined,
+  set: value => actions.chooseTarget(value)
+})
+const alone = computed(() => {
+  const { target, item } = dialog.value
+  return flow.folder(target)?.personal === true && (type.value === 'copy' || flow.folder(item.folder)?.personal !== true)
+})
+const chooseFile = (id, chosen) => {
+  dialog.value.sentFiles = chosen ? [...dialog.value.sentFiles, id] : dialog.value.sentFiles.filter(other => other !== id)
+}
+const alert = { title: 'text-highlighted', description: 'text-default opacity-100' }
+</script>
+
+<template>
+  <UModal
+    :open="state.dialog !== null" :title="heading.title" :description="heading.help" :close="false" :dismissible="dialog?.busy !== true"
+    :ui="{ footer: 'justify-end flex-wrap', title: 'text-lg break-words', description: 'text-base break-words' }"
+    @update:open="open => { if (!open) actions.close() }"
+  >
+    <template v-if="dialog && (type !== 'delete' || dialog.problem)" #body>
+      <form id="dialog" class="space-y-5" novalidate @submit.prevent="submit">
+        <template v-if="type === 'move' || type === 'copy'">
+          <UFormField v-if="type === 'copy'" :label="t.label">
+            <UInput id="d-label" v-model="dialog.label" size="xl" class="w-full" maxlength="250" autocomplete="off" />
+          </UFormField>
+          <UFormField :label="t.select_destination_folder">
+            <USelectMenu id="d-target" v-model="target" value-key="value" :items="folders" size="xl" class="w-full" :placeholder="t.vault_search_folder" :search-input="{ placeholder: t.vault_search_folder }" />
+          </UFormField>
+          <UAlert v-if="alone" id="d-alone" color="warning" variant="subtle" icon="i-lucide-user-round" :title="t.vault_personal_alone" :ui="alert" />
+          <UAlert v-if="type === 'copy' && dialog.item.passkeys > 0" id="d-passkeys" color="info" variant="subtle" icon="i-lucide-fingerprint" :title="t.webauthn_copy_not_copied" :ui="alert" />
+          <UAlert v-if="dialog.notice" id="d-renewal" :color="dialog.notice.late ? 'error' : 'info'" variant="subtle" icon="i-lucide-calendar-clock" :title="dialog.notice.text" :ui="alert" />
+        </template>
+
+        <UFormField v-else-if="type === 'share'" :label="t.email_address">
+          <UInput id="d-email" v-model="dialog.email" type="email" size="xl" class="w-full" maxlength="254" autocomplete="off" autofocus />
+        </UFormField>
+
+        <template v-else-if="type === 'send'">
+          <div v-if="dialog.link" id="d-result" class="space-y-3" role="status">
+            <div class="rounded-lg bg-muted ps-4 pe-1 py-1 flex items-center gap-2">
+              <span id="d-link" class="flex-1 min-w-0 break-all text-highlighted">{{ dialog.link.url }}</span>
+              <CopyButton id="d-copy-link" :copy="() => flow.copy(dialog.link.url, t.link)" :label="t.vault_copy_link" />
+            </div>
+            <UAlert v-if="dialog.link.mailed" color="success" variant="subtle" icon="i-lucide-mail" :title="t.secure_send_email_queued_help" :ui="alert" />
+            <UAlert v-if="dialog.link.locked" color="info" variant="subtle" icon="i-lucide-lock" :title="t.secure_send_passphrase_reminder" :ui="alert" />
+            <UAlert v-if="dialog.link.truncated" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="t.secure_send_description_truncated" :ui="alert" />
+          </div>
+          <template v-else>
+            <div class="grid grid-cols-2 gap-4 items-end">
+              <UFormField :label="t.number_of_days" :help="t.vault_maximum.replace('#count#', settings.sendDays)">
+                <UInputNumber id="d-days" v-model="dialog.days" :min="1" :max="settings.sendDays" size="xl" class="w-full" />
+              </UFormField>
+              <UFormField :label="t.number_of_times" :help="t.vault_maximum.replace('#count#', settings.sendViews)">
+                <UInputNumber id="d-views" v-model="dialog.views" :min="1" :max="settings.sendViews" size="xl" class="w-full" />
+              </UFormField>
+            </div>
+            <UFormField :label="settings.sendPassphrase ? t.secure_send_passphrase_required_label : t.secure_send_passphrase" :help="t.secure_send_passphrase_hint">
+              <UInput id="d-passphrase" v-model="dialog.passphrase" size="xl" class="w-full" maxlength="1024" autocomplete="off" />
+            </UFormField>
+            <USwitch v-if="dialog.item.hasOtp && !config.user.readOnly" id="d-otp" v-model="dialog.includeOtp" size="lg" :label="t.secure_send_include_totp" :description="t.secure_send_include_totp_hint" />
+            <USwitch v-if="settings.sendPublicAddress" id="d-public" v-model="dialog.publicAddress" size="lg" :label="t.secure_send_use_public_url" :description="settings.sendPublicAddress" />
+            <fieldset v-if="settings.sendFiles && dialog.item.files.length" id="d-files" class="space-y-2">
+              <legend class="text-sm font-medium mb-1">{{ t.secure_send_attachments }}</legend>
+              <UCheckbox v-for="file in dialog.item.files" :key="file.id" size="xl" :model-value="dialog.sentFiles.includes(file.id)" :label="file.name" :description="file.size" :ui="{ label: 'break-all' }" @update:model-value="chosen => chooseFile(file.id, chosen === true)" />
+            </fieldset>
+            <UFormField v-if="settings.sendEmail" :label="t.secure_send_email_recipient" :help="t.secure_send_email_hint">
+              <UInput id="d-recipient" v-model="dialog.recipient" type="email" size="xl" class="w-full" maxlength="254" autocomplete="off" />
+            </UFormField>
+            <p id="d-identity" class="text-sm text-muted">{{ settings.sendIdentity }}</p>
+          </template>
+        </template>
+
+        <UAlert v-if="dialog.problem" id="d-problem" role="alert" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="dialog.problem" :ui="alert" />
+
+        <details v-if="type === 'send'" id="d-sends" class="rounded-lg border border-default">
+          <summary class="cursor-pointer px-4 py-3 font-semibold text-highlighted">{{ t.secure_send_my_sends }}<template v-if="dialog.sends"> ({{ dialog.sends.length }})</template></summary>
+          <p v-if="dialog.sendsProblem" class="px-4 pb-3 text-error">{{ dialog.sendsProblem }}</p>
+          <p v-else-if="!dialog.sends?.length" class="px-4 pb-3 text-muted">{{ dialog.sends ? t.secure_send_no_active : t.loading }}</p>
+          <ul v-else class="divide-y divide-default border-t border-default">
+            <li v-for="sent in dialog.sends" :key="sent.id" class="flex flex-wrap items-center gap-2 ps-4 pe-1 py-2">
+              <span class="flex-1 min-w-40">
+                <span class="text-highlighted break-words">{{ sent.label }} <UIcon v-if="sent.locked" name="i-lucide-lock" class="size-4 align-text-bottom" role="img" :aria-label="t.secure_send_protected" /></span>
+                <span class="block text-sm text-muted">{{ sent.pending ? t.secure_send_download_pending : t.secure_send_remaining_views_count.replace('#VIEWS#', sent.views) }}, {{ t.secure_send_expires_on.replace('#DATE#', sent.expires) }}</span>
+                <span v-if="sent.suspended" class="block text-sm text-warning">{{ t.secure_send_suspended }}</span>
+                <span v-if="sent.email" class="block text-sm text-muted">{{ sent.email }}</span>
+                <span v-if="dialog.revoking === sent.id" class="block text-sm text-highlighted" role="alert">{{ t.secure_send_revoke_confirm }}</span>
+              </span>
+              <template v-if="dialog.revoking === sent.id">
+                <UButton color="neutral" variant="ghost" size="lg" class="min-h-11" @click="dialog.revoking = 0">{{ t.cancel }}</UButton>
+                <UButton color="error" size="lg" class="min-h-11" data-revoke-yes @click="actions.revoke(sent.id)">{{ t.secure_send_revoke }}</UButton>
+              </template>
+              <UButton v-else color="error" variant="ghost" size="lg" class="min-h-11" :data-revoke="sent.id" @click="dialog.revoking = sent.id">{{ t.secure_send_revoke }}</UButton>
+            </li>
+          </ul>
+        </details>
+      </form>
+    </template>
+    <template #footer>
+      <UButton id="d-cancel" size="lg" color="neutral" variant="ghost" class="min-h-11" :disabled="dialog?.busy" @click="actions.close()">{{ dialog?.link ? t.close : t.cancel }}</UButton>
+      <UButton id="d-ok" size="lg" class="min-h-11" :color="type === 'delete' ? 'error' : 'primary'" :variant="dialog?.link ? 'outline' : 'solid'" :disabled="blocked" :loading="dialog?.busy" @click="submit">{{ heading.action }}</UButton>
+    </template>
+  </UModal>
+</template>

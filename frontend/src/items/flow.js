@@ -1,6 +1,7 @@
 // Data and decisions of the passwords page: folders, list, search, opened item. The form is in form.js.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
+import { createItemActions } from './actions.js'
 import { createItemForm } from './form.js'
 
 const ITEMS = 'sources/items.queries.php'
@@ -133,6 +134,7 @@ export function createItemsState (config) {
     history: [],
     oldPasswords: [],
     form: null,
+    dialog: null,
     sessionLeft: config.sessionEnd > 0 ? config.sessionEnd - config.serverTime : 0
   }
 }
@@ -376,6 +378,7 @@ export function createItemsFlow (state, config, env) {
     state.otp = null
     state.history = []
     state.oldPasswords = []
+    state.dialog = null
   }
 
   const readFields = data => {
@@ -408,6 +411,7 @@ export function createItemsFlow (state, config, env) {
   const readItem = (data, rights) => {
     const health = data.pw_health ?? {}
     const state = data.renewal?.state
+    const canModify = Number(data.user_can_modify) === 1 && !config.user.readOnly
     return {
       id: Number(data.id),
       folder: Number(data.folder),
@@ -432,7 +436,10 @@ export function createItemsFlow (state, config, env) {
       renewal: state && state !== 'none' ? { state, date: String(data.renewal.due_date ?? '') } : null,
       managed: data.lapr?.is_managed === true,
       corrupted: data.corruption_notice?.display === true ? env.toText(data.corruption_notice.message) : '',
-      canEdit: rights.edit === true && Number(data.user_can_modify) === 1 && !config.user.readOnly,
+      canEdit: rights.edit === true && canModify,
+      canCopy: canModify,
+      canMove: rights.delete === true && canModify,
+      canDelete: rights.delete === true && canModify && data.lapr?.is_managed !== true && data.lapr?.is_credential !== true,
       restrictedNames: [],
       author: decode(data.author),
       views: Number(data.viewed_no) || 0,
@@ -681,8 +688,18 @@ export function createItemsFlow (state, config, env) {
     await list
   }
 
+  const removed = async id => {
+    state.rows = state.rows.filter(row => row.id !== id)
+    if (state.openId === id) {
+      closeItem()
+    }
+    await loadFolders(1)
+  }
+
+  const isOver = error => error instanceof SessionOver
+  const actions = createItemActions(state, config, env, { ask, report, read, folder, copy, saved, removed, isOver })
   const form = createItemForm(state, config, env, {
-    ask, report, read, readFile, askDetails, askPassword, saved, isOver: error => error instanceof SessionOver
+    ask, report, read, readFile, askDetails, askPassword, saved, isOver
   })
 
   // Whatever replaces the form asks first: false when the user stays on it
@@ -835,6 +852,7 @@ export function createItemsFlow (state, config, env) {
     createItem: leavingForm(() => form.create(state.folderId)),
     editItem: () => form.edit(state.item.id, state.item.folder),
     form,
+    actions,
     showSecret,
     hideSecret,
     copy,

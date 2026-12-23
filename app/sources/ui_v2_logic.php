@@ -173,6 +173,50 @@ function uiV2AttachmentRules(array $SETTINGS): array
 }
 
 /**
+ * Limits of a Secure Send, as the server applies them (secureSendLimits(), secureSendCreateLink()).
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array{secureSend: bool, sendDays: int, sendViews: int, sendPassphrase: bool, sendFiles: bool, sendMaxFiles: int, sendEmail: bool}
+ */
+function uiV2SecureSendSettings(array $SETTINGS): array
+{
+    $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
+    $days = (int) ($SETTINGS['otv_expiration_period'] ?? 7);
+
+    return [
+        'secureSend' => $isOn('otv_is_enabled'),
+        'sendDays' => $days > 0 ? $days : 7,
+        'sendViews' => max(1, (int) ($SETTINGS['secure_send_max_views'] ?? 5)),
+        'sendPassphrase' => $isOn('secure_send_require_passphrase'),
+        'sendFiles' => $isOn('secure_send_allow_attachments'),
+        'sendMaxFiles' => SECURE_SEND_MAX_ATTACHMENTS,
+        'sendEmail' => $isOn('secure_send_allow_email') && secureSendEmailIsConfigured($SETTINGS),
+    ];
+}
+
+/**
+ * Text telling the sender which name the recipient of a Secure Send will see.
+ *
+ * @param bool   $showsName Setting secure_send_show_sender_name
+ * @param string $name      Name of the sender
+ * @param string $entity    Public name of the organization
+ *
+ * @return string Language key
+ */
+function uiV2SecureSendIdentity(bool $showsName, string $name, string $entity): string
+{
+    if ($showsName === false) {
+        return $entity === '' ? 'secure_send_public_identity_disabled' : 'secure_send_public_identity_disabled_entity';
+    }
+    if ($name !== '') {
+        return $entity === '' ? 'secure_send_public_identity_notice' : 'secure_send_public_identity_notice_entity';
+    }
+
+    return $entity === '' ? 'secure_send_public_identity_missing' : 'secure_send_public_identity_entity_only';
+}
+
+/**
  * Other pages offered by the new passwords page, under the same conditions as the menu of
  * index.php. The administrator has no access to the page, hence no administration entry.
  *

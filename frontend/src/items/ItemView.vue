@@ -39,7 +39,23 @@ const quality = computed(() => {
 const classicUrl = () => 'index.php?' + new URLSearchParams({
   page: 'items', group: item.value?.folder || state.folderId, id: state.openId, ui: 'classic-once'
 })
-const actions = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl() }])
+const dialog = (type, label, icon, extra = {}) => ({ label, icon, onSelect: () => flow.actions.open(type), ...extra })
+const actions = computed(() => {
+  const { canCopy, canMove, canDelete, ready } = item.value
+  return [
+    [
+      { label: t.vault_copy_link, icon: 'i-lucide-link', onSelect: () => flow.actions.copyLink() },
+      !config.user.readOnly && dialog('share', t.vault_share, 'i-lucide-mail'),
+      config.settings.secureSend && ready && dialog('send', t.secure_send_send_a_secret, 'i-lucide-send')
+    ],
+    [
+      canCopy && ready && dialog('copy', t.vault_copy_item, 'i-lucide-copy-plus'),
+      canMove && dialog('move', t.vault_move, 'i-lucide-folder-input'),
+      canDelete && dialog('delete', t.delete, 'i-lucide-trash-2', { color: 'error' })
+    ],
+    [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl() }]
+  ].map(group => group.filter(Boolean)).filter(group => group.length > 0)
+})
 
 const sections = computed(() => {
   const value = item.value

@@ -315,3 +315,30 @@ test('the line breaks of a plain description are kept, and its text never become
   assert.equal(withLineBreaks('<p>a</p>\n<p>b</p>'), '<p>a</p>\n<p>b</p>')
   assert.equal(withLineBreaks('single'), 'single')
 })
+
+test('the actions follow the rights, and a deleted item leaves the page', async () => {
+  const page = await createPage({ answers: { check_current_access_rights: { error: false, access: true, edit: true, delete: true }, delete_item: {} } })
+  await page.flow.start({ ...START, folder: 1, item: 10, itemFolder: 1 })
+  const { canCopy, canMove, canDelete } = page.state.item
+  assert.deepEqual([canCopy, canMove, canDelete], [true, true, true])
+  page.flow.actions.open('delete')
+  await page.flow.actions.remove()
+  assert.equal(page.state.openId, 0)
+  assert.deepEqual(page.state.rows.map(item => item.id), [11])
+  assert.equal(page.requests.at(-1).force_refresh, 1)
+
+  const managed = await createPage({
+    answers: {
+      check_current_access_rights: { error: false, access: true, edit: true, delete: true },
+      show_details_item: request => details(request.sent.id, { lapr: { is_managed: true } })
+    }
+  })
+  await managed.flow.start({ ...START, folder: 1, item: 10, itemFolder: 1 })
+  assert.deepEqual([managed.state.item.canMove, managed.state.item.canDelete], [true, false])
+  const readOnly = await createPage({
+    answers: { check_current_access_rights: { error: false, access: true, edit: false, delete: true } },
+    config: { user: { id: 7, readOnly: true } }
+  })
+  await readOnly.flow.start({ ...START, folder: 1, item: 10, itemFolder: 1 })
+  assert.deepEqual([readOnly.state.item.canCopy, readOnly.state.item.canMove, readOnly.state.item.canDelete], [false, false, false])
+})

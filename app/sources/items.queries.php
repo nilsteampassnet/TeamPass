@@ -2813,7 +2813,9 @@ switch ($inputData['type']) {
                 $session->get('user-id'),
                 $inputData['itemId']
             );
-            if (DB::count() === 0) {
+            // An item whose password was removed has no sharekey: there is nothing to decrypt
+            $sourceHasPassword = (string) $originalRecord['pw'] !== '';
+            if ($userKey === null && $sourceHasPassword === true) {
                 // ERROR - No sharekey found for this item and user
                 echo (string) prepareExchangedData(
                     array(
@@ -2827,7 +2829,7 @@ switch ($inputData['type']) {
 
             // Decrypt / Encrypt the password with automatic v1→v3 migration
             $cryptedStuff = doDataEncryption(
-                teampassDecryptPasswordValue(
+                $sourceHasPassword === false ? '' : teampassDecryptPasswordValue(
                     $originalRecord['pw'],
                     decryptUserObjectKeyWithMigration(
                         $userKey['share_key'],

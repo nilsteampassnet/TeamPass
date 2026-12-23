@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import CopyButton from './CopyButton.vue'
+import ItemDialog from './ItemDialog.vue'
 import ItemForm from './ItemForm.vue'
 import ItemIcon from './ItemIcon.vue'
 import ItemView from './ItemView.vue'
@@ -276,6 +277,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </section>
       </div>
     </div>
+    <ItemDialog :config="config" :state="state" :flow="flow" />
     <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
       <template #footer>
         <UButton id="leave-stay" size="lg" class="min-h-11" autofocus @click="answer(false)">{{ t.vault_leave_stay }}</UButton>
