@@ -230,3 +230,14 @@ test('attachments are checked, sent, then attached by the save or deleted when l
   await left.form.leave()
   assert.deepEqual(left.page.asked('delete_uploaded_files_but_not_saved'), [{ item_id: stagingId, file_ids: [80] }])
 })
+
+test('the template of an item is kept, and changing it is a change', async () => {
+  const { buildPayload, isDirty } = await load('form.js')
+  const page = await createForm({ answers: { details: { template_id: 2 } } })
+  await page.form.edit(10, 1)
+  assert.equal(page.state.form.values.template, 2)
+  assert.equal(isDirty(page.state.form), false)
+  page.state.form.values.template = 0
+  assert.equal(isDirty(page.state.form), true)
+  assert.equal(buildPayload(page.state.form, page.config, base64, 0).template_id, 0)
+})

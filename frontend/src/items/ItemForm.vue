@@ -52,8 +52,10 @@ const algorithms = [{ label: 'SHA-1', value: 'sha1' }, { label: 'SHA-256', value
 
 // ---- custom fields
 const fields = computed(() => fieldsOfFolder(config, values.value.folder))
-const categories = computed(() => [...new Set(fields.value.map(field => field.category))]
-  .map(name => ({ name, fields: fields.value.filter(field => field.category === name) })))
+const categories = computed(() => [...new Set(fields.value.map(field => field.categoryId))].map(id => {
+  const own = fields.value.filter(field => field.categoryId === id)
+  return { id, name: own[0].category, fields: own }
+}))
 const revealed = ref({})
 const kind = field => field.masked && !revealed.value[field.id] ? 'password' : field.type === 'password' ? 'text' : field.type
 
@@ -209,7 +211,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <UInputTags id="f-tags" v-model="values.tags" size="xl" class="w-full" add-on-blur add-on-paste :delimiter="/[\s,;]+/" :placeholder="t.vault_tags_add" :ui="{ item: 'text-base gap-2 py-1', itemDelete: 'size-8 grid place-items-center' }" />
       </UFormField>
 
-      <section v-for="category in categories" :key="category.name">
+      <section v-for="category in categories" :key="category.id">
         <h3 class="font-semibold text-highlighted mb-3">{{ category.name || t.fields }}</h3>
         <div class="grid @xl:grid-cols-2 gap-5">
           <UFormField
@@ -224,6 +226,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </UInput>
           </UFormField>
         </div>
+        <USwitch
+          v-if="settings.templates" :id="'f-template-' + category.id" class="mt-4" size="lg" :label="t.main_template" :description="t.vault_template_help"
+          :model-value="values.template === category.id" @update:model-value="chosen => { values.template = chosen ? category.id : 0 }"
+        />
       </section>
 
       <section>

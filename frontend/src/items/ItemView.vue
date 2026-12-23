@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import CopyButton from './CopyButton.vue'
+import FieldTools from './FieldTools.vue'
 import ItemIcon from './ItemIcon.vue'
 import LaprPanel from './LaprPanel.vue'
 import { renderDescription } from './description.js'
@@ -61,19 +62,25 @@ const actions = computed(() => {
   ].map(group => group.filter(Boolean)).filter(group => group.length > 0)
 })
 
+// The category chosen as the template takes the place of the login, the password and the address
+const template = computed(() => item.value.fields.filter(field => field.categoryId === item.value.template))
+const otherFields = computed(() => item.value.fields.filter(field => !template.value.includes(field)))
+const fieldText = field => field.unreadable ? '?' : field.masked && !shown.value[field.id] ? '••••••••' : field.value
+
 const sections = computed(() => {
   const value = item.value
   const count = (title, list) => `${title} (${list.length})`
   return [
     value.description !== '' && { value: 'description', label: t.description, icon: 'i-lucide-text' },
-    value.fields.length > 0 && { value: 'fields', label: count(t.fields, value.fields), icon: 'i-lucide-list' },
+    otherFields.value.length > 0 && { value: 'fields', label: count(t.fields, otherFields.value), icon: 'i-lucide-list' },
     value.files.length > 0 && { value: 'files', label: count(t.attachments, value.files), icon: 'i-lucide-paperclip' },
     value.passkeys.length > 0 && { value: 'passkeys', label: count(t.webauthn_passkeys, value.passkeys), icon: 'i-lucide-fingerprint' },
     { value: 'about', label: t.vault_about, icon: 'i-lucide-info' },
     state.oldPasswords.length > 0 && { value: 'old', label: count(t.vault_old_passwords, state.oldPasswords), icon: 'i-lucide-rotate-ccw-key' },
-    state.history.length > 0 && { value: 'history', label: t.history, icon: 'i-lucide-history' }
+    (state.history.length > 0 || canAddHistory.value) && { value: 'history', label: t.history, icon: 'i-lucide-history' }
   ].filter(Boolean)
 })
+const canAddHistory = computed(() => config.settings.manualHistory && item.value.canEdit)
 const open = ref([])
 const shown = ref({})
 const asked = ref(false)
@@ -160,7 +167,13 @@ const vDescription = {
         <UAlert v-if="item.passwordProblem" class="mt-4" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="item.passwordProblem" :ui="{ title: 'text-highlighted' }" />
         <UAlert v-if="item.fieldsProblem" class="mt-4" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="t.decryption_failed_for_some_fields" :ui="{ title: 'text-highlighted' }" />
 
-        <dl class="mt-5 rounded-lg border border-default divide-y divide-default">
+        <dl v-if="template.length > 0" id="item-template" class="mt-5 rounded-lg border border-default divide-y divide-default">
+          <div v-for="field in template" :key="field.id" class="row">
+            <div class="pair"><dt>{{ field.title }}</dt><dd class="whitespace-pre-line" :class="field.masked && 'font-mono'">{{ fieldText(field) }}</dd></div>
+            <FieldTools v-model:shown="shown[field.id]" :texts="t" :field="field" :copy="flow.copy" />
+          </div>
+        </dl>
+        <dl v-else class="mt-5 rounded-lg border border-default divide-y divide-default">
           <div v-if="item.login" class="row">
             <div class="pair"><dt>{{ t.vault_login }}</dt><dd id="item-login">{{ item.login }}</dd></div>
             <CopyButton :copy="() => flow.copy(item.login, t.vault_login)" :label="copyLabel(t.vault_login)" />
@@ -214,18 +227,12 @@ const vDescription = {
             <div v-if="section.value === 'description'" id="item-description" v-description="item.description" class="description" />
 
             <dl v-else-if="section.value === 'fields'" id="item-fields" class="grid @xl:grid-cols-2 gap-x-8 gap-y-3">
-              <div v-for="field in item.fields" :key="field.id" class="flex items-center gap-1" :class="field.long && '@xl:col-span-2'">
+              <div v-for="field in otherFields" :key="field.id" class="flex items-center gap-1" :class="field.long && '@xl:col-span-2'">
                 <div class="flex-1 min-w-0">
                   <dt class="text-sm text-muted">{{ field.category ? `${field.category} › ${field.title}` : field.title }}</dt>
-                  <dd class="text-highlighted break-words whitespace-pre-line" :class="field.masked && 'font-mono'">{{ field.unreadable ? '?' : field.masked && !shown[field.id] ? '••••••••' : field.value }}</dd>
+                  <dd class="text-highlighted break-words whitespace-pre-line" :class="field.masked && 'font-mono'">{{ fieldText(field) }}</dd>
                 </div>
-                <template v-if="!field.unreadable">
-                  <UButton
-                    v-if="field.masked" :icon="shown[field.id] ? 'i-lucide-eye-off' : 'i-lucide-eye'" color="neutral" variant="ghost" class="size-11 justify-center"
-                    :aria-label="shown[field.id] ? hide(field.title) : show(field.title)" @click="shown[field.id] = !shown[field.id]"
-                  />
-                  <CopyButton :copy="() => flow.copy(field.value, field.title, field.masked)" :label="copyLabel(field.title)" />
-                </template>
+                <FieldTools v-model:shown="shown[field.id]" :texts="t" :field="field" :copy="flow.copy" />
               </div>
             </dl>
 
@@ -260,13 +267,16 @@ const vDescription = {
               </li>
             </ul>
 
-            <ol v-else id="item-history" class="space-y-3">
-              <li v-for="(entry, index) in state.history" :key="index">
-                <span class="block text-highlighted">{{ entry.action }}</span>
-                <span v-if="entry.detail" class="block text-sm whitespace-pre-line break-words">{{ entry.detail }}</span>
-                <span class="text-sm text-muted">{{ entry.who }}, {{ entry.date }}<template v-if="entry.api"> ({{ t.vault_by_api }})</template></span>
-              </li>
-            </ol>
+            <template v-else>
+              <UButton v-if="canAddHistory" id="add-history" icon="i-lucide-plus" size="lg" color="neutral" variant="outline" class="min-h-11 mb-4" @click="flow.actions.open('history')">{{ t.history_insert_entry }}</UButton>
+              <ol id="item-history" class="space-y-3">
+                <li v-for="(entry, index) in state.history" :key="index">
+                  <span class="block text-highlighted">{{ entry.action }}</span>
+                  <span v-if="entry.detail" class="block text-sm whitespace-pre-line break-words">{{ entry.detail }}</span>
+                  <span class="text-sm text-muted">{{ entry.who }}, {{ entry.date }}<template v-if="entry.api"> ({{ t.vault_by_api }})</template></span>
+                </li>
+              </ol>
+            </template>
           </template>
         </UAccordion>
       </template>

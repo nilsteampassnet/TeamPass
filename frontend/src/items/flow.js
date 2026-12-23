@@ -465,6 +465,7 @@ export function createItemsFlow (state, config, env) {
         id: Number(raw.id),
         title: decode(definition.title),
         category: decode(definition.category),
+        categoryId: definition.categoryId,
         value: Number(raw.encrypted) === 1 ? env.fromBase64(raw.value) : String(raw.value ?? ''),
         long: raw.type === 'textarea',
         masked: Number(raw.masked) === 1,
@@ -495,6 +496,7 @@ export function createItemsFlow (state, config, env) {
       tags: (data.tags ?? []).map(decode).filter(tag => tag !== ''),
       articles: (data.links_to_kbs ?? []).map(link => ({ id: Number(link.id), label: decode(link.label) })),
       fields: readFields(data),
+      template: Number(data.template_id) || 0,
       hasPassword: Number(data.pw_length) > 0 && data.item_ready !== false,
       passwordIsPasskey: data.pw_replaced_by_passkey === true,
       ready: data.item_ready !== false && data.pw_decrypt_info !== 'error_no_sharekey_yet',
@@ -580,13 +582,18 @@ export function createItemsFlow (state, config, env) {
     if (state.item.hasOtp && !config.user.readOnly) {
       await loadOtp(id, turn)
     }
+    await loadHistory(id, turn)
+  }
+
+  const loadHistory = async (id, turn = itemRequest) => {
     const log = await ask('load_item_history', null, { item_id: id })
-    if (!current()) return
+    if (turn !== itemRequest) return
     state.history = (log.history ?? []).map(entry => ({
       action: decode(entry.action),
       who: decode(entry.name).trim() || decode(entry.login),
       date: String(entry.date ?? ''),
-      detail: entry.attachment_name_b64 ? env.fromBase64(entry.attachment_name_b64) : env.toText(entry.detail).replace(/^at_\w+$/, ''),
+      // Markup around stored texts, which hold their own entities
+      detail: entry.attachment_name_b64 ? env.fromBase64(entry.attachment_name_b64) : decode(env.toText(entry.detail)).replace(/^at_\w+$/, ''),
       api: entry.is_api === true
     }))
     state.oldPasswords = (log.previous_passwords ?? [])
@@ -834,7 +841,7 @@ export function createItemsFlow (state, config, env) {
 
   const isOver = error => error instanceof SessionOver
   const actions = createItemActions(state, config, env, {
-    ask, report, read, folder, copy, saved, dropped, removed, itemsChanged, isOver
+    ask, report, read, folder, copy, saved, dropped, loadHistory, removed, itemsChanged, isOver
   })
   const folders = createFolderActions(state, config, env, { ask, folder, foldersChanged, isOver }, actions)
   const rotations = createRotations(state, config, env, { ask, report, reloadItem, isOver }, actions)

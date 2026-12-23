@@ -4773,6 +4773,7 @@ return array(
     'vault_show' => 'Afficher : #what#',
     'vault_strength' => 'Solidité du mot de passe',
     'vault_tags_add' => 'Ajouter, puis Entrée',
+    'vault_template_help' => 'À l’ouverture de l’élément, ces champs prennent la place de l’identifiant, du mot de passe et de l’adresse web.',
     'vault_try_again' => 'Réessayer',
     'vault_web_address' => 'Adresse web',
 );
