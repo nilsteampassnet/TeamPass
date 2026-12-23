@@ -82,12 +82,13 @@ export function createItemActions (state, config, env, page) {
   const { texts, settings } = config
   let noticeRequest = 0
   let listRequest = 0
+  let dropping = false
 
   const isOpen = dialog => state.dialog === dialog
 
   const open = type => {
-    const { id, folder, label, hasOtp, files, passkeys } = state.item
-    show(type, { id, folder, label, hasOtp, files, passkeys: passkeys.length })
+    const { id, folder, label, hasOtp, files, passkeys, lapr } = state.item
+    show(type, { id, folder, label, hasOtp, files, passkeys: passkeys.length, lapr })
   }
 
   // A secret typed here and sent by Secure Send, without any item
@@ -166,11 +167,11 @@ export function createItemActions (state, config, env, page) {
     dialog.busy = false
   }
 
-  const finish = (dialog, message) => {
+  const finish = (dialog, message, kind = 'success') => {
     if (isOpen(dialog)) {
       state.dialog = null
     }
-    env.notify('success', message)
+    env.notify(kind, message)
   }
 
   // ---------------------------------------------------------------- delete, move, copy
@@ -182,23 +183,26 @@ export function createItemActions (state, config, env, page) {
     await page.removed(id)
   })
 
+  const readNotice = async ({ type, item, items, target }) => {
+    try {
+      const answer = await page.ask('get_renewal_preview', null, {
+        folder_id: target,
+        ...Object.fromEntries((items ?? [item]).map((one, index) => [`item_ids[${index}]`, one.id])),
+        context: type === 'copy' ? 'copy' : ''
+      })
+      return items ? manyRenewalNotice(answer, texts) : renewalNotice(answer, texts, env.toText)
+    } catch (error) {
+      return page.isOver(error) ? null : { text: texts.renewal_notice_unavailable, late: false }
+    }
+  }
+
   async function preview () {
     const turn = ++noticeRequest
     const dialog = state.dialog
     dialog.notice = null
-    try {
-      const answer = await page.ask('get_renewal_preview', null, {
-        folder_id: dialog.target,
-        ...Object.fromEntries((dialog.items ?? [dialog.item]).map((item, index) => [`item_ids[${index}]`, item.id])),
-        context: dialog.type === 'copy' ? 'copy' : ''
-      })
-      if (turn === noticeRequest) {
-        dialog.notice = dialog.items ? manyRenewalNotice(answer, texts) : renewalNotice(answer, texts, env.toText)
-      }
-    } catch (error) {
-      if (turn === noticeRequest && !page.isOver(error)) {
-        dialog.notice = { text: texts.renewal_notice_unavailable, late: false }
-      }
+    const notice = await readNotice(dialog)
+    if (turn === noticeRequest) {
+      dialog.notice = notice
     }
   }
 
@@ -216,8 +220,47 @@ export function createItemActions (state, config, env, page) {
     }
     await page.ask('move_item', { item_id: id, folder_id: target })
     finish(dialog, texts.vault_moved)
-    await page.saved({ id, folder: target, moved: true, preparing: false })
+    await (dialog.dropped ? page.dropped(id, target) : page.saved({ id, folder: target, moved: true, preparing: false }))
   })
+
+  // ---------------------------------------------------------------- drag and drop
+
+  const canDrag = row => settings.dragDrop && row.canMove && state.selection === null
+
+  const canDrop = (row, id) => {
+    const folder = page.folder(id)
+    return folder !== undefined && !folder.blocked && !folder.readOnly && id !== row.folder
+  }
+
+  // Moved at once, unless the folder changes something the user must know first
+  const drop = async (row, target) => {
+    if (dropping || state.dialog !== null || !canDrag(row) || !canDrop(row, target)) {
+      return
+    }
+    if (state.live.locks[row.id] || state.form?.id === row.id) {
+      env.notify('error', texts.error_item_currently_being_updated)
+      return
+    }
+    dropping = true
+    const { id, folder, label } = row
+    const item = { id, folder, label }
+    try {
+      const notice = await readNotice({ type: 'move', item, target })
+      if (notice || (page.folder(folder)?.personal === true) !== (page.folder(target)?.personal === true)) {
+        if (state.dialog === null) {
+          show('move', item)
+          Object.assign(state.dialog, { target, notice, dropped: true })
+        }
+      } else {
+        await page.ask('move_item', { item_id: id, folder_id: target })
+        env.notify('success', texts.vault_moved)
+        await page.dropped(id, target)
+      }
+    } catch (error) {
+      page.report(error)
+    }
+    dropping = false
+  }
 
   const copy = () => perform(async dialog => {
     const { id, folder } = dialog.item
@@ -444,6 +487,6 @@ export function createItemActions (state, config, env, page) {
   }
 
   return {
-    open, openNote, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, copy, removeMany, moveMany, copyLink, share, send, anotherLink, revoke
+    open, openNote, attachFile, openMany, close, perform, finish, remove, chooseTarget, move, canDrag, canDrop, drop, copy, removeMany, moveMany, copyLink, share, send, anotherLink, revoke
   }
 }

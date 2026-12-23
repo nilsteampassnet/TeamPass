@@ -29,6 +29,7 @@ const heading = computed(() => {
     case 'delete': return { title: name(t.vault_delete_question), help: t.vault_delete_help, action: t.delete, run: actions.remove }
     case 'move': return { title: t.vault_move, help: dialog.value.item.label, action: t.vault_move, run: actions.move }
     case 'copy': return { title: t.vault_copy_item, help: dialog.value.item.label, action: t.vault_copy_item, run: actions.copy }
+    case 'rotate': return { title: t.lapr_rotate_now, help: dialog.value.item.label, action: t.lapr_rotate_now, run: flow.rotations.rotate }
     case 'share': return { title: t.vault_share, help: name(t.vault_share_help), action: t.secure_send_send, run: actions.share }
     case 'send': return {
       title: t.secure_send_send_a_secret,
@@ -83,6 +84,11 @@ const alone = computed(() => {
   }
   return flow.folder(target)?.personal === true && (type.value === 'copy' || flow.folder(item.folder)?.personal !== true)
 })
+// Out of a personal folder: the others will see it
+const visible = computed(() => {
+  const { target, item, items } = dialog.value
+  return target > 0 && flow.folder(target)?.personal !== true && (items ?? [item]).some(one => flow.folder(one.folder)?.personal === true)
+})
 const chooseFile = (id, chosen) => {
   dialog.value.sentFiles = chosen ? [...dialog.value.sentFiles, id] : dialog.value.sentFiles.filter(other => other !== id)
 }
@@ -122,8 +128,15 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
             <USelectMenu id="d-target" v-model="target" value-key="value" :items="folders" size="xl" class="w-full" :placeholder="t.vault_search_folder" :search-input="{ placeholder: t.vault_search_folder }" />
           </UFormField>
           <UAlert v-if="alone" id="d-alone" color="warning" variant="subtle" icon="i-lucide-user-round" :title="t.vault_personal_alone" :ui="alert" />
+          <UAlert v-if="visible" id="d-visible" color="warning" variant="subtle" icon="i-lucide-users-round" :title="t.vault_personal_shared" :ui="alert" />
           <UAlert v-if="type === 'copy' && dialog.item.passkeys > 0" id="d-passkeys" color="info" variant="subtle" icon="i-lucide-fingerprint" :title="t.webauthn_copy_not_copied" :ui="alert" />
           <UAlert v-if="dialog.notice" id="d-renewal" :color="dialog.notice.late ? 'error' : 'info'" variant="subtle" icon="i-lucide-calendar-clock" :title="dialog.notice.text" :ui="alert" />
+        </template>
+
+        <template v-else-if="type === 'rotate'">
+          <UAlert v-if="dialog.item.lapr.account.teampassHost" id="d-host" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="t.lapr_self_management_rotation_warning" :ui="alert" />
+          <UAlert v-if="dialog.item.lapr.account.paused" id="d-paused" color="warning" variant="subtle" icon="i-lucide-triangle-alert" :title="t.lapr_endpoint_paused_rotation_warning" :ui="alert" />
+          <p>{{ t.lapr_rotate_confirm }}</p>
         </template>
 
         <template v-else-if="['folder-add', 'folder-edit', 'folder-copy'].includes(type)">

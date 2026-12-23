@@ -2,8 +2,10 @@
 import { computed, ref, watch } from 'vue'
 import CopyButton from './CopyButton.vue'
 import ItemIcon from './ItemIcon.vue'
+import LaprPanel from './LaprPanel.vue'
 import { renderDescription } from './description.js'
 import { openableUrl } from './flow.js'
+import { laprColor } from './lapr.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -149,7 +151,8 @@ const vDescription = {
           <UBadge v-if="lock" id="item-lock" color="warning" variant="subtle" size="lg" icon="i-lucide-lock">{{ t.ws_being_edited_by }} {{ lock.name }}</UBadge>
           <UBadge v-if="viewers" id="item-viewers" color="neutral" variant="subtle" size="lg" icon="i-lucide-users-round">{{ t.item_viewed_by }} {{ viewers.names.join(', ') }}</UBadge>
           <UBadge v-if="readOnly" color="neutral" variant="subtle" size="lg" icon="i-lucide-eye">{{ t.read_only }}</UBadge>
-          <UBadge v-if="item.managed" color="info" variant="subtle" size="lg" icon="i-lucide-refresh-cw">{{ t.vault_managed }}</UBadge>
+          <UBadge v-if="item.lapr.managed" id="item-managed" :color="laprColor(item.lapr.status)" variant="subtle" size="lg" icon="i-lucide-refresh-cw">{{ t.vault_managed }}</UBadge>
+          <UBadge v-if="item.lapr.credential" color="info" variant="subtle" size="lg" icon="i-lucide-server">{{ t.lapr_badge_credential }}</UBadge>
           <UBadge v-if="renewal" :color="renewal.late ? 'error' : renewal.soon ? 'warning' : 'neutral'" variant="subtle" size="lg" icon="i-lucide-calendar-clock">{{ renewal.text }}</UBadge>
         </div>
         <UAlert v-if="item.corrupted" class="mt-4" color="error" variant="subtle" icon="i-lucide-triangle-alert" :title="item.corrupted" :ui="{ title: 'text-highlighted' }" />
@@ -204,6 +207,7 @@ const vDescription = {
             <CopyButton :copy="() => flow.copy(item.url, t.vault_web_address)" :label="copyLabel(t.vault_web_address)" />
           </div>
         </dl>
+        <LaprPanel :texts="t" :lapr="item.lapr" :rotating="state.rotating.includes(item.id)" @rotate="flow.actions.open('rotate')" />
 
         <UAccordion v-model="open" class="mt-4" type="multiple" :items="sections" :ui="{ trigger: 'text-base font-semibold min-h-12', body: 'text-base pb-5' }">
           <template #body="{ item: section }">

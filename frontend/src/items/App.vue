@@ -9,6 +9,7 @@ import ItemIcon from './ItemIcon.vue'
 import ItemView from './ItemView.vue'
 import QuickPanel from './QuickPanel.vue'
 import { chosenIcon, folderRights } from './folders.js'
+import { laprColor } from './lapr.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -57,6 +58,8 @@ const MENU_ICONS = {
   'utilities.deletion': 'i-lucide-trash-2',
   'utilities.logs': 'i-lucide-scroll-text'
 }
+
+const LAPR_CLASSES = { success: 'text-success', error: 'text-error', neutral: 'text-muted' }
 
 const drawer = ref(false)
 const search = ref('')
@@ -174,6 +177,65 @@ watch([() => state.folderId, () => state.folders], () => {
 watch(() => [state.openId, state.form === null], () => { detail.value?.scrollTo(0, 0) })
 watch(() => [state.folderId, state.searching, state.query], () => { list.value?.scrollTo(0, 0) })
 
+// Items are dragged with a mouse: a long press on a touch screen keeps its usual meaning
+const mouse = window.matchMedia('(pointer: fine)').matches
+const dragged = ref(null)
+const over = ref(0)
+let waiting = 0
+let expanding = null
+const canDrag = row => mouse && flow.actions.canDrag(row)
+const stopHover = () => {
+  clearTimeout(expanding)
+  waiting = 0
+  over.value = 0
+}
+const startDrag = (event, row) => {
+  dragged.value = row
+  event.dataTransfer.effectAllowed = 'move'
+  // Firefox does not start without data
+  event.dataTransfer.setData('text/plain', row.label)
+}
+const endDrag = () => {
+  stopHover()
+  dragged.value = null
+}
+const folderUnder = event => {
+  const line = event.target.closest('[data-folder], [role=treeitem]')
+  return Number((line?.matches('[data-folder]') ? line : line?.querySelector('[data-folder]'))?.dataset.folder) || 0
+}
+const dragOver = event => {
+  if (dragged.value === null) {
+    return
+  }
+  const id = folderUnder(event)
+  const accepted = flow.actions.canDrop(dragged.value, id)
+  if (accepted) {
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'move'
+  }
+  // A folder kept under the pointer opens, whether it accepts the item or not
+  if (id !== waiting) {
+    clearTimeout(expanding)
+    waiting = id
+    expanding = setTimeout(() => { expanded.value = [...new Set([...expanded.value, String(id)])] }, 700)
+  }
+  over.value = accepted ? id : 0
+}
+const dragLeave = event => {
+  if (!event.currentTarget.contains(event.relatedTarget)) {
+    stopHover()
+  }
+}
+const drop = event => {
+  const row = dragged.value
+  if (row !== null) {
+    event.preventDefault()
+    flow.actions.drop(row, folderUnder(event))
+    // The line may leave the list before the browser ends the drag
+    endDrag()
+  }
+}
+
 const nearEnd = event => {
   const { scrollTop, clientHeight, scrollHeight } = event.target
   if (scrollHeight - scrollTop - clientHeight < 300 && state.listError === '') {
@@ -231,6 +293,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
         <nav
           id="folders" :aria-label="t.folders" :class="drawer ? 'translate-x-0' : 'max-lg:-translate-x-full max-lg:invisible'"
+          @dragover="dragOver" @dragleave="dragLeave" @drop="drop"
           class="bg-muted border-e border-default overflow-y-auto p-3 lg:static lg:visible lg:translate-x-0 lg:w-auto lg:z-auto fixed inset-y-0 start-0 z-40 w-[min(20rem,86vw)] transition-transform"
         >
           <UDropdownMenu v-if="pages.length" :items="pages" size="xl" :content="{ align: 'start' }">
@@ -250,7 +313,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <p v-else-if="!state.foldersReady" class="p-2.5 text-muted" role="status">{{ t.loading }}</p>
           <UTree v-else v-model:expanded="expanded" :model-value="selected" :items="tree" :get-key="node => node.value" size="lg" :ui="{ link: 'min-h-11 text-base' }">
             <template #item-leading="{ item, expanded: open }">
-              <ItemIcon :icon="chosenIcon(item.folder.icon)" :fallback="open && item.children ? 'i-lucide-folder-open' : 'i-lucide-folder'" :class="item.folder.blocked && 'opacity-50'" class="w-5 shrink-0" />
+              <span v-if="over === item.folder.id" data-over class="absolute inset-0 rounded-md bg-primary/15 ring-2 ring-inset ring-primary pointer-events-none" />
+              <ItemIcon :data-folder="item.folder.id" :icon="chosenIcon(item.folder.icon)" :fallback="open && item.children ? 'i-lucide-folder-open' : 'i-lucide-folder'" :class="item.folder.blocked && 'opacity-50'" class="w-5 shrink-0" />
             </template>
             <template #item-trailing="{ item, expanded: open }">
               <UIcon v-if="item.folder.readOnly" name="i-lucide-eye" class="size-4 text-muted" role="img" :aria-label="t.read_only" />
@@ -282,11 +346,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div v-if="state.searching && folder" class="px-4 py-3 border-b border-default">
             <USwitch id="only-here" :model-value="state.limited" size="lg" :label="t.vault_only_here.replace('#folder#', folder.title)" @update:model-value="flow.setLimited" />
           </div>
-          <div v-if="children.length" id="subfolders" class="flex flex-wrap gap-2 p-3 border-b border-default">
-            <UButton v-for="child in children" :key="child.id" icon="i-lucide-folder" color="neutral" variant="outline" size="lg" class="min-h-11 max-w-full" @click="flow.openFolder(child.id)"><span class="truncate">{{ child.title }}</span></UButton>
+          <div v-if="children.length" id="subfolders" class="flex flex-wrap gap-2 p-3 border-b border-default" @dragover="dragOver" @dragleave="dragLeave" @drop="drop">
+            <UButton v-for="child in children" :key="child.id" :data-folder="child.id" :class="over === child.id && 'ring-2 ring-primary bg-primary/15'" icon="i-lucide-folder" color="neutral" variant="outline" size="lg" class="min-h-11 max-w-full" @click="flow.openFolder(child.id)"><span class="truncate">{{ child.title }}</span></UButton>
           </div>
           <ul class="divide-y divide-default">
-            <li v-for="row in state.rows" :key="row.id" class="group relative flex items-center" :class="state.openId === row.id ? 'bg-primary/10' : 'hover:bg-elevated/60'">
+            <li
+              v-for="row in state.rows" :key="row.id" class="group relative flex items-center" :class="[state.openId === row.id ? 'bg-primary/10' : 'hover:bg-elevated/60', dragged?.id === row.id && 'opacity-50']"
+              :draggable="canDrag(row)" @dragstart="startDrag($event, row)" @dragend="endDrag"
+            >
+              <UIcon v-if="canDrag(row)" data-grip name="i-lucide-grip-vertical" class="absolute start-0 size-4 text-dimmed cursor-grab opacity-0 group-hover:opacity-100" :title="t.vault_drag" />
               <label v-if="state.selection" :data-select="row.id" class="flex-1 min-w-0 flex items-center gap-3 px-4 py-3" :class="row.denied ? 'opacity-50' : 'cursor-pointer'">
                 <UCheckbox size="xl" :model-value="state.selection.includes(row.id)" :disabled="row.denied" :aria-label="row.label" @update:model-value="flow.toggleRow(row.id)" />
                 <span class="flex-1 min-w-0">
@@ -303,6 +371,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                     <UIcon v-if="state.live.locks[row.id]" data-lock name="i-lucide-lock" class="size-4 text-warning shrink-0" role="img" :aria-label="lockText(state.live.locks[row.id])" :title="lockText(state.live.locks[row.id])" />
                     <UIcon v-if="state.live.viewers[row.id]" data-viewers name="i-lucide-eye" class="size-4 text-muted shrink-0" role="img" :aria-label="viewersText(state.live.viewers[row.id])" :title="viewersText(state.live.viewers[row.id])" />
                     <UIcon v-if="row.passkey" name="i-lucide-fingerprint" class="size-4 text-muted shrink-0" role="img" :aria-label="t.webauthn_passkeys" />
+                    <UIcon v-if="row.lapr.managed" data-managed name="i-lucide-refresh-cw" class="size-4 shrink-0" :class="LAPR_CLASSES[laprColor(row.lapr.status)]" role="img" :aria-label="t.vault_managed" :title="t.vault_managed" />
+                    <UIcon v-if="row.lapr.credential" data-credential name="i-lucide-server" class="size-4 text-info shrink-0" role="img" :aria-label="t.lapr_badge_credential" :title="t.lapr_badge_credential" />
                     <UBadge v-if="row.isNew" variant="soft" size="md">{{ t.new }}</UBadge>
                   </span>
                   <span class="block truncate text-sm">

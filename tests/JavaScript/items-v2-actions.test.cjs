@@ -10,12 +10,12 @@ const FOLDERS = { 1: { readOnly: false }, 2: { readOnly: false }, 3: { readOnly:
 
 async function createPage ({ answers = {}, settings = {}, user = {}, item = {} } = {}) {
   const { createItemActions } = await load('actions.js')
-  const page = { sent: [], notices: [], saved: [], removed: [], changed: [], reports: [], copies: [] }
+  const page = { sent: [], notices: [], saved: [], removed: [], dropped: [], changed: [], reports: [], copies: [] }
   const config = {
     sessionKey: 'KEY',
     address: 'https://tp.test/teampass/',
     user: { readOnly: false, ...user },
-    settings: { sendDays: 7, sendViews: 5, sendPassphrase: false, sendMaxFiles: 2, sendNoteFile: 100, sendEmail: true, ...settings },
+    settings: { sendDays: 7, sendViews: 5, sendPassphrase: false, sendMaxFiles: 2, sendNoteFile: 100, sendEmail: true, dragDrop: true, ...settings },
     texts: new Proxy({ vault_copy_name: '#name# (copy)', renewal_notice_effective: '#days# days' }, { get: (target, key) => target[key] ?? String(key) })
   }
   const defaults = {
@@ -36,6 +36,9 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
   }
   page.state = {
     dialog: null,
+    selection: null,
+    form: null,
+    live: { locks: {} },
     item: { id: 10, folder: 1, label: 'Data $& base', hasOtp: true, files: [{ id: 3 }, { id: 4 }, { id: 5 }], passkeys: [], ...item }
   }
   page.actions = createItemActions(page.state, config, {
@@ -52,6 +55,7 @@ async function createPage ({ answers = {}, settings = {}, user = {}, item = {} }
     copy: async (...values) => { page.copies.push(values); return true },
     report: error => page.reports.push(error.message),
     saved: async place => page.saved.push(place),
+    dropped: async (...place) => page.dropped.push(place),
     removed: async id => page.removed.push(id),
     itemsChanged: async ids => page.changed.push(ids),
     isOver: () => false
@@ -304,4 +308,67 @@ test('a file refused by the web server is said to be too large', async () => {
   page.actions.attachFile([{ size: 100 }])
   await page.actions.send()
   assert.equal(page.state.dialog.problem, 'secure_send_attachment_too_large')
+})
+
+const ROW = { id: 20, folder: 1, label: 'Dragged', canMove: true }
+
+test('an item dropped on a folder moves at once, and the user stays where they are', async () => {
+  const page = await createPage()
+  await page.actions.drop(ROW, 2)
+  assert.deepEqual(page.asked('move_item')[0].data, { item_id: 20, folder_id: 2 })
+  assert.deepEqual(page.dropped, [[20, 2]])
+  assert.deepEqual(page.saved, [])
+  assert.equal(page.state.dialog, null)
+})
+
+test('a drop that changes more than the folder asks first', async () => {
+  for (const [row, target, answers] of [
+    [ROW, 2, { get_renewal_preview: { items: [{ days: 30, source: 'folder' }] } }],
+    [ROW, 2, { get_renewal_preview: new Error('lost') }],
+    [ROW, 9, {}],
+    [{ ...ROW, folder: 9 }, 1, {}]
+  ]) {
+    const page = await createPage({ answers })
+    await page.actions.drop(row, target)
+    assert.equal(page.asked('move_item').length, 0)
+    assert.equal(page.state.dialog.type, 'move')
+    assert.equal(page.state.dialog.target, target)
+    await page.actions.move()
+    assert.equal(page.asked('move_item').length, 1)
+    assert.deepEqual(page.dropped, [[20, target]])
+    assert.deepEqual(page.saved, [])
+  }
+})
+
+test('nothing is dropped where the move is not possible', async () => {
+  for (const [row, target, change] of [
+    [ROW, 1, {}], [ROW, 3, {}], [ROW, 0, {}], [ROW, 77, {}],
+    [{ ...ROW, canMove: false }, 2, {}],
+    [ROW, 2, { selection: [] }],
+    [ROW, 2, { dialog: { type: 'delete' } }]
+  ]) {
+    const page = await createPage()
+    Object.assign(page.state, change)
+    await page.actions.drop(row, target)
+    assert.deepEqual(page.sent, [])
+  }
+  const off = await createPage({ settings: { dragDrop: false } })
+  await off.actions.drop(ROW, 2)
+  assert.deepEqual(off.sent, [])
+})
+
+test('an item being modified is not dropped, and a refusal is told', async () => {
+  for (const change of [{ live: { locks: { 20: { name: 'Paul' } } } }, { form: { id: 20 } }]) {
+    const page = await createPage()
+    Object.assign(page.state, change)
+    await page.actions.drop(ROW, 2)
+    assert.deepEqual(page.sent, [])
+    assert.deepEqual(page.notices, [['error', 'error_item_currently_being_updated']])
+  }
+  const refused = await createPage({ answers: { move_item: new Error('No') } })
+  await refused.actions.drop(ROW, 2)
+  assert.deepEqual(refused.reports, ['No'])
+  assert.deepEqual(refused.dropped, [])
+  await refused.actions.drop(ROW, 2)
+  assert.equal(refused.asked('move_item').length, 2)
 })

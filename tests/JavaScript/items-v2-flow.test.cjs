@@ -375,3 +375,23 @@ test('the list read again after a change keeps its lines, its pages and the sele
   assert.deepEqual([page.state.hasMore, page.state.access], [false, 20])
   assert.equal(page.asked('do_items_list_in_folder').length, before + 2)
 })
+
+test('a dropped item leaves the list, and the user stays in the folder', async () => {
+  let moved = false
+  const page = await createPage({
+    config: { settings: { pageSize: 2, dragDrop: true } },
+    answers: {
+      do_items_list_in_folder: () => ({ error: 0, html_json: { ...(moved ? {} : { 10: row(10, 'b', { canMove: 1 }) }), 11: row(11, 'a') }, list_to_be_continued: 0 }),
+      get_renewal_preview: { items: [] },
+      move_item: () => { moved = true; return { error: '' } }
+    }
+  })
+  await page.flow.start(START)
+  await page.flow.openItem(10, 1)
+  assert.equal(page.flow.actions.canDrag(page.state.rows.find(item => item.id === 11)), false)
+  await page.flow.actions.drop(page.state.rows.find(item => item.id === 10), 2)
+  assert.deepEqual(page.state.rows.map(item => item.id), [11])
+  assert.equal(page.state.folderId, 1)
+  assert.equal(page.state.openId, 10)
+  assert.equal(page.requests.filter(request => request.url.endsWith('tree.php')).at(-1).force_refresh, 1)
+})

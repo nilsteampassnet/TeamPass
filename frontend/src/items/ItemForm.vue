@@ -143,6 +143,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </UFormField>
 
       <UAlert v-if="locked" color="info" variant="subtle" icon="i-lucide-refresh-cw" :title="t.vault_managed_fields" :ui="{ title: 'text-highlighted' }" />
+      <UAlert v-if="form.credential" id="f-credential" color="warning" variant="subtle" icon="i-lucide-server" :title="t.lapr_item_credential_notice" :ui="{ title: 'text-highlighted' }" />
       <UFormField :label="t.vault_login">
         <UInput id="f-login" v-model="values.login" size="xl" class="w-full" autocomplete="off" :disabled="locked" />
       </UFormField>
