@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BellPanel from './BellPanel.vue'
 import CardsPanel from './CardsPanel.vue'
 import CopyButton from './CopyButton.vue'
+import ImagePreview from './ImagePreview.vue'
 import ItemDialog from './ItemDialog.vue'
 import ItemForm from './ItemForm.vue'
 import ItemIcon from './ItemIcon.vue'
@@ -416,6 +417,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     </div>
     <QuickPanel :config="config" :quick="state.quick" :flow="flow" />
     <CardsPanel v-if="config.cards" :texts="t" :cards="state.cards" :actions="flow.cards" />
+    <ImagePreview :texts="t" :preview="state.preview" :close="flow.actions.closeImage" />
     <ItemDialog :config="config" :state="state" :flow="flow" />
     <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
       <template #footer>

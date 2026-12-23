@@ -17,12 +17,12 @@ const node = (id, parent, title, extra = {}) => ({
 const row = (id, label, extra = {}) => ({
   item_id: id, tree_id: 1, label, login: 'me', rights: 70, user_restriction_allowed_for_user: true, ...extra
 })
-const details = (id, extra = {}) => ({ show_details: 1, id, folder: 1, label: 'Item ' + id, pw_length: 8, item_ready: true, user_can_modify: 1, ...extra })
+const details = (id, extra = {}) => ({ show_details: 1, id, folder: 1, label: 'Item ' + id, pw_length: 8, item_ready: true, user_can_modify: 1, hibp_status: 1, hibp_checked_at: '5000', ...extra })
 
 async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1, 'Two')], config = {}, remembered = 0, stay = false, env = {} } = {}) {
   const { createItemsFlow, createItemsState } = await load('flow.js')
   const page = { requests: [], visited: [], notices: [], addresses: [], copies: [], timers: [], time: 5000000, remembered }
-  const settings = { pageSize: 2, limitedSearch: false, showDelay: 4, clipboardDelay: 10, breachCheck: true }
+  const settings = { pageSize: 2, limitedSearch: false, showDelay: 4, clipboardDelay: 10, breachCheck: true, breachDays: 7 }
   const full = {
     sessionKey: 'KEY',
     serverTime: 1000,
@@ -40,7 +40,8 @@ async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1,
     showDetailsStep2: { error: '', favourite: 0, otp_for_item_enabled: 0 },
     load_item_history: { error: '', history: [], previous_passwords: [] },
     get_item_password: { password: Buffer.from('s3cret').toString('base64'), password_error: '' },
-    user_get_session_time: { timestamp: 9000 }
+    user_get_session_time: { timestamp: 9000 },
+    check_hibp_password: { error: false, status: 'safe' }
   }
   const serve = async (url, fields) => {
     const request = { url, ...fields, sent: fields.data ? JSON.parse(fields.data) : null }
@@ -409,4 +410,35 @@ test('the category chosen as the template is known, and the history is readable'
   assert.equal(page.state.item.template, 2)
   assert.equal(page.state.item.fields[0].categoryId, 2)
   assert.equal(page.state.history[0].detail, 'Call : <done')
+})
+
+test('a password is checked again for leaks when the last result is too old', async () => {
+  const now = 5000
+  const open = async (extra, status = 'pwned') => {
+    const page = await createPage({
+      answers: { show_details_item: details(10, extra), check_hibp_password: status instanceof Error ? status : { error: false, status } }
+    })
+    await page.flow.openItem(10, 1)
+    await new Promise(resolve => setImmediate(resolve))
+    return [page.requests.filter(request => request.type === 'check_hibp_password').length, page.state.item.breached, page.notices.length]
+  }
+  assert.deepEqual(await open({ hibp_status: 0 }), [1, true, 0])
+  assert.deepEqual(await open({ hibp_status: 1, hibp_checked_at: String(now - 60) }), [0, false, 0])
+  assert.deepEqual(await open({ hibp_status: 2, hibp_checked_at: String(now - 8 * 86400) }, 'safe'), [1, false, 0])
+  // Unreachable service: the last result stays, nothing is told
+  assert.deepEqual(await open({ hibp_status: 2, hibp_checked_at: String(now - 8 * 86400) }, 'error'), [1, true, 0])
+  assert.deepEqual(await open({ hibp_status: 0 }, new Error('down')), [1, false, 0])
+  assert.deepEqual(await open({ hibp_status: 0, pw_length: 0 }), [0, false, 0])
+})
+
+test('only the images a browser displays can be looked at', async () => {
+  const file = (id, name, image) => ({ id, filename_b64: Buffer.from(name).toString('base64'), is_image: image, key: 'k' })
+  const page = await createPage({
+    answers: { showDetailsStep2: { error: '', attachments: [file(1, 'a.PNG', 1), file(2, 'b.TIFF', 1), file(3, 'c.txt', 0)] } }
+  })
+  await page.flow.openItem(10, 1)
+  assert.deepEqual(page.state.item.files.map(one => one.isImage), [true, false, false])
+  page.state.preview = { id: 1 }
+  page.flow.closeItem()
+  assert.equal(page.state.preview, null)
 })
