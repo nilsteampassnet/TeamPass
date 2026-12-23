@@ -108,6 +108,10 @@ const createFolder = async () => {
   drawer.value = false
   await flow.folders.open('folder-add')
 }
+const lockText = lock => `${t.ws_being_edited_by} ${lock.name}`
+const viewersText = viewers => `${t.item_viewed_by} ${viewers.names.join(', ')}`
+const liveLost = `${t.ws_realtime_disconnected}. ${t.ws_click_to_reload}`
+const reloadPage = () => window.location.reload()
 const openQuick = () => {
   drawer.value = false
   flow.panels.openQuick()
@@ -199,6 +203,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </template>
         </UInput>
         <span class="hidden lg:block flex-1" />
+        <UButton v-if="state.live.lost" id="live-lost" icon="i-lucide-cloud-off" variant="ghost" color="neutral" class="size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="liveLost" :title="liveLost" @click="reloadPage" />
         <BellPanel v-if="config.settings.notifications" :texts="t" :bell="state.bell" :panels="flow.panels" />
         <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
           <button id="account" type="button" class="size-11 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="t.vault_account.replace('#name#', config.user.name)">
@@ -284,6 +289,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   <span class="flex items-center gap-2">
                     <span class="truncate font-medium text-highlighted">{{ row.label }}</span>
                     <UIcon v-if="row.favorite" name="i-lucide-star" class="size-4 text-warning shrink-0" role="img" :aria-label="t.favorite" />
+                    <UIcon v-if="state.live.locks[row.id]" data-lock name="i-lucide-lock" class="size-4 text-warning shrink-0" role="img" :aria-label="lockText(state.live.locks[row.id])" :title="lockText(state.live.locks[row.id])" />
+                    <UIcon v-if="state.live.viewers[row.id]" data-viewers name="i-lucide-eye" class="size-4 text-muted shrink-0" role="img" :aria-label="viewersText(state.live.viewers[row.id])" :title="viewersText(state.live.viewers[row.id])" />
                     <UIcon v-if="row.passkey" name="i-lucide-fingerprint" class="size-4 text-muted shrink-0" role="img" :aria-label="t.webauthn_passkeys" />
                     <UBadge v-if="row.isNew" variant="soft" size="md">{{ t.new }}</UBadge>
                   </span>

@@ -4062,6 +4062,8 @@ switch ($inputData['type']) {
             break;
         }
 
+        // Once per request, and it writes the last activity of the user: not in the read-only transaction
+        refreshUserFolderPermissionScope($SETTINGS);
         DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
         DB::startTransaction();
         try {

@@ -131,6 +131,29 @@ final class NewItemsPageTest extends TestCase
         self::assertStringContainsString("'parentId' => (int) (\$data_this_folder['parent_id'] ?? 0),", self::source('app/sources/items.queries.php'));
     }
 
+    public function testTheLiveUpdatesReachTheDaemonLikeTheClassicPages(): void
+    {
+        self::assertSame('/ws', uiV2SocketAddress([]));
+        self::assertSame('/ws', uiV2SocketAddress(['websocket_host' => 'localhost', 'websocket_port' => '9000']));
+        self::assertSame('ws://push.test:9000', uiV2SocketAddress(['websocket_host' => 'push.test', 'websocket_port' => '9000']));
+        // The same list of local addresses, and the same client
+        self::assertStringContainsString("in_array(\$wsHost, ['127.0.0.1', 'localhost', '::1'], true)", self::source('public/index.php'));
+        self::assertStringContainsString("'assets/js/teampass-websocket.js'", self::source('app/core/items_v2.php'));
+    }
+
+    /**
+     * Refreshing the rights writes the last activity of the user: inside the read-only
+     * transaction, the database refused it and the opened item was never read again.
+     */
+    public function testTheVersionOfAnItemIsReadAfterTheRightsAreRefreshed(): void
+    {
+        $handler = self::source('app/sources/items.queries.php');
+        $case = substr($handler, (int) strpos($handler, "case 'refreshItemAttachments':"), 1500);
+        $refresh = strpos($case, 'refreshUserFolderPermissionScope($SETTINGS);');
+        self::assertIsInt($refresh);
+        self::assertGreaterThan($refresh, strpos($case, 'READ ONLY'));
+    }
+
     public function testTheSenderKnowsWhichNameIsShown(): void
     {
         self::assertSame('secure_send_public_identity_disabled', uiV2SecureSendIdentity(false, 'Ann', ''));

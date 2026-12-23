@@ -19,7 +19,7 @@ const row = (id, label, extra = {}) => ({
 })
 const details = (id, extra = {}) => ({ show_details: 1, id, folder: 1, label: 'Item ' + id, pw_length: 8, item_ready: true, user_can_modify: 1, ...extra })
 
-async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1, 'Two')], config = {}, remembered = 0, stay = false } = {}) {
+async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1, 'Two')], config = {}, remembered = 0, stay = false, env = {} } = {}) {
   const { createItemsFlow, createItemsState } = await load('flow.js')
   const page = { requests: [], visited: [], notices: [], addresses: [], copies: [], timers: [], time: 5000000, remembered }
   const settings = { pageSize: 2, limitedSearch: false, showDelay: 4, clipboardDelay: 10, breachCheck: true }
@@ -70,7 +70,8 @@ async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1,
     now: () => page.time,
     setTimeout: (callback, delay) => page.timers.push([callback, delay]),
     clearTimeout: () => {},
-    confirmLeave: async () => { page.questions = (page.questions ?? 0) + 1; return !stay }
+    confirmLeave: async () => { page.questions = (page.questions ?? 0) + 1; return !stay },
+    ...env
   })
   page.asked = type => page.requests.filter(request => request.type === type)
   return page
@@ -341,4 +342,36 @@ test('the actions follow the rights, and a deleted item leaves the page', async 
   })
   await readOnly.flow.start({ ...START, folder: 1, item: 10, itemFolder: 1 })
   assert.deepEqual([readOnly.state.item.canCopy, readOnly.state.item.canMove, readOnly.state.item.canDelete], [false, false, false])
+})
+
+test('the list read again after a change keeps its lines, its pages and the selection', async () => {
+  let rows = { 1: row(1, 'a'), 2: row(2, 'b') }
+  const handlers = {}
+  const client = {
+    on: (name, handler) => { handlers[name] = handler }, onOpen: () => {}, onClose: () => {}, connect: async () => {}, isConnectedNow: () => false
+  }
+  const page = await createPage({
+    config: { live: { url: '/ws', token: 'T' } },
+    env: { connectLive: () => client },
+    answers: {
+      do_items_list_in_folder: request => request.sent.start === 0
+        ? { error: 0, html_json: rows, next_start: 2, list_to_be_continued: 1, access_level: 20 }
+        : { error: 0, html_json: { 4: row(4, 'd') }, list_to_be_continued: 0, access_level: 20 }
+    }
+  })
+  await page.flow.start(START)
+  await page.flow.loadMore()
+  page.flow.setSelecting(true)
+  page.flow.toggleRow(1)
+  page.flow.toggleRow(4)
+  rows = { 2: row(2, 'b'), 3: row(3, 'c', { is_favourited: 1 }) }
+  const before = page.asked('do_items_list_in_folder').length
+  handlers.item_created({ item_id: 3, folder_id: page.state.folderId })
+  page.flow.tick()
+  assert.equal(page.state.rows.length, 3)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(page.state.rows.map(item => item.id), [2, 3, 4])
+  assert.deepEqual(page.state.selection, [4])
+  assert.deepEqual([page.state.hasMore, page.state.access], [false, 20])
+  assert.equal(page.asked('do_items_list_in_folder').length, before + 2)
 })

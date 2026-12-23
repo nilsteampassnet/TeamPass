@@ -72,23 +72,23 @@ foreach ([
     'item_attachments_remove_pending', 'item_attachments_removed_pending_save', 'item_attachments_undo_removal',
     'item_attachments_uploaded_pending_save', 'item_form_unsaved_changes', 'item_renewal_enable',
     'item_renewal_help', 'item_renewal_period', 'item_view_next_item', 'item_view_previous_item',
-    'item_view_viewed_times', 'label', 'link', 'loading', 'my_profile', 'new', 'notification_center',
-    'notification_center_empty', 'notification_center_mark_all', 'notification_theme_item_encryption',
-    'notification_theme_kb', 'notification_theme_keys', 'notification_theme_password',
-    'notification_theme_permission', 'notification_theme_security', 'notification_theme_task',
-    'notification_type_folder_permission_changed', 'notification_type_kb_article_created',
-    'notification_type_local_password_expired', 'notification_type_local_password_expires_tomorrow',
-    'notification_type_local_password_expiring', 'notification_type_security_nudge',
-    'notification_type_task_completed', 'notification_type_task_failed', 'notification_type_user_keys_ready',
-    'number_of_days', 'number_of_times', 'open_website', 'otp_algorithm', 'otp_code', 'otp_digits', 'otp_period',
-    'otp_remove_unreadable_secret', 'otp_secret_unreadable', 'password_cannot_be_empty', 'password_is_empty',
-    'phone_number', 'quick_access_empty_frequent', 'quick_access_empty_recent', 'quick_access_empty_starred',
-    'quick_access_filter', 'quick_access_frequent', 'quick_access_no_match', 'quick_access_recent',
-    'quick_access_title', 'quick_access_uses', 'read_only', 'remaining_lock_time', 'renewal_notice_due',
-    'renewal_notice_effective', 'renewal_notice_expired', 'renewal_notice_source_folder',
-    'renewal_notice_source_item', 'renewal_notice_source_lapr', 'renewal_notice_unavailable',
-    'renewal_notice_unknown', 'renewal_period_invalid', 'request_access', 'root', 'save', 'search_results',
-    'seconds', 'secure_send_attachment_count_limit', 'secure_send_attachment_too_large',
+    'item_view_viewed_times', 'item_viewed_by', 'label', 'link', 'loading', 'my_profile', 'new',
+    'notification_center', 'notification_center_empty', 'notification_center_mark_all',
+    'notification_theme_item_encryption', 'notification_theme_kb', 'notification_theme_keys',
+    'notification_theme_password', 'notification_theme_permission', 'notification_theme_security',
+    'notification_theme_task', 'notification_type_folder_permission_changed',
+    'notification_type_kb_article_created', 'notification_type_local_password_expired',
+    'notification_type_local_password_expires_tomorrow', 'notification_type_local_password_expiring',
+    'notification_type_security_nudge', 'notification_type_task_completed', 'notification_type_task_failed',
+    'notification_type_user_keys_ready', 'number_of_days', 'number_of_times', 'open_website', 'otp_algorithm',
+    'otp_code', 'otp_digits', 'otp_period', 'otp_remove_unreadable_secret', 'otp_secret_unreadable',
+    'password_cannot_be_empty', 'password_is_empty', 'phone_number', 'quick_access_empty_frequent',
+    'quick_access_empty_recent', 'quick_access_empty_starred', 'quick_access_filter', 'quick_access_frequent',
+    'quick_access_no_match', 'quick_access_recent', 'quick_access_title', 'quick_access_uses', 'read_only',
+    'remaining_lock_time', 'renewal_notice_due', 'renewal_notice_effective', 'renewal_notice_expired',
+    'renewal_notice_source_folder', 'renewal_notice_source_item', 'renewal_notice_source_lapr',
+    'renewal_notice_unavailable', 'renewal_notice_unknown', 'renewal_period_invalid', 'request_access', 'root',
+    'save', 'search_results', 'seconds', 'secure_send_attachment_count_limit', 'secure_send_attachment_too_large',
     'secure_send_attachments', 'secure_send_attachments_not_allowed', 'secure_send_cannot_decrypt',
     'secure_send_description_truncated', 'secure_send_download_pending', 'secure_send_email_accepted',
     'secure_send_email_create', 'secure_send_email_failed', 'secure_send_email_hint', 'secure_send_email_invalid',
@@ -134,6 +134,8 @@ foreach ([
     'vault_session_extend', 'vault_session_extended', 'vault_session_left', 'vault_share', 'vault_share_help',
     'vault_share_sent', 'vault_show', 'vault_strength', 'vault_tags_add', 'vault_try_again', 'vault_web_address',
     'webauthn_copy_not_copied', 'webauthn_last_used', 'webauthn_passkeys', 'webauthn_password_replaced',
+    'ws_being_edited_by', 'ws_click_to_reload', 'ws_fields_updated', 'ws_item_draft_conflict',
+    'ws_item_reloading', 'ws_item_unavailable', 'ws_realtime_disconnected',
 ] as $itemsV2Key) {
     $itemsV2Texts[$itemsV2Key] = $lang->get($itemsV2Key);
 }
@@ -169,6 +171,12 @@ try {
     $itemsV2PublicAddress = secureSendBaseUrl($SETTINGS, true);
 } catch (InvalidArgumentException $e) {
     $itemsV2PublicAddress = '';
+}
+// Same daemon and same kind of credential as the classic pages
+$itemsV2Live = null;
+if ((int) ($SETTINGS['websocket_enabled'] ?? 0) === 1) {
+    $itemsV2Token = generateWebSocketToken((int) $session->get('user-id'), 3600);
+    $itemsV2Live = $itemsV2Token === null ? null : ['url' => uiV2SocketAddress($SETTINGS), 'token' => $itemsV2Token];
 }
 $itemsV2Data = [
     'sessionKey' => (string) $session->get('key'),
@@ -227,6 +235,7 @@ $itemsV2Data = [
     // For the passphrases, in the language of the user
     'words' => loadBip39Wordlist((string) ($session->get('user-language') ?? 'english')),
     'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', TEAMPASS_ROOT . '/public'),
+    'live' => $itemsV2Live,
     'menu' => array_map(
         static fn (array $group): array => array_map(
             static fn (string $page, string $key): array => ['page' => $page, 'label' => $lang->get($key)],
@@ -251,6 +260,9 @@ $itemsV2Scripts = [
     'plugins/DOMPurify/purify.min.js',
     'assets/js/secure-clipboard-cleaner.js',
 ];
+if ($itemsV2Live !== null) {
+    $itemsV2Scripts[] = 'assets/js/teampass-websocket.js';
+}
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $itemsV2Escape($itemsV2Language); ?>"<?php echo $itemsV2Dark === true ? ' class="dark"' : ''; ?>>

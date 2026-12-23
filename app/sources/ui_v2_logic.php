@@ -291,6 +291,21 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
 }
 
 /**
+ * Address of the WebSocket daemon as the browser reaches it: through the reverse proxy when the
+ * daemon only listens on the server itself. Same rule as the classic pages (public/index.php).
+ *
+ * @param array<string, mixed> $SETTINGS
+ */
+function uiV2SocketAddress(array $SETTINGS): string
+{
+    $host = (string) ($SETTINGS['websocket_host'] ?? '127.0.0.1');
+
+    return in_array($host, ['127.0.0.1', 'localhost', '::1'], true)
+        ? '/ws'
+        : 'ws://' . $host . ':' . ($SETTINGS['websocket_port'] ?? '8080');
+}
+
+/**
  * URL of a file of public/, versioned by its modification time: an upgrade never leaves a
  * browser with the previous build.
  *

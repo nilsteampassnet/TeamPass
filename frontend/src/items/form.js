@@ -305,6 +305,7 @@ export function createItemForm (state, config, env, page) {
       sending: 0,
       problem: '',
       lockLost: false,
+      changed: '',
       errors: {},
       values: emptyValues(config, folder),
       initial: '',

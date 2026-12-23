@@ -129,6 +129,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <p v-if="form.loading" class="px-4 sm:px-6 pt-5 text-muted" role="status">{{ t.loading }}</p>
     <div v-else class="px-4 sm:px-6 pt-5 space-y-5">
       <UAlert v-if="form.lockLost" id="lock-lost" role="alert" color="warning" variant="subtle" icon="i-lucide-lock" :title="t.edition_lock_lost" :ui="{ title: 'text-highlighted' }" />
+      <UAlert v-if="form.changed" id="form-changed" role="alert" color="warning" variant="subtle" icon="i-lucide-users-round" :title="form.changed" :ui="{ title: 'text-highlighted' }" />
       <UAlert v-if="form.problem" id="form-problem" role="alert" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="form.problem" :ui="{ title: 'text-highlighted whitespace-pre-line' }" />
 
       <UFormField :label="t.label" :error="errors.label" required>
