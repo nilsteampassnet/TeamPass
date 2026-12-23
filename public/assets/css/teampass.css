@@ -775,6 +775,20 @@
     color: #fff;
 }
 
+/* Long dropdown lists: show more rows at once (issue #5532).
+ * Touch screens keep the taller rows, easier to tap. */
+@media (pointer: fine) {
+    .select2-container--default .select2-results__option,
+    .select2-container--bootstrap4 .select2-results__option {
+        padding-top: 2px;
+        padding-bottom: 2px;
+    }
+}
+.select2-container--default .select2-results > .select2-results__options,
+.select2-container--bootstrap4 .select2-results > .select2-results__options {
+    max-height: min(400px, 45vh);
+}
+
 /* Some issues with background-image on buttons in 
  * dark mode and it's not particularly pretty. */
 .btn {
