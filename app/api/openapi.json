@@ -3371,6 +3371,7 @@
                     "has_otp",
                     "favicon_url",
                     "fa_icon",
+                    "tags",
                     "is_favorite"
                 ],
                 "properties": {
@@ -3415,6 +3416,10 @@
                         "type": "string",
                         "description": "Font Awesome classes chosen for the item, empty when there are none. Added in 3.2.5.2."
                     },
+                    "tags": {
+                        "type": "string",
+                        "description": "Item tags joined by a comma and a space, as in item/inFolders, empty when there are none. Plain display text, no secret. Added in 3.2.5.2."
+                    },
                     "is_favorite": {
                         "type": "boolean"
                     }
@@ -3432,7 +3437,8 @@
                     "url",
                     "has_otp",
                     "favicon_url",
-                    "fa_icon"
+                    "fa_icon",
+                    "tags"
                 ],
                 "properties": {
                     "id": {
@@ -3475,6 +3481,10 @@
                     "fa_icon": {
                         "type": "string",
                         "description": "Font Awesome classes chosen for the item, empty when there are none. Added in 3.2.5.2."
+                    },
+                    "tags": {
+                        "type": "string",
+                        "description": "Item tags joined by a comma and a space, as in item/inFolders, empty when there are none. Plain display text, no secret. Added in 3.2.5.2."
                     }
                 }
             },

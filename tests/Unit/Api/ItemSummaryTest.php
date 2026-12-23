@@ -76,16 +76,17 @@ final class ItemSummaryTest extends TestCase
             'pw' => 'opaque', 'secret' => 'opaque', '_search_key' => 'internal',
             'login' => 'o&#039;brien', 'url' => 'https://example.test/?a=1&amp;b=2', 'has_otp' => '1',
             'favicon_url' => 'https://example.test/i.png?a=1&amp;b=2', 'fa_icon' => 'fa-solid fa-key',
+            'tags' => 'r&amp;d, &lt;x&gt;',
         ];
         $shared = ['id' => 42, 'folder_id' => 12, 'label' => 'R&D <QA> &amp;', 'revision' => 0];
         self::assertSame($shared, ItemSummaryModel::serialize($stored), 'The catalogue entry must not change');
         $row = ItemSummaryModel::serializeListEntry($stored);
         self::assertSame($shared + ['login' => "o'brien", 'url' => 'https://example.test/?a=1&b=2', 'has_otp' => 1,
-            'favicon_url' => 'https://example.test/i.png?a=1&b=2', 'fa_icon' => 'fa-solid fa-key'], $row);
+            'favicon_url' => 'https://example.test/i.png?a=1&b=2', 'fa_icon' => 'fa-solid fa-key', 'tags' => 'r&d, <x>'], $row);
         $empty = ItemSummaryModel::serializeListEntry(['login' => null, 'url' => null, 'has_otp' => '0',
-            'favicon_url' => null, 'fa_icon' => null] + $stored);
-        self::assertSame(['', '', 0, '', ''],
-            [$empty['login'], $empty['url'], $empty['has_otp'], $empty['favicon_url'], $empty['fa_icon']]);
+            'favicon_url' => null, 'fa_icon' => null, 'tags' => null] + $stored);
+        self::assertSame(['', '', 0, '', '', ''],
+            [$empty['login'], $empty['url'], $empty['has_otp'], $empty['favicon_url'], $empty['fa_icon'], $empty['tags']]);
         $spec = json_decode(file_get_contents(__DIR__ . '/../../../app/api/openapi.json'), true, 512, JSON_THROW_ON_ERROR);
         $response = $spec['paths']['/item/summaries']['get']['responses']['200'];
         self::assertSame(['#/components/schemas/ItemListEntry', '#/components/schemas/ItemListEntryWithFavorite'],
