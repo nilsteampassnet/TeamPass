@@ -3,7 +3,7 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import LoadingBones from './LoadingBones.vue'
-import { ICONS, TILES, findPages, pageAddress } from './panorama.js'
+import { ICONS, TILES, findPages, pageAddress, scoreColor } from './panorama.js'
 
 const props = defineProps({
   words: { type: Object, required: true },
@@ -129,7 +129,7 @@ const openFirst = () => scroller.value?.querySelector('#panorama-found a')?.clic
             </template>
             <template v-else-if="tile.page === 'dashboard' && state.score !== null">
               <p id="tile-score"><span class="text-4xl font-bold text-highlighted">{{ state.score }}</span> {{ w.frame_out_of }}</p>
-              <div class="mt-auto h-2.5 rounded-full bg-accented overflow-hidden" aria-hidden="true"><div class="h-full rounded-full bg-primary" :style="{ width: state.score + '%' }" /></div>
+              <div class="mt-auto h-2.5 rounded-full bg-accented overflow-hidden" aria-hidden="true"><div class="h-full rounded-full" :style="{ width: state.score + '%', background: scoreColor(state.score) }" /></div>
             </template>
             <template v-else-if="tile.page === 'kb' && state.article">
               <a id="tile-article" :href="pageAddress('kb', { id: state.article.id })" class="relative z-10 line-clamp-2 break-words rounded hover:underline focus-visible:outline-2 focus-visible:outline-primary">{{ state.article.label }}</a>

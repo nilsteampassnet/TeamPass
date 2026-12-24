@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import AppBar from '../frame/AppBar.vue'
 import AdvancedSection from './AdvancedSection.vue'
+import ShortcutsCard from '../frame/ShortcutsCard.vue'
 import DevicesSection from './DevicesSection.vue'
 import ExtensionSection from './ExtensionSection.vue'
 import PasskeysCard from './PasskeysCard.vue'
@@ -208,6 +209,7 @@ const dialogIcon = computed(() => ({ password: 'i-lucide-lock-keyhole', text: 'i
                 <p v-if="config.newItemsPage" class="text-sm text-muted">{{ t.me_classic_only }}</p>
               </div>
             </UCard>
+            <ShortcutsCard v-if="config.frame.menu" :config="config" />
             <div class="flex gap-2 sticky bottom-0 bg-muted py-3">
               <UButton id="s-save" type="submit" size="xl" :loading="state.saving" :disabled="!dirty">{{ t.save }}</UButton>
               <UButton v-if="dirty" id="s-undo" size="xl" color="neutral" variant="ghost" @click="flow.undo()">{{ t.cancel }}</UButton>

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppBar from '../frame/AppBar.vue'
+import { commandText } from '../frame/pagesKeys.js'
 import CopyButton from '../shared/CopyButton.vue'
 import ItemIcon from '../items/ItemIcon.vue'
 import FilterPanel from './FilterPanel.vue'
@@ -109,10 +110,7 @@ const reset = () => {
   focusSearch()
 }
 const onKey = event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-    event.preventDefault()
-    nextTick(focusSearch)
-  } else if (event.key === 'Escape' && drawer.value) {
+  if (event.key === 'Escape' && drawer.value) {
     drawer.value = false
   }
 }
@@ -133,7 +131,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <UInput id="search" v-model="state.term" class="w-full" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.search_term_placeholder" :aria-label="t.find" :ui="{ base: 'text-base', trailing: 'pe-1' }" @keydown.enter="flow.search()">
             <template #trailing>
               <UButton v-if="state.term" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.vault_clear_search" @click="state.term = ''" />
-              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
+              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">{{ commandText('F') }}</span>
             </template>
           </UInput>
         </template>

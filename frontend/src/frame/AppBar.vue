@@ -1,8 +1,13 @@
 <script setup>
 // Bar at the top of every signed-in page: way to the other pages, account, end of the session.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch } from 'vue'
+import Palette from './Palette.vue'
 import Panorama from './Panorama.vue'
+import ScoreRing from './ScoreRing.vue'
 import ThemePanel from './ThemePanel.vue'
+import { isCommand, keysOf } from './keys.js'
+import { commandText, pagesKeys } from './pagesKeys.js'
+import { createPalette, createPaletteState } from './palette.js'
 import { createPanorama, createPanoramaState, pageAddress } from './panorama.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, post } from '../shared/server.js'
@@ -23,7 +28,9 @@ const props = defineProps({
   name: { type: String, default: '' },
   // Given by the page that changes it, the one of the session otherwise
   picture: { type: String, default: null },
-  // What the page does by itself when the panorama asks for it
+  // Security score, given by the page that computes it again
+  score: { type: Number, default: null },
+  // What the page does by itself when the panorama or the palette asks for it
   local: { type: Object, default: () => ({}) }
 })
 const slots = useSlots()
@@ -51,7 +58,7 @@ const home = config.frame.menu ? words.frame_passwords : words.me_home
 // ---- panorama
 const COUNT = 'tpExpired'
 const state = reactive(createPanoramaState())
-const panorama = config.frame.menu && createPanorama(state, config, {
+const env = {
   post,
   codec: createCodec(config.encrypted),
   toText,
@@ -78,7 +85,11 @@ const panorama = config.frame.menu && createPanorama(state, config, {
   now: () => Date.now(),
   setTimeout: (callback, delay) => window.setTimeout(callback, delay),
   clearTimeout: timer => window.clearTimeout(timer)
-})
+}
+const panorama = config.frame.menu && createPanorama(state, config, env)
+const found = reactive(createPaletteState())
+const palette = config.frame.settings.palette && createPalette(found, config, env)
+watch(() => props.score, score => { if (panorama && score !== null) panorama.setScore(score) }, { immediate: true })
 
 const bar = ref(null)
 const view = ref(null)
@@ -115,12 +126,35 @@ const local = Object.fromEntries(Object.entries(props.local).map(([name, action]
   return action(...values)
 }]))
 
+const toggle = () => state.open ? close() : open()
+const search = () => {
+  if (state.open) closeAtOnce()
+  found.open ? palette.close() : palette.open()
+}
+// Pressed twice, Ctrl+F is the one of the browser
+const find = event => {
+  const field = document.getElementById(state.open ? 'panorama-search' : 'search')
+  if (!field || document.activeElement === field) return
+  event.preventDefault()
+  field.focus()
+  field.select()
+}
 const onKey = event => {
-  if (state.open && event.key === 'Escape' && !event.defaultPrevented) {
+  if (event.defaultPrevented) return
+  // A window over the page keeps the keyboard, except the palette for its own shortcut
+  const covered = found.open || document.querySelector('[role=dialog]:not(#panorama), [role=alertdialog]') !== null
+  if (state.open && event.key === 'Escape') {
     close()
-  } else if (!slots.search && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  } else if (isCommand(event, 'k', navigator.platform)) {
     event.preventDefault()
-    state.open ? close() : open()
+    if (!covered || found.open) palette ? search() : toggle()
+  } else if (covered || event.repeat) {
+    return
+  } else if (isCommand(event, 'f', navigator.platform)) {
+    find(event)
+  } else if (keysOf(event) === pagesKeys.value) {
+    event.preventDefault()
+    toggle()
   }
 }
 // Shown again by the back button as it was left
@@ -143,6 +177,12 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   window.removeEventListener('pageshow', onShow)
 })
+
+const pagesTitle = computed(() => [
+  `${words.frame_pages} (${pagesKeys.value.replaceAll('+', ' + ')})`,
+  state.score !== null && `${words.security_score_badge_title} : ${state.score} ${words.frame_out_of}`,
+  state.expired > 0 && `${state.expired} ${words.frame_expired}`
+].filter(Boolean).join('\n'))
 
 // ---- account
 const fullName = computed(() => props.name || config.user.name)
@@ -172,15 +212,17 @@ watch(sessionEnds, () => nextTick(measure))
         <a id="home" :href="pageAddress('items')" class="grid place-items-center size-11 shrink-0 rounded-lg hover:bg-white/15 focus-visible:outline-2" :class="page === 'items' && 'max-sm:hidden'" :aria-label="home" :title="home">
           <span class="grid place-items-center size-9 rounded-lg bg-white"><img :src="'./assets/images/teampass-logo2-home.png'" alt="" class="size-6 object-contain"></span>
         </a>
-        <button v-if="panorama" id="all-pages" type="button" class="relative flex items-center gap-2 min-w-0 min-h-11 px-2 sm:px-3 rounded-lg cursor-pointer hover:bg-white/15 focus-visible:outline-2" :aria-expanded="state.open" :aria-label="`${words.frame_pages} (${pageName})` + (state.expired ? `, ${state.expired} ${words.frame_expired}` : '')" :title="words.frame_pages" @click="state.open ? close() : open()">
+        <button v-if="panorama" id="all-pages" type="button" class="relative flex items-center gap-2 min-w-0 min-h-11 px-2 sm:px-3 rounded-lg cursor-pointer hover:bg-white/15 focus-visible:outline-2" :aria-expanded="state.open" :aria-label="`${words.frame_pages} (${pageName})` + (state.expired ? `, ${state.expired} ${words.frame_expired}` : '') + (state.score === null ? '' : `, ${words.security_score_badge_title} : ${state.score} ${words.frame_out_of}`)" :aria-keyshortcuts="pagesKeys" :title="pagesTitle" @click="state.open ? close() : open()">
           <span class="text-lg font-bold truncate" :class="slots.search && !state.open && 'max-lg:hidden'">{{ state.open ? words.frame_pages : pageName }}</span>
           <UIcon :name="state.open ? 'i-lucide-x' : 'i-lucide-layout-grid'" class="size-5 shrink-0" />
-          <span v-if="state.expired && !state.open" id="pages-count" class="min-w-5 px-1 rounded-full bg-white text-(--tp-bar) text-xs font-bold leading-5 text-center" :class="slots.search && 'max-lg:absolute max-lg:top-0 max-lg:end-0'" aria-hidden="true">{{ state.expired > 99 ? '99+' : state.expired }}</span>
+          <ScoreRing v-if="state.score !== null && !state.open" :score="state.score" />
+          <span v-if="state.expired && !state.open" id="pages-count" class="min-w-5 px-1 rounded-full bg-white text-(--tp-bar) text-xs font-bold leading-5 text-center" :class="slots.search && 'max-lg:absolute max-lg:-top-1 max-lg:start-1.5 max-lg:leading-4'" aria-hidden="true">{{ state.expired > 99 ? '99+' : state.expired }}</span>
         </button>
         <span v-else class="text-lg font-bold truncate px-2">{{ pageName }}</span>
       </div>
       <div v-if="slots.search" v-show="!state.open" class="flex-1 min-w-0 max-w-2xl flex items-center"><slot name="search" /></div>
       <span class="flex-1" :class="slots.search && !state.open && 'max-lg:hidden'" />
+      <UButton v-if="palette && !state.open" id="open-palette" icon="i-lucide-text-search" variant="ghost" color="neutral" class="max-sm:hidden size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="words.frame_keys_palette" :title="`${words.frame_keys_palette} (${commandText('K')})`" @click="search" />
       <slot name="tools" />
       <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
         <button id="account" type="button" class="size-11 shrink-0 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="words.vault_account.replace('#name#', () => fullName)">
@@ -198,6 +240,7 @@ watch(sessionEnds, () => nextTick(measure))
     </div>
 
     <Panorama v-if="state.open" ref="view" :words="words" :settings="settings" :state="state" :panorama="panorama" :page="page" :local="local" :top="top" @close="close" @gone="closeAtOnce" />
+    <Palette v-if="palette" :words="words" :state="found" :palette="palette" :local="local" />
     <ThemePanel v-model:open="themeOpen" :words="words" :theme="theme" />
   </div>
 </template>

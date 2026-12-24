@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import AppBar from '../frame/AppBar.vue'
+import { commandText } from '../frame/pagesKeys.js'
 import FavouriteEntry from './FavouriteEntry.vue'
 import { arrange, groupByFolder } from './flow.js'
 import LoadingBones from '../frame/LoadingBones.vue'
@@ -38,7 +39,7 @@ const clear = () => {
 }
 const onKey = event => {
   const typing = /^(?:INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName ?? '')
-  if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') || (event.key === '/' && !typing)) {
+  if (event.key === '/' && !typing) {
     event.preventDefault()
     focusSearch()
   }
@@ -55,7 +56,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <UInput id="search" v-model="state.term" class="w-full" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.favorites_search_placeholder" :aria-label="t.favorites_search_placeholder" :ui="{ base: 'text-base', trailing: 'pe-1' }" @keydown.esc="clear">
             <template #trailing>
               <UButton v-if="state.term" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.favorites_clear_search" @click="clear" />
-              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
+              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">{{ commandText('F') }}</span>
             </template>
           </UInput>
         </template>

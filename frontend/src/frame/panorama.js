@@ -60,6 +60,12 @@ export function findPages (pages, term) {
 }
 
 /**
+ * @param {number} score Security score, from 0 to 100
+ * @returns {string} From red to green
+ */
+export const scoreColor = score => `hsl(${Math.round(score * 1.2)} 80% 38%)`
+
+/**
  * @returns {object} State of a closed panorama
  */
 export const createPanoramaState = () => ({
@@ -128,10 +134,26 @@ export function createPanorama (state, config, env) {
     format: 'rows', draw: 1, start: 0, length: 0, dateCriteria: (time - DAY + 1) * 1000
   })).recordsFiltered) || 0
 
+  // Kept for the next page once every number of this user is known
+  let numbers = {}
+  const complete = ({ count, score }) => (!has('utilities.renewal') || Number.isFinite(count)) && (!has('dashboard') || Number.isFinite(score))
+  const remember = value => {
+    numbers = { ...numbers, ...value }
+    if (complete(numbers)) {
+      env.rememberCount({ user: config.user.id, at: env.now(), ...numbers })
+    }
+  }
+
   const readExpired = async () => {
     state.expired = await countUntil(now())
-    env.rememberCount({ user: config.user.id, at: env.now(), count: state.expired })
+    remember({ count: state.expired })
     return state.expired
+  }
+
+  const readScore = async () => {
+    const score = Number((await ask('get_score', null, {}, DASHBOARD)).score) || 0
+    remember({ score })
+    return score
   }
 
   const SOURCES = {
@@ -142,7 +164,7 @@ export function createPanorama (state, config, env) {
       const expired = await readExpired()
       return { expired, soon: Math.max(0, await countUntil(now() + settings.soonDays * DAY) - expired) }
     },
-    score: async () => has('dashboard') ? Number((await ask('get_score', null, {}, DASHBOARD)).score) || 0 : null,
+    score: () => has('dashboard') ? readScore() : null,
     article: async () => {
       if (!has('kb')) return null
       const dated = (await ask('list_kbs', {}, {}, KB)).entries
@@ -164,19 +186,27 @@ export function createPanorama (state, config, env) {
     }))
   }
 
-  /** Number shown next to the name of the page: one request every ten minutes is enough. */
+  /** Numbers shown next to the name of the page: asking them every ten minutes is enough. */
   const count = async () => {
-    if (!has('utilities.renewal')) return
+    if (!has('utilities.renewal') && !has('dashboard')) return
     const known = env.rememberedCount()
-    if (known?.user === config.user.id && env.now() - known.at < COUNT_LIFE && env.now() >= known.at) {
-      state.expired = Number(known.count) || 0
+    if (known?.user === config.user.id && env.now() - known.at < COUNT_LIFE && env.now() >= known.at && complete(known)) {
+      state.expired = known.count ?? 0
+      state.score = known.score ?? null
+      numbers = { count: known.count, score: known.score }
       return
     }
-    try {
-      await readExpired()
-    } catch (error) {
-      // Nothing is shown
-    }
+    // What could not be read is not shown
+    await Promise.allSettled([
+      has('utilities.renewal') && readExpired(),
+      has('dashboard') && readScore().then(score => { state.score = score })
+    ])
+  }
+
+  /** The page of the score knows it first. */
+  const setScore = score => {
+    state.score = score
+    remember({ score })
   }
 
   // ---------------------------------------------------------------- search
@@ -273,5 +303,5 @@ export function createPanorama (state, config, env) {
     state.generating = false
   }
 
-  return { pages, has, open, close, count, type, copyPassword, generate }
+  return { pages, has, open, close, count, setScore, type, copyPassword, generate }
 }

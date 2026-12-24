@@ -30,10 +30,20 @@ At the top of every new page, the name of the page and its grid icon open the **
 - The tiles show the last opened items and the favourites, with a button to copy their password, the passwords to renew now and within 14 days, the security score, and the last modified article. Copying a password is written in the log of the item, as on its own page.
 - The search field finds a page by its name, and an item by its name, login, address, tag or folder. `Enter` opens the first result.
 - **New item**, **Send a secret** and **Generate a password** are offered when the user has the right to use them. The generated password goes straight to the clipboard.
-- `Ctrl+K` opens the panorama on the pages that have no search field of their own, and `Escape` closes it.
-- The number next to the name of the page is the number of passwords to renew now. It is refreshed when the panorama is opened, and at least every ten minutes when changing page.
+- `Alt+P` opens and closes the panorama, and `Escape` closes it. Each user can choose another shortcut (see below).
+- The circle next to the name of the page is the security score: a full green circle at 100, a red one at 0. The number after it is the number of passwords to renew now. Both are refreshed when the panorama is opened, and at least every ten minutes when changing page.
 
 Administrators have no access to the items: their profile page has no panorama.
+
+### Shortcuts
+
+| Keys | Action |
+|------|--------|
+| `Ctrl+F` | Goes to the search field of the page. Pressed again from this field, or on a page without one, it is the search of the browser |
+| `Ctrl+K` | Opens the [command palette](../features/command-palette.md), which searches the items, the folders, the articles of the knowledge base and the pages from anywhere. When the administrator has not enabled it, the panorama opens instead |
+| `Alt+P` | Opens and closes the panorama |
+
+On a Mac, `⌘` replaces `Ctrl`. The shortcut of the panorama is changed in **My profile → Settings → Keyboard shortcuts**: `Alt` with a letter or a digit, with or without `Shift`, or a function key from `F2` to `F10` except `F5`. The choice is kept by the browser. While a window is open, these shortcuts wait until it is closed.
 
 ### Appearance
 
@@ -54,7 +64,7 @@ The outline of what is coming is drawn in its place: folders, items, forms, arti
 The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. The **…** menu of a folder creates a subfolder, edits, copies and deletes the folder, and selects several items to move or delete them together. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
 
 - A click on a folder shows its items and unfolds it. A click on the folder already shown changes nothing, and the arrow at the end of the line folds or unfolds it without opening it.
-- The filter above the folders keeps those whose name holds every word typed, with or without its accents, under the folders that lead to them. `Esc` clears it.
+- The filter above the folders keeps those whose name holds every word typed, with or without its accents, under the folders that lead to them. `Esc` clears it, and the list then goes to the folder in use.
 - On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
 - A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.

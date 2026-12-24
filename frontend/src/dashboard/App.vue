@@ -75,7 +75,7 @@ const age = seconds => {
 <template>
   <UApp :toaster="{ position: 'bottom-center' }">
     <div class="h-dvh flex flex-col overflow-hidden bg-muted text-default">
-      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" page="dashboard" :title="t.security_dashboard" />
+      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" page="dashboard" :score="state.score?.value ?? null" :title="t.security_dashboard" />
 
       <main class="flex-1 min-h-0 overflow-y-auto">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
