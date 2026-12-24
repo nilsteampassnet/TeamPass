@@ -83,7 +83,7 @@ The new passwords page consults, creates and modifies items: folders, list, sear
     - The health goes from 0 to 100 and is calculated as the security score, for the items of this folder only. It is shown when the security posture page is enabled, and the reused passwords are those found by its last analysis.
     - The changes are those of the history of the items: created, modified, moved, copied or restored. Who has read or copied a password is not shown.
     - Only the items the user can open are counted and named.
-- On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
+- On a wide screen, the edge of the folders and the edge of the list can be dragged, or moved with the arrow keys, to change their width. The browser remembers each of them, and a double-click brings the usual width back.
 - A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
 - The description has the same buttons as the articles of the knowledge base: undo and redo, titles, lists, quote, block of code, bold, italic, underline, strikethrough, code in the text, link, image and alignment. The text of another site is pasted without its formatting.
