@@ -387,9 +387,10 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
     }
 }
 
-// New interface: the search and favourites pages. Off by default (settings ui_v2_search and ui_v2_favourites).
+// New interface: the search, favourites, knowledge base and security posture (dashboard) pages. Off by default
+// (settings ui_v2_search, ui_v2_favourites, ui_v2_kb and ui_v2_dashboard).
 $uiV2UserPageLink = false;
-if (in_array($get['page'], ['search', 'favourites', 'kb'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
     require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
     $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
     if ($requestedInterface !== '') {
@@ -412,7 +413,7 @@ if (in_array($get['page'], ['search', 'favourites', 'kb'], true) === true && emp
         ) === true
     ) {
         if ((int) $session->get('ui-classic') !== 1) {
-            include TEAMPASS_APP . ['search' => '/core/search_v2.php', 'favourites' => '/core/favourites_v2.php', 'kb' => '/core/kb_v2.php'][$get['page']];
+            include TEAMPASS_APP . ['search' => '/core/search_v2.php', 'favourites' => '/core/favourites_v2.php', 'kb' => '/core/kb_v2.php', 'dashboard' => '/core/dashboard_v2.php'][$get['page']];
             exit;
         }
         $uiV2UserPageLink = true;

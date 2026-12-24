@@ -159,8 +159,7 @@ switch ($post_type) {
     case 'get_summary':
         $post_filter_flag = (string) $request->request->filter('filter_flag', '', FILTER_SANITIZE_SPECIAL_CHARS);
         $post_filter_folder = (int) $request->request->filter('filter_folder', 0, FILTER_SANITIZE_NUMBER_INT);
-        // Free text: kept raw on purpose. HTML-encoding it would stop `L'oreal` from matching
-        // its own stored label; the value only ever reaches SQL through MeekroDB's %ss
+        // Free text: kept raw on purpose, the value only ever reaches SQL through MeekroDB's %ss
         // placeholder (escaped + LIKE wildcards neutralised) and is never echoed back.
         $post_filter_text = mb_substr(trim((string) $request->request->filter('filter_text', '', FILTER_UNSAFE_RAW)), 0, 100);
         $post_sort = (string) $request->request->filter('sort', '', FILTER_SANITIZE_SPECIAL_CHARS);
@@ -179,9 +178,17 @@ switch ($post_type) {
         // Free-text scope: the two columns shown in the list (label, folder) plus the two that
         // identify a credential without revealing it (login, url). Never the password.
         $textColumns = ['t.label', 't.login', 't.url', 't.folder_title'];
+        // Depending on their age, the stored values are raw, or hold entities for the special characters
+        // only or for the accents too: each form of the text is looked for.
+        $textVariants = $post_filter_text === '' ? [] : array_values(array_unique([
+            $post_filter_text,
+            htmlspecialchars($post_filter_text, ENT_QUOTES, 'UTF-8'),
+            htmlentities($post_filter_text, ENT_QUOTES, 'UTF-8'),
+        ]));
         $textFilterSql = '';
-        if ($post_filter_text !== '') {
-            $textFilterSql = ' AND (' . implode(' LIKE %ss OR ', $textColumns) . ' LIKE %ss)';
+        if (count($textVariants) > 0) {
+            $textColumnsSql = implode(' LIKE %ss OR ', $textColumns) . ' LIKE %ss';
+            $textFilterSql = ' AND (' . implode(' OR ', array_fill(0, count($textVariants), $textColumnsSql)) . ')';
         }
 
         // Sort whitelist -> ORDER BY. Unknown value falls back to severity.
@@ -219,7 +226,10 @@ switch ($post_type) {
         // Positional arguments of $flaggedInnerSql, in placeholder order.
         $innerArgs = [$userId, 'at_creation', 'at_modification', 'at_pw%', $userId];
         // One argument per %ss in $textFilterSql; empty when no text is filtered on.
-        $textArgs = $post_filter_text === '' ? [] : array_fill(0, count($textColumns), $post_filter_text);
+        $textArgs = [];
+        foreach ($textVariants as $textVariant) {
+            array_push($textArgs, ...array_fill(0, count($textColumns), $textVariant));
+        }
 
         // Paging window for the flagged-items list (incremental "load more").
         $listLimit = ($post_limit > 0 && $post_limit <= 200) ? $post_limit : 50;

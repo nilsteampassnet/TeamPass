@@ -14,6 +14,7 @@ The settings are in **Settings → Options → System settings & maintenance**, 
 | Search page | **New search page** |
 | Favourites page | **New favourites page** |
 | Knowledge base page | **New knowledge base page** |
+| Security posture page | **New security posture page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
@@ -101,13 +102,24 @@ The new knowledge base page lists, shows and edits the articles, when the [knowl
 
 The accounts that keep the classic passwords page keep the classic knowledge base page too. Administrators have no access to the articles, as on the classic page. The going back works as for the passwords page.
 
+### Security posture page
+
+The new [security posture](../features/security-posture.md) page shows the score, runs the scan and lists the passwords to fix, when the security posture dashboard is enabled (`security_dashboard_enabled`). The same server handler as the classic page answers it: the score, the issues and the scan are the same on both.
+
+- The issues that lower the score come first, then the ones shown for information. A click on an indicator, or on one of the three things to fix, filters the list.
+- The search, the folder, the issue and the order last as long as the tab, for the way back from an item. Both pages share them.
+- **Fix the most urgent** and the pencil of a line open the form of the item, on the new passwords page too. They are offered under the same conditions as on the classic page.
+- **Also check Have I Been Pwned** is only offered when the breach detection is enabled.
+
+The score badge and the banner of the classic pages are not shown on the pages of the new interface yet. The accounts that keep the classic passwords page keep the classic security posture page too, and administrators have none, as before. The going back works as for the passwords page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, and `index.php?page=kb&ui=classic` for the knowledge base page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, and `index.php?page=dashboard&ui=classic` for the security posture page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 

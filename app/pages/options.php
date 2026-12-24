@@ -500,6 +500,18 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="new design beta interface security posture score passwords dashboard page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_dashboard'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_dashboard_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Dashboard = (int) ($SETTINGS['ui_v2_dashboard'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_dashboard' data-toggle-on='<?php echo $uiV2Dashboard ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_dashboard_input' value='<?php echo (int) $uiV2Dashboard; ?>' />
+                            </div>
+                        </div>
+
                     </div>
                     <!-- /.card-body -->
                 </div>
