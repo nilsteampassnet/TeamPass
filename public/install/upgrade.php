@@ -57,6 +57,26 @@ if ($configState === 'not_installed') {
     exit;
 }
 
+// Before loading any application code, check that all of it was replaced: an outdated
+// file otherwise shows up later as an undefined constant or function. Landing page only.
+if ($_POST === [] && !isset($_GET['step']) && !isset($_GET['skip_file_check'])) {
+    require_once dirname(__DIR__, 2) . '/app/sources/upgrade_files_check.php';
+    $filesCheck = tpUpgradeFilesCheckLines(tpUpgradeFilesCheck(dirname(__DIR__, 2)));
+    if ($filesCheck !== []) {
+        http_response_code(409);
+        echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>TeamPass Upgrade</title></head><body>'
+            . '<h2>The upgrade cannot start: some files are not those of this release</h2>'
+            . '<p>Copy the files of the release again, restart PHP (OPcache), then reload this page. '
+            . 'With a git deployment, also run <code>git checkout HEAD -- public/install</code>.</p><ul>';
+        foreach ($filesCheck as $line) {
+            echo '<li><code>' . htmlspecialchars($line, ENT_QUOTES, 'UTF-8') . '</code></li>';
+        }
+        echo '</ul><p>If you changed these files on purpose, '
+            . '<a href="upgrade.php?skip_file_check=1">continue anyway</a>.</p></body></html>';
+        exit;
+    }
+}
+
 require_once __DIR__.'/../../app/config/include.php';
 require_once '../sources/main.functions.php';
 
