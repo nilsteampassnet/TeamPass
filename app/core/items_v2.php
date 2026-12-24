@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -61,11 +63,11 @@ if ($itemsV2Access->checkSession() === false || $itemsV2Access->userAccessPage('
 
 $itemsV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'anounce_item_by_email', 'anyone_can_modify', 'attachments', 'cancel',
+    'anounce_item_by_email', 'anyone_can_modify', 'attachments', 'cancel',
     'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe', 'clipboard_will_be_cleared',
     'close', 'complex_asked', 'complex_level1', 'complex_level2', 'complex_level3', 'complex_level4',
     'complex_level5', 'copy', 'custom_fields_preserved_undecryptable', 'date', 'decryption_failed_for_some_fields',
-    'delete', 'description', 'disconnect', 'download', 'edition_lock_lost', 'email', 'email_address',
+    'delete', 'description', 'download', 'edition_lock_lost', 'email', 'email_address',
     'enabled_otp_for_item', 'error_item_currently_being_updated', 'error_label', 'error_not_allowed_to',
     'error_tags', 'extension_autoconfig_button', 'extension_autoconfig_confirm_pending',
     'extension_autoconfig_failed', 'extension_autoconfig_not_detected', 'extension_autoconfig_prompt',
@@ -81,7 +83,7 @@ foreach ([
     'lapr_manual_resync_required', 'lapr_next_rotation', 'lapr_policy', 'lapr_rotate_confirm', 'lapr_rotate_now',
     'lapr_rotation_cancelled_endpoint_paused', 'lapr_rotation_failed', 'lapr_rotation_in_progress',
     'lapr_rotation_status_timeout', 'lapr_rotation_success', 'lapr_self_management_rotation_warning', 'link',
-    'loading', 'main_template', 'my_profile', 'new', 'notification_center', 'notification_center_empty',
+    'loading', 'main_template', 'new', 'notification_center', 'notification_center_empty',
     'notification_center_mark_all', 'notification_theme_item_encryption', 'notification_theme_kb',
     'notification_theme_keys', 'notification_theme_password', 'notification_theme_permission',
     'notification_theme_security', 'notification_theme_task', 'notification_type_folder_permission_changed',
@@ -132,7 +134,7 @@ foreach ([
     'secure_send_revoke_failed', 'secure_send_send', 'secure_send_send_a_secret', 'secure_send_single_attachment',
     'secure_send_suspended', 'secure_send_totp_unusable', 'secure_send_use_public_url', 'see', 'select_all',
     'select_destination_folder', 'server_answer_error', 'tags', 'unable_to_clear_clipboard', 'unfavorite',
-    'vault_about', 'vault_account', 'vault_articles', 'vault_auto_deletion', 'vault_back', 'vault_bell_unread',
+    'vault_about', 'vault_articles', 'vault_auto_deletion', 'vault_back', 'vault_bell_unread',
     'vault_by_api', 'vault_choose_item', 'vault_choose_subfolder', 'vault_classic_page', 'vault_clear_search',
     'vault_copied', 'vault_copy', 'vault_copy_item', 'vault_copy_link', 'vault_copy_name', 'vault_count',
     'vault_created_by', 'vault_delete_help', 'vault_delete_question', 'vault_deleted', 'vault_deletion_date',
@@ -154,12 +156,12 @@ foreach ([
     'vault_maximum', 'vault_move', 'vault_moved', 'vault_needs_classic', 'vault_new_item', 'vault_new_link',
     'vault_no_choice', 'vault_no_folder', 'vault_no_login', 'vault_no_result', 'vault_no_result_help',
     'vault_not_ready', 'vault_old_password_date', 'vault_old_passwords', 'vault_only_here', 'vault_open_folders',
-    'vault_other_actions', 'vault_other_pages', 'vault_otp_help', 'vault_otp_secret', 'vault_passkey_created',
+    'vault_other_actions', 'vault_otp_help', 'vault_otp_secret', 'vault_passkey_created',
     'vault_password_breached', 'vault_password_reused', 'vault_password_unassessed', 'vault_password_weak',
     'vault_personal_alone', 'vault_personal_folder', 'vault_personal_shared', 'vault_quick_help', 'vault_renew_on',
     'vault_renew_overdue', 'vault_request_sent', 'vault_reserved', 'vault_restricted', 'vault_restricted_help',
     'vault_restricted_to', 'vault_role', 'vault_saved', 'vault_search', 'vault_search_folder', 'vault_send_help',
-    'vault_session_ends', 'vault_session_extend', 'vault_session_extended', 'vault_session_left', 'vault_share',
+    'vault_session_extended', 'vault_share',
     'vault_share_help', 'vault_share_sent', 'vault_show', 'vault_strength', 'vault_tags_add',
     'vault_template_help', 'vault_try_again', 'vault_unfollow', 'vault_unfollowed', 'vault_web_address',
     'webauthn_copy_not_copied', 'webauthn_delete', 'webauthn_delete_confirm', 'webauthn_last_used',
@@ -170,13 +172,6 @@ foreach ([
     $itemsV2Texts[$itemsV2Key] = $lang->get($itemsV2Key);
 }
 
-$itemsV2Menu = uiV2ItemsMenu(
-    $SETTINGS,
-    explode(';', (string) $session->get('user-roles')),
-    $session_user_manager === 1 || $session_user_human_resources === 1,
-    $session_user_manager === 1,
-    (int) $session->get('user-can_manage_lapr') === 1
-);
 // Categories of custom fields asked for by each folder of the user
 $itemsV2FolderCategories = [];
 $itemsV2Folders = array_map('intval', (array) $session->get('user-accessible_folders'));
@@ -287,14 +282,7 @@ $itemsV2Data = [
     'cards' => $itemsV2Cards === null
         ? null
         : ['banks' => uiV2AssetUrl('assets/data/payment-card-banks.json', TEAMPASS_ROOT . '/public')],
-    'menu' => array_map(
-        static fn (array $group): array => array_map(
-            static fn (string $page, string $key): array => ['page' => $page, 'label' => $lang->get($key)],
-            array_keys($group),
-            $group
-        ),
-        $itemsV2Menu
-    ),
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $itemsV2Texts,
 ];
 $itemsV2Language = (string) (DB::queryFirstField(

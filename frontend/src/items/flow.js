@@ -914,13 +914,19 @@ export function createItemsFlow (state, config, env) {
     if (place.item > 0 && place.folder > 0) {
       await openItem(place.item, place.folder, { remember: false })
       // Link to fix a password, from the security posture page or its banner
-      if (place.edit && state.item?.id === place.item && state.item.canEdit) {
+      if (place.action === 'edit' && state.item?.id === place.item && state.item.canEdit) {
         await form.edit(place.item, state.item.folder)
       }
     } else if (place.folder > 0 && !folder(place.folder)) {
       env.notify('error', texts.error_not_allowed_to)
     }
     await list
+    // From the panorama of another page
+    if (place.action === 'new' && !config.user.readOnly) {
+      await form.create(state.folderId)
+    } else if (place.action === 'send' && config.settings.sendNotes) {
+      actions.openNote()
+    }
   }
 
   return {

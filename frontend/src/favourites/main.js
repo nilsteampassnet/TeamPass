@@ -3,19 +3,12 @@ import { createApp, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import { createFavouritesFlow, createFavouritesState } from './flow.js'
+import { readConfig } from '../shared/config.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, post } from '../shared/server.js'
 import { fromBase64, toText } from '../shared/text.js'
 
-const config = JSON.parse(document.getElementById('tp-data').textContent)
-for (const key of Object.keys(config.texts)) {
-  config.texts[key] = toText(config.texts[key])
-}
-
-// Same cookie as the classic pages, which follow the system until the user chooses
-if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
-  document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches)
-}
+const config = readConfig()
 
 const shell = { toast: null }
 const notices = createNotices(() => shell.toast)

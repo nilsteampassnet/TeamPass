@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -60,8 +62,8 @@ if ($kbV2Access->checkSession() === false || $kbV2Access->userAccessPage('kb') =
 
 $kbV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'all_fields_are_required', 'attached_files', 'cancel', 'category', 'delete',
-    'description', 'disconnect', 'edit', 'edition_lock_lost', 'error_not_allowed_to',
+    'all_fields_are_required', 'attached_files', 'cancel', 'category', 'delete',
+    'description', 'edit', 'edition_lock_lost', 'error_not_allowed_to',
     'exceeds_maximum_length_of', 'favorites_clear_search', 'favorites_sort_label', 'find_sort',
     'item_attachments_drop_hint', 'item_attachments_remove_pending', 'item_form_unsaved_changes',
     'item_view_show_more', 'kb_add_comment', 'kb_add_entry', 'kb_all_categories', 'kb_allow_comments',
@@ -81,12 +83,12 @@ foreach ([
     'kb_sort_recent', 'kb_strikethrough', 'kb_style_code', 'kb_style_paragraph', 'kb_style_quote',
     'kb_style_small_title', 'kb_style_subtitle', 'kb_style_title', 'kb_table', 'kb_table_column_add',
     'kb_table_column_delete', 'kb_table_row_add', 'kb_table_row_delete', 'kb_text_style',
-    'kb_uncategorized', 'kb_underline', 'kb_viewed_by', 'label', 'loading', 'me_home', 'my_profile', 'new',
-    'remaining_lock_time', 'save', 'seconds', 'server_answer_error', 'vault_account', 'vault_back',
-    'vault_classic_page', 'vault_editor_bold', 'vault_editor_clear', 'vault_editor_italic',
+    'kb_uncategorized', 'kb_underline', 'kb_viewed_by', 'label', 'loading', 'new',
+    'remaining_lock_time', 'save', 'seconds', 'server_answer_error', 'vault_back',
+    'vault_editor_bold', 'vault_editor_clear', 'vault_editor_italic',
     'vault_editor_list', 'vault_editor_numbers', 'vault_file_empty', 'vault_file_type', 'vault_leave',
-    'vault_leave_help', 'vault_leave_question', 'vault_leave_stay', 'vault_no_choice', 'vault_session_ends',
-    'vault_session_extend', 'vault_session_extended', 'vault_session_left', 'vault_try_again',
+    'vault_leave_help', 'vault_leave_question', 'vault_leave_stay', 'vault_no_choice',
+    'vault_session_extended', 'vault_try_again',
     'ws_being_edited_by', 'ws_realtime_connection_lost',
 ] as $kbV2Key) {
     $kbV2Texts[$kbV2Key] = $lang->get($kbV2Key);
@@ -123,6 +125,7 @@ $kbV2Data = [
         'images' => $kbV2Files['imageLimits'] ?? ['width' => 1200, 'height' => 900, 'quality' => 82],
     ],
     'live' => $kbV2Live,
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $kbV2Texts,
 ];
 $kbV2Language = (string) (DB::queryFirstField(
@@ -135,6 +138,7 @@ $kbV2Escape = static fn (string $value): string => htmlspecialchars($value, ENT_
 $kbV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
+    'assets/js/secure-clipboard-cleaner.js',
     'plugins/DOMPurify/purify.min.js',
     // The Markdown of the articles, as on the classic page
     'plugins/markdown-it/markdown-it.umd.min.js',

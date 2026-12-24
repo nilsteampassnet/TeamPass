@@ -27,7 +27,7 @@ const dates = new Intl.DateTimeFormat(document.documentElement.lang || undefined
   <UPopover :open="open" :content="{ align: 'end', collisionPadding: 8 }" @update:open="toggle">
     <button id="bell" type="button" class="relative size-11 grid place-items-center rounded-lg cursor-pointer hover:bg-white/15 focus-visible:outline-2" :aria-label="bell.unread ? t.vault_bell_unread.replace('#count#', bell.unread) : t.notification_center">
       <UIcon name="i-lucide-bell" class="size-6" />
-      <span v-if="bell.unread" id="bell-count" class="absolute top-0.5 end-0.5 min-w-5 px-1 rounded-full bg-white text-brand-800 text-xs font-bold leading-5 text-center" aria-hidden="true">{{ bell.unread > 99 ? '99+' : bell.unread }}</span>
+      <span v-if="bell.unread" id="bell-count" class="absolute top-0.5 end-0.5 min-w-5 px-1 rounded-full bg-white text-(--tp-bar) text-xs font-bold leading-5 text-center" aria-hidden="true">{{ bell.unread > 99 ? '99+' : bell.unread }}</span>
     </button>
     <template #content>
       <div id="bell-panel" class="w-[min(24rem,calc(100vw-1rem))] flex flex-col max-h-[min(34rem,75dvh)]">

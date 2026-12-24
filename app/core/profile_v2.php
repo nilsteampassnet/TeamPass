@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -64,7 +66,7 @@ date_default_timezone_set($SETTINGS['timezone'] ?? 'UTC');
 
 $profileV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'api_session_revoke', 'api_session_revoke_confirm', 'avatar_deleted',
+    'api_session_revoke', 'api_session_revoke_confirm', 'avatar_deleted',
     'avatar_upload_hint', 'cancel', 'clipboard_error', 'close', 'complex_level1', 'complex_level2',
     'complex_level3', 'complex_level4', 'complex_level5', 'confirm', 'copy', 'created_items', 'current_password',
     'delete', 'delete_current_avatar', 'delete_current_avatar_confirm', 'device_pairing_approve',
@@ -77,7 +79,7 @@ foreach ([
     'device_pairing_state_approved', 'device_pairing_state_awaiting_approval',
     'device_pairing_state_awaiting_scan', 'device_pairing_state_cancelled', 'device_pairing_state_completed',
     'device_pairing_state_delivered', 'device_pairing_state_expired', 'device_pairing_state_rejected',
-    'device_pairing_title', 'device_pairing_unnamed', 'device_pairing_valid_until', 'disconnect', 'done', 'email',
+    'device_pairing_title', 'device_pairing_unnamed', 'device_pairing_valid_until', 'done', 'email',
     'error_not_allowed_to', 'expiration_date', 'extension_autoconfig_button',
     'extension_autoconfig_confirm_pending', 'extension_autoconfig_download', 'extension_autoconfig_failed',
     'extension_autoconfig_file_warning', 'extension_autoconfig_not_detected', 'extension_autoconfig_prompt',
@@ -85,7 +87,7 @@ foreach ([
     'extension_token_generate', 'extension_token_last_used', 'extension_token_never_used', 'extension_token_none',
     'extension_token_revoke', 'extension_token_revoke_confirm', 'extension_tokens', 'index_change_pw',
     'index_new_pw', 'index_pw_error_identical', 'items_opened', 'items_page_split_view_mode', 'language',
-    'lastname', 'me_api_key_replace', 'me_classic_only', 'me_home', 'me_identity_managed', 'me_last_sign_in',
+    'lastname', 'me_api_key_replace', 'me_classic_only', 'me_identity_managed', 'me_last_sign_in',
     'me_none', 'me_password_again', 'me_password_changed', 'me_password_changed_today', 'me_password_rule',
     'me_picture_choose', 'me_roles', 'me_search', 'modification_performed', 'my_profile', 'name', 'password',
     'password_cannot_be_empty', 'password_policy_not_met', 'passwords_seen', 'personal_sharekeys_selfrepair_none',
@@ -100,9 +102,9 @@ foreach ([
     'profile_section_advanced', 'profile_section_extension', 'profile_section_extension_tip',
     'profile_section_overview', 'profile_section_preferences', 'profile_section_security',
     'profile_technical_details', 'save', 'server_answer_error', 'show_subfolders_in_main_view',
-    'timezone_selection', 'tree_load_strategy', 'vault_account', 'vault_classic_page', 'vault_hide', 'vault_login',
-    'vault_other_actions', 'vault_saved', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended',
-    'vault_session_left', 'vault_show', 'vault_strength', 'webauthn_created', 'webauthn_last_used',
+    'timezone_selection', 'tree_load_strategy', 'vault_hide', 'vault_login',
+    'vault_other_actions', 'vault_saved', 'vault_session_extended',
+    'vault_show', 'vault_strength', 'webauthn_created', 'webauthn_last_used',
     'webauthn_login_add', 'webauthn_login_added', 'webauthn_login_already_registered',
     'webauthn_login_browser_unsupported', 'webauthn_login_cancelled', 'webauthn_login_delete',
     'webauthn_login_delete_confirm', 'webauthn_login_finish_later', 'webauthn_login_label_placeholder',
@@ -335,6 +337,7 @@ $profileV2Data = [
     ),
     'newItemsPage' => (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1 && (int) $session->get('user-admin') !== 1,
     'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', $profileV2Public),
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $profileV2Texts,
 ];
 $profileV2Language = (string) (DB::queryFirstField(

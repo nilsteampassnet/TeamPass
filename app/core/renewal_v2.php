@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -61,13 +63,13 @@ if ($renewalV2Access->checkSession() === false || $renewalV2Access->userAccessPa
 
 $renewalV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'disconnect', 'error_not_allowed_to', 'loading', 'me_home', 'my_profile',
+    'error_not_allowed_to', 'loading',
     'renewal', 'renewal_all_deadlines', 'renewal_badge_expired', 'renewal_badge_soon', 'renewal_none',
     'renewal_page_info', 'renewal_search', 'renewal_sort_furthest', 'renewal_sort_nearest',
     'security_dashboard_load_more', 'security_dashboard_no_match', 'security_dashboard_showing',
     'security_dashboard_sort', 'security_dashboard_sort_folder', 'security_dashboard_sort_label',
-    'select_date_showing_items_expiration', 'server_answer_error', 'vault_account', 'vault_classic_page',
-    'vault_personal_folder', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended', 'vault_session_left',
+    'select_date_showing_items_expiration', 'server_answer_error',
+    'vault_personal_folder', 'vault_session_extended',
     'vault_try_again',
 ] as $renewalV2Key) {
     $renewalV2Texts[$renewalV2Key] = $lang->get($renewalV2Key);
@@ -90,6 +92,7 @@ $renewalV2Data = [
     'settings' => [
         'soonDays' => RENEWAL_DUE_SOON_DAYS,
     ],
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $renewalV2Texts,
 ];
 $renewalV2Language = (string) (DB::queryFirstField(
@@ -102,6 +105,7 @@ $renewalV2Escape = static fn (string $value): string => htmlspecialchars($value,
 $renewalV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
+    'assets/js/secure-clipboard-cleaner.js',
 ];
 ?>
 <!DOCTYPE html>

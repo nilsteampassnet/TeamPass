@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -59,12 +61,12 @@ if ($searchV2Access->checkSession() === false || $searchV2Access->userAccessPage
 
 $searchV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'cancel', 'classification_level_confidential', 'classification_level_internal',
+    'cancel', 'classification_level_confidential', 'classification_level_internal',
     'classification_level_public', 'classification_level_restricted', 'classification_level_unclassified',
     'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
-    'clipboard_will_be_cleared', 'close', 'delete', 'description', 'disconnect', 'error_not_allowed_to',
+    'clipboard_will_be_cleared', 'close', 'delete', 'description', 'error_not_allowed_to',
     'favorite', 'favorites_open_item', 'find', 'find_created_from', 'find_created_until', 'find_from', 'find_no_result_help', 'find_reverse', 'find_sort',
-    'find_until', 'find_updated_from', 'find_updated_until', 'folders', 'group', 'index_password', 'items', 'label', 'loading', 'me_home', 'my_profile',
+    'find_until', 'find_updated_from', 'find_updated_until', 'folders', 'group', 'index_password', 'items', 'label', 'loading',
     'new', 'not_allowed_to_see_pw', 'not_allowed_to_see_pw_is_expired', 'password_is_empty',
     'renewal_notice_unavailable', 'search_attachment_extension', 'search_attachment_has',
     'search_attachment_name', 'search_clear_all', 'search_created_between', 'search_custom_field_any',
@@ -77,12 +79,12 @@ foreach ([
     'security_dashboard_no_expiry', 'security_dashboard_orphaned', 'security_dashboard_overdue',
     'security_dashboard_overshared', 'security_dashboard_reused', 'security_dashboard_weak', 'select_all',
     'select_destination_folder', 'server_answer_error', 'tags', 'unable_to_clear_clipboard', 'unfavorite',
-    'vault_account', 'vault_back', 'vault_classic_page', 'vault_clear_search', 'vault_copied', 'vault_copy',
+    'vault_back', 'vault_clear_search', 'vault_copied', 'vault_copy',
     'vault_count', 'vault_delete_help', 'vault_deleted', 'vault_hide', 'vault_load_more', 'vault_login',
     'vault_many_delete', 'vault_many_move', 'vault_many_overdue', 'vault_many_select', 'vault_many_selected',
     'vault_move', 'vault_moved', 'vault_no_result', 'vault_personal_alone', 'vault_personal_folder',
-    'vault_personal_shared', 'vault_search_folder', 'vault_session_ends', 'vault_session_extend',
-    'vault_session_extended', 'vault_session_left', 'vault_show', 'vault_try_again', 'vault_web_address',
+    'vault_personal_shared', 'vault_search_folder',
+    'vault_session_extended', 'vault_show', 'vault_try_again', 'vault_web_address',
 ] as $searchV2Key) {
     $searchV2Texts[$searchV2Key] = $lang->get($searchV2Key);
 }
@@ -108,6 +110,7 @@ $searchV2Data = [
         'several' => (int) ($SETTINGS['enable_massive_move_delete'] ?? 0) === 1,
     ],
     'features' => uiV2SearchFeatures($SETTINGS),
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $searchV2Texts,
 ];
 $searchV2Language = (string) (DB::queryFirstField(

@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Teampass - a collaborative passwords manager.
+ * ---
+ * This file is part of the TeamPass project.
+ *
+ * TeamPass is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * TeamPass is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Certain components of this file may be under different licenses. For
+ * details, see the `licenses` directory or individual file headers.
+ * ---
+ * @file      ui_v2_frame.php
+ * @author    Nils Laumaillé (nils@teampass.net)
+ * @copyright 2009-2026 Teampass.net
+ * @license   GPL-3.0
+ * @see       https://www.teampass.net
+ */
+
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
+use TeampassClasses\Language\Language;
+
+require_once __DIR__ . '/renewal_logic.php';
+require_once __DIR__ . '/ui_v2_logic.php';
+
+/** Texts of frontend/src/frame/, shared by every signed-in page of the new interface. */
+const UI_V2_FRAME_TEXTS = [
+    'a11y_toggle_theme', 'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
+    'clipboard_will_be_cleared', 'close', 'disconnect', 'frame_copy_password', 'frame_expired',
+    'frame_generate', 'frame_generated', 'frame_go_to', 'frame_last_opened', 'frame_manage', 'frame_modified',
+    'frame_nothing', 'frame_out_of', 'frame_pages', 'frame_passwords', 'frame_search_help', 'frame_soon',
+    'index_password', 'loading', 'me_home', 'my_profile', 'password_is_empty', 'secure_send_send_a_secret',
+    'theme_browser', 'theme_color', 'theme_color_amber', 'theme_color_black', 'theme_color_blue', 'theme_color_brand',
+    'theme_color_cyan', 'theme_color_emerald', 'theme_color_fuchsia', 'theme_color_green', 'theme_color_indigo',
+    'theme_color_lime', 'theme_color_orange', 'theme_color_pink', 'theme_color_purple', 'theme_color_red',
+    'theme_color_rose', 'theme_color_sky', 'theme_color_teal', 'theme_color_violet', 'theme_color_yellow',
+    'theme_dark', 'theme_light', 'theme_mode', 'theme_neutral', 'theme_neutral_gray', 'theme_neutral_mauve',
+    'theme_neutral_mist', 'theme_neutral_neutral', 'theme_neutral_olive', 'theme_neutral_slate',
+    'theme_neutral_stone', 'theme_neutral_taupe', 'theme_neutral_zinc', 'theme_radius', 'theme_reset', 'theme_system',
+    'theme_title', 'unable_to_clear_clipboard', 'vault_account', 'vault_classic_page', 'vault_copied',
+    'vault_new_item', 'vault_session_ends', 'vault_session_extend', 'vault_session_left',
+];
+
+/**
+ * Bar at the top of the signed-in pages of the new interface: the pages the user can open, what the
+ * panorama needs to describe them, and the texts of both.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param SessionInterface     $session  Session of the user
+ * @param Language             $lang     Language of the user
+ *
+ * @return array{menu: list<list<array{page: string, label: string}>>|null, settings: array<string, mixed>, texts: array<string, string>}
+ */
+function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): array
+{
+    $isManager = (int) $session->get('user-manager') === 1;
+    // Administrators have no access to the items, nor to the pages built on them
+    $menu = (int) $session->get('user-admin') === 1 ? null : array_merge(
+        [['items' => 'frame_passwords']],
+        uiV2ItemsMenu(
+            $SETTINGS,
+            explode(';', (string) $session->get('user-roles')),
+            $isManager || (int) $session->get('user-can_manage_all_users') === 1,
+            $isManager,
+            (int) $session->get('user-can_manage_lapr') === 1
+        )
+    );
+    // Only the new passwords page opens on an action
+    $hasActions = (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1;
+    $longest = (int) ($SETTINGS['pwd_maximum_length'] ?? 0);
+    $length = max(8, (int) ($SETTINGS['pwd_default_length'] ?? 14));
+
+    $texts = [];
+    foreach (UI_V2_FRAME_TEXTS as $key) {
+        $texts[$key] = (string) $lang->get($key);
+    }
+
+    return [
+        'menu' => $menu === null ? null : array_map(
+            static fn (array $group): array => array_map(
+                static fn (string $page, string $key): array => ['page' => $page, 'label' => (string) $lang->get($key)],
+                array_keys($group),
+                $group
+            ),
+            $menu
+        ),
+        'settings' => [
+            'recent' => (int) ($SETTINGS['show_last_items'] ?? 1) === 1,
+            'newItem' => $hasActions && (int) $session->get('user-read_only') !== 1,
+            'sendSecret' => $hasActions && (int) ($SETTINGS['otv_is_enabled'] ?? 0) === 1
+                && (int) ($SETTINGS['secure_send_allow_notes'] ?? 0) === 1,
+            'soonDays' => RENEWAL_DUE_SOON_DAYS,
+            'clipboardDelay' => max((int) ($SETTINGS['clipboard_life_duration'] ?? 0), 0),
+            'passwordLength' => $longest > 0 ? min($length, $longest) : $length,
+        ],
+        'texts' => $texts,
+    ];
+}

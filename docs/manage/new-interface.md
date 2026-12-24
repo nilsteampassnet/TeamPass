@@ -23,6 +23,28 @@ The new login page offers the same sign-in methods as the classic one: password,
 
 When the web server provides the credentials (**Automatic login using http header credentials**), the classic page is used.
 
+### Going from a page to another
+
+At the top of every new page, the name of the page and its grid icon open the **panorama**: a tile for each page the user can open, in the new or the classic interface. The logo goes straight to the passwords.
+
+- The tiles show the last opened items and the favourites, with a button to copy their password, the passwords to renew now and within 14 days, the security score, and the last modified article. Copying a password is written in the log of the item, as on its own page.
+- The search field finds a page by its name, and an item by its name, login, address, tag or folder. `Enter` opens the first result.
+- **New item**, **Send a secret** and **Generate a password** are offered when the user has the right to use them. The generated password goes straight to the clipboard.
+- `Ctrl+K` opens the panorama on the pages that have no search field of their own, and `Escape` closes it.
+- The number next to the name of the page is the number of passwords to renew now. It is refreshed when the panorama is opened, and at least every ten minutes when changing page.
+
+Administrators have no access to the items: their profile page has no panorama.
+
+### Appearance
+
+**Appearance**, in the account menu, lets each user choose:
+
+- a light or a dark display, or the one of the system;
+- the main colour: the blue of TeamPass, black and white, or one of 17 others;
+- the shade of the greys, and how round the corners are.
+
+The choice is applied at once and kept by the browser, for all the new pages, the login page included. The classic pages only share the light or dark display.
+
 ### Passwords page
 
 The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. The **…** menu of a folder creates a subfolder, edits, copies and deletes the folder, and selects several items to move or delete them together. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
@@ -164,6 +186,8 @@ TeamPass also falls back by itself: the classic page is served when the files of
 ## For contributors
 
 The sources are in `frontend/` (Vue, Nuxt UI, Tailwind CSS). The result of the build is committed in `public/dist/`, so an installation never needs Node.js, and the browser loads nothing from outside the instance.
+
+The bar at the top of the pages, the panorama and the appearance are in `frontend/src/frame/`, shared by every signed-in page. The server prepares their data in `uiV2Frame()` (`app/sources/ui_v2_frame.php`), which also decides the pages offered.
 
 After any change in `frontend/`, with Node.js 22.12 or later:
 

@@ -20,6 +20,33 @@
 
 :root {
   --ui-radius: 0.375rem;
+  /* Bar at the top of the pages, and panel of the login page */
+  --tp-bar: var(--color-brand-500);
+}
+
+.dark {
+  --tp-bar: var(--color-brand-900);
+}
+
+/* Colour chosen by the user (shared/theme.js). The usual shade 500 of a light colour cannot be read on white. */
+[data-tp-color="palette"] {
+  --tp-bar: var(--ui-color-primary-700);
+  --ui-primary: var(--ui-color-primary-700);
+}
+
+.dark[data-tp-color="palette"] {
+  --tp-bar: var(--ui-color-primary-900);
+  --ui-primary: var(--ui-color-primary-400);
+}
+
+[data-tp-color="black"] {
+  --tp-bar: var(--ui-color-neutral-900);
+  --ui-primary: var(--ui-color-neutral-900);
+}
+
+.dark[data-tp-color="black"] {
+  --tp-bar: var(--ui-color-neutral-800);
+  --ui-primary: #fff;
 }
 
 body {

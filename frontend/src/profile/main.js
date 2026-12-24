@@ -5,20 +5,13 @@ import App from './App.vue'
 import { createProfileFlow, createProfileState } from './flow.js'
 import { extensionBridge } from '../shared/extension.js'
 import { createMeasure } from '../shared/measure.js'
+import { readConfig } from '../shared/config.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, post, postForm } from '../shared/server.js'
 import { decodeEntities, toText } from '../shared/text.js'
 import { reduceImage } from '../shared/upload.js'
 
-const config = JSON.parse(document.getElementById('tp-data').textContent)
-for (const key of Object.keys(config.texts)) {
-  config.texts[key] = toText(config.texts[key])
-}
-
-// Same cookie as the classic pages, which follow the system until the user chooses
-if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
-  document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches)
-}
+const config = readConfig()
 
 const store = window.store
 const shell = { toast: null }

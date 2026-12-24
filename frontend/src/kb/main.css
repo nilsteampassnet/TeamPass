@@ -2,6 +2,7 @@
 @import "../shared/description.css";
 
 @source "./";
+@source "../frame";
 
 /* Status colours used as text: at least 4.5:1 on a white page */
 :root {

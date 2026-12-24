@@ -6,24 +6,14 @@ import { createItemsFlow, createItemsState } from './flow.js'
 import { isDirty } from './form.js'
 import { extensionBridge } from '../shared/extension.js'
 import { createMeasure } from '../shared/measure.js'
+import { readConfig } from '../shared/config.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, get, post, postForm } from '../shared/server.js'
 import { connectLive } from '../shared/socket.js'
 import { decodeEntities, fromBase64, toText } from '../shared/text.js'
 import { reduceImage, sendFile } from '../shared/upload.js'
 
-const config = JSON.parse(document.getElementById('tp-data').textContent)
-for (const key of Object.keys(config.texts)) {
-  config.texts[key] = toText(config.texts[key])
-}
-for (const entry of config.menu.flat()) {
-  entry.label = toText(entry.label)
-}
-
-// Same cookie as the classic pages, which follow the system until the user chooses
-if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
-  document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches)
-}
+const config = readConfig()
 
 const store = window.store
 const shell = { toast: null, confirmLeave: null }
@@ -103,7 +93,7 @@ const placeOf = () => {
   const query = new URLSearchParams(window.location.search)
   const number = name => Number.parseInt(query.get(name), 10) || 0
   const folder = number('group')
-  return history.state?.tpItems ?? { folder, item: number('id'), itemFolder: folder, query: '', edit: query.get('action') === 'edit' }
+  return history.state?.tpItems ?? { folder, item: number('id'), itemFolder: folder, query: '', action: query.get('action') ?? '' }
 }
 
 const collator = new Intl.Collator(document.documentElement.lang || undefined, { numeric: true, sensitivity: 'base' })

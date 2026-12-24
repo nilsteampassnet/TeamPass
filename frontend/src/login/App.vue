@@ -1,6 +1,7 @@
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { toText } from '../shared/text.js'
+import { createTheme, themeBrowser } from '../shared/theme.js'
 import BrandPanel from './BrandPanel.vue'
 import QrCode from '../shared/QrCode.vue'
 
@@ -12,6 +13,8 @@ const props = defineProps({
 const { config, flow } = props
 const state = props.state
 const t = config.texts
+// Look chosen on the other pages
+createTheme(reactive({}), useAppConfig().ui.colors, themeBrowser())
 
 const showPassword = ref(false)
 const editDuration = ref(false)

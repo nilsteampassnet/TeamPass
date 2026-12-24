@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -62,7 +64,7 @@ if ($dashboardV2Access->checkSession() === false || $dashboardV2Access->userAcce
 
 $dashboardV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'disconnect', 'error_not_allowed_to', 'loading', 'me_home', 'my_profile',
+    'error_not_allowed_to', 'loading',
     'security_dashboard', 'security_dashboard_all_groupings', 'security_dashboard_breached',
     'security_dashboard_clear_filter', 'security_dashboard_filter', 'security_dashboard_flagged_items',
     'security_dashboard_issues', 'security_dashboard_last_change', 'security_dashboard_last_change_unknown',
@@ -80,9 +82,9 @@ foreach ([
     'security_score_band_good', 'security_score_band_poor', 'security_score_calc_intro',
     'security_score_calc_not_counted', 'security_score_calc_scan_note', 'security_score_delta_since',
     'security_score_how_calculated', 'security_score_scan_hint', 'security_score_top3',
-    'server_answer_error', 'vault_account', 'vault_classic_page', 'vault_edit', 'vault_personal_folder',
+    'server_answer_error', 'vault_edit', 'vault_personal_folder',
     'vault_search_folder',
-    'vault_session_ends', 'vault_session_extend', 'vault_session_extended', 'vault_session_left',
+    'vault_session_extended',
     'vault_try_again',
 ] as $dashboardV2Key) {
     $dashboardV2Texts[$dashboardV2Key] = $lang->get($dashboardV2Key);
@@ -106,6 +108,7 @@ $dashboardV2Data = [
         // Nothing leaves the server unless the administrator enabled the breach detection
         'hibp' => (int) ($SETTINGS['hibp_enabled'] ?? 0) === 1,
     ],
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $dashboardV2Texts,
 ];
 $dashboardV2Language = (string) (DB::queryFirstField(
@@ -118,6 +121,7 @@ $dashboardV2Escape = static fn (string $value): string => htmlspecialchars($valu
 $dashboardV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
+    'assets/js/secure-clipboard-cleaner.js',
 ];
 ?>
 <!DOCTYPE html>

@@ -10,8 +10,6 @@ const path = relative => fileURLToPath(new URL(relative, import.meta.url))
 // Pages of the new interface, built one after the other (package.json): the first one empties the
 // output folder.
 const PAGES = ['login', 'items', 'profile', 'search', 'favourites', 'kb', 'dashboard', 'renewal', 'export', 'import']
-// Pages drawn in src/frame/PageShell.vue: only these need its icons
-const FRAMED = ['renewal', 'export', 'import']
 
 const NOTICES = path('../public/dist/THIRD-PARTY.txt')
 const SEPARATOR = '\n\n---\n\n'
@@ -48,7 +46,7 @@ export default defineConfig(({ mode }) => {
         autoImport: { dts: false },
         components: { dts: false },
         ui: { colors: { primary: 'brand', neutral: 'zinc' } },
-        icon: { clientBundle: { scan: { globInclude: [`src/${mode}/**/*.{vue,js}`, 'src/shared/*.{vue,js}', ...(FRAMED.includes(mode) ? ['src/frame/*.vue'] : [])] } } }
+        icon: { clientBundle: { scan: { globInclude: [`src/${mode}/**/*.{vue,js}`, 'src/shared/*.{vue,js}', ...(mode === 'login' ? [] : ['src/frame/*.{vue,js}'])] } } }
       }),
       license({
         thirdParty: {
