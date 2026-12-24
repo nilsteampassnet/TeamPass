@@ -315,6 +315,8 @@ class FolderModel
             if ($folderAccessModel->isFolderReadOnlyForUser($parent_id, (int) $user_id) === true) {
                 return $this->apiError(403, 'Access denied: parent folder is read-only');
             }
+        } elseif ($folderAccessModel->isReadOnlyAccount((int) $user_id) === true) {
+            return $this->apiError(403, 'Access denied: read-only account');
         }
 
         // Validate parameters. A valid complexity (password strength) is required only

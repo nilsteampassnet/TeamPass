@@ -173,9 +173,10 @@ is true and the target allows editing. Use `folder/writableFolders` for folder r
 Personal folders, account restrictions, item restrictions, active editors and stale
 revisions can still affect an operation. Always handle a refusal from the target route.
 
-The flags follow the API rights of the account, not its read-only status. For example,
-`permissions.attachments.upload` can be true for a read-only account, although uploads
-to shared items are refused.
+The flags follow the API rights of the account, not its read-only status. A read-only
+account can see `permissions.items.update` as true: it may change its own personal
+folder, while every write in a shared folder is refused. `folder/writableFolders`
+reports these shared folders with `is_readonly` set to `1`.
 
 - Use `secureSend/policy` for creation options. Listing and revoking owned links
   have separate flags and can remain available when creation is disabled.
