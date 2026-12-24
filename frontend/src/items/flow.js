@@ -104,6 +104,8 @@ export function readRow (raw, decode, now) {
     rights,
     denied: rights <= 10,
     canMove: Number(raw.canMove) === 1,
+    // From 1 to 5, 0 when it is unknown
+    strength: Number(raw.strength) || 0,
     favorite: Number(raw.is_favourited ?? raw.is_favorite) === 1,
     isNew: Number(raw.new_badge_expires_at) > now,
     passkey: Number(raw.webauthn_count) > 0,
@@ -111,6 +113,32 @@ export function readRow (raw, decode, now) {
     renewal: renewal ? { state: renewal.state, date: String(renewal.due_date ?? '') } : null,
     overdue: Number(raw.expired) === 1,
     corrupted: Number(raw.is_corrupted) === 1 ? decode(raw.corruption_reason_label) : ''
+  }
+}
+
+/**
+ * @param {object} raw Answer of folder_overview
+ * @param {number} folder Folder it is about
+ * @param {function(string): string} decode Entity decoder
+ * @returns {object}
+ */
+export function readOverview (raw, folder, decode) {
+  const number = value => Number(value) || 0
+  const { health, renewal } = raw
+  return {
+    folder,
+    health: health
+      ? { score: number(health.score), weak: number(health.weak), reused: number(health.reused), breached: number(health.breached) }
+      : null,
+    renewal: { expired: number(renewal?.expired), soon: number(renewal?.soon) },
+    activity: (raw.activity ?? []).map(line => ({
+      item: number(line.item_id),
+      label: decode(line.label),
+      user: number(line.user_id),
+      name: decode(line.name),
+      kind: String(line.kind),
+      date: number(line.date)
+    }))
   }
 }
 
@@ -133,6 +161,8 @@ export function createItemsState (config) {
     listError: '',
     hasMore: false,
     nextStart: 0,
+    // Health, renewals and last changes of the folder, null until they are known
+    overview: null,
     query: '',
     searching: false,
     limited: config.settings.limitedSearch === true,
@@ -171,6 +201,7 @@ export function createItemsFlow (state, config, env) {
   const decode = env.decodeEntities
   let byId = new Map()
   let listRequest = 0
+  let overviewRequest = 0
   let itemRequest = 0
   let secretTimer = null
 
@@ -267,6 +298,22 @@ export function createItemsFlow (state, config, env) {
     state.access = page.access
   }
 
+  // Read after the list, which never waits for it nor fails with it
+  const loadOverview = async () => {
+    const turn = ++overviewRequest
+    const id = state.folderId
+    try {
+      const answer = await ask('folder_overview', { id })
+      if (turn === overviewRequest) {
+        state.overview = readOverview(answer, id, decode)
+      }
+    } catch (error) {
+      if (turn === overviewRequest) {
+        state.overview = null
+      }
+    }
+  }
+
   const load = async start => {
     const turn = ++listRequest
     state.listError = ''
@@ -275,6 +322,10 @@ export function createItemsFlow (state, config, env) {
       state.hasMore = false
       state.selection = null
       state.access = 0
+      overviewRequest++
+      if (state.searching || state.overview?.folder !== state.folderId) {
+        state.overview = null
+      }
     }
     // Nothing to ask for: no folder, or one that only leads to its subfolders
     if (!state.searching && (state.folderId === 0 || folder(state.folderId)?.blocked !== false)) {
@@ -286,6 +337,9 @@ export function createItemsFlow (state, config, env) {
       const page = await readPage(start)
       if (turn === listRequest) {
         showPage(addRows(state.rows, page.raw), page)
+        if (start === 0 && !state.searching) {
+          loadOverview()
+        }
       }
     } catch (error) {
       if (turn === listRequest && !isOver(error)) {
@@ -318,6 +372,9 @@ export function createItemsFlow (state, config, env) {
     } while (page.more && page.next > start && rows.length < count)
     state.listError = ''
     showPage(rows, page)
+    if (!state.searching) {
+      loadOverview()
+    }
     state.selection = state.selection?.filter(id => rows.some(row => row.id === id)) ?? null
     const opened = rows.find(row => row.id === state.item?.id)
     if (opened) {
@@ -452,6 +509,7 @@ export function createItemsFlow (state, config, env) {
       ready: data.item_ready !== false && data.pw_decrypt_info !== 'error_no_sharekey_yet',
       passwordProblem: data.pwd_encryption_error ? env.toText(data.pwd_encryption_error_message) : '',
       fieldsProblem: (data.decryption_errors ?? []).length > 0,
+      strength: Number(health.strength) || 0,
       weak: Number(health.weak) === 1,
       unassessed: Number(health.unassessed) === 1,
       reused: Number(health.reused) === 1,

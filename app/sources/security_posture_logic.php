@@ -263,4 +263,36 @@ if (function_exists('securityPostureResolveAuthorizedFolders') === false) {
 
         return 'healthy';
     }
+
+    /**
+     * What each kind of problem costs in a security score. A leaked password hurts most.
+     *
+     * @return array{breached: int, reused: int, weak: int, overdue: int}
+     */
+    function securityPostureScoreWeights(): array
+    {
+        return ['breached' => 10, 'reused' => 4, 'weak' => 3, 'overdue' => 2];
+    }
+
+    /**
+     * Security score of a set of credentials: the personal score and the one of a folder.
+     *
+     * @param array<string, mixed> $counts Number of credentials for each key of securityPostureScoreWeights().
+     * @param int                  $total  Number of credentials. Nothing is at risk without any.
+     *
+     * @return int From 0 to 100.
+     */
+    function securityPostureScore(array $counts, int $total): int
+    {
+        if ($total <= 0) {
+            return 100;
+        }
+        $weights = securityPostureScoreWeights();
+        $penalty = 0;
+        foreach ($weights as $key => $weight) {
+            $penalty += $weight * (int) ($counts[$key] ?? 0);
+        }
+
+        return max(0, 100 - (int) min(100, (int) round(100 * $penalty / ($total * max($weights)))));
+    }
 }

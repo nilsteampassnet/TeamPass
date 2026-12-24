@@ -9,6 +9,8 @@ import { renderDescription } from './description.js'
 import { openableUrl } from './flow.js'
 import { laprColor } from './lapr.js'
 import LoadingBones from '../frame/LoadingBones.vue'
+import StrengthMeter from './StrengthMeter.vue'
+import { colorOf, tint } from './folders.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -137,13 +139,13 @@ const vDescription = {
         <UButton v-if="state.itemNeedsClassicPage" size="xl" :to="classicUrl()">{{ t.vault_classic_page }}</UButton>
       </div>
       <template v-else>
-        <div class="flex items-center gap-4">
-          <span class="grid place-items-center size-14 rounded-xl bg-primary/10 text-primary shrink-0 text-2xl"><ItemIcon :icon="item?.icon" fallback="i-lucide-key-round" /></span>
-          <div class="min-w-0">
-            <h2 id="item-label" class="text-2xl font-bold text-highlighted text-balance break-words">{{ label }}</h2>
+        <div id="item-top" class="tp-tint-bar tp-tint-ink rounded-2xl flex items-center gap-4 p-4 sm:p-5" :style="tint(colorOf(state.openId)).style">
+          <div class="flex-1 min-w-0">
+            <h2 id="item-label" class="text-2xl font-bold text-balance break-words">{{ label }}</h2>
             <USkeleton v-if="!item && !label" class="tp-late bg-accented h-6 w-48" aria-hidden="true" />
-            <FolderPath v-if="path.length" id="item-path" class="mt-0.5" :folders="path" :label="t.folders" :open="flow.openFolder" />
+            <FolderPath v-if="path.length" id="item-path" class="mt-0.5" :folders="path" :label="t.folders" :open="flow.openFolder" style="color: inherit" />
           </div>
+          <ItemIcon :icon="item?.icon ?? row?.icon" fallback="i-lucide-key-round" class="size-10! shrink-0 text-4xl leading-none" />
         </div>
         <LoadingBones v-if="!item" id="item-bones" class="mt-5" shape="details" :count="4" :label="t.loading" />
       </template>
@@ -188,6 +190,7 @@ const vDescription = {
               <dd>
                 <span v-if="!item.hasPassword" class="text-muted">{{ item.passwordIsPasskey ? t.webauthn_password_replaced : t.password_is_empty }}</span>
                 <span v-else id="item-password" class="font-mono whitespace-pre-wrap" aria-live="polite">{{ state.secret || '••••••••••••' }}</span>
+                <StrengthMeter v-if="item.hasPassword && item.strength" id="item-strength" class="mt-2 max-w-80" :strength="item.strength" :texts="t" />
                 <span v-if="item.hasPassword && quality" id="item-quality" class="block text-sm" :class="quality.class">{{ quality.text }}</span>
               </dd>
             </div>

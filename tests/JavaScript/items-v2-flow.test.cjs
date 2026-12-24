@@ -37,6 +37,7 @@ async function createPage ({ answers = {}, tree = [node(1, 0, 'One'), node(2, 1,
     do_items_list_in_folder: { error: 0, html_json: { 10: row(10, 'b'), 11: row(11, 'a') }, list_to_be_continued: 0 },
     check_current_access_rights: { error: false, access: true, edit: true },
     show_details_item: request => details(request.sent.id),
+    folder_overview: { error: false, health: null, renewal: { expired: 0, soon: 0 }, activity: [] },
     showDetailsStep2: { error: '', favourite: 0, otp_for_item_enabled: 0 },
     load_item_history: { error: '', history: [], previous_passwords: [] },
     get_item_password: { password: Buffer.from('s3cret').toString('base64'), password_error: '' },
@@ -127,6 +128,42 @@ test('rows the user may not see are left out, and the next pages do not repeat a
   assert.equal(page.asked('do_items_list_in_folder').length, 2)
 })
 
+test('the overview follows the displayed folder, and its failure is silent', async () => {
+  let release
+  const page = await createPage({
+    answers: {
+      folder_overview: request => request.sent.id === 1
+        ? new Promise(resolve => { release = () => resolve({ error: false, health: { score: 1 }, activity: [] }) })
+        : {
+            error: false,
+            health: { score: 67, weak: 1, reused: 0, breached: 0 },
+            renewal: { expired: 1, soon: 2 },
+            activity: [{ item_id: 10, label: 'a &lt;b>', user_id: 8, name: 'Paul &amp; co', kind: 'password', date: 5 }]
+          }
+    }
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  await page.flow.start({ ...START, folder: 1 })
+  assert.equal(page.state.overview, null, 'the list does not wait for it')
+  await page.flow.openFolder(2)
+  await settle()
+  release()
+  await settle()
+  assert.deepEqual(page.state.overview, {
+    folder: 2,
+    health: { score: 67, weak: 1, reused: 0, breached: 0 },
+    renewal: { expired: 1, soon: 2 },
+    activity: [{ item: 10, label: 'a <b>', user: 8, name: 'Paul & co', kind: 'password', date: 5 }]
+  })
+  await page.flow.search('abc')
+  assert.equal(page.state.overview, null)
+
+  const failing = await createPage({ answers: { folder_overview: { error: true, message: 'No' } } })
+  await failing.flow.start(START)
+  await settle()
+  assert.deepEqual([failing.state.overview, failing.state.listError, failing.notices], [null, '', []])
+})
+
 test('a late answer never replaces the folder opened after it', async () => {
   let release
   const page = await createPage({
@@ -171,7 +208,7 @@ test('the search starts at two characters and an empty one brings the folder bac
 test('an item is asked once, after its rights', async () => {
   const page = await createPage()
   await page.flow.start({ ...START, folder: 1, item: 10, itemFolder: 1 })
-  const types = page.requests.map(request => request.type).filter(type => type && type !== 'do_items_list_in_folder')
+  const types = page.requests.map(request => request.type).filter(type => type && !['do_items_list_in_folder', 'folder_overview'].includes(type))
   assert.deepEqual(types, ['check_current_access_rights', 'show_details_item', 'showDetailsStep2', 'load_item_history'])
   assert.equal(page.state.item.label, 'Item 10')
   assert.equal(page.state.item.canEdit, true)

@@ -48,6 +48,7 @@ require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
 require_once __DIR__ . '/new_badge_logic.php';
+require_once __DIR__ . '/folder_overview.functions.php';
 require_once __DIR__ . '/attachment_pending_storage.php';
 require_once __DIR__ . '/secure_send_access.php';
 require_once __DIR__ . '/secure_send_active.php';
@@ -3628,6 +3629,7 @@ switch ($inputData['type']) {
                     );
                 }
                 $arrData['pw_health'] = [
+                    'strength' => folderOverviewStrength($passwordHealthStatus, $complexityLevel),
                     'weak' => $passwordHealthStatus === 'weak' ? 1 : 0,
                     'unassessed' => $passwordHealthStatus === 'unassessed' ? 1 : 0,
                     'reused' => $flagReused,
@@ -5175,7 +5177,8 @@ switch ($inputData['type']) {
                     'SELECT i.id AS id, i.item_key AS item_key, i.restricted_to, i.perso,
                     i.label, i.description, i.login,
                     i.anyone_can_modify, i.id_tree AS tree_id, i.fa_icon,
-                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email
+                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email,
+                    i.complexity_level, i.pw_len, (LENGTH(i.pw) > 0) AS has_password
                     FROM ' . prefixTable('items') . ' AS i
                     INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON (i.id_tree = n.id)
                     WHERE %l
@@ -5190,7 +5193,8 @@ switch ($inputData['type']) {
                     'SELECT i.id AS id, i.item_key AS item_key, i.restricted_to, i.perso,
                     i.label, i.description, i.login,
                     i.anyone_can_modify, i.id_tree AS tree_id, i.fa_icon,
-                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email
+                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email,
+                    i.complexity_level, i.pw_len, (LENGTH(i.pw) > 0) AS has_password
                     FROM ' . prefixTable('items') . ' AS i
                     INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON (i.id_tree = n.id)
                     WHERE %l
@@ -5552,6 +5556,19 @@ switch ($inputData['type']) {
                     if ($showNewBadge && $right > 10) {
                         $html_json[$record['id']]['new_badge_expires_at'] = newBadgeExpiresAt($record['created_at'], $now);
                     }
+                    if ($right > 10) {
+                        $passwordLength = $record['pw_len'] === null ? null : (int) $record['pw_len'];
+                        $html_json[$record['id']]['strength'] = folderOverviewStrength(
+                            securityPasswordHealthStatus(
+                                $record['complexity_level'],
+                                $passwordLength,
+                                // A passkey item stores an empty password, encrypted
+                                (int) $record['has_password'] === 1
+                                    && ((int) $passwordLength > 0 || isset($batchWebauthnCounts[(int) $record['id']]) === false)
+                            ),
+                            $record['complexity_level']
+                        );
+                    }
                     $html_json[$record['id']]['renewal'] = in_array($right, [20, 30, 40, 50, 60, 70], true)
                         ? renewalStatus($renewalDays, $renewalDue, $SETTINGS) : null;
                     $html_json[$record['id']]['perso'] = 'fa-tag mi-red';
@@ -5624,6 +5641,35 @@ switch ($inputData['type']) {
             'encode'
         );
 
+        break;
+
+    /*
+     * CASE
+     * Health, renewals and last changes of a folder, for the new passwords page
+     */
+    case 'folder_overview':
+        $dataReceived = $inputData['key'] === $session->get('key')
+            ? prepareExchangedData($inputData['data'], 'decode')
+            : null;
+        $folderId = is_array($dataReceived) === true ? (int) ($dataReceived['id'] ?? 0) : 0;
+        if ($folderId <= 0
+            || in_array($folderId, array_map('intval', (array) $session->get('user-accessible_folders')), true) === false
+        ) {
+            echo (string) prepareExchangedData(
+                ['error' => true, 'message' => $lang->get('error_not_allowed_to')],
+                'encode'
+            );
+            break;
+        }
+
+        $overview = folderOverviewRead($folderId, (int) $session->get('user-id'), $SETTINGS);
+        foreach ($overview['activity'] as $index => $line) {
+            // The scheduled rotations are written by the internal account
+            if ($line['user_id'] === (int) TP_USER_ID) {
+                $overview['activity'][$index]['name'] = $lang->get('lapr_system_scheduler');
+            }
+        }
+        echo (string) prepareExchangedData(['error' => false] + $overview, 'encode');
         break;
 
     case 'get_item_password':

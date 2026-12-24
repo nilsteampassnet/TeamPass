@@ -67,6 +67,11 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - The filter above the folders keeps those whose name holds every word typed, with or without its accents, under the folders that lead to them. `Esc` clears it, and the list then goes to the folder in use.
 - The path above the list of items, and the one of an opened item, open the parent folders. The arrow next to the name of the folder goes one level up.
 - The **…** button that appears over a folder of the tree creates a subfolder in it, modifies, copies or deletes it, according to the rights of the user. A right click does the same, as does a long press on a touch screen.
+- The top of the list has the colour of the folder. Each item has a coloured icon, a bar for the strength of its password, and a button to copy the password when **Enable copy password icon on item list** is enabled. The colour of an item is given by TeamPass and means nothing.
+- While no item is opened, the page shows the folder at a glance, next to the list or under it on a narrow screen: its health, the passwords to renew now or within 14 days, the favourites already listed, and the last changes.
+    - The health goes from 0 to 100 and is calculated as the security score, for the items of this folder only. It is shown when the security posture page is enabled, and the reused passwords are those found by its last analysis.
+    - The changes are those of the history of the items: created, modified, moved, copied or restored. Who has read or copied a password is not shown.
+    - Only the items the user can open are counted and named.
 - On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
 - A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
