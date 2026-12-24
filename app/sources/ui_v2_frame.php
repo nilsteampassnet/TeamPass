@@ -59,11 +59,11 @@ const UI_V2_FRAME_TEXTS = [
 
 /**
  * Form that collects the opinions about the new interface. The browser of the user opens it, TeamPass
- * sends nothing. Each entry is the number of the question filled in beforehand, empty until it exists.
+ * sends nothing. Each entry is the number of the question filled in beforehand.
  */
 const UI_V2_FEEDBACK_FORM = [
     'url' => 'https://docs.google.com/forms/d/e/1FAIpQLSc-YXWc5Hoe85_I7L43NBd76vTXCZIiZ7rfgaHYhSPMimJXGA/viewform',
-    'entries' => ['page' => '', 'opinion' => '', 'version' => ''],
+    'entries' => ['page' => '1380264489', 'opinion' => '1216246312', 'version' => '1691726772'],
 ];
 
 /**

@@ -137,6 +137,8 @@ final class NewFrameTest extends TestCase
         self::assertSame(['entries', 'url', 'version'], array_keys(array_replace(['entries' => 0, 'url' => 0, 'version' => 0], $form)));
         self::assertStringStartsWith('https://docs.google.com/forms/d/e/', $form['url']);
         self::assertSame(TP_VERSION . '.' . TP_VERSION_MINOR, $form['version']);
+        self::assertSame(['page', 'opinion', 'version'], array_keys($form['entries']));
+        self::assertCount(3, array_unique(array_filter($form['entries'], 'ctype_digit')));
         self::assertNull($this->frame(['ui_v2_feedback' => '0'])['feedback']);
 
         self::assertStringContainsString("array('admin', 'ui_v2_feedback', '1'),", self::source('public/install/install-steps/run.step5.php'));
