@@ -244,3 +244,13 @@ for (const [view, entry, itemId] of [
     assert.equal(ui.modals[0][0], itemId)
   })
 }
+
+test('filling the restriction and announce lists never flags the item form as modified', () => {
+  // These updates can run after the details finished loading: a plain change event would reach the unsaved changes handler.
+  const updates = page.split('\n').filter(line => /^\s*\$\('#form-item-restrictedto[^']*'\)\.(val\(\w|empty\()/.test(line))
+  assert.equal(updates.length, 3)
+  for (const line of updates) {
+    assert.match(line, /\.trigger\('change\.select2'\)/)
+    assert.doesNotMatch(line, /\.change\(|\.trigger\('change'\)/)
+  }
+})
