@@ -139,7 +139,8 @@ if (
         kb_markdown_lossy_underline: <?php echo json_encode($lang->get('kb_markdown_lossy_underline')); ?>,
         kb_markdown_lossy_merged_cells: <?php echo json_encode($lang->get('kb_markdown_lossy_merged_cells')); ?>,
         kb_markdown_lossy_image_size: <?php echo json_encode($lang->get('kb_markdown_lossy_image_size')); ?>,
-        kb_markdown_lossy_table_header: <?php echo json_encode($lang->get('kb_markdown_lossy_table_header')); ?>
+        kb_markdown_lossy_table_header: <?php echo json_encode($lang->get('kb_markdown_lossy_table_header')); ?>,
+        kb_markdown_lossy_alignment: <?php echo json_encode($lang->get('kb_markdown_lossy_alignment')); ?>
     };
 
     const kbEditorOptions = {
@@ -218,9 +219,9 @@ if (
                 'table', 'thead', 'tbody', 'tr', 'th', 'td',
                 'img'
             ],
-            ALLOWED_ATTR: ['href', 'target', 'rel', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan'],
+            ALLOWED_ATTR: ['href', 'target', 'rel', 'src', 'alt', 'width', 'height', 'colspan', 'rowspan', 'align'],
             // Not URLs: without this, ALLOWED_URI_REGEXP is also applied to their values and drops them.
-            ADD_URI_SAFE_ATTR: ['width', 'height', 'colspan', 'rowspan'],
+            ADD_URI_SAFE_ATTR: ['width', 'height', 'colspan', 'rowspan', 'align'],
             ADD_DATA_URI_TAGS: ['img'],
             ALLOW_DATA_ATTR: false,
             ALLOWED_URI_REGEXP: /^(?:(?:(?:f|ht)tps?|mailto):|\/|\.\/|\.\.\/|#|\?|data:image\/(?:png|jpe?g|gif|webp);base64,)/i

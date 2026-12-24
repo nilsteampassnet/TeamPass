@@ -87,7 +87,7 @@ const vDescription = {
         </p>
         <section v-if="item.description" class="mt-6">
           <h3 class="font-semibold text-highlighted">{{ t.description }}</h3>
-          <div id="item-description" v-description="item.description" class="description mt-1" />
+          <div id="item-description" v-description="item.description" class="description article mt-1" />
         </section>
       </template>
     </div>

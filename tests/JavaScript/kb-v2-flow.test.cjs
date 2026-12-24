@@ -310,7 +310,7 @@ test('an article that is gone closes, a failure of the network does not close it
 })
 
 test('the address of a link is completed, and only the web and the mail are accepted', async () => {
-  const { linkAddress } = await import(pathToFileURL(join(__dirname, '../../frontend/src/kb/content.js')).href)
+  const { linkAddress } = await import(pathToFileURL(join(__dirname, '../../frontend/src/editor/content.js')).href)
   for (const [typed, address] of [
     [' https://a.b/c?d=1 ', 'https://a.b/c?d=1'], ['www.example.org', 'https://www.example.org'], ['example.org:8080/x', 'https://example.org:8080/x'],
     ['ann@example.org', 'mailto:ann@example.org'], ['mailto:ann@example.org', 'mailto:ann@example.org'],

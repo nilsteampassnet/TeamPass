@@ -175,6 +175,7 @@ function createKbMarkdown(deps) {
       lossy.add('underline')
       element.replaceWith(...element.childNodes)
     })
+    if (doc.body.querySelector('[align="center"], [align="right"], [align="justify"]') !== null) lossy.add('alignment')
     doc.body.querySelectorAll('img').forEach(image => {
       if (image.hasAttribute('width') || image.hasAttribute('height')) lossy.add('image_size')
       const source = image.getAttribute('src') || ''

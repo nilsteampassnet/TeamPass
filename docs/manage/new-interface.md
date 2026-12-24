@@ -86,6 +86,8 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
 - A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
+- The description has the same buttons as the articles of the knowledge base: undo and redo, titles, lists, quote, block of code, bold, italic, underline, strikethrough, code in the text, link, image and alignment. The text of another site is pasted without its formatting.
+- An image inserted in a description, chosen, pasted or dropped, is reduced to fit in it: a description holds 64 KB, images included. Add larger images as attachments.
 - The tags of an item are chosen among those of the items the user can read, listed while typing, or typed as new ones. `Enter`, a space or a comma adds the typed tag. A tag holds 30 characters at most, in lower case.
 - `Ctrl+S` saves. Leaving a form with unsaved changes asks for a confirmation.
 - An item is shared in three ways: a copied link or an e-mail, both for someone who has an account and access to the folder, or a Secure Send for anyone, with the limits set by the administrator. The Secure Send window also lists the active links of the user, to revoke them.
@@ -158,7 +160,7 @@ The new knowledge base page lists, shows and edits the articles, when the [knowl
 
 - The list is filtered by category, and sorted by name or by last modification. The search looks for every word, with or without its accents, in the whole text of the articles, their name, their category and their author.
 - An article has its own address, `index.php?page=kb&id=12`, on both pages. The links and the notifications already sent keep working.
-- The editor offers titles, quotes, code, lists, links, images and tables, with the buttons to add or delete a row or a column. Pasted Markdown is formatted, and **Keep plain text** undoes it. **Markdown** shows the whole article as Markdown, to modify it there.
+- The editor offers titles, quotes, code, lists, links, images, alignment and tables, undo and redo, with the buttons to add or delete a row or a column. Pasted Markdown is formatted, and **Keep plain text** undoes it. **Markdown** shows the whole article as Markdown, to modify it there.
 - An image inserted in the text is reduced to the size set for the uploaded images, or to 1200 × 900.
 - The files are chosen at any time and sent when the article is saved. A refused file does not stop the others: the article is saved, and the file stays in the form with the reason. Deleting a file is immediate, after a confirmation.
 - While an article is being modified, nobody else can modify it, on either page. Leaving the editor with unsaved changes asks for a confirmation.
