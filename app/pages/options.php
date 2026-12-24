@@ -488,6 +488,18 @@ $zones = timezone_list();
                             </div>
                         </div>
 
+                        <div class='row mb-2 option' data-keywords="new design beta interface knowledge base articles page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_kb'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_kb_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Kb = (int) ($SETTINGS['ui_v2_kb'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_kb' data-toggle-on='<?php echo $uiV2Kb ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_kb_input' value='<?php echo (int) $uiV2Kb; ?>' />
+                            </div>
+                        </div>
+
                     </div>
                     <!-- /.card-body -->
                 </div>

@@ -68,7 +68,7 @@ final class NewSearchPageTest extends TestCase
         self::assertGreaterThan(0, $hook);
         self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
         self::assertStringContainsString(
-            "if (in_array(\$get['page'], ['search', 'favourites'], true) === true && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)",
+            "if (in_array(\$get['page'], ['search', 'favourites', 'kb'], true) === true && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)",
             $index
         );
 

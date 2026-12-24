@@ -4,11 +4,11 @@ import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import { createItemsFlow, createItemsState } from './flow.js'
 import { isDirty } from './form.js'
-import { socketUrl } from './live.js'
 import { extensionBridge } from '../shared/extension.js'
 import { createMeasure } from '../shared/measure.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, get, post, postForm } from '../shared/server.js'
+import { connectLive } from '../shared/socket.js'
 import { decodeEntities, fromBase64, toText } from '../shared/text.js'
 import { reduceImage, sendFile } from '../shared/upload.js'
 
@@ -148,20 +148,7 @@ const flow = createItemsFlow(state, config, {
   bridge: extensionBridge(),
   navigate: url => window.location.assign(url),
   reload: () => window.location.reload(),
-  // The client of the classic pages, which connects again by itself
-  connectLive: ({ url, token }) => {
-    if (!window.TeamPassWebSocket) {
-      return null
-    }
-    const client = new window.TeamPassWebSocket({
-      url: socketUrl(url, window.location), token, restoreSubscriptions: false
-    })
-    const resume = () => client.resumeAfterNetworkChange().catch(() => {})
-    window.addEventListener('pagehide', () => client.disconnect())
-    window.addEventListener('pageshow', event => { if (event.persisted) resume() })
-    window.addEventListener('online', resume)
-    return client
-  },
+  connectLive,
   setAddress: (place, push) => {
     const query = new URLSearchParams({ page: 'items' })
     const folder = place.item > 0 ? place.itemFolder || place.folder : place.folder

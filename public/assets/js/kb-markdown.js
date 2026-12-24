@@ -123,6 +123,22 @@ function createKbMarkdown(deps) {
     return String(content).trim().replace(/\s*\n+\s*/g, ' ').split('|').join('\\|')
   }
 
+  /**
+   * Turndown only fences <pre><code>, while the editors write a bare <pre>: its line breaks were lost.
+   */
+  function codeBlock(node) {
+    const read = part => Array.from(part.childNodes).map(child => {
+      if (child.nodeName === 'BR') return '\n'
+      return child.nodeType === 3 ? child.nodeValue : read(child)
+    }).join('')
+    const text = read(node).replace(/\n$/, '')
+    const longest = (text.match(/`{3,}/g) || []).reduce((most, run) => Math.max(most, run.length), 2)
+    const fence = '`'.repeat(longest + 1)
+    const code = node.firstChild
+    const language = ((code && code.getAttribute && code.getAttribute('class')) || '').match(/language-(\S+)/)
+    return '\n\n' + fence + (language ? language[1] : '') + '\n' + text + '\n' + fence + '\n\n'
+  }
+
   function getConverter() {
     if (converter === null) {
       converter = new deps.TurndownService({
@@ -133,6 +149,7 @@ function createKbMarkdown(deps) {
       converter.addRule('tpKbStrikethrough', { filter: ['del', 's', 'strike'], replacement: content => '~~' + content + '~~' })
       // One space after the marker, instead of Turndown's column alignment.
       converter.addRule('tpKbListItem', { filter: 'li', replacement: listItem })
+      converter.addRule('tpKbCodeBlock', { filter: 'pre', replacement: (content, node) => codeBlock(node) })
       converter.addRule('tpKbTableCell', {
         filter: ['th', 'td'],
         replacement: (content, node) => {
@@ -194,5 +211,5 @@ function createKbMarkdown(deps) {
     return { markdown: getConverter().turndown(doc.body.innerHTML), images, lossy: Array.from(lossy) }
   }
 
-  return { looksLikeMarkdown, renderMarkdown, plainTextToHtml, restoreImages, clampHtmlHeadings, htmlToMarkdown, markdownTableCell }
+  return { looksLikeMarkdown, renderMarkdown, plainTextToHtml, restoreImages, clampHtmlHeadings, htmlToMarkdown, markdownTableCell, codeBlock }
 }
