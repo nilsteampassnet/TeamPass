@@ -1446,7 +1446,7 @@ function performPostLoginTasks(
         'timestamp' => time(),
         'disabled' => 0,
         'session_end' => $session->get('user-session_duration'),
-        'user_ip' => $dataReceived['client'],
+        'user_ip' => getClientIpServer(),
     ];
 
     // Merge encryption keys update if needed
