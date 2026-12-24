@@ -182,6 +182,18 @@ function mainQuery(array $SETTINGS)
     // no handler has to guard each of its own accesses.
     $dataReceived = mainQueryNormalizeReceivedData($dataReceived);
 
+    // The handlers must act on the very account their guard checked
+    if (receivedUserIdIsUnambiguous($dataReceived) === false) {
+        echo prepareExchangedData(
+            array(
+                'error' => true,
+                'message' => $lang->get('error_not_allowed_to'),
+            ),
+            'encode'
+        );
+        return false;
+    }
+
     switch ($inputData['type_category']) {
         case 'action_password':
             echo passwordHandler($inputData['type'], $dataReceived, $SETTINGS);

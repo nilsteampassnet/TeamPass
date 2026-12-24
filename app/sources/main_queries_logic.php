@@ -51,6 +51,27 @@ function mainQueryNormalizeReceivedData(mixed $dataReceived): array
 }
 
 /**
+ * Tell whether the target account of a decoded payload can be read in one way only.
+ *
+ * The scope guards read "user_id" as an integer, the handlers keep its digits. Both give the
+ * same account for an integer or a string of digits, but not for "1000000e1" or "2 1", where
+ * the guard would authorize one account and the handler change another one.
+ *
+ * @param mixed $dataReceived Decoded request payload
+ *
+ * @return bool False when "user_id" is set, not empty, and neither an integer nor only digits
+ */
+function receivedUserIdIsUnambiguous(mixed $dataReceived): bool
+{
+    if (is_array($dataReceived) === false || empty($dataReceived['user_id']) === true) {
+        return true;
+    }
+
+    return is_int($dataReceived['user_id']) === true
+        || (is_string($dataReceived['user_id']) === true && ctype_digit($dataReceived['user_id']) === true);
+}
+
+/**
  * Validate a request that records the current user's IP address.
  *
  * The payload is expected to be already normalized by mainQueryNormalizeReceivedData(),
