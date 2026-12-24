@@ -177,7 +177,7 @@ test('an item is asked once, after its rights', async () => {
 })
 
 test('a link to fix a password opens the form, only for who can edit the item', async () => {
-  const link = { ...START, folder: 1, item: 10, itemFolder: 1, edit: true }
+  const link = { ...START, folder: 1, item: 10, itemFolder: 1, action: 'edit' }
   const page = await createPage()
   await page.flow.start(link)
   assert.ok(page.asked('check_current_access_rights').some(request => request.sent.action === 'edit'))
@@ -185,6 +185,18 @@ test('a link to fix a password opens the form, only for who can edit the item', 
   await reader.flow.start(link)
   assert.equal(reader.state.item.canEdit, false)
   assert.deepEqual(reader.asked('check_current_access_rights').map(request => request.sent.action), ['show'])
+})
+
+test('the panorama of another page opens the form of a new item, or a note to send', async () => {
+  const asked = async (action, options) => {
+    const page = await createPage(options)
+    await page.flow.start({ ...START, action })
+    return [page.asked('check_current_access_rights').some(request => request.sent.itemId === 0), page.state.dialog?.type]
+  }
+  assert.deepEqual(await asked('new'), [true, undefined])
+  assert.deepEqual(await asked('new', { config: { user: { id: 7, readOnly: true } } }), [false, undefined])
+  assert.deepEqual(await asked('send', { config: { settings: { pageSize: 2, sendNotes: true } } }), [false, 'send'])
+  assert.deepEqual(await asked('send'), [false, undefined])
 })
 
 test('refused rights show the reason and never ask for the details', async () => {

@@ -1,5 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import AppBar from '../frame/AppBar.vue'
+import { pageAddress } from '../frame/panorama.js'
 import BellPanel from './BellPanel.vue'
 import CardsPanel from './CardsPanel.vue'
 import CopyButton from '../shared/CopyButton.vue'
@@ -39,27 +41,6 @@ const answer = value => {
   leaving.value = false
 }
 
-const MENU_ICONS = {
-  search: 'i-lucide-search',
-  favourites: 'i-lucide-star',
-  'utilities.renewal': 'i-lucide-calendar-clock',
-  kb: 'i-lucide-book-open',
-  suggestion: 'i-lucide-lightbulb',
-  dashboard: 'i-lucide-shield-check',
-  import: 'i-lucide-upload',
-  export: 'i-lucide-download',
-  lapr_endpoints: 'i-lucide-server',
-  lapr_accounts: 'i-lucide-server-cog',
-  lapr_policies: 'i-lucide-refresh-cw',
-  users: 'i-lucide-users',
-  roles: 'i-lucide-id-card',
-  folders: 'i-lucide-folder-cog',
-  reviews: 'i-lucide-clipboard-check',
-  'utilities.database': 'i-lucide-database',
-  'utilities.deletion': 'i-lucide-trash-2',
-  'utilities.logs': 'i-lucide-scroll-text'
-}
-
 const LAPR_CLASSES = { success: 'text-success', error: 'text-error', neutral: 'text-muted' }
 
 const drawer = ref(false)
@@ -67,7 +48,6 @@ const search = ref('')
 const expanded = ref([])
 const detail = ref(null)
 const list = ref(null)
-const dark = ref(document.documentElement.classList.contains('dark'))
 
 const folder = computed(() => state.foldersReady ? flow.folder(state.folderId) : undefined)
 const children = computed(() => state.searching ? [] : folder.value?.children ?? [])
@@ -88,24 +68,8 @@ const tree = computed(() => {
   return state.folders.map(node)
 })
 const selected = computed(() => state.folderId > 0 ? { value: String(state.folderId) } : undefined)
-const initials = computed(() => config.user.name.split(/\s+/).filter(Boolean).map(word => word[0]).slice(0, 2).join('').toUpperCase())
-
-const page = name => 'index.php?page=' + name
-const pages = computed(() => config.menu.map(group => group.map(entry => ({
-  label: entry.label, icon: MENU_ICONS[entry.page], to: page(entry.page)
-}))))
-const account = computed(() => [
-  [{ label: config.user.name, type: 'label' }],
-  [
-    { label: t.my_profile, icon: 'i-lucide-user-round', to: page('profile') },
-    { label: t.vault_session_left.replace('#minutes#', Math.ceil(state.sessionLeft / 60)), icon: 'i-lucide-clock', onSelect: () => flow.extendSession() },
-    { label: t.a11y_toggle_theme, icon: dark.value ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: toggleTheme },
-    { label: t.vault_classic_page, icon: 'i-lucide-undo-2', to: classicUrl('classic') }
-  ],
-  [{ label: t.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
-])
 const canCreate = computed(() => !state.searching && folder.value && !folder.value.blocked && !folder.value.readOnly && !config.user.readOnly)
-const classicEntry = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: classicUrl('classic-once') }])
+const classicEntry = computed(() => [{ label: t.vault_classic_page, icon: 'i-lucide-external-link', to: pageAddress('items', { ...(state.folderId > 0 && { group: state.folderId }), ui: 'classic-once' }) }])
 const rights = computed(() => folderRights(folder.value, config.user, state.access))
 const canSelect = computed(() => !config.user.readOnly && (state.searching || folder.value?.readOnly === false) && state.rows.some(row => !row.denied))
 const canCreateFolder = computed(() => state.foldersReady && !config.user.readOnly && (config.user.managesFolders || state.folders.some(root => root.personal)))
@@ -129,6 +93,12 @@ const sendNote = () => {
   drawer.value = false
   flow.actions.openNote()
 }
+// Asked from the panorama
+const local = {
+  newItem: flow.createItem,
+  sendSecret: sendNote,
+  openItem: item => flow.openItem(item.id, item.folder)
+}
 const allSelected = computed(() => {
   const chosen = state.selection?.length ?? 0
   return chosen > 0 && (chosen === state.rows.filter(row => !row.denied).length || 'indeterminate')
@@ -145,14 +115,6 @@ const folderActions = computed(() => [
       ].filter(Boolean),
   classicEntry.value
 ].filter(group => group.length > 0))
-const classicUrl = ui => page('items') + (state.folderId > 0 ? `&group=${state.folderId}` : '') + '&ui=' + ui
-
-// Same cookie as the classic pages
-const toggleTheme = () => {
-  dark.value = !dark.value
-  document.documentElement.classList.toggle('dark', dark.value)
-  document.cookie = `teampass_theme=${dark.value ? 'dark' : 'light'};max-age=31536000;secure`
-}
 
 let typing = null
 const cancelTyping = () => clearTimeout(typing)
@@ -244,8 +206,6 @@ const nearEnd = event => {
   }
 }
 const renewalText = row => (row.renewal.state === 'expired' ? t.vault_renew_overdue : t.vault_renew_on).replace('#date#', row.renewal.date)
-const left = computed(() => `${Math.floor(state.sessionLeft / 60)}:${String(state.sessionLeft % 60).padStart(2, '0')}`)
-const sessionEnds = computed(() => state.sessionLeft > 0 && state.sessionLeft <= 120)
 
 const onKey = event => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -262,32 +222,23 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <UApp :toaster="{ position: 'bottom-center' }">
     <div class="h-dvh flex flex-col overflow-hidden bg-default text-default">
-      <header class="bg-brand-500 dark:bg-brand-900 text-white flex items-center gap-2 px-2 sm:px-4 h-15 shrink-0">
-        <UButton id="menu" class="lg:hidden size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" icon="i-lucide-menu" variant="ghost" color="neutral" :aria-label="t.vault_open_folders" :aria-expanded="drawer" @click="drawer = true" />
-        <a href="index.php?page=items" class="hidden lg:flex items-center gap-3 w-64 shrink-0">
-          <span class="grid place-items-center size-9 rounded-lg bg-white"><img :src="'./assets/images/teampass-logo2-home.png'" alt="" class="size-6 object-contain"></span>
-          <span class="text-lg font-bold">{{ config.toolName }}</span>
-        </a>
-        <UInput id="search" v-model="search" class="flex-1 max-w-2xl" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.vault_search" :aria-label="t.vault_search" :ui="{ base: 'text-base', trailing: 'pe-1' }">
-          <template #trailing>
-            <UButton v-if="search" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.vault_clear_search" @click="search = ''" />
-            <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
-          </template>
-        </UInput>
-        <span class="hidden lg:block flex-1" />
-        <UButton v-if="state.live.lost" id="live-lost" icon="i-lucide-cloud-off" variant="ghost" color="neutral" class="size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="liveLost" :title="liveLost" @click="reloadPage" />
-        <BellPanel v-if="config.settings.notifications" :texts="t" :bell="state.bell" :panels="flow.panels" />
-        <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
-          <button id="account" type="button" class="size-11 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="t.vault_account.replace('#name#', config.user.name)">
-            <span class="grid place-items-center size-9 rounded-full bg-white text-brand-700 font-bold text-sm"><template v-if="initials">{{ initials }}</template><UIcon v-else name="i-lucide-user-round" class="size-5" /></span>
-          </button>
-        </UDropdownMenu>
-      </header>
-
-      <div v-if="sessionEnds" id="session-ends" role="alert" class="flex flex-wrap items-center justify-center gap-3 px-4 py-2 bg-warning/15 text-highlighted border-b border-default">
-        <span>{{ t.vault_session_ends.replace('#time#', left) }}</span>
-        <UButton size="lg" @click="flow.extendSession()">{{ t.vault_session_extend }}</UButton>
-      </div>
+      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" page="items" :classic="state.folderId > 0 ? { group: state.folderId } : {}" :local="local">
+        <template #lead>
+          <UButton id="menu" class="lg:hidden size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" icon="i-lucide-menu" variant="ghost" color="neutral" :aria-label="t.vault_open_folders" :aria-expanded="drawer" @click="drawer = true" />
+        </template>
+        <template #search>
+          <UInput id="search" v-model="search" class="w-full" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.vault_search" :aria-label="t.vault_search" :ui="{ base: 'text-base', trailing: 'pe-1' }">
+            <template #trailing>
+              <UButton v-if="search" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.vault_clear_search" @click="search = ''" />
+              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
+            </template>
+          </UInput>
+        </template>
+        <template #tools>
+          <UButton v-if="state.live.lost" id="live-lost" icon="i-lucide-cloud-off" variant="ghost" color="neutral" class="size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="liveLost" :title="liveLost" @click="reloadPage" />
+          <BellPanel v-if="config.settings.notifications" :texts="t" :bell="state.bell" :panels="flow.panels" />
+        </template>
+      </AppBar>
 
       <div class="flex-1 min-h-0 lg:grid lg:grid-cols-[17rem_minmax(19rem,24rem)_minmax(0,1fr)]">
         <div v-show="drawer" class="lg:hidden fixed inset-0 z-30 bg-black/50" @click="drawer = false" />
@@ -297,9 +248,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           @dragover="dragOver" @dragleave="dragLeave" @drop="drop"
           class="bg-muted border-e border-default overflow-y-auto p-3 lg:static lg:visible lg:translate-x-0 lg:w-auto lg:z-auto fixed inset-y-0 start-0 z-40 w-[min(20rem,86vw)] transition-transform"
         >
-          <UDropdownMenu v-if="pages.length" :items="pages" size="xl" :content="{ align: 'start' }">
-            <UButton id="pages" block size="lg" icon="i-lucide-layout-grid" color="neutral" variant="ghost" class="justify-start min-h-11" trailing-icon="i-lucide-chevron-down" :ui="{ trailingIcon: 'ms-auto' }">{{ t.vault_other_pages }}</UButton>
-          </UDropdownMenu>
           <UButton v-if="config.settings.quickAccess" id="quick-access" block size="lg" icon="i-lucide-zap" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openQuick">{{ t.quick_access_title }}</UButton>
           <UButton v-if="config.settings.sendNotes" id="send-note" block size="lg" icon="i-lucide-send" color="neutral" variant="ghost" class="justify-start min-h-11" @click="sendNote">{{ t.secure_send_send_a_secret }}</UButton>
           <UButton v-if="config.cards" id="cards" block size="lg" icon="i-lucide-credit-card" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openCards">{{ t.payment_cards_title }}</UButton>

@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -63,15 +65,15 @@ if ($exportV2Access->checkSession() === false || $exportV2Access->userAccessPage
 
 $exportV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'complex_level1', 'complex_level2', 'complex_level3', 'complex_level4',
-    'complex_level5', 'complexity_level_not_reached', 'csv', 'disconnect', 'error_no_selected_folder',
+    'complex_level1', 'complex_level2', 'complex_level3', 'complex_level4',
+    'complex_level5', 'complexity_level_not_reached', 'csv', 'error_no_selected_folder',
     'error_not_allowed_to', 'export', 'export_format_keepass_xml', 'export_format_type', 'export_items',
     'export_nothing', 'export_password_hint', 'export_plain_text_warning', 'export_selected_folders',
-    'export_saved', 'exporting_items', 'file_protection_password', 'filename', 'html', 'me_home',
-    'my_profile', 'offline', 'password_cannot_be_empty', 'pdf', 'select_all', 'select_folders_to_export',
-    'server_answer_error', 'unselect_all', 'vault_account', 'vault_classic_page', 'vault_folder_not_found',
-    'vault_hide', 'vault_no_folder', 'vault_search_folder', 'vault_session_ends', 'vault_session_extend',
-    'vault_session_extended', 'vault_session_left', 'vault_show', 'vault_strength',
+    'export_saved', 'exporting_items', 'file_protection_password', 'filename', 'html',
+    'offline', 'password_cannot_be_empty', 'pdf', 'select_all', 'select_folders_to_export',
+    'server_answer_error', 'unselect_all', 'vault_folder_not_found',
+    'vault_hide', 'vault_no_folder', 'vault_search_folder',
+    'vault_session_extended', 'vault_show', 'vault_strength',
 ] as $exportV2Key) {
     $exportV2Texts[$exportV2Key] = $lang->get($exportV2Key);
 }
@@ -114,6 +116,7 @@ $exportV2Data = [
     'folders' => $exportV2Folders,
     'fileName' => 'Teampass_export_' . time(),
     'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', $exportV2Public),
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $exportV2Texts,
 ];
 $exportV2Language = (string) (DB::queryFirstField(
@@ -125,6 +128,7 @@ $exportV2Escape = static fn (string $value): string => htmlspecialchars($value, 
 $exportV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
+    'assets/js/secure-clipboard-cleaner.js',
 ];
 ?>
 <!DOCTYPE html>

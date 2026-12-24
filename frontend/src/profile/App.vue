@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import AppBar from '../frame/AppBar.vue'
 import AdvancedSection from './AdvancedSection.vue'
 import DevicesSection from './DevicesSection.vue'
 import ExtensionSection from './ExtensionSection.vue'
@@ -38,7 +39,6 @@ const NAMES = {
   advanced: t.profile_section_advanced
 }
 
-const dark = ref(document.documentElement.classList.contains('dark'))
 const picker = ref(null)
 const measured = ref(false)
 
@@ -60,17 +60,6 @@ const glance = computed(() => [
 
 const fullName = computed(() => `${state.saved.name} ${state.saved.lastname}`.trim() || config.user.login)
 const initials = computed(() => fullName.value.split(/\s+/).map(word => word[0]).slice(0, 2).join('').toUpperCase())
-const account = computed(() => [
-  [{ label: fullName.value, type: 'label' }],
-  [
-    { label: t.vault_session_left.replace('#minutes#', Math.ceil(state.sessionLeft / 60)), icon: 'i-lucide-clock', onSelect: () => flow.extendSession() },
-    { label: t.a11y_toggle_theme, icon: dark.value ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: toggleTheme },
-    { label: t.vault_classic_page, icon: 'i-lucide-undo-2', to: 'index.php?' + new URLSearchParams({ page: 'profile', tab: state.section, ui: 'classic' }) }
-  ],
-  [{ label: t.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
-])
-const left = computed(() => `${Math.floor(state.sessionLeft / 60)}:${String(state.sessionLeft % 60).padStart(2, '0')}`)
-const sessionEnds = computed(() => state.sessionLeft > 0 && state.sessionLeft <= 120)
 const dirty = computed(() => flow.isDirty())
 
 const counters = [
@@ -89,13 +78,6 @@ watch(() => state.password.next, async () => {
     measured.value = true
   }
 })
-
-// Same cookie as the classic pages
-const toggleTheme = () => {
-  dark.value = !dark.value
-  document.documentElement.classList.toggle('dark', dark.value)
-  document.cookie = `teampass_theme=${dark.value ? 'dark' : 'light'};max-age=31536000;secure`
-}
 const copy = async value => {
   const copied = await window.tpClipboardCopy(value)
   if (!copied) {
@@ -113,25 +95,7 @@ const picked = event => {
 <template>
   <UApp :toaster="{ position: 'bottom-center' }">
     <div class="min-h-dvh bg-muted text-default">
-      <header class="bg-brand-500 dark:bg-brand-900 text-white flex items-center gap-2 px-2 sm:px-4 h-15 sticky top-0 z-20">
-        <a id="home" href="index.php?page=items" class="flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-white/15 focus-visible:outline-2" :aria-label="t.me_home" :title="t.me_home">
-          <UIcon name="i-lucide-arrow-left" class="size-5" />
-          <span class="grid place-items-center size-9 rounded-lg bg-white"><img :src="'./assets/images/teampass-logo2-home.png'" alt="" class="size-6 object-contain"></span>
-          <span class="text-lg font-bold max-sm:hidden">{{ config.toolName }}</span>
-        </a>
-        <span class="flex-1" />
-        <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
-          <button id="account" type="button" class="size-11 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="t.vault_account.replace('#name#', fullName)">
-            <img v-if="state.picture.url" :src="state.picture.url" alt="" class="size-9 rounded-full object-cover bg-white">
-            <span v-else class="grid place-items-center size-9 rounded-full bg-white text-brand-700 font-bold text-sm">{{ initials }}</span>
-          </button>
-        </UDropdownMenu>
-      </header>
-
-      <div v-if="sessionEnds" id="session-ends" role="alert" class="flex flex-wrap items-center justify-center gap-3 px-4 py-2 bg-warning/15 text-highlighted border-b border-default">
-        <span>{{ t.vault_session_ends.replace('#time#', left) }}</span>
-        <UButton size="lg" @click="flow.extendSession()">{{ t.vault_session_extend }}</UButton>
-      </div>
+      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" page="profile" :title="t.my_profile" class="sticky top-0 z-20" :classic="{ tab: state.section }" :name="fullName" :picture="state.picture.url" />
 
       <div class="max-w-5xl mx-auto p-4 lg:py-8 lg:grid lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-8">
         <div>

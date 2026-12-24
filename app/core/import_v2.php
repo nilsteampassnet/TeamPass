@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -62,7 +64,7 @@ if ($importV2Access->checkSession() === false || $importV2Access->userAccessPage
 
 $importV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'access_right_for_roles_for_folders', 'cancel', 'csv', 'disconnect',
+    'access_right_for_roles_for_folders', 'cancel', 'csv',
     'during_import', 'error_not_allowed_to', 'folders', 'get_tips_about_importation', 'import',
     'import_another_file', 'import_choose_file', 'import_continue',
     'import_csv_anyone_can_modify_in_role_txt', 'import_csv_anyone_can_modify_txt',
@@ -74,13 +76,13 @@ foreach ([
     'import_hint_lastpass', 'import_leave_open', 'import_new_items', 'import_no_items_to_process',
     'import_open_folder', 'import_select_source', 'import_status_analyzing', 'import_status_completed',
     'import_status_creating_folders', 'import_status_failed', 'import_status_importing_items',
-    'import_status_ready', 'import_stopped', 'items', 'keepass', 'loading', 'me_home', 'my_profile',
+    'import_status_ready', 'import_stopped', 'items', 'keepass', 'loading',
     'no_access', 'number_of_items_failed', 'number_of_items_imported', 'options',
     'password_minimal_complexity_target_for_folders', 'please_select_a_folder',
     'please_wait_folders_in_construction', 'please_wait_items_in_construction', 'progress', 'read',
-    'reading_file', 'refresh', 'server_answer_error', 'vault_account', 'vault_classic_page',
-    'vault_search_folder', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended',
-    'vault_session_left', 'where_shall_items_be_created', 'with_tasks_handler', 'write',
+    'reading_file', 'refresh', 'server_answer_error',
+    'vault_search_folder', 'vault_session_extended',
+    'where_shall_items_be_created', 'with_tasks_handler', 'write',
 ] as $importV2Key) {
     $importV2Texts[$importV2Key] = $lang->get($importV2Key);
 }
@@ -127,6 +129,7 @@ $importV2Data = [
         array_values(TP_PW_COMPLEXITY)
     ),
     'helpUrl' => READTHEDOC_URL,
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $importV2Texts,
 ];
 $importV2Language = (string) (DB::queryFirstField(
@@ -139,6 +142,7 @@ $importV2Escape = static fn (string $value): string => htmlspecialchars($value, 
 $importV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
+    'assets/js/secure-clipboard-cleaner.js',
 ];
 ?>
 <!DOCTYPE html>

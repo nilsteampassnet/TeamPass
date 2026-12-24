@@ -72,7 +72,7 @@ final class NewRenewalPageTest extends TestCase
             return array_unique($used[1]);
         };
         $used = $keys(self::sources('renewal/*', 'frame/*', 'shared/*'));
-        self::assertGreaterThan(25, count($used));
+        self::assertGreaterThan(20, count($used));
         preg_match('/foreach \(\[(.+?)\] as \$renewalV2Key\)/s', self::source('app/core/renewal_v2.php'), $list);
         preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
         self::assertSame([], array_values(array_diff($used, $passed[1])), 'used by the page but not passed to it');

@@ -36,6 +36,8 @@ declare(strict_types=1);
 
 use TeampassClasses\PerformChecks\PerformChecks;
 
+require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
+
 /**
  * @var TeampassClasses\Language\Language $lang
  * @var Symfony\Component\HttpFoundation\Session\Session $session
@@ -60,8 +62,8 @@ if ($favouritesV2Access->checkSession() === false || $favouritesV2Access->userAc
 
 $favouritesV2Texts = [];
 foreach ([
-    'a11y_toggle_theme', 'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
-    'clipboard_will_be_cleared', 'currently_no_favorites', 'details', 'disconnect', 'error_not_allowed_to',
+    'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
+    'clipboard_will_be_cleared', 'currently_no_favorites', 'details', 'error_not_allowed_to',
     'favorites', 'favorites_added_on', 'favorites_browse_items', 'favorites_cleanup',
     'favorites_cleanup_done', 'favorites_clear_search', 'favorites_copy_login', 'favorites_copy_password',
     'favorites_empty_help', 'favorites_expired', 'favorites_group_by_folder', 'favorites_last_used',
@@ -69,11 +71,11 @@ foreach ([
     'favorites_search_placeholder', 'favorites_sort_folder', 'favorites_sort_label',
     'favorites_sort_recent', 'favorites_sort_used', 'favorites_unavailable', 'favorites_unavailable_item',
     'favorites_undo', 'favorites_view_grid', 'favorites_view_list', 'favorites_view_mode', 'find_sort',
-    'index_password', 'item_menu_del_from_fav', 'loading', 'me_home', 'my_profile', 'never',
-    'password_is_empty', 'server_answer_error', 'tags', 'unable_to_clear_clipboard', 'vault_account',
-    'vault_classic_page', 'vault_copied', 'vault_copy', 'vault_count', 'vault_hide', 'vault_login',
-    'vault_personal_folder', 'vault_session_ends', 'vault_session_extend', 'vault_session_extended',
-    'vault_session_left', 'vault_show', 'vault_try_again', 'vault_web_address',
+    'index_password', 'item_menu_del_from_fav', 'loading', 'never',
+    'password_is_empty', 'server_answer_error', 'tags', 'unable_to_clear_clipboard',
+    'vault_copied', 'vault_copy', 'vault_count', 'vault_hide', 'vault_login',
+    'vault_personal_folder', 'vault_session_extended',
+    'vault_show', 'vault_try_again', 'vault_web_address',
 ] as $favouritesV2Key) {
     $favouritesV2Texts[$favouritesV2Key] = $lang->get($favouritesV2Key);
 }
@@ -96,6 +98,7 @@ $favouritesV2Data = [
         'showDelay' => max((int) ($SETTINGS['password_overview_delay'] ?? 0), 0) ?: 4,
         'clipboardDelay' => max((int) ($SETTINGS['clipboard_life_duration'] ?? 0), 0),
     ],
+    'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $favouritesV2Texts,
 ];
 $favouritesV2Language = (string) (DB::queryFirstField(

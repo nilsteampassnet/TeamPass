@@ -3,20 +3,13 @@ import { createApp, markRaw, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import { createKbFlow, createKbState, isDirty } from './flow.js'
+import { readConfig } from '../shared/config.js'
 import { createNotices } from '../shared/notice.js'
 import { createCodec, post, postForm } from '../shared/server.js'
 import { connectLive } from '../shared/socket.js'
 import { decodeEntities, toText } from '../shared/text.js'
 
-const config = JSON.parse(document.getElementById('tp-data').textContent)
-for (const key of Object.keys(config.texts)) {
-  config.texts[key] = toText(config.texts[key])
-}
-
-// Same cookie as the classic pages, which follow the system until the user chooses
-if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
-  document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches)
-}
+const config = readConfig()
 
 // Given by the components once they are there
 const shell = { toast: null, confirmLeave: null, readContent: null }

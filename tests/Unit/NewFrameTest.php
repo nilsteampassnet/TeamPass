@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+namespace TeampassTests\Unit;
+
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpFoundation\Session\Session;
+use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
+use TeampassClasses\Language\Language;
+
+require_once __DIR__ . '/../../app/sources/ui_v2_frame.php';
+
+/**
+ * Bar, panorama and appearance shared by the signed-in pages of the new interface.
+ */
+final class NewFrameTest extends TestCase
+{
+    private const ROOT = __DIR__ . '/../..';
+    private const PAGES = ['items', 'profile', 'search', 'favourites', 'kb', 'dashboard', 'renewal', 'export', 'import'];
+
+    private static function source(string $path): string
+    {
+        return (string) file_get_contents(self::ROOT . '/' . $path);
+    }
+
+    private static function sources(string $pattern): string
+    {
+        return implode("\n", array_map('file_get_contents', glob(self::ROOT . '/frontend/src/' . $pattern) ?: []));
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     * @param array<string, mixed> $user
+     *
+     * @return array<string, mixed>
+     */
+    private function frame(array $settings = [], array $user = []): array
+    {
+        $session = new Session(new MockArraySessionStorage());
+        foreach ($user as $name => $value) {
+            $session->set('user-' . $name, $value);
+        }
+        $lang = $this->createMock(Language::class);
+        $lang->method('get')->willReturnArgument(0);
+
+        return uiV2Frame($settings, $session, $lang);
+    }
+
+    /**
+     * @param array<string, mixed> $frame
+     *
+     * @return list<string>
+     */
+    private static function pages(array $frame): array
+    {
+        return array_column(array_merge(...$frame['menu']), 'page');
+    }
+
+    public function testOnlyThePagesOfTheUserAreOffered(): void
+    {
+        $user = $this->frame();
+        self::assertSame(['items', 'search', 'utilities.renewal'], self::pages($user));
+        self::assertSame(['page' => 'items', 'label' => 'frame_passwords'], $user['menu'][0][0]);
+
+        $settings = ['lapr_enabled' => '1', 'enable_suggestion' => '1'];
+        self::assertNotContains('users', self::pages($this->frame($settings)));
+        $manager = self::pages($this->frame($settings, ['manager' => 1]));
+        foreach (['users', 'suggestion', 'utilities.logs'] as $page) {
+            self::assertContains($page, $manager);
+        }
+        self::assertNotContains('lapr_accounts', $manager);
+        self::assertContains('lapr_accounts', self::pages($this->frame($settings, ['can_manage_lapr' => 1])));
+        self::assertContains('users', self::pages($this->frame([], ['can_manage_all_users' => 1])));
+        // No access to the items, nor to the pages built on them
+        self::assertNull($this->frame($settings, ['admin' => 1])['menu']);
+    }
+
+    public function testTheActionsFollowTheSettingsAndTheAccount(): void
+    {
+        $settings = ['ui_v2_items' => '1', 'otv_is_enabled' => '1', 'secure_send_allow_notes' => '1'];
+        $offered = static fn (array $frame): array => [$frame['settings']['newItem'], $frame['settings']['sendSecret']];
+        self::assertSame([true, true], $offered($this->frame($settings)));
+        self::assertSame([false, true], $offered($this->frame($settings, ['read_only' => 1])));
+        self::assertSame([true, false], $offered($this->frame(['otv_is_enabled' => '0'] + $settings)));
+        // The classic passwords page does not open on an action
+        self::assertSame([false, false], $offered($this->frame(['ui_v2_items' => '0'] + $settings)));
+
+        $length = fn (array $settings): int => $this->frame($settings)['settings']['passwordLength'];
+        self::assertSame([14, 8, 20, 10], [
+            $length([]), $length(['pwd_default_length' => '4']),
+            $length(['pwd_default_length' => '20', 'pwd_maximum_length' => '40']),
+            $length(['pwd_default_length' => '20', 'pwd_maximum_length' => '10']),
+        ]);
+    }
+
+    public function testEveryTextIsPassedAndTranslated(): void
+    {
+        $sources = self::sources('frame/*');
+        preg_match_all('/\b(?:words|w)\.([a-z][a-z0-9_]+)\b/', $sources, $used);
+        // Named after the choices themselves
+        $theme = self::source('frontend/src/shared/theme.js');
+        foreach (['color' => 'COLORS', 'neutral' => 'NEUTRALS'] as $kind => $list) {
+            self::assertStringContainsString("w['theme_{$kind}_' + value]", $sources);
+            preg_match('/const ' . $list . ' = \[(.+?)\]/s', $theme, $values);
+            preg_match_all("/'([a-z]+)'/", $values[1], $values);
+            $used[1] = array_merge($used[1], array_map(static fn (string $value): string => "theme_{$kind}_{$value}", $values[1]));
+        }
+        self::assertEqualsCanonicalizing(array_values(array_unique($used[1])), UI_V2_FRAME_TEXTS);
+
+        $english = include self::ROOT . '/app/includes/language/english.php';
+        $french = include self::ROOT . '/app/includes/language/french.php';
+        foreach (UI_V2_FRAME_TEXTS as $key) {
+            self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
+            self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
+            preg_match_all('/#[a-z]+#/', (string) $english[$key], $tokens);
+            preg_match_all('/#[a-z]+#/', (string) $french[$key], $translated);
+            self::assertEqualsCanonicalizing($tokens[0], $translated[0], $key);
+        }
+    }
+
+    /**
+     * Each page keeps its own bar out: a page added later without the shared one has no way to the others.
+     */
+    public function testEveryPageHasTheBarAndWhatItNeeds(): void
+    {
+        preg_match_all('/\bi-lucide-([a-z0-9-]+)/', self::sources('frame/*'), $icons);
+        self::assertGreaterThan(30, count(array_unique($icons[1])));
+        foreach (self::PAGES as $page) {
+            $app = self::source('frontend/src/' . $page . '/App.vue');
+            self::assertMatchesRegularExpression('/<(?:AppBar|PageShell)\b/', $app, $page);
+            self::assertStringNotContainsString('<header', $app, $page);
+
+            $server = self::source('app/core/' . $page . '_v2.php');
+            self::assertStringContainsString("'frame' => uiV2Frame(\$SETTINGS, \$session, \$lang),", $server, $page);
+            self::assertStringContainsString("'assets/js/secure-clipboard-cleaner.js'", $server, $page);
+
+            $script = self::source('public/dist/' . $page . '.js');
+            foreach (array_unique($icons[1]) as $icon) {
+                self::assertTrue(str_contains($script, '"' . $icon . '":{"width"'), $icon . ' is not in ' . $page . '.js');
+            }
+        }
+        self::assertDoesNotMatchRegularExpression('/v-html|innerHTML|insertAdjacentHTML/', self::sources('frame/*'));
+    }
+
+    public function testEveryColourIsInTheStyleSheets(): void
+    {
+        $theme = self::source('frontend/src/shared/theme.js');
+        preg_match('/const COLORS = \[(.+?)\]/s', $theme, $colors);
+        preg_match('/const NEUTRALS = \[(.+?)\]/s', $theme, $neutrals);
+        preg_match_all("/'([a-z]+)'/", $colors[1] . $neutrals[1], $names);
+        self::assertCount(28, $names[1]);
+        foreach (array_merge(['login'], self::PAGES) as $page) {
+            $sheet = self::source('public/dist/' . $page . '.css');
+            foreach (array_diff($names[1], ['black']) as $name) {
+                foreach ([400, 700, 900] as $shade) {
+                    self::assertStringContainsString('--color-' . ($name === 'neutral' ? 'old-neutral' : $name) . '-' . $shade . ':', $sheet, $page);
+                }
+            }
+        }
+    }
+}

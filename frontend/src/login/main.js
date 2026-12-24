@@ -3,14 +3,12 @@ import { createApp, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import { createLoginFlow, createLoginState } from './flow.js'
+import { readConfig } from '../shared/config.js'
 import { createCodec, post } from '../shared/server.js'
 import { randomString } from '../shared/random.js'
 import { toText } from '../shared/text.js'
 
-const config = JSON.parse(document.getElementById('tp-data').textContent)
-for (const key of Object.keys(config.texts)) {
-  config.texts[key] = toText(config.texts[key])
-}
+const config = readConfig()
 
 const state = reactive(createLoginState(config))
 const flow = createLoginFlow(state, config, {

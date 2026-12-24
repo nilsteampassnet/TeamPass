@@ -7,7 +7,7 @@ const defaultLogo = './assets/images/teampass-logo2-login.png'
 
 <template>
   <aside
-    class="relative overflow-hidden bg-brand-500 dark:bg-brand-900 text-white h-32 lg:h-auto bg-cover bg-center"
+    class="relative overflow-hidden bg-(--tp-bar) text-white h-32 lg:h-auto bg-cover bg-center"
     :style="config.backgroundUrl ? { backgroundImage: `url(${JSON.stringify(config.backgroundUrl)})` } : undefined"
   >
     <svg v-if="!config.backgroundUrl" class="absolute inset-0 size-full" viewBox="0 0 600 800" preserveAspectRatio="xMidYMin slice" aria-hidden="true">

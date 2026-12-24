@@ -1,5 +1,6 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
+import AppBar from '../frame/AppBar.vue'
 import FavouriteEntry from './FavouriteEntry.vue'
 import { arrange, groupByFolder } from './flow.js'
 
@@ -28,27 +29,6 @@ const found = computed(() => arrange(state.items, state.term, state.sort))
 const groups = computed(() => state.grouped ? groupByFolder(found.value) : [{ id: 0, title: '', items: found.value }])
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(document.documentElement.lang || undefined)
 
-const dark = ref(document.documentElement.classList.contains('dark'))
-const initials = computed(() => config.user.name.split(/\s+/).filter(Boolean).map(word => word[0]).slice(0, 2).join('').toUpperCase())
-const account = computed(() => [
-  [{ label: config.user.name, type: 'label' }],
-  [
-    { label: t.my_profile, icon: 'i-lucide-user-round', to: 'index.php?page=profile' },
-    { label: t.vault_session_left.replace('#minutes#', Math.ceil(state.sessionLeft / 60)), icon: 'i-lucide-clock', onSelect: () => flow.extendSession() },
-    { label: t.a11y_toggle_theme, icon: dark.value ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: toggleTheme },
-    { label: t.vault_classic_page, icon: 'i-lucide-undo-2', to: 'index.php?page=favourites&ui=classic' }
-  ],
-  [{ label: t.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
-])
-const left = computed(() => `${Math.floor(state.sessionLeft / 60)}:${String(state.sessionLeft % 60).padStart(2, '0')}`)
-const sessionEnds = computed(() => state.sessionLeft > 0 && state.sessionLeft <= 120)
-
-// Same cookie as the classic pages
-const toggleTheme = () => {
-  dark.value = !dark.value
-  document.documentElement.classList.toggle('dark', dark.value)
-  document.cookie = `teampass_theme=${dark.value ? 'dark' : 'light'};max-age=31536000;secure`
-}
 
 const focusSearch = () => document.getElementById('search')?.focus()
 const clear = () => {
@@ -69,30 +49,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <UApp :toaster="{ position: 'bottom-center' }">
     <div class="h-dvh flex flex-col overflow-hidden bg-muted text-default">
-      <header class="bg-brand-500 dark:bg-brand-900 text-white flex items-center gap-2 px-2 sm:px-4 h-15 shrink-0">
-        <a id="home" href="index.php?page=items" class="flex items-center gap-3 min-h-11 px-2 rounded-lg hover:bg-white/15 focus-visible:outline-2 lg:w-64 shrink-0" :aria-label="t.me_home" :title="t.me_home">
-          <UIcon name="i-lucide-arrow-left" class="size-5" />
-          <span class="grid place-items-center size-9 rounded-lg bg-white max-sm:hidden"><img :src="'./assets/images/teampass-logo2-home.png'" alt="" class="size-6 object-contain"></span>
-          <span class="text-lg font-bold max-lg:hidden">{{ config.toolName }}</span>
-        </a>
-        <UInput id="search" v-model="state.term" class="flex-1 max-w-2xl" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.favorites_search_placeholder" :aria-label="t.favorites_search_placeholder" :ui="{ base: 'text-base', trailing: 'pe-1' }" @keydown.esc="clear">
-          <template #trailing>
-            <UButton v-if="state.term" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.favorites_clear_search" @click="clear" />
-            <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
-          </template>
-        </UInput>
-        <span class="hidden lg:block flex-1" />
-        <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
-          <button id="account" type="button" class="size-11 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="t.vault_account.replace('#name#', config.user.name)">
-            <span class="grid place-items-center size-9 rounded-full bg-white text-brand-700 font-bold text-sm"><template v-if="initials">{{ initials }}</template><UIcon v-else name="i-lucide-user-round" class="size-5" /></span>
-          </button>
-        </UDropdownMenu>
-      </header>
-
-      <div v-if="sessionEnds" id="session-ends" role="alert" class="flex flex-wrap items-center justify-center gap-3 px-4 py-2 bg-warning/15 text-highlighted border-b border-default">
-        <span>{{ t.vault_session_ends.replace('#time#', left) }}</span>
-        <UButton size="lg" @click="flow.extendSession()">{{ t.vault_session_extend }}</UButton>
-      </div>
+      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" page="favourites" :title="t.favorites">
+        <template #search>
+          <UInput id="search" v-model="state.term" class="w-full" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.favorites_search_placeholder" :aria-label="t.favorites_search_placeholder" :ui="{ base: 'text-base', trailing: 'pe-1' }" @keydown.esc="clear">
+            <template #trailing>
+              <UButton v-if="state.term" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.favorites_clear_search" @click="clear" />
+              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
+            </template>
+          </UInput>
+        </template>
+      </AppBar>
 
       <main class="flex-1 min-h-0 overflow-y-auto">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5">

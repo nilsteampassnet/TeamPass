@@ -67,7 +67,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warn))
         <ul v-if="found.length" id="folders" class="max-h-80 overflow-y-auto rounded-lg border border-default py-1">
           <li v-for="folder in found" :key="folder.id">
             <label class="flex items-center gap-3 min-h-11 pe-3 cursor-pointer hover:bg-elevated/60" :style="{ paddingInlineStart: `${0.75 + (state.term ? 0 : Math.min(folder.depth, 6) * 1.25)}rem` }">
-              <input type="checkbox" class="size-5 shrink-0 accent-brand-500" :data-folder="folder.id" :checked="chosen.has(folder.id)" :disabled="state.running" @change="flow.toggle(folder.id)">
+              <input type="checkbox" class="size-5 shrink-0 accent-primary" :data-folder="folder.id" :checked="chosen.has(folder.id)" :disabled="state.running" @change="flow.toggle(folder.id)">
               <UIcon :name="folder.personal ? 'i-lucide-user-round' : 'i-lucide-folder'" class="size-5 shrink-0 text-toned" />
               <span class="min-w-0"><span class="block truncate">{{ folder.title }}</span><span v-if="state.term && folder.path" class="block text-sm text-muted truncate">{{ folder.path }}</span></span>
             </label>

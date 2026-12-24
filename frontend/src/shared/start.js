@@ -2,6 +2,7 @@
 
 import { createApp, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
+import { readConfig } from './config.js'
 import { createNotices } from './notice.js'
 import { createCodec, post, postForBytes } from './server.js'
 import { decodeEntities, toText } from './text.js'
@@ -14,15 +15,7 @@ import { decodeEntities, toText } from './text.js'
  * @returns {{state: object, flow: object}}
  */
 export function startPage (App, createState, createFlow, more = () => ({})) {
-  const config = JSON.parse(document.getElementById('tp-data').textContent)
-  for (const key of Object.keys(config.texts)) {
-    config.texts[key] = toText(config.texts[key])
-  }
-
-  // Same cookie as the classic pages, which follow the system until the user chooses
-  if (!/(?:^|; )teampass_theme=/.test(document.cookie)) {
-    document.documentElement.classList.toggle('dark', window.matchMedia('(prefers-color-scheme: dark)').matches)
-  }
+  const config = readConfig()
 
   const shell = { toast: null }
   const notices = createNotices(() => shell.toast)
