@@ -176,6 +176,17 @@ test('an item is asked once, after its rights', async () => {
   assert.equal(page.addresses.at(-1).item, 10)
 })
 
+test('a link to fix a password opens the form, only for who can edit the item', async () => {
+  const link = { ...START, folder: 1, item: 10, itemFolder: 1, edit: true }
+  const page = await createPage()
+  await page.flow.start(link)
+  assert.ok(page.asked('check_current_access_rights').some(request => request.sent.action === 'edit'))
+  const reader = await createPage({ answers: { check_current_access_rights: { error: false, access: true, edit: false, delete: false } } })
+  await reader.flow.start(link)
+  assert.equal(reader.state.item.canEdit, false)
+  assert.deepEqual(reader.asked('check_current_access_rights').map(request => request.sent.action), ['show'])
+})
+
 test('refused rights show the reason and never ask for the details', async () => {
   const page = await createPage({ answers: { check_current_access_rights: { error: true, message: '<b>No</b>' } } })
   await page.flow.start(START)

@@ -9,7 +9,7 @@ const path = relative => fileURLToPath(new URL(relative, import.meta.url))
 
 // Pages of the new interface, built one after the other (package.json): the first one empties the
 // output folder.
-const PAGES = ['login', 'items', 'profile', 'search', 'favourites', 'kb']
+const PAGES = ['login', 'items', 'profile', 'search', 'favourites', 'kb', 'dashboard']
 
 const NOTICES = path('../public/dist/THIRD-PARTY.txt')
 const SEPARATOR = '\n\n---\n\n'

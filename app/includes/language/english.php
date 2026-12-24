@@ -4709,6 +4709,8 @@ return array(
     'settings_ui_v2_favourites_tip' => 'Serves the favourites page of the new interface to the users, when the favourites are enabled. It filters, sorts and groups the favourites, and copies their login and password. Each user can go back with index.php?page=favourites&ui=classic, and accounts with an action left to do stay on the classic page.',
     'settings_ui_v2_kb' => 'New knowledge base page',
     'settings_ui_v2_kb_tip' => 'Serves the knowledge base page of the new interface to the users, when the knowledge base is enabled. It lists, shows and edits the articles, with their comments and their files. Each user can go back with index.php?page=kb&ui=classic, and accounts with an action left to do stay on the classic page.',
+    'settings_ui_v2_dashboard' => 'New security posture page',
+    'settings_ui_v2_dashboard_tip' => 'Serves the security posture page of the new interface to the users, when the security posture dashboard is enabled. It shows the score, runs the scan and lists the passwords to fix. Each user can go back with index.php?page=dashboard&ui=classic, and accounts with an action left to do stay on the classic page.',
     'settings_ui_v2_search' => 'New search page',
     'settings_ui_v2_search_tip' => 'Serves the search page of the new interface to the users. It searches items and folders with the same filters as the classic page, shows an item, copies its login and password, and moves or deletes several items. Each user can go back with index.php?page=search&ui=classic, and accounts with an action left to do stay on the classic page.',
     'vault_about' => 'About',

@@ -84,6 +84,7 @@ General behaviour and defaults.
 | **New search page** | Serves the search page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New favourites page** | Serves the favourites page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New knowledge base page** | Serves the knowledge base page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New security posture page** | Serves the security posture page of the new interface. Default: off. See [New interface](new-interface.md) |
 
 ---
 

@@ -913,6 +913,10 @@ export function createItemsFlow (state, config, env) {
     // An item can be shared outside the folders of the user: the server decides
     if (place.item > 0 && place.folder > 0) {
       await openItem(place.item, place.folder, { remember: false })
+      // Link to fix a password, from the security posture page or its banner
+      if (place.edit && state.item?.id === place.item && state.item.canEdit) {
+        await form.edit(place.item, state.item.folder)
+      }
     } else if (place.folder > 0 && !folder(place.folder)) {
       env.notify('error', texts.error_not_allowed_to)
     }

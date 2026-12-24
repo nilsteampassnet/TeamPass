@@ -103,7 +103,7 @@ const placeOf = () => {
   const query = new URLSearchParams(window.location.search)
   const number = name => Number.parseInt(query.get(name), 10) || 0
   const folder = number('group')
-  return history.state?.tpItems ?? { folder, item: number('id'), itemFolder: folder, query: '' }
+  return history.state?.tpItems ?? { folder, item: number('id'), itemFolder: folder, query: '', edit: query.get('action') === 'edit' }
 }
 
 const collator = new Intl.Collator(document.documentElement.lang || undefined, { numeric: true, sensitivity: 'base' })
