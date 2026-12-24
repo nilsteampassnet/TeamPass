@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppBar from '../frame/AppBar.vue'
+import { commandText } from '../frame/pagesKeys.js'
 import DialogTitle from '../frame/DialogTitle.vue'
 import ArticleForm from './ArticleForm.vue'
 import ArticleView from './ArticleView.vue'
@@ -61,7 +62,7 @@ const clear = () => {
 }
 const onKey = event => {
   const typing = /^(?:INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName ?? '') || event.target.isContentEditable
-  if (state.form === null && (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') || (event.key === '/' && !typing))) {
+  if (state.form === null && event.key === '/' && !typing) {
     event.preventDefault()
     focusSearch()
   }
@@ -100,7 +101,7 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
           <UInput v-if="state.form === null" id="search" :model-value="state.term" class="w-full" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.kb_search_placeholder" :aria-label="t.kb_search_placeholder" :ui="{ base: 'text-base', trailing: 'pe-1' }" @update:model-value="search" @keydown.esc="clear">
             <template #trailing>
               <UButton v-if="state.term" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.favorites_clear_search" @click="clear" />
-              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
+              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">{{ commandText('F') }}</span>
             </template>
           </UInput>
           <span v-else class="flex-1 truncate font-semibold">{{ t.kb_page_title }}</span>

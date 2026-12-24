@@ -66,7 +66,7 @@ test('the tiles show what each page holds', async () => {
   // The handler adds a day less one second to the date it is given
   const [now, soon] = page.sent.filter(([url]) => url.includes('expired')).map(([, fields]) => fields.dateCriteria / 1000 + DAY - 1)
   assert.deepEqual([now, soon], [2000000, 2000000 + 14 * DAY])
-  assert.deepEqual(page.counts, [{ user: 7, at: 5000000, count: 2 }], 'only a number is kept by the browser')
+  assert.deepEqual(page.counts.at(-1), { user: 7, at: 5000000, count: 2, score: 86 }, 'only numbers are kept by the browser')
 })
 
 test('each tile is outlined until its own answer, or its failure', async () => {
@@ -99,16 +99,36 @@ test('a tile without an answer stays a link', async () => {
   assert.deepEqual([page.state.article, page.state.score, page.notices], [null, 86, []])
 })
 
-test('the number of expired passwords is asked again after ten minutes only, or for another account', async () => {
-  const known = { user: 7, at: 5000000 - 60000, count: 4 }
+test('the number of expired passwords and the score are asked again after ten minutes only, or for another account', async () => {
+  const known = { user: 7, at: 5000000 - 60000, count: 4, score: 0 }
   const recent = await createPage(server, { remembered: known })
   await recent.panorama.count()
-  assert.deepEqual([recent.state.expired, recent.sent.length], [4, 0])
-  for (const remembered of [{ ...known, at: 5000000 - 600000 }, { ...known, user: 8 }, null]) {
+  assert.deepEqual([recent.state.expired, recent.state.score, recent.sent.length], [4, 0, 0])
+  for (const remembered of [{ ...known, at: 5000000 - 600000 }, { ...known, user: 8 }, { ...known, score: undefined }, null]) {
     const page = await createPage(server, { remembered })
     await page.panorama.count()
-    assert.deepEqual([page.state.expired, page.sent.length], [2, 1])
+    assert.deepEqual([page.state.expired, page.state.score, page.sent.length], [2, 86, 2])
   }
+})
+
+test('a number that cannot be read does not hide the other, and is asked again on the next page', async () => {
+  const page = await createPage((fields, url) => fields.type === 'get_score' ? { error: true, message: 'no' } : server(fields, url))
+  await page.panorama.count()
+  assert.deepEqual([page.state.expired, page.state.score, page.counts, page.notices], [2, null, [], []])
+})
+
+test('the page of the score gives it without hiding the passwords to renew', async () => {
+  const page = await createPage(server)
+  page.panorama.setScore(40)
+  assert.deepEqual([page.state.score, page.counts], [40, []])
+  await page.panorama.count()
+  page.panorama.setScore(90)
+  assert.deepEqual(page.counts.at(-1), { user: 7, at: 5000000, count: 2, score: 90 })
+})
+
+test('the colour of the score goes from red to green', async () => {
+  const { scoreColor } = await load()
+  assert.deepEqual([0, 50, 100].map(scoreColor), ['hsl(0 80% 38%)', 'hsl(60 80% 38%)', 'hsl(120 80% 38%)'])
 })
 
 test('a page is found without its accents, word by word', async () => {

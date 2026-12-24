@@ -38,10 +38,12 @@ require_once __DIR__ . '/ui_v2_logic.php';
 /** Texts of frontend/src/frame/, shared by every signed-in page of the new interface. */
 const UI_V2_FRAME_TEXTS = [
     'a11y_toggle_theme', 'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
-    'clipboard_will_be_cleared', 'close', 'disconnect', 'frame_copy_password', 'frame_expired',
-    'frame_generate', 'frame_generated', 'frame_go_to', 'frame_last_opened', 'frame_manage', 'frame_modified',
+    'clipboard_will_be_cleared', 'close', 'disconnect', 'folders', 'frame_copy_password', 'frame_expired',
+    'frame_generate', 'frame_generated', 'frame_go_to', 'frame_keys', 'frame_keys_find', 'frame_keys_help',
+    'frame_keys_pages', 'frame_keys_palette', 'frame_keys_press', 'frame_keys_usual', 'frame_last_opened', 'frame_manage', 'frame_modified',
     'frame_nothing', 'frame_out_of', 'frame_pages', 'frame_passwords', 'frame_search_help', 'frame_soon',
-    'index_password', 'loading', 'me_home', 'my_profile', 'password_is_empty', 'secure_send_send_a_secret',
+    'index_password', 'items', 'kb_menu', 'loading', 'me_home', 'my_profile', 'palette_pages', 'palette_placeholder',
+    'password_is_empty', 'secure_send_send_a_secret', 'security_score_badge_title',
     'theme_browser', 'theme_color', 'theme_color_amber', 'theme_color_black', 'theme_color_blue', 'theme_color_brand',
     'theme_color_cyan', 'theme_color_emerald', 'theme_color_fuchsia', 'theme_color_green', 'theme_color_indigo',
     'theme_color_lime', 'theme_color_orange', 'theme_color_pink', 'theme_color_purple', 'theme_color_red',
@@ -105,6 +107,8 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
             'newItem' => $hasActions && (int) $session->get('user-read_only') !== 1,
             'sendSecret' => $hasActions && (int) ($SETTINGS['otv_is_enabled'] ?? 0) === 1
                 && (int) ($SETTINGS['secure_send_allow_notes'] ?? 0) === 1,
+            // Same switch as the palette of the classic pages. Its handler checks it too.
+            'palette' => $menu !== null && (int) ($SETTINGS['command_palette_enabled'] ?? 0) === 1,
             'soonDays' => RENEWAL_DUE_SOON_DAYS,
             'clipboardDelay' => max((int) ($SETTINGS['clipboard_life_duration'] ?? 0), 0),
             'passwordLength' => $longest > 0 ? min($length, $longest) : $length,

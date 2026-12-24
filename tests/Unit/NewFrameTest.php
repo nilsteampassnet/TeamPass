@@ -86,6 +86,12 @@ final class NewFrameTest extends TestCase
         // The classic passwords page does not open on an action
         self::assertSame([false, false], $offered($this->frame(['ui_v2_items' => '0'] + $settings)));
 
+        // The palette follows the switch of the classic one
+        $palette = fn (array $settings, array $user = []): bool => $this->frame($settings, $user)['settings']['palette'];
+        self::assertSame([false, true, false], [
+            $palette([]), $palette(['command_palette_enabled' => '1']), $palette(['command_palette_enabled' => '1'], ['admin' => 1]),
+        ]);
+
         $length = fn (array $settings): int => $this->frame($settings)['settings']['passwordLength'];
         self::assertSame([14, 8, 20, 10], [
             $length([]), $length(['pwd_default_length' => '4']),
@@ -141,6 +147,17 @@ final class NewFrameTest extends TestCase
             }
         }
         self::assertDoesNotMatchRegularExpression('/v-html|innerHTML|insertAdjacentHTML/', self::sources('frame/*'));
+    }
+
+    /**
+     * The shortcuts are the same on every page: none answers them by itself.
+     */
+    public function testTheShortcutsBelongToTheBar(): void
+    {
+        foreach (self::PAGES as $page) {
+            self::assertDoesNotMatchRegularExpression('/(?:ctrlKey|metaKey)[^\n]*===? \'[fk]\'|Ctrl K/', self::sources($page . '/*'), $page);
+        }
+        self::assertStringContainsString('<ShortcutsCard', self::source('frontend/src/profile/App.vue'));
     }
 
     public function testEveryColourIsInTheStyleSheets(): void
@@ -212,6 +229,10 @@ final class NewFrameTest extends TestCase
     public function testEveryWindowHasAnIconInItsTitle(): void
     {
         foreach (glob(self::ROOT . '/frontend/src/*/*.vue') ?: [] as $file) {
+            if (basename($file) === 'Palette.vue') {
+                // Opens on a search field: its title is only read aloud
+                continue;
+            }
             $source = (string) file_get_contents($file);
             $windows = preg_match_all('/<(?:UModal|USlideover)\b/', $source);
             self::assertSame($windows, substr_count($source, '<template #title><DialogTitle '), basename($file));

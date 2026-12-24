@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppBar from '../frame/AppBar.vue'
+import { commandText } from '../frame/pagesKeys.js'
 import { pageAddress } from '../frame/panorama.js'
 import BellPanel from './BellPanel.vue'
 import CardsPanel from './CardsPanel.vue'
@@ -133,7 +134,8 @@ const sendNote = () => {
 const local = {
   newItem: flow.createItem,
   sendSecret: sendNote,
-  openItem: item => flow.openItem(item.id, item.folder)
+  openItem: item => flow.openItem(item.id, item.folder),
+  openFolder: id => flow.openFolder(id)
 }
 // Nothing to show yet in the list
 const awaited = computed(() => !state.rows.length && !state.listError && !state.foldersError && (state.listLoading || !state.foldersReady))
@@ -169,6 +171,17 @@ watch(search, value => {
 // Opening a folder and the Back button change the search too
 watch(() => state.query, value => { search.value = value })
 watch(() => state.folderId, () => { cancelTyping(); search.value = state.query })
+
+// The line of the folder in use is shown when it is somewhere else in the list
+const showFolder = () => nextTick(() => {
+  const line = document.querySelector('#folders-list [data-selected]')
+  const place = line?.getBoundingClientRect()
+  const all = document.getElementById('folders-list')?.getBoundingClientRect()
+  if (place && (place.top < all.top || place.bottom > all.bottom)) {
+    line.scrollIntoView({ block: 'center' })
+  }
+})
+watch([() => state.folderId, () => state.foldersReady, () => filtered.value === null], showFolder, { flush: 'post' })
 
 // The folder in use stays visible in the tree
 watch([() => state.folderId, () => state.foldersReady], () => {
@@ -286,10 +299,7 @@ const nearEnd = event => {
 const renewalText = row => (row.renewal.state === 'expired' ? t.vault_renew_overdue : t.vault_renew_on).replace('#date#', row.renewal.date)
 
 const onKey = event => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-    event.preventDefault()
-    nextTick(() => document.getElementById('search')?.focus())
-  } else if (event.key === 'Escape' && drawer.value) {
+  if (event.key === 'Escape' && drawer.value) {
     drawer.value = false
   }
 }
@@ -314,7 +324,7 @@ onBeforeUnmount(() => {
           <UInput id="search" v-model="search" class="w-full" size="xl" icon="i-lucide-search" autocomplete="off" :placeholder="t.vault_search" :aria-label="t.vault_search" :ui="{ base: 'text-base', trailing: 'pe-1' }">
             <template #trailing>
               <UButton v-if="search" id="clear-search" icon="i-lucide-x" color="neutral" variant="ghost" class="size-10 justify-center" :aria-label="t.vault_clear_search" @click="search = ''" />
-              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">Ctrl K</span>
+              <span v-else class="hidden sm:flex pe-2 text-sm text-muted">{{ commandText('F') }}</span>
             </template>
           </UInput>
         </template>
