@@ -4900,6 +4900,7 @@ return array(
     'vault_show' => 'Show: #what#',
     'vault_strength' => 'Password strength',
     'vault_tags_add' => 'Add, then Enter',
+    'vault_tags_create' => 'Add “#tag#”',
     'vault_template_help' => 'When the item is opened, these fields take the place of the login, the password and the web address.',
     'vault_try_again' => 'Try again',
     'vault_unfollow' => 'Stop emailing me the changes',

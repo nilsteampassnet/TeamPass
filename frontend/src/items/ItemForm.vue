@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import DescriptionEditor from './DescriptionEditor.vue'
 import IconPicker from './IconPicker.vue'
+import TagsField from './TagsField.vue'
 import { folderChoices } from './actions.js'
 import { fieldsOfFolder, isDirty } from './form.js'
 import { KINDS, LEVELS, MAX_WORDS, SEPARATORS, adviceOf, applyRules, delayOf, isStrong, readOptions, rulesOf, saveOptions } from './generator.js'
@@ -271,7 +272,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
 
       <UFormField :label="t.tags" :error="errors.tags">
-        <UInputTags id="f-tags" v-model="values.tags" size="xl" class="w-full" add-on-blur add-on-paste :delimiter="/[\s,;]+/" :placeholder="t.vault_tags_add" :ui="{ item: 'text-base gap-2 py-1', itemDelete: 'size-8 grid place-items-center' }" />
+        <TagsField v-model="values.tags" :suggest="actions.suggestTags" :texts="t" />
       </UFormField>
 
       <section v-for="category in categories" :key="category.id">

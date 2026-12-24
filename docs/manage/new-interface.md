@@ -75,6 +75,7 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
 - A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
+- The tags of an item are chosen among those of the items the user can read, listed while typing, or typed as new ones. `Enter`, a space or a comma adds the typed tag. A tag holds 30 characters at most, in lower case.
 - `Ctrl+S` saves. Leaving a form with unsaved changes asks for a confirmation.
 - An item is shared in three ways: a copied link or an e-mail, both for someone who has an account and access to the folder, or a Secure Send for anyone, with the limits set by the administrator. The Secure Send window also lists the active links of the user, to revoke them.
 - The actions on folders follow the rights of the classic page: only the possible ones are offered. A folder stays in the shared folders or in the personal ones when it is moved. Copying a folder copies the label, the description, the login, the password and the address of its items, as on the classic page.

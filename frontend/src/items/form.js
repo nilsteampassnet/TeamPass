@@ -3,6 +3,7 @@
 import { LEVELS, applyRules, drawOf, makePhrase } from './generator.js'
 
 const MAIN = 'sources/main.queries.php'
+const ITEMS = 'sources/items.queries.php'
 const RENEW_LEASE = 30000
 const FORBIDDEN_IN_TAGS = /[.|,;:!=+*/#"'&]/
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -541,6 +542,23 @@ export function createItemForm (state, config, env, page) {
     Object.assign(state.form.values, { otpSecret: secret, ...readOtpAddress(secret) })
   }
 
+  /**
+   * Existing tags of the items the user can read, the ones starting with the text first.
+   *
+   * @param {string} term Text typed so far
+   * @returns {Promise<Array<string>>} Empty when they cannot be read: any tag can still be typed
+   */
+  const suggestTags = async term => {
+    try {
+      const found = JSON.parse(await env.get(ITEMS, { type: 'autocomplete_tags', term }))
+      const start = term.toLowerCase()
+      const tags = found.map(decode).filter(tag => tag !== '')
+      return [...tags.filter(tag => tag.startsWith(start)), ...tags.filter(tag => !tag.startsWith(start))]
+    } catch {
+      return []
+    }
+  }
+
   // ---------------------------------------------------------------- attachments
 
   const refusal = file => {
@@ -719,6 +737,6 @@ export function createItemForm (state, config, env, page) {
   }
 
   return {
-    create, edit, changeFolder, generate, setOtpSecret, addFiles, removeUpload, close, leave, save, tick, abandon
+    create, edit, changeFolder, generate, setOtpSecret, suggestTags, addFiles, removeUpload, close, leave, save, tick, abandon
   }
 }

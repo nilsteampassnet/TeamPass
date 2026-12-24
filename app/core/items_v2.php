@@ -171,7 +171,7 @@ foreach ([
     'vault_renew_overdue', 'vault_request_sent', 'vault_reserved', 'vault_restricted', 'vault_restricted_help',
     'vault_restricted_to', 'vault_role', 'vault_saved', 'vault_search', 'vault_search_folder', 'vault_send_help',
     'vault_session_extended', 'vault_share',
-    'vault_share_help', 'vault_share_sent', 'vault_show', 'vault_strength', 'vault_tags_add',
+    'vault_share_help', 'vault_share_sent', 'vault_show', 'vault_strength', 'vault_tags_add', 'vault_tags_create',
     'vault_template_help', 'vault_try_again', 'vault_unfollow', 'vault_unfollowed', 'vault_web_address',
     'vault_you_copied', 'vault_you_created', 'vault_you_modified', 'vault_you_moved', 'vault_you_password',
     'vault_you_restored',

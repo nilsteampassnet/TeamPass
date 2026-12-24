@@ -55,6 +55,11 @@ async function createForm ({ answers = {}, settings = {}, stay = false } = {}) {
     sendLast: (...request) => page.last.push(request),
     notify: (...notice) => page.notices.push(notice),
     post: async () => '[{"token":"tok"}]',
+    get: async (url, fields) => {
+      page.read = { url, fields }
+      if (answers.tags === undefined) throw new Error('offline')
+      return answers.tags
+    },
     upload: async (file, fields) => { page.uploads.push(fields); return JSON.stringify(answers.upload ?? { id: 80, previous_edition_revision: '12', edition_revision: '13' }) }
   }, {
     ask: async (type, data, fields) => {
@@ -266,4 +271,15 @@ test('a refusal of the generator leaves the password as it was', async () => {
   state.form.values.password = 'mine'
   assert.equal(await form.generate({ phrase: false, size: 20 }), null)
   assert.deepEqual([state.form.values.password, page.reports], ['mine', ['no']])
+})
+
+test('the existing tags are proposed, the ones starting with the text first', async () => {
+  const { form, page } = await createForm({ answers: { tags: '["my-prod","prod","r&amp;d-prod"]' } })
+  assert.deepEqual(await form.suggestTags('Prod'), ['prod', 'my-prod', 'r&d-prod'])
+  assert.deepEqual(page.read, { url: 'sources/items.queries.php', fields: { type: 'autocomplete_tags', term: 'Prod' } })
+})
+
+test('a list of tags that cannot be read proposes nothing', async () => {
+  assert.deepEqual(await (await createForm()).form.suggestTags('a'), [])
+  assert.deepEqual(await (await createForm({ answers: { tags: '<html>' } })).form.suggestTags('a'), [])
 })
