@@ -2853,7 +2853,7 @@ function refreshItemHealthAfterSave(int $itemId, int $userId, string $plaintextP
  * returns any plaintext — so it runs in the user's web session and in the CLI worker alike.
  *
  * Score model: penalty = Σ weight·count, score = 100 − min(100, round(100·penalty /
- * (total_items · MAX_WEIGHT))). The weights are tunable constants below.
+ * (total_items · MAX_WEIGHT))). See securityPostureScore() for the weights.
  *
  * The progress delta (`delta`) is the score change frozen at the most recent scan
  * relative to the previous scan (persisted in `user_nudges` by `finalize_scan`), so it
@@ -2865,9 +2865,7 @@ function refreshItemHealthAfterSave(int $itemId, int $userId, string $plaintextP
  */
 function securityScoreCompute(int $userId): array
 {
-    // Severity weights (breached hurts most). Tunable without behavioural risk.
-    $weights = ['breached' => 10, 'reused' => 4, 'weak' => 3, 'overdue' => 2];
-    $maxWeight = 10;
+    $weights = securityPostureScoreWeights();
 
     $counts = securityNudgeComputeCounts($userId);
     $accessScopeSql = securityPostureItemAccessSql($userId);
@@ -2882,21 +2880,7 @@ function securityScoreCompute(int $userId): array
         $userId
     );
 
-    $penalty =
-        $weights['breached'] * (int) $counts['breached']
-        + $weights['reused'] * (int) $counts['reused']
-        + $weights['weak'] * (int) $counts['weak']
-        + $weights['overdue'] * (int) $counts['overdue'];
-
-    if ($totalItems <= 0) {
-        // No credentials to assess — nothing at risk.
-        $score = 100;
-    } else {
-        $score = 100 - (int) min(100, (int) round(100 * $penalty / ($totalItems * $maxWeight)));
-    }
-    if ($score < 0) {
-        $score = 0;
-    }
+    $score = securityPostureScore($counts, $totalItems);
 
     // Qualitative band (constructive, never shaming).
     if ($score >= 90) {

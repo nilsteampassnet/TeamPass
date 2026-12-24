@@ -26,6 +26,21 @@ export const tint = color => FOLDER_COLORS.includes(color)
   : {}
 
 /**
+ * @param {string} color Colour of a folder
+ * @returns {object} The style of tint(), with the main colour of the page for the usual one
+ */
+export const tintStyle = color => tint(color).style ?? { '--tint': 'var(--ui-primary)', '--tint-dark': 'var(--ui-primary)' }
+
+// An item has no colour of its own: its number gives it one, always the same. No red: it would tell a problem
+const ITEM_COLORS = ['blue', 'violet', 'orange', 'emerald', 'fuchsia', 'cyan', 'amber']
+
+/**
+ * @param {number} id Item or user
+ * @returns {string} Its colour, for tint()
+ */
+export const colorOf = id => ITEM_COLORS[id % ITEM_COLORS.length]
+
+/**
  * Folders whose name holds every word of a text, under the folders that lead to them.
  *
  * @param {Array<object>} roots Tree of folders
@@ -255,7 +270,8 @@ export function createFolderActions (state, config, env, page, dialogs) {
     }
     const answer = await ask('delete_folders', { selectedFolders: [dialog.folder.id] })
     dialogs.finish(dialog, texts.vault_deleted)
-    await page.foldersChanged(Number(answer.parent_id))
+    // Its parent only takes the place of the displayed folder when that one is gone
+    await page.foldersChanged(0, Number(answer.parent_id))
   })
 
   return { open, chooseParent, isReady, save, copy, remove }

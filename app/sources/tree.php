@@ -116,6 +116,12 @@ if ($goTreeRefresh['state'] === true || !empty($request->query->get('id'))) {
     }
 }
 
+// Level of access to each folder, asked by the new passwords page. Never cached: it follows the roles.
+$folderAccess = [];
+if ((int) $request->query->get('with_access', 0) === 1) {
+    $folderAccess = ['access' => (object) treeFolderLevels($session)];
+}
+
 // Prepare sanitization
 $data = [
     'forbidenPfs' => null !== $session->get('user-forbiden_personal_folders') ? json_encode($session->get('user-forbiden_personal_folders')) : '{}',
@@ -235,7 +241,7 @@ if ($goTreeRefresh['state'] === true || empty($inputData['nodeId']) === false) {
     if (!empty($inputData['treeVersion']) && $inputData['treeVersion'] === $treeVersion) {
         echo json_encode(['unchanged' => true, 'version' => $treeVersion]);
     } else {
-        echo json_encode(['unchanged' => false, 'version' => $treeVersion, 'tree' => json_decode($ret_json)]);
+        echo json_encode(['unchanged' => false, 'version' => $treeVersion, 'tree' => json_decode($ret_json)] + $folderAccess);
     }
 } else {
     // Cached data path — also version it
@@ -252,10 +258,37 @@ if ($goTreeRefresh['state'] === true || empty($inputData['nodeId']) === false) {
     if (!empty($inputData['treeVersion']) && $inputData['treeVersion'] === $treeVersion) {
         echo json_encode(['unchanged' => true, 'version' => $treeVersion]);
     } else {
-        echo json_encode(['unchanged' => false, 'version' => $treeVersion, 'tree' => json_decode($cachedData)]);
+        echo json_encode(['unchanged' => false, 'version' => $treeVersion, 'tree' => json_decode($cachedData)] + $folderAccess);
     }
 }
 
+/**
+ * Level of access of the user to the shared folders, see roleAccessFolderLevels().
+ *
+ * @param \Symfony\Component\HttpFoundation\Session\SessionInterface $session Session of the user
+ *
+ * @return array<int, int> Folder id => level
+ */
+function treeFolderLevels(\Symfony\Component\HttpFoundation\Session\SessionInterface $session): array
+{
+    $roles = array_filter((array) $session->get('user-roles_array'));
+    $folders = array_values(array_map('intval', array_diff(
+        (array) $session->get('user-accessible_folders'),
+        (array) $session->get('user-personal_folders')
+    )));
+    $force = $roles !== [] && DB::queryFirstRow(
+        'SELECT id FROM ' . prefixTable('roles_title') . ' WHERE id IN %ls AND allow_pw_change = %i',
+        $roles,
+        1
+    ) !== null;
+
+    return roleAccessFolderLevels(
+        $folders,
+        resolveFolderAccessTypesByFolder($folders, $roles, (array) $session->get('user-allowed_folders_by_definition')),
+        $roles !== [],
+        $force
+    );
+}
 
 /**
  * Get all descendant nodes from the in-memory tree (no SQL query).

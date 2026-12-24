@@ -116,3 +116,31 @@ function roleAccessListScore(string $type, bool $forceItemEditPrivilege = false)
         default:     return 0;
     }
 }
+
+/**
+ * Level of access to several folders, as given with their items by do_items_list_in_folder.
+ * Only the folders that are not at 30 (full write) are returned: most of them are.
+ *
+ * @param array<int, int>    $folderIds              Shared folders the user can open
+ * @param array<int, string> $types                  Resolved type by folder, '' for an unknown one
+ * @param bool               $hasRoles               Whether the user has a role
+ * @param bool               $forceItemEditPrivilege Whether a role of the user has allow_pw_change
+ *
+ * @return array<int, int> Folder id => level
+ */
+function roleAccessFolderLevels(array $folderIds, array $types, bool $hasRoles, bool $forceItemEditPrivilege): array
+{
+    $levels = [];
+    foreach ($folderIds as $folderId) {
+        if (isset($types[$folderId]) === false) {
+            $level = $hasRoles === true ? 50 : 20;
+        } else {
+            $level = $types[$folderId] === '' ? 30 : roleAccessListScore($types[$folderId], $forceItemEditPrivilege);
+        }
+        if ($level !== 30) {
+            $levels[$folderId] = $level;
+        }
+    }
+
+    return $levels;
+}
