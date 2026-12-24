@@ -19,7 +19,8 @@ import StrengthMeter from './StrengthMeter.vue'
 import { chosenIcon, colorOf, filterFolders, folderRights, tint, tintStyle } from './folders.js'
 import { laprColor } from './lapr.js'
 import LoadingBones from '../frame/LoadingBones.vue'
-import { USUAL_WIDTH, SMALLEST_WIDTH, fitWidth, keepWidth, largestWidth, readWidth } from './width.js'
+import WidthHandle from './WidthHandle.vue'
+import { fitWidth, foldersLimits, listLimits, readWidth } from './width.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -224,44 +225,15 @@ watch([() => state.folderId, () => state.foldersReady], () => {
 watch(() => [state.openId, state.form === null], () => { detail.value?.scrollTo(0, 0) })
 watch(() => [state.folderId, state.searching, state.query], () => { list.value?.scrollTo(0, 0) })
 
-// Width of the folders, on a wide screen
+// Widths of the folders and of the list, on a wide screen
 const room = ref(window.innerWidth)
-const asked = ref(readWidth())
-const width = computed(() => fitWidth(asked.value, room.value))
 const resizing = ref(false)
-const resize = (value, keep = true) => {
-  asked.value = fitWidth(value, room.value)
-  if (keep) {
-    keepWidth(asked.value)
-  }
-}
-const startResize = event => {
-  if (event.button === 0) {
-    event.preventDefault()
-    event.target.setPointerCapture(event.pointerId)
-    resizing.value = true
-  }
-}
-const moveResize = event => {
-  if (resizing.value) {
-    resize(event.clientX, false)
-  }
-}
-const endResize = () => {
-  if (resizing.value) {
-    resizing.value = false
-    keepWidth(width.value)
-  }
-}
-const resizeKey = event => {
-  const value = {
-    ArrowLeft: width.value - 16, ArrowRight: width.value + 16, Home: SMALLEST_WIDTH, End: largestWidth(room.value)
-  }[event.key]
-  if (value !== undefined) {
-    event.preventDefault()
-    resize(value)
-  }
-}
+const foldersRoom = computed(() => foldersLimits(room.value))
+const foldersAsked = ref(readWidth(foldersRoom.value))
+const foldersWidth = computed(() => fitWidth(foldersAsked.value, foldersRoom.value))
+const listRoom = computed(() => listLimits(room.value, foldersWidth.value))
+const listAsked = ref(readWidth(listRoom.value))
+const listWidth = computed(() => fitWidth(listAsked.value, listRoom.value))
 const measureRoom = () => {
   room.value = window.innerWidth
   isWide.value = wide.matches
@@ -371,7 +343,7 @@ onBeforeUnmount(() => {
         </template>
       </AppBar>
 
-      <div class="flex-1 min-h-0 lg:grid lg:grid-cols-[var(--folders)_minmax(19rem,24rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]" :class="resizing && 'select-none'" :style="{ '--folders': width + 'px' }">
+      <div class="flex-1 min-h-0 lg:relative lg:grid lg:grid-cols-[var(--folders)_var(--list)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]" :class="resizing && 'select-none'" :style="{ '--folders': foldersWidth + 'px', '--list': listWidth + 'px' }">
         <div v-show="drawer" class="lg:hidden fixed inset-0 z-30 bg-black/50" @click="drawer = false" />
 
         <nav
@@ -424,12 +396,7 @@ onBeforeUnmount(() => {
             </div>
             </UContextMenu>
           </div>
-          <div
-            id="folders-width" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t.vault_folder_width" :title="t.vault_folder_width"
-            :aria-valuenow="width" :aria-valuemin="SMALLEST_WIDTH" :aria-valuemax="largestWidth(room)"
-            class="max-lg:hidden absolute inset-y-0 -end-1.5 w-3 cursor-col-resize touch-none after:absolute after:inset-y-0 after:start-1 after:w-1 after:rounded-full hover:after:bg-primary/40 focus-visible:outline-none focus-visible:after:bg-primary"
-            :class="resizing && 'after:bg-primary!'" @pointerdown="startResize" @pointermove="moveResize" @pointerup="endResize" @pointercancel="endResize" @dblclick="resize(USUAL_WIDTH)" @keydown="resizeKey"
-          />
+          <WidthHandle id="folders-width" v-model:resizing="resizing" class="-end-1.5" :width="foldersWidth" :limits="foldersRoom" :label="t.vault_folder_width" @resize="value => { foldersAsked = value }" />
         </nav>
 
         <section id="list" ref="list" :aria-label="title" class="h-full overflow-y-auto border-e border-default relative" :class="(state.openId > 0 || state.form) && 'max-lg:hidden'" @scroll.passive="nearEnd">
@@ -526,6 +493,8 @@ onBeforeUnmount(() => {
             <p class="mt-3">{{ t.vault_choose_item }}</p>
           </div>
         </section>
+        <!-- Beside the scroll bar of the list, not over it -->
+        <WidthHandle id="list-width" v-model:resizing="resizing" class="z-20 start-[calc(var(--folders)+var(--list)-0.125rem)]" :width="listWidth" :limits="listRoom" :label="t.vault_list_width" @resize="value => { listAsked = value }" />
       </div>
     </div>
     <QuickPanel :config="config" :quick="state.quick" :flow="flow" />
