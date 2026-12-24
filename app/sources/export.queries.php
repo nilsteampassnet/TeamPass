@@ -240,7 +240,7 @@ if (null !== $post_type) {
 
                         $groupNode = $dom->createElement('Group');
                         $groupNode->appendChild($dom->createElement('UUID', $generateUuid()));
-                        $groupNode->appendChild($dom->createElement('Name', $xmlValue($folders[$folderId]['title'])));
+                        $groupNode->appendChild($dom->createElement('Name', $xmlValue(html_entity_decode((string) $folders[$folderId]['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
                         $groupNode->appendChild($dom->createElement('IconID', '48'));
                         $groupNode->appendChild($buildTimes($dom));
                         $groupNode->appendChild($dom->createElement('IsExpanded', 'True'));
@@ -517,7 +517,7 @@ if (null !== $post_type) {
                                         );
                                         foreach ($rows_parent_tree as $rec_parent_tree) {
                                             $parent = $rec_parent_tree['parent_id'];
-                                            array_push($arr_trees, $rec_parent_tree['title']);
+                                            array_push($arr_trees, html_entity_decode((string) $rec_parent_tree['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                                         }
                                     }
                                     
@@ -651,7 +651,7 @@ if (null !== $post_type) {
                 $folders = $tree->getPath($post_id, true);
                 $path = array();
                 foreach ($folders as $val) {
-                    array_push($path, $val->title);
+                    array_push($path, html_entity_decode((string) $val->title, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                 }
                 $path = implode(' » ', $path);
 
@@ -1080,7 +1080,7 @@ if (null !== $post_type) {
                     // Folder path
                     $arrPath = array();
                     foreach ($tree->getPath($record['id_tree'], true) as $folder) {
-                        $arrPath[] = $folder->title;
+                        $arrPath[] = html_entity_decode((string) $folder->title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
                     }
 
                     // Custom fields (decrypted, role-visibility enforced)
