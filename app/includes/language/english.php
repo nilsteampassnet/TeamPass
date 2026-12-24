@@ -2756,6 +2756,8 @@ return array(
     'health_file_permissions_reason_runtime_not_writable' => 'A runtime path is not writable by the PHP/web account.',
     'health_file_permissions_reason_world_writable' => 'The path is writable by every system user.',
     'health_file_permissions_reason_runtime_world_accessible' => 'Runtime data is accessible to other system users.',
+    'health_file_permissions_reason_attachment_staging_mode' => 'API attachment staging requires owner-only permissions (0700 for directories, 0600 for files).',
+    'health_file_permissions_reason_attachment_staging_invalid' => 'API attachment staging requires a real directory. Check the path manually.',
     'health_file_permissions_reason_secret_not_readable' => 'The PHP/web account cannot read the instance secret.',
     'health_file_permissions_reason_secret_world_accessible' => 'The instance secret is accessible to other system users.',
     'health_file_permissions_reason_secret_group_writable' => 'The instance secret is group-writable.',

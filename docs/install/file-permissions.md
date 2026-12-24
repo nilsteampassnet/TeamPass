@@ -131,6 +131,7 @@ These paths must remain writable by the web server process during normal operati
 | `storage/logs/` | **yes** | `0750` | Background task trigger/lock files and task log. **The task handler aborts silently if it cannot write here** (see Troubleshooting below) |
 | `storage/files/` | **yes** | `0750` | Temporary import files, restore logs |
 | `storage/upload/` | optional | `0750` | Encrypted file attachments uploaded by users |
+| `storage/upload/.api-item-attachments/` | created on demand | `0700` | Private API staging. Only the PHP account may access it. Temporary files use `0600`. |
 | `storage/backups/` | optional | `0750` | SQL backup files generated before schema migrations |
 | `public/assets/avatars/` | optional | `0750` | User avatar images |
 | `app/includes/libraries/csrfp/log/` | **yes** | `0750` | CSRF protection audit log |
@@ -208,7 +209,7 @@ With this model:
 
 - PHP code cannot overwrite itself (web server has no write permission on code files)
 - The generated plan preserves the existing non-web owner of the project root, or uses `root` when the root was owned by PHP
-- Writable runtime directories are owned by the PHP account with `0750`; their files use `0640`
+- The PHP account owns writable runtime directories. Ordinary directories use `0750` and files use `0640`. API attachment staging uses `0700` and `0600`.
 - Secrets are owned by `root` with the PHP group, using `0750`/`0640`
 
 Giving a trusted PHP group runtime write access with `0770` is another workable model, but is not what the generated plan applies. Never give that group write access to code or secrets. POSIX modes do not override ACLs, SELinux, read-only mounts or NFS ownership restrictions; review those separately.
@@ -235,7 +236,9 @@ sudo -u "$WEB_USER" php "$TEAMPASS/app/scripts/file_integrity.php" --deep-permis
 sudo -u "$WEB_USER" php "$TEAMPASS/app/scripts/file_integrity.php" --permissions-plan
 ```
 
-Review the identity, owner/group, paths and mount layout in that output. Stop application writes before applying the selected commands yourself, then run a new scan as the PHP account. Do not pipe the output into a shell. The plan restores the entire documented permission model, not just the paths sampled in the report, and its runtime-file mode is `0640` (existing owner-only files may become readable by the selected private group).
+Review the identity, owner/group, paths and mount layout in that output. Stop application writes before applying the selected commands yourself, then run a new scan as the PHP account. Do not pipe the output into a shell. The plan restores the entire documented permission model. Outside API attachment staging, the runtime-file mode is `0640`, so existing owner-only files may become readable by the selected private group.
+
+If API uploads fail after a permissions change, check `.api-item-attachments` under the configured upload directory. On Unix the API refuses group or other access. For the default location, regenerate the plan and apply its runtime ownership and mode commands. For a custom location, review the real path and its mounts separately. Restore PHP ownership, `0700` on the staging directory and `0600` on its regular files. Leave the upload parent at `0750`. If staging is absent, allow the API to create it. Resolve links or unexpected files at the directory path manually.
 
 If the PHP account cannot even run the scan, first restore its read/traverse access using the installation guide. With the conventional distribution account only, a root CLI scan can instead produce the plan; inspect the reported identity before applying it. A root-generated report may itself need its log ownership repaired before the PHP account can refresh it.
 
@@ -288,11 +291,15 @@ TEAMPASS=$(realpath -e -- "$TEAMPASS") || exit 1
 
 # Each supplied root is an explicit filesystem boundary. Links are re-owned,
 # never followed; chmod applies only to real directories and regular files.
+# Escape literal glob characters in the installation path for find -path.
+stage=$(printf '%s' "$TEAMPASS/storage/upload/.api-item-attachments" | sed 's/[][\\*?]/\\&/g') || exit 1
 repair_tree() {
     owner=$1; file_mode=$2; shift 2
     sudo find -P "$@" -xdev \( -type d -o -type f -o -type l \) -exec chown -h -- "$owner" {} + &&
-    sudo find -P "$@" -xdev -type d -exec chmod 0750 {} + &&
-    sudo find -P "$@" -xdev -type f -exec chmod "$file_mode" {} +
+    sudo find -P "$@" -xdev \( -path "$stage" -o -path "$stage/*" \) -type d -exec chmod 0700 {} + -o \
+        -type d -exec chmod 0750 {} + &&
+    sudo find -P "$@" -xdev \( -path "$stage" -o -path "$stage/*" \) -type f -exec chmod 0600 {} + -o \
+        -type f -exec chmod "$file_mode" {} +
 }
 
 # Protect the project root, its files, and the shipped code/configuration.
@@ -494,7 +501,7 @@ The same background run also audits the effective POSIX permissions of TeamPass 
 - `secrets/` must be readable without being exposed to other system users;
 - symbolic-link modes are ignored because Linux enforces the target mode and reports links themselves as `0777`.
 
-To keep the Health scan predictable on installations with many attachments or backups, it does not recursively descend into `storage/files/`, `storage/upload/`, `storage/backups/`, `public/assets/avatars/`, or their legacy root equivalents. Those directory nodes are still checked. Use the CLI `--deep-permissions` option when an exhaustive audit of their contents is required.
+To keep the Health scan predictable on installations with many attachments or backups, it does not recursively descend into `storage/files/`, `storage/upload/`, `storage/backups/`, `public/assets/avatars/`, or their legacy root equivalents. It checks those directories and probes `storage/upload/.api-item-attachments/` directly when present. Use the CLI `--deep-permissions` option to include their contents, including temporary files.
 
 Repeated permission findings are grouped by reason and protected scope in the detailed report. Counters remain exact, while each group retains at most five representative paths so the JSON report stays bounded.
 

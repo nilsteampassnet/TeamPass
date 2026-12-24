@@ -3365,6 +3365,8 @@ return array(
     'health_file_permissions_reason_runtime_not_writable' => 'Un chemin d’exécution n’est pas inscriptible par le compte PHP/web.',
     'health_file_permissions_reason_world_writable' => 'Le chemin est inscriptible par tous les utilisateurs du système.',
     'health_file_permissions_reason_runtime_world_accessible' => 'Les données d’exécution sont accessibles aux autres utilisateurs du système.',
+    'health_file_permissions_reason_attachment_staging_mode' => 'Seul le propriétaire doit avoir accès aux pièces jointes temporaires de l’API (0700 pour les dossiers, 0600 pour les fichiers).',
+    'health_file_permissions_reason_attachment_staging_invalid' => 'Le stockage temporaire des pièces jointes de l’API nécessite un dossier réel. Vérifiez le chemin manuellement.',
     'health_file_permissions_reason_secret_not_readable' => 'Le compte PHP/web ne peut pas lire le secret de l’instance.',
     'health_file_permissions_reason_secret_world_accessible' => 'Le secret de l’instance est accessible aux autres utilisateurs du système.',
     'health_file_permissions_reason_secret_group_writable' => 'Le secret de l’instance est inscriptible par le groupe.',
