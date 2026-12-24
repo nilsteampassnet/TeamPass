@@ -203,14 +203,15 @@ if ((int) $session_user_admin === 1) {
                                         <!-- LOGIN -->
                                         <div class="form-group">
                                             <label for="form-item-login" class="mb-1"><i class="fa-solid fa-user fa-fw mr-1 text-muted" aria-hidden="true"></i><?php echo $lang->get('login'); ?></label>
-                                            <input id="form-item-login" type="text" class="form-control form-item-control purify" data-field-name="login" data-change-ongoing="">
+                                            <input id="form-item-login" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore class="form-control form-item-control purify" data-field-name="login" data-change-ongoing="">
                                         </div>
                                         <!-- PASSWORD -->
                                         <div class="form-group mb-2">
                                             <label for="form-item-password" class="mb-1"><i class="fa-solid fa-key fa-fw mr-1 text-muted" aria-hidden="true"></i><?php echo $lang->get('password'); ?></label>
                                             <div class="input-group">
                                                 <!-- No spellcheck nor autocorrect: the field turns into a text input when revealed -->
-                                                <input id="form-item-password" type="password" class="form-control form-item-control" placeholder="<?php echo $lang->get('password'); ?>" data-field-name="pwd" data-change-ongoing="" spellcheck="false" autocapitalize="off" autocorrect="off">
+                                                <!-- new-password: the browser must not fill in the TeamPass login saved for this site (#5560) -->
+                                                <input id="form-item-password" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore class="form-control form-item-control" placeholder="<?php echo $lang->get('password'); ?>" data-field-name="pwd" data-change-ongoing="" spellcheck="false" autocapitalize="off" autocorrect="off">
                                                 <div class="input-group-append">
                                                     <span class="input-group-text hidden" id="form-item-password-loader"><i class="fa-solid fa-circle-notch fa-spin"></i></span>
                                                     <!-- Show/hide password -->
@@ -464,7 +465,7 @@ if ((int) $session_user_admin === 1) {
                                                                     '<span class="fa-solid fa-fire text-danger ml-1 infotip" title="' . $lang->get('is_mandatory') . '"></span>' : '',
                                                                 '</span>
                                                             </div>
-                                                            <input type="' . $field['type'] . '" class="form-control form-item-control form-item-field-custom" data-field-name="' . $field['id'] . '" data-field-mandatory="' . $field['is_mandatory'] . '" data-field-regex="' . $field['regex'] . '" data-change-ongoing="0">
+                                                            <input type="' . $field['type'] . '" autocomplete="' . ($field['type'] === 'password' ? 'new-password' : 'off') . '" data-lpignore="true" data-1p-ignore data-bwignore class="form-control form-item-control form-item-field-custom" data-field-name="' . $field['id'] . '" data-field-mandatory="' . $field['is_mandatory'] . '" data-field-regex="' . $field['regex'] . '" data-change-ongoing="0">
                                                         </div>';
                                                         }
                                                         if (!empty($field['regex'])) {
@@ -1675,19 +1676,19 @@ if ((int) $session_user_admin === 1) {
                                             <div class="input-group-prepend">
                                                 <span class="input-group-text"><?php echo $lang->get('ssh_user'); ?></span>
                                             </div>
-                                            <input id="form-item-server-login" type="text" class="form-control form-item-control form-item-server" data-field-name="login" data-change-ongoing="">
+                                            <input id="form-item-server-login" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore class="form-control form-item-control form-item-server" data-field-name="login" data-change-ongoing="">
                                         </div>
                                         <div class="input-group mb-3">
                                             <div class="input-group-prepend">
                                                 <span class="input-group-text"><?php echo $lang->get('ssh_pwd'); ?></span>
                                             </div>
-                                            <input id="form-item-server-old-password" type="password" class="form-control form-item-control form-item-server" data-field-name="old-password" data-change-ongoing="">
+                                            <input id="form-item-server-old-password" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore class="form-control form-item-control form-item-server" data-field-name="old-password" data-change-ongoing="">
                                         </div>
                                         <div class="input-group mb-3">
                                             <div class="input-group-prepend">
                                                 <span class="input-group-text"><?php echo $lang->get('index_new_pw'); ?></span>
                                             </div>
-                                            <input id="form-item-server-password" type="password" class="form-control form-item-control form-item-server" data-field-name="password" data-change-ongoing="">
+                                            <input id="form-item-server-password" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore data-bwignore class="form-control form-item-control form-item-server" data-field-name="password" data-change-ongoing="">
                                             <div class="input-group-append">
                                                 <button class="btn btn-outline-secondary btn-no-click infotip password-generate" title="<?php echo $lang->get('pw_generate'); ?>" data-id="form-item-server-password"><i class="fa-solid fa-random"></i></button>
                                             </div>
