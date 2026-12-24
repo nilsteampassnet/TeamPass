@@ -3,12 +3,48 @@
 
 import { folderChoices } from './actions.js'
 import { LEVELS } from './generator.js'
+import { fold } from '../shared/text.js'
 
 const FOLDERS = 'sources/folders.queries.php'
 
 // Scores of roleAccessListScore(): below them the classic page refuses the action
 const CAN_CHANGE = 20
 const CAN_DELETE = 30
+
+/** Same names as FOLDER_COLORS of app/sources/folder_list_logic.php: palettes of Tailwind CSS. */
+export const FOLDER_COLORS = [
+  'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo',
+  'violet', 'purple', 'fuchsia', 'pink', 'rose'
+]
+
+/**
+ * @param {string} color Colour of a folder
+ * @returns {object} Attributes that draw a text or an icon with it, none for the usual colour
+ */
+export const tint = color => FOLDER_COLORS.includes(color)
+  ? { class: 'text-(--tint) dark:text-(--tint-dark)', style: { '--tint': `var(--color-${color}-600)`, '--tint-dark': `var(--color-${color}-400)` } }
+  : {}
+
+/**
+ * Folders whose name holds every word of a text, under the folders that lead to them.
+ *
+ * @param {Array<object>} roots Tree of folders
+ * @param {string} text What is typed
+ * @returns {{folders: Array<object>, open: Array<number>}} Smaller tree, and the folders to unfold
+ */
+export function filterFolders (roots, text) {
+  const words = fold(text).split(/\s+/).filter(Boolean)
+  const open = []
+  const keep = folders => folders.flatMap(folder => {
+    const children = keep(folder.children)
+    if (children.length > 0) {
+      open.push(folder.id)
+    }
+    const title = fold(folder.title)
+    return children.length > 0 || words.every(word => title.includes(word)) ? [{ ...folder, children }] : []
+  })
+  return { folders: keep(roots), open }
+}
 
 /**
  * @param {string} icon Icon of a folder
@@ -134,6 +170,7 @@ export function createFolderActions (state, config, env, page, dialogs) {
       target: null,
       level: LEVELS[0],
       icon: type === 'folder-edit' ? chosenIcon(folder.icon) : '',
+      color: type === 'folder-edit' ? folder.color : '',
       subfolders: true,
       withItems: true,
       confirmed: false
@@ -173,7 +210,7 @@ export function createFolderActions (state, config, env, page, dialogs) {
       return
     }
     const { id } = dialog.folder
-    const data = { title: dialog.label.trim(), parentId: dialog.target, complexity: dialog.level }
+    const data = { title: dialog.label.trim(), parentId: dialog.target, complexity: dialog.level, color: dialog.color }
     if (dialog.type === 'folder-add') {
       const answer = await ask('add_folder', { ...data, icon: dialog.icon, iconSelected: dialog.icon })
       dialogs.finish(dialog, texts.folder_created)

@@ -69,6 +69,8 @@ export function createKbState (config) {
     problem: '',
     entries: [],
     articleLoading: false,
+    // The page was opened on an article, still being read
+    opening: false,
     article: null,
     comment: '',
     commenting: false,
@@ -643,7 +645,8 @@ export function createKbFlow (state, config, env) {
 
   const start = async id => {
     live.start()
-    await Promise.all([load(), id > 0 ? open(id, null) : null])
+    state.opening = id > 0
+    await Promise.all([load(), id > 0 ? open(id, null).finally(() => { state.opening = false }) : null])
   }
 
   // The page is being left: only a request that outlives it can free the article

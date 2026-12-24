@@ -149,3 +149,13 @@ test('the choices are kept with another source, not with another import', async 
   page.flow.reset()
   assert.equal(page.state.options.folder, undefined)
 })
+
+test('the follow-up is no longer awaited once it could not be read', async () => {
+  let answers = false
+  const page = await createPage({ answers: { import_tracking_status: () => answers ? { error: false, history: [] } : { error: true, message: 'No' } } })
+  await page.flow.loadHistory()
+  assert.deepEqual([page.state.historyReady, page.state.historyFailed], [false, true])
+  answers = true
+  await page.flow.loadHistory()
+  assert.deepEqual([page.state.historyReady, page.state.historyFailed], [true, false])
+})

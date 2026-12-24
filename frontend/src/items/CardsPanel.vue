@@ -1,7 +1,9 @@
 <script setup>
 import { computed } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import CopyButton from '../shared/CopyButton.vue'
 import { expiryText, groupDigits } from './cards.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   texts: { type: Object, required: true },
@@ -70,16 +72,18 @@ const copyCode = async () => {
 
 <template>
   <USlideover
-    :open="cards.open" :title="title" :description="t.payment_cards_title" :dismissible="cards.view === 'list'" :close="{ size: 'xl', class: 'size-11 justify-center' }"
+    :open="cards.open" :description="t.payment_cards_title" :dismissible="cards.view === 'list'" :close="{ size: 'xl', class: 'size-11 justify-center' }"
     :ui="{ title: 'text-lg', body: 'p-0 sm:p-0', description: 'sr-only', footer: 'justify-end flex-wrap' }" @update:open="open => { if (!open) actions.close() }"
   >
+    <template #title><DialogTitle icon="i-lucide-credit-card">{{ title }}</DialogTitle></template>
     <template #body>
       <div id="cards-message" :role="cards.failed ? 'alert' : 'status'">
         <UAlert v-if="cards.message" class="rounded-none" :color="cards.failed ? 'error' : 'info'" variant="subtle" :icon="cards.failed ? 'i-lucide-circle-alert' : 'i-lucide-info'" :title="cards.message" :ui="{ title: 'text-highlighted' }" />
       </div>
 
       <template v-if="cards.view === 'list'">
-        <p v-if="!cards.rows.length" class="p-8 text-center text-muted">{{ cards.busy ? t.loading : cards.failed ? '' : t.payment_cards_empty }}</p>
+        <LoadingBones v-if="!cards.rows.length && cards.busy" icon :count="4" :label="t.loading" />
+        <p v-else-if="!cards.rows.length" class="p-8 text-center text-muted">{{ cards.failed ? '' : t.payment_cards_empty }}</p>
         <ul v-else class="divide-y divide-default border-b border-default">
           <li v-for="card in cards.rows" :key="card.id" :data-card="card.id" class="flex items-center gap-1 ps-4 pe-2 py-2">
             <span class="w-12 shrink-0 grid place-items-center text-toned">

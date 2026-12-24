@@ -53,6 +53,71 @@ body {
   margin: 0;
 }
 
+/* Tailwind CSS leaves the arrow on what can be clicked */
+@layer base {
+  :where(button, summary, select, label[for], [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"]):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+}
+
+/* Outlines of what is being loaded: a quick answer shows none of them */
+@keyframes tp-late {
+  from { opacity: 0; }
+}
+
+.tp-late {
+  animation: tp-late 0.2s 0.2s backwards;
+}
+
+/* Outline of the page until its application starts (uiV2Boot()). The colours of Nuxt UI do not exist yet. */
+html:not([data-tp-started]) {
+  background: var(--tp-boot-page, var(--color-zinc-50));
+}
+
+.dark:not([data-tp-started]) {
+  background: var(--tp-boot-page, var(--color-zinc-800));
+}
+
+.tp-boot {
+  --bone: var(--tp-boot-bone, var(--color-zinc-200));
+  overflow: hidden;
+}
+
+.dark .tp-boot {
+  --bone: var(--tp-boot-bone, var(--color-zinc-700));
+}
+
+/* Link to the classic page, shown when the application does not start */
+.dark:not([data-tp-started]) #tp-classic-page {
+  color: #fff;
+}
+
+/* White otherwise, over the colour above */
+html:not([data-tp-started]) body {
+  background: none;
+}
+
+.tp-boot > * {
+  display: block;
+  height: 1rem;
+  margin: 1.75rem 1.5rem 0;
+  border-radius: 0.375rem;
+  background: var(--bone);
+  animation: tp-late 0.2s 0.2s backwards;
+}
+
+.tp-boot > :first-child {
+  height: 3.75rem;
+  margin: 0;
+  border-radius: 0;
+  background: var(--tp-boot-bar, var(--color-brand-500));
+  animation: none;
+}
+
+.dark .tp-boot > :first-child {
+  background: var(--tp-boot-bar, var(--color-brand-900));
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     animation: none !important;

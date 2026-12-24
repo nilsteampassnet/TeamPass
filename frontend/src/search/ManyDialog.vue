@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import { folderChoices } from '../items/actions.js'
 
 const props = defineProps({
@@ -27,7 +28,8 @@ const alert = { title: 'text-base' }
 </script>
 
 <template>
-  <UModal :open="state.dialog !== null" :title="title" :description="moving ? '' : t.vault_delete_help" :close="false" :dismissible="!dialog?.busy" :ui="{ footer: 'justify-end flex-wrap', title: 'text-lg', description: 'text-base' }" @update:open="open => { if (!open) flow.closeDialog() }">
+  <UModal :open="state.dialog !== null" :description="moving ? '' : t.vault_delete_help" :close="false" :dismissible="!dialog?.busy" :ui="{ footer: 'justify-end flex-wrap', title: 'text-lg', description: 'text-base' }" @update:open="open => { if (!open) flow.closeDialog() }">
+    <template #title><DialogTitle :icon="moving ? 'i-lucide-folder-input' : 'i-lucide-trash-2'" :tone="moving ? 'primary' : 'error'">{{ title }}</DialogTitle></template>
     <template #body>
       <div v-if="dialog" class="space-y-4">
         <ul id="d-items" class="max-h-48 overflow-y-auto rounded-lg border border-default divide-y divide-default">

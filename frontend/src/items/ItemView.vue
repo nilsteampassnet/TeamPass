@@ -7,6 +7,7 @@ import LaprPanel from './LaprPanel.vue'
 import { renderDescription } from './description.js'
 import { openableUrl } from './flow.js'
 import { laprColor } from './lapr.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -139,10 +140,11 @@ const vDescription = {
           <span class="grid place-items-center size-14 rounded-xl bg-primary/10 text-primary shrink-0 text-2xl"><ItemIcon :icon="item?.icon" fallback="i-lucide-key-round" /></span>
           <div class="min-w-0">
             <h2 id="item-label" class="text-2xl font-bold text-highlighted text-balance break-words">{{ label }}</h2>
+            <USkeleton v-if="!item && !label" class="tp-late bg-accented h-6 w-48" aria-hidden="true" />
             <p v-if="path" class="text-muted text-sm mt-0.5 break-words">{{ path }}</p>
           </div>
         </div>
-        <p v-if="!item" class="mt-6 text-muted" role="status">{{ t.loading }}</p>
+        <LoadingBones v-if="!item" id="item-bones" class="mt-5" shape="details" :count="4" :label="t.loading" />
       </template>
 
       <template v-if="item && item.denied">

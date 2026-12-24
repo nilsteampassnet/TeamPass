@@ -43,6 +43,7 @@ use TeampassClasses\NestedTree\NestedTree;
 require_once 'main.functions.php';
 require_once __DIR__ . '/backup.functions.php';
 require_once __DIR__ . '/health.logs.functions.php';
+require_once __DIR__ . '/folder_list_logic.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/recycle_bin_logic.php';
 require_once __DIR__ . '/attachment_purge.php';
@@ -463,6 +464,9 @@ if (null !== $post_type) {
         }
         if (isset($fd['fa_icon_selected']) === true) {
             $insertData['fa_icon_selected'] = (string) $fd['fa_icon_selected'];
+        }
+        if (isset($fd['color']) === true) {
+            $insertData['color'] = folderColor($fd['color']);
         }
         if (isset($fd['is_template']) === true) {
             $insertData['is_template'] = (int) $fd['is_template'];

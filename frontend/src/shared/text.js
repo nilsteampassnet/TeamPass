@@ -46,3 +46,9 @@ export const fromBase64 = value => {
     return new TextDecoder('windows-1252').decode(bytes)
   }
 }
+
+/**
+ * @param {string} text Text to compare
+ * @returns {string} The same, without its accents and its capitals
+ */
+export const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()

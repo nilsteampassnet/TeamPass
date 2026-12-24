@@ -2,6 +2,7 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient } from '../shared/client.js'
+import { fold } from '../shared/text.js'
 
 const MAIN = 'sources/main.queries.php'
 const ITEMS = 'sources/items.queries.php'
@@ -48,8 +49,6 @@ export const ICONS = {
  */
 export const pageAddress = (name, more = {}) => 'index.php?' + new URLSearchParams({ page: name, ...more })
 
-const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-
 /**
  * @param {Array<{page: string, label: string}>} pages Pages of the user
  * @param {string} term What is typed
@@ -76,7 +75,9 @@ export const createPanoramaState = () => ({
   favourites: null,
   renewal: null,
   score: null,
-  article: null
+  article: null,
+  // Names of those being read
+  reading: []
 })
 
 /**
@@ -150,14 +151,18 @@ export function createPanorama (state, config, env) {
     }
   }
 
-  const load = () => Promise.all(Object.entries(SOURCES).map(async ([name, source]) => {
-    try {
-      state[name] = await source()
-    } catch (error) {
-      // The tile stays a link to its page, which tells what is wrong
-      state[name] = null
-    }
-  }))
+  const load = () => {
+    state.reading = Object.keys(SOURCES)
+    return Promise.all(Object.entries(SOURCES).map(async ([name, source]) => {
+      try {
+        state[name] = await source()
+      } catch (error) {
+        // The tile stays a link to its page, which tells what is wrong
+        state[name] = null
+      }
+      state.reading = state.reading.filter(other => other !== name)
+    }))
+  }
 
   /** Number shown next to the name of the page: one request every ten minutes is enough. */
   const count = async () => {

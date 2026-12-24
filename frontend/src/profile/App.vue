@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import AppBar from '../frame/AppBar.vue'
 import AdvancedSection from './AdvancedSection.vue'
 import DevicesSection from './DevicesSection.vue'
@@ -90,6 +91,8 @@ const picked = event => {
   // The same file can be chosen again
   event.target.value = ''
 }
+const dialogIcon = computed(() => ({ password: 'i-lucide-lock-keyhole', text: 'i-lucide-pencil' })[state.dialog.kind] ??
+  (state.dialog.color === 'error' ? 'i-lucide-triangle-alert' : 'i-lucide-circle-help'))
 </script>
 
 <template>
@@ -201,7 +204,6 @@ const picked = event => {
                   <UFormField v-if="config.rights.language" :label="t.language"><USelectMenu id="s-language" v-model="state.values.language" value-key="value" :items="config.languages" size="xl" class="w-full" :search-input="{ placeholder: t.me_search }" /></UFormField>
                   <UFormField v-if="config.rights.timezone" :label="t.timezone_selection"><USelectMenu id="s-timezone" v-model="state.values.timezone" value-key="value" :items="config.timezones" virtualize size="xl" class="w-full" :search-input="{ placeholder: t.me_search }" /></UFormField>
                 </div>
-                <USwitch id="s-split" v-model="state.values.splitView" size="lg" :label="t.items_page_split_view_mode" />
                 <USwitch id="s-subfolders" v-model="state.values.subfolders" size="lg" :label="t.show_subfolders_in_main_view" />
                 <p v-if="config.newItemsPage" class="text-sm text-muted">{{ t.me_classic_only }}</p>
               </div>
@@ -233,14 +235,16 @@ const picked = event => {
       </div>
     </div>
 
-    <UModal v-model:open="state.picture.asked" :title="t.delete_current_avatar" :description="t.delete_current_avatar_confirm" :close="false">
+    <UModal v-model:open="state.picture.asked" :description="t.delete_current_avatar_confirm" :close="false">
+      <template #title><DialogTitle icon="i-lucide-trash-2" tone="error">{{ t.delete_current_avatar }}</DialogTitle></template>
       <template #footer>
         <UButton id="d-cancel" size="lg" class="min-h-11" color="neutral" variant="outline" autofocus @click="state.picture.asked = false">{{ t.cancel }}</UButton>
         <UButton id="d-ok" size="lg" class="min-h-11" color="error" :loading="state.picture.busy" @click="flow.removePicture()">{{ t.delete }}</UButton>
       </template>
     </UModal>
 
-    <UModal :open="state.dialog.open" :title="state.dialog.title" :description="state.dialog.text" :close="false" @update:open="value => value || flow.giveUp()">
+    <UModal :open="state.dialog.open" :description="state.dialog.text" :close="false" @update:open="value => value || flow.giveUp()">
+      <template #title><DialogTitle :icon="dialogIcon" :tone="state.dialog.color === 'error' ? 'error' : 'primary'">{{ state.dialog.title }}</DialogTitle></template>
       <template v-if="state.dialog.subject || state.dialog.kind" #body>
         <p v-if="state.dialog.subject" class="font-medium text-highlighted break-words">{{ state.dialog.subject }}</p>
         <form v-if="state.dialog.kind" id="dialog-form" class="space-y-3" @submit.prevent="flow.confirm()">

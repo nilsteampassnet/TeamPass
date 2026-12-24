@@ -1,8 +1,10 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import CopyButton from '../shared/CopyButton.vue'
 import ItemIcon from './ItemIcon.vue'
 import { relativeTime } from './panels.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -42,14 +44,16 @@ const openItem = async row => {
 </script>
 
 <template>
-  <USlideover :open="quick.open" :title="t.quick_access_title" :close="{ size: 'xl', class: 'size-11 justify-center' }" :ui="{ title: 'text-lg', body: 'p-0 sm:p-0', description: 'sr-only' }" :description="t.vault_quick_help" @update:open="open => { if (!open) panels.closeQuick() }">
+  <USlideover :open="quick.open" :close="{ size: 'xl', class: 'size-11 justify-center' }" :ui="{ title: 'text-lg', body: 'p-0 sm:p-0', description: 'sr-only' }" :description="t.vault_quick_help" @update:open="open => { if (!open) panels.closeQuick() }">
+    <template #title><DialogTitle icon="i-lucide-zap">{{ t.quick_access_title }}</DialogTitle></template>
     <template #body>
       <div id="quick" class="sticky top-0 z-10 bg-default p-4 space-y-3 border-b border-default">
         <UTabs :model-value="quick.scope" :items="scopes" :content="false" size="lg" class="w-full" @update:model-value="panels.chooseScope" />
         <UInput v-if="quick.rows.length >= LONG" id="quick-filter" v-model="filter" size="xl" class="w-full" icon="i-lucide-search" autocomplete="off" :placeholder="t.quick_access_filter" :aria-label="t.quick_access_filter" />
       </div>
       <p v-if="quick.problem" class="p-6 text-center text-error" role="alert">{{ quick.problem }}</p>
-      <p v-else-if="!rows.length" class="p-8 text-center text-muted" role="status">{{ quick.loading ? t.loading : empty }}</p>
+      <LoadingBones v-else-if="quick.loading && !quick.rows.length" id="quick-bones" icon :label="t.loading" />
+      <p v-else-if="!rows.length" class="p-8 text-center text-muted" role="status">{{ empty }}</p>
       <ul v-else class="divide-y divide-default">
         <li v-for="row in rows" :key="row.id" class="flex items-center pe-2 hover:bg-elevated/60">
           <button type="button" :data-quick="row.id" class="flex-1 min-w-0 flex items-center gap-3 ps-4 py-3 text-start cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" @click="openItem(row)">

@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import EntryRow from './EntryRow.vue'
 import { when } from './when.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -62,7 +63,8 @@ const details = session => [
             <UButton class="session-revoke min-h-11" size="lg" color="error" variant="ghost" icon="i-lucide-ban" @click="flow.revokeSession(session.id)">{{ t.extension_token_revoke }}</UButton>
           </template>
         </EntryRow>
-        <li v-if="state.sessions.loaded && !state.sessions.list.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.profile_api_connections_none }}</li>
+        <li v-if="!state.sessions.loaded && !state.sessions.failed"><LoadingBones :count="2" :label="t.loading" /></li>
+      <li v-else-if="state.sessions.loaded && !state.sessions.list.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.profile_api_connections_none }}</li>
       </ul>
     </UCard>
   </template>

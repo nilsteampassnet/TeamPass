@@ -142,10 +142,11 @@ foreach ([
     'vault_denied_help', 'vault_denied_title', 'vault_drag', 'vault_edit', 'vault_editor_bold',
     'vault_editor_clear', 'vault_editor_italic', 'vault_editor_list', 'vault_editor_numbers', 'vault_favorites',
     'vault_field_format', 'vault_field_mandatory', 'vault_field_unreadable', 'vault_file_empty',
-    'vault_file_failed', 'vault_file_size', 'vault_file_type', 'vault_folder_copied', 'vault_folder_copy',
-    'vault_folder_copy_help', 'vault_folder_copy_missing', 'vault_folder_create', 'vault_folder_delete',
-    'vault_folder_delete_confirm', 'vault_folder_delete_help', 'vault_folder_edit', 'vault_folder_empty',
-    'vault_folder_name', 'vault_folder_new', 'vault_folder_parent', 'vault_folder_same_place',
+    'vault_file_failed', 'vault_file_size', 'vault_file_type', 'vault_folder_color', 'vault_folder_color_default',
+    'vault_folder_copied', 'vault_folder_copy', 'vault_folder_copy_help', 'vault_folder_copy_missing',
+    'vault_folder_create', 'vault_folder_delete', 'vault_folder_delete_confirm', 'vault_folder_delete_help',
+    'vault_folder_edit', 'vault_folder_empty', 'vault_folder_filter', 'vault_folder_name', 'vault_folder_new',
+    'vault_folder_not_found', 'vault_folder_parent', 'vault_folder_same_place', 'vault_folder_width',
     'vault_folder_with_items', 'vault_folder_with_subfolders', 'vault_follow', 'vault_followed', 'vault_form_more',
     'vault_generator_digits', 'vault_generator_length', 'vault_generator_lower', 'vault_generator_needed',
     'vault_generator_options', 'vault_generator_phrase', 'vault_generator_symbols', 'vault_generator_upper',
@@ -322,7 +323,7 @@ if ($itemsV2Cards !== null) {
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/items.css', $itemsV2Public); ?>">
 </head>
 <body>
-    <div id="app" class="isolate"></div>
+    <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
         <a href="index.php?page=items&amp;ui=classic"><?php echo $itemsV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>

@@ -218,6 +218,14 @@ mysqli_query(
 );
 ConfigManager::invalidateCache();
 
+// Colour of a folder, a name of FOLDER_COLORS, empty for the usual one.
+$res = addColumnIfNotExist($pre . 'nested_tree', 'color', "VARCHAR(20) NOT NULL DEFAULT '' AFTER `fa_icon_selected`");
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field color to table nested_tree: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

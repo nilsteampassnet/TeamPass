@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import EntryRow from './EntryRow.vue'
 import { when } from './when.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -52,7 +53,8 @@ const extension = computed(() => props.state.extension)
           <UButton class="token-revoke min-h-11" size="lg" color="error" variant="ghost" icon="i-lucide-ban" @click="flow.access.revokeToken(token.id)">{{ t.extension_token_revoke }}</UButton>
         </template>
       </EntryRow>
-      <li v-if="tokens.loaded && !tokens.list.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.extension_token_none }}</li>
+      <li v-if="!tokens.loaded && !tokens.failed"><LoadingBones :count="2" :label="t.loading" /></li>
+      <li v-else-if="tokens.loaded && !tokens.list.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.extension_token_none }}</li>
     </ul>
     <template v-if="config.extension.allowed" #footer>
       <UButton id="token-create" size="xl" color="neutral" variant="outline" icon="i-lucide-plus" :loading="tokens.busy" @click="flow.access.createToken()">{{ t.extension_token_generate }}</UButton>

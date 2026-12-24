@@ -137,7 +137,7 @@ $dashboardV2Scripts = [
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/dashboard.css', $dashboardV2Public); ?>">
 </head>
 <body>
-    <div id="app" class="isolate"></div>
+    <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
         <a href="index.php?page=dashboard&amp;ui=classic"><?php echo $dashboardV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>

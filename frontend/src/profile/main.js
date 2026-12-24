@@ -55,7 +55,6 @@ const flow = createProfileFlow(state, config, {
         user_email: answer.email,
         user_language: answer.language,
         user_timezone: answer.timezone,
-        split_view_mode: Number(answer.split_view_mode),
         show_subfolders: Number(answer.show_subfolders)
       })
     })

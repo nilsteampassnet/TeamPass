@@ -906,6 +906,7 @@ class DatabaseInstaller
             `renewal_period` int(5) NOT null DEFAULT '0',
             `fa_icon` VARCHAR(100) NOT NULL DEFAULT 'fas fa-folder',
             `fa_icon_selected` VARCHAR(100) NOT NULL DEFAULT 'fas fa-folder-open',
+            `color` VARCHAR(20) NOT NULL DEFAULT '',
             `categories` longtext NOT NULL,
             `nb_items_in_folder` int(10) NOT NULL DEFAULT '0',
             `nb_subfolders` int(10) NOT NULL DEFAULT '0',

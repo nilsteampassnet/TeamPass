@@ -10,10 +10,10 @@ const MANAGER = { readOnly: false, managesFolders: true, usesRoot: true, creates
 const USER = { readOnly: false, managesFolders: false, usesRoot: false, createsAtRoot: false }
 
 const folder = (id, parent, title, extra = {}) => ({
-  id, parent, title, icon: 'fas fa-folder', iconOpen: 'fas fa-folder-open', blocked: false, readOnly: false, personal: false, children: [], ...extra
+  id, parent, title, icon: 'fas fa-folder', iconOpen: 'fas fa-folder-open', color: '', blocked: false, readOnly: false, personal: false, children: [], ...extra
 })
 const FOLDERS = [
-  folder(1, 0, 'One', { icon: 'fa-solid fa-key', iconOpen: 'fa-solid fa-lock' }), folder(2, 1, 'Two'), folder(3, 2, 'Three'),
+  folder(1, 0, 'One', { icon: 'fa-solid fa-key', iconOpen: 'fa-solid fa-lock', color: 'teal' }), folder(2, 1, 'Two'), folder(3, 2, 'Three'),
   folder(4, 0, 'Read', { readOnly: true }), folder(5, 77, 'Orphan'),
   folder(8, 0, 'Mine', { personal: true }), folder(9, 8, 'Mine too', { personal: true })
 ]
@@ -78,7 +78,7 @@ test('a new folder takes the strength asked for by its parent, and is opened', a
   await page.folders.save()
   const [request] = page.asked('add_folder')
   assert.equal(request.url, 'sources/folders.queries.php')
-  assert.deepEqual(request.data, { title: 'New', parentId: 1, complexity: 38, icon: '', iconSelected: '' })
+  assert.deepEqual(request.data, { title: 'New', parentId: 1, complexity: 38, icon: '', iconSelected: '', color: '' })
   assert.deepEqual(page.changed, [50])
   assert.equal(page.state.dialog, null)
 })
@@ -100,7 +100,7 @@ test('a modified folder keeps its icons, its place and its strength', async () =
   page.state.dialog.label = 'Uno'
   await page.folders.save()
   assert.deepEqual(page.asked('update_folder')[0].data, {
-    id: 1, title: 'Uno', parentId: 0, complexity: 20, icon: 'fa-solid fa-key', iconSelected: 'fa-solid fa-lock'
+    id: 1, title: 'Uno', parentId: 0, complexity: 20, icon: 'fa-solid fa-key', iconSelected: 'fa-solid fa-lock', color: 'teal'
   })
 
   await page.folders.open('folder-edit')
@@ -159,4 +159,40 @@ test('a deletion needs its confirmation, then leads to the folder above', async 
   await page.folders.remove()
   assert.deepEqual(page.asked('delete_folders')[0].data, { selectedFolders: [2] })
   assert.deepEqual(page.changed, [1])
+})
+
+test('the colour of a folder can be chosen, and only a known one is drawn', async () => {
+  const { tint, FOLDER_COLORS } = await load('folders.js')
+  const page = await createPage()
+  await page.folders.open('folder-edit')
+  assert.equal(page.state.dialog.color, 'teal')
+  page.state.dialog.color = 'violet'
+  await page.folders.save()
+  assert.equal(page.asked('update_folder')[0].data.color, 'violet')
+  assert.equal(tint('violet').style['--tint'], 'var(--color-violet-600)')
+  for (const color of ['', undefined, 'red;x', 'brand']) assert.deepEqual(tint(color), {})
+  assert.equal(FOLDER_COLORS.length, 17)
+})
+
+test('the filter keeps the folders whose name matches, and those above them', async () => {
+  const { filterFolders } = await load('folders.js')
+  const shape = folders => folders.map(one => one.children.length ? [one.title, shape(one.children)] : one.title)
+  const seek = text => { const { folders, open } = filterFolders(ROOTS, text); return [shape(folders), open] }
+  assert.deepEqual(seek('THRE'), [[['One', [['Two', ['Three']]]]], [2, 1]])
+  // What is below a folder found is not kept for that
+  assert.deepEqual(seek('two'), [[['One', ['Two']]], [1]])
+  assert.deepEqual(seek('too mine'), [[['Mine', ['Mine too']]], [8]])
+  assert.deepEqual(seek('nothing'), [[], []])
+  assert.equal(filterFolders([folder(1, 0, 'Bases de données')], 'donnees BASE').folders.length, 1)
+  assert.equal(byId.get(1).children.length, 1)
+})
+
+test('the width of the folders leaves room for the rest', async () => {
+  const { fitWidth, largestWidth, SMALLEST_WIDTH, USUAL_WIDTH } = await load('width.js')
+  assert.equal(fitWidth(NaN, 1400), USUAL_WIDTH)
+  assert.equal(fitWidth(333.4, 1400), 333)
+  assert.equal(fitWidth(5, 1400), SMALLEST_WIDTH)
+  assert.equal(fitWidth(5000, 1400), 560)
+  assert.equal(fitWidth(5000, 4000), 640)
+  assert.equal(largestWidth(390), USUAL_WIDTH)
 })

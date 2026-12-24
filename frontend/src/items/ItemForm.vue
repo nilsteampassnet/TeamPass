@@ -6,6 +6,7 @@ import { folderChoices } from './actions.js'
 import { fieldsOfFolder, isDirty } from './form.js'
 import { KINDS, LEVELS, MAX_WORDS, SEPARATORS, adviceOf, applyRules, delayOf, isStrong, readOptions, rulesOf, saveOptions } from './generator.js'
 import { sizeText } from '../shared/text.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -184,7 +185,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       <UButton id="save" size="lg" class="min-h-11" :loading="form.saving || form.sending > 0" :disabled="form.loading || form.lockLost" @click="save">{{ t.save }}</UButton>
     </header>
 
-    <p v-if="form.loading" class="px-4 sm:px-6 pt-5 text-muted" role="status">{{ t.loading }}</p>
+    <LoadingBones v-if="form.loading" id="form-bones" class="px-4 sm:px-6 pt-5" shape="form" :label="t.loading" />
     <div v-else class="px-4 sm:px-6 pt-5 space-y-5">
       <UAlert v-if="form.lockLost" id="lock-lost" role="alert" color="warning" variant="subtle" icon="i-lucide-lock" :title="t.edition_lock_lost" :ui="{ title: 'text-highlighted' }" />
       <UAlert v-if="form.changed" id="form-changed" role="alert" color="warning" variant="subtle" icon="i-lucide-users-round" :title="form.changed" :ui="{ title: 'text-highlighted' }" />

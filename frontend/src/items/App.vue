@@ -4,6 +4,7 @@ import AppBar from '../frame/AppBar.vue'
 import { pageAddress } from '../frame/panorama.js'
 import BellPanel from './BellPanel.vue'
 import CardsPanel from './CardsPanel.vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import CopyButton from '../shared/CopyButton.vue'
 import ImagePreview from './ImagePreview.vue'
 import ItemDialog from './ItemDialog.vue'
@@ -11,8 +12,10 @@ import ItemForm from './ItemForm.vue'
 import ItemIcon from './ItemIcon.vue'
 import ItemView from './ItemView.vue'
 import QuickPanel from './QuickPanel.vue'
-import { chosenIcon, folderRights } from './folders.js'
+import { chosenIcon, filterFolders, folderRights, tint } from './folders.js'
 import { laprColor } from './lapr.js'
+import LoadingBones from '../frame/LoadingBones.vue'
+import { USUAL_WIDTH, SMALLEST_WIDTH, fitWidth, keepWidth, largestWidth, readWidth } from './width.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -46,6 +49,9 @@ const LAPR_CLASSES = { success: 'text-success', error: 'text-error', neutral: 't
 const drawer = ref(false)
 const search = ref('')
 const expanded = ref([])
+const filter = ref('')
+// Folders unfolded while the filter is in use: the usual ones come back after it
+const found = ref([])
 const detail = ref(null)
 const list = ref(null)
 
@@ -57,15 +63,45 @@ const subtitle = computed(() => {
   const parents = flow.path(state.folderId).slice(0, -1).map(parent => parent.title).join(' › ')
   return state.searching || parents === '' ? count.value : parents
 })
+const filtered = computed(() => filter.value.trim() === '' ? null : filterFolders(state.folders, filter.value))
+watch(filtered, value => { found.value = value?.open.map(String) ?? [] })
+const unfolded = computed({
+  get: () => filtered.value ? found.value : expanded.value,
+  set: value => { (filtered.value ? found : expanded).value = value }
+})
+const wide = window.matchMedia('(min-width: 64rem)')
+// The folder whose items are shown is always unfolded: only its arrow folds it
+const chooseFolder = id => {
+  drawer.value = false
+  unfolded.value = [...new Set([...unfolded.value, String(id)])]
+  if (id !== state.folderId || state.searching || state.listError !== '' || state.form) {
+    return flow.openFolder(id)
+  }
+  // Its items are already there, behind the opened one on a narrow screen
+  if (state.openId > 0 && !wide.matches) {
+    flow.closeItem()
+  }
+}
+const onArrow = event => event.detail.originalEvent.target.closest?.('[data-arrow]') != null
 const tree = computed(() => {
   const node = value => ({
     value: String(value.id),
     label: value.title,
     folder: value,
-    onSelect: () => { drawer.value = false; flow.openFolder(value.id) },
+    onSelect: event => {
+      event.preventDefault()
+      if (!onArrow(event)) {
+        chooseFolder(value.id)
+      }
+    },
+    onToggle: event => {
+      if (event.detail.originalEvent.type === 'click' && !onArrow(event)) {
+        event.preventDefault()
+      }
+    },
     children: value.children.length > 0 ? value.children.map(node) : undefined
   })
-  return state.folders.map(node)
+  return (filtered.value?.folders ?? state.folders).map(node)
 })
 const selected = computed(() => state.folderId > 0 ? { value: String(state.folderId) } : undefined)
 const canCreate = computed(() => !state.searching && folder.value && !folder.value.blocked && !folder.value.readOnly && !config.user.readOnly)
@@ -99,6 +135,8 @@ const local = {
   sendSecret: sendNote,
   openItem: item => flow.openItem(item.id, item.folder)
 }
+// Nothing to show yet in the list
+const awaited = computed(() => !state.rows.length && !state.listError && !state.foldersError && (state.listLoading || !state.foldersReady))
 const allSelected = computed(() => {
   const chosen = state.selection?.length ?? 0
   return chosen > 0 && (chosen === state.rows.filter(row => !row.denied).length || 'indeterminate')
@@ -133,12 +171,52 @@ watch(() => state.query, value => { search.value = value })
 watch(() => state.folderId, () => { cancelTyping(); search.value = state.query })
 
 // The folder in use stays visible in the tree
-watch([() => state.folderId, () => state.folders], () => {
+watch([() => state.folderId, () => state.foldersReady], () => {
   const parents = flow.path(state.folderId).map(parent => String(parent.id))
   expanded.value = [...new Set([...expanded.value, ...parents])]
 })
 watch(() => [state.openId, state.form === null], () => { detail.value?.scrollTo(0, 0) })
 watch(() => [state.folderId, state.searching, state.query], () => { list.value?.scrollTo(0, 0) })
+
+// Width of the folders, on a wide screen
+const room = ref(window.innerWidth)
+const asked = ref(readWidth())
+const width = computed(() => fitWidth(asked.value, room.value))
+const resizing = ref(false)
+const resize = (value, keep = true) => {
+  asked.value = fitWidth(value, room.value)
+  if (keep) {
+    keepWidth(asked.value)
+  }
+}
+const startResize = event => {
+  if (event.button === 0) {
+    event.preventDefault()
+    event.target.setPointerCapture(event.pointerId)
+    resizing.value = true
+  }
+}
+const moveResize = event => {
+  if (resizing.value) {
+    resize(event.clientX, false)
+  }
+}
+const endResize = () => {
+  if (resizing.value) {
+    resizing.value = false
+    keepWidth(width.value)
+  }
+}
+const resizeKey = event => {
+  const value = {
+    ArrowLeft: width.value - 16, ArrowRight: width.value + 16, Home: SMALLEST_WIDTH, End: largestWidth(room.value)
+  }[event.key]
+  if (value !== undefined) {
+    event.preventDefault()
+    resize(value)
+  }
+}
+const measureRoom = () => { room.value = window.innerWidth }
 
 // Items are dragged with a mouse: a long press on a touch screen keeps its usual meaning
 const mouse = window.matchMedia('(pointer: fine)').matches
@@ -180,7 +258,7 @@ const dragOver = event => {
   if (id !== waiting) {
     clearTimeout(expanding)
     waiting = id
-    expanding = setTimeout(() => { expanded.value = [...new Set([...expanded.value, String(id)])] }, 700)
+    expanding = setTimeout(() => { unfolded.value = [...new Set([...unfolded.value, String(id)])] }, 700)
   }
   over.value = accepted ? id : 0
 }
@@ -215,8 +293,14 @@ const onKey = event => {
     drawer.value = false
   }
 }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  window.addEventListener('resize', measureRoom)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKey)
+  window.removeEventListener('resize', measureRoom)
+})
 </script>
 
 <template>
@@ -240,37 +324,55 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </template>
       </AppBar>
 
-      <div class="flex-1 min-h-0 lg:grid lg:grid-cols-[17rem_minmax(19rem,24rem)_minmax(0,1fr)]">
+      <div class="flex-1 min-h-0 lg:grid lg:grid-cols-[var(--folders)_minmax(19rem,24rem)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]" :class="resizing && 'select-none'" :style="{ '--folders': width + 'px' }">
         <div v-show="drawer" class="lg:hidden fixed inset-0 z-30 bg-black/50" @click="drawer = false" />
 
         <nav
           id="folders" :aria-label="t.folders" :class="drawer ? 'translate-x-0' : 'max-lg:-translate-x-full max-lg:invisible'"
           @dragover="dragOver" @dragleave="dragLeave" @drop="drop"
-          class="bg-muted border-e border-default overflow-y-auto p-3 lg:static lg:visible lg:translate-x-0 lg:w-auto lg:z-auto fixed inset-y-0 start-0 z-40 w-[min(20rem,86vw)] transition-transform"
+          class="bg-muted border-e border-default flex flex-col [@media(max-height:30rem)]:overflow-y-auto lg:relative lg:visible lg:translate-x-0 lg:w-auto lg:z-20 fixed inset-y-0 start-0 z-40 w-[min(20rem,86vw)] transition-transform"
         >
-          <UButton v-if="config.settings.quickAccess" id="quick-access" block size="lg" icon="i-lucide-zap" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openQuick">{{ t.quick_access_title }}</UButton>
-          <UButton v-if="config.settings.sendNotes" id="send-note" block size="lg" icon="i-lucide-send" color="neutral" variant="ghost" class="justify-start min-h-11" @click="sendNote">{{ t.secure_send_send_a_secret }}</UButton>
-          <UButton v-if="config.cards" id="cards" block size="lg" icon="i-lucide-credit-card" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openCards">{{ t.payment_cards_title }}</UButton>
-          <div class="mt-3 mb-1 ps-2.5 flex items-center min-h-11">
-            <h2 class="flex-1 font-semibold text-highlighted">{{ t.folders }}</h2>
-            <UButton v-if="canCreateFolder" id="new-folder" icon="i-lucide-folder-plus" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_folder_new" :title="t.vault_folder_new" @click="createFolder" />
+          <div id="folders-top" class="shrink-0 p-3 pb-2">
+            <UButton v-if="config.settings.quickAccess" id="quick-access" block size="lg" icon="i-lucide-zap" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openQuick">{{ t.quick_access_title }}</UButton>
+            <UButton v-if="config.settings.sendNotes" id="send-note" block size="lg" icon="i-lucide-send" color="neutral" variant="ghost" class="justify-start min-h-11" @click="sendNote">{{ t.secure_send_send_a_secret }}</UButton>
+            <UButton v-if="config.cards" id="cards" block size="lg" icon="i-lucide-credit-card" color="neutral" variant="ghost" class="justify-start min-h-11" @click="openCards">{{ t.payment_cards_title }}</UButton>
+            <div class="mt-3 mb-1 ps-2.5 flex items-center min-h-11">
+              <h2 class="flex-1 font-semibold text-highlighted">{{ t.folders }}</h2>
+              <UButton v-if="canCreateFolder" id="new-folder" icon="i-lucide-folder-plus" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_folder_new" :title="t.vault_folder_new" @click="createFolder" />
+            </div>
+            <UInput v-if="state.folders.length" id="folder-filter" v-model="filter" size="lg" class="w-full" icon="i-lucide-list-filter" autocomplete="off" :placeholder="t.vault_folder_filter" :aria-label="t.vault_folder_filter" :ui="{ base: 'min-h-11 text-base', trailing: 'pe-0' }" @keydown.esc.stop="filter = ''">
+              <template v-if="filter" #trailing>
+                <UButton id="folder-filter-clear" icon="i-lucide-x" color="neutral" variant="ghost" class="size-11 justify-center" :aria-label="t.vault_clear_search" @click="filter = ''" />
+              </template>
+            </UInput>
           </div>
-          <div v-if="state.foldersError" class="p-2.5">
-            <p class="text-error mb-2">{{ state.foldersError }}</p>
-            <UButton size="lg" color="neutral" variant="outline" @click="flow.retry()">{{ t.vault_try_again }}</UButton>
+          <div id="folders-list" class="flex-1 min-h-0 overflow-y-auto px-3 pb-3 [@media(max-height:30rem)]:flex-none [@media(max-height:30rem)]:overflow-visible">
+            <div v-if="state.foldersError" class="p-2.5">
+              <p class="text-error mb-2">{{ state.foldersError }}</p>
+              <UButton size="lg" color="neutral" variant="outline" @click="flow.retry()">{{ t.vault_try_again }}</UButton>
+            </div>
+            <LoadingBones v-else-if="!state.foldersReady" id="folders-bones" shape="lines" :count="9" :label="t.loading" />
+            <p v-else-if="filtered && !filtered.folders.length" id="folders-none" class="p-2.5 text-muted" role="status">{{ t.vault_folder_not_found }}</p>
+            <UTree v-else v-model:expanded="unfolded" :model-value="selected" :items="tree" :get-key="node => node.value" size="lg" :ui="{ link: 'min-h-11 text-base data-selected:text-highlighted data-selected:before:bg-primary/15' }">
+              <template #item-leading="{ item, expanded: open }">
+                <span v-if="over === item.folder.id" data-over class="absolute inset-0 rounded-md bg-primary/15 ring-2 ring-inset ring-primary pointer-events-none" />
+                <ItemIcon :data-folder="item.folder.id" :icon="chosenIcon(item.folder.icon)" :fallback="open && item.children ? 'i-lucide-folder-open' : 'i-lucide-folder'" :class="item.folder.blocked && 'opacity-50'" class="w-5 shrink-0" v-bind="tint(item.folder.color)" />
+              </template>
+              <template #item-trailing="{ item, expanded: open }">
+                <UIcon v-if="item.folder.readOnly" name="i-lucide-eye" class="size-4 text-muted" role="img" :aria-label="t.read_only" />
+                <span v-if="item.folder.count" class="text-sm text-muted">{{ item.folder.count }}</span>
+                <span v-if="item.children" data-arrow class="size-11 -my-3 -me-2.5 grid place-items-center rounded-md text-muted hover:text-highlighted hover:bg-accented/60" aria-hidden="true">
+                  <UIcon name="i-lucide-chevron-down" class="size-4 transition-transform" :class="open || '-rotate-90'" />
+                </span>
+              </template>
+            </UTree>
           </div>
-          <p v-else-if="!state.foldersReady" class="p-2.5 text-muted" role="status">{{ t.loading }}</p>
-          <UTree v-else v-model:expanded="expanded" :model-value="selected" :items="tree" :get-key="node => node.value" size="lg" :ui="{ link: 'min-h-11 text-base' }">
-            <template #item-leading="{ item, expanded: open }">
-              <span v-if="over === item.folder.id" data-over class="absolute inset-0 rounded-md bg-primary/15 ring-2 ring-inset ring-primary pointer-events-none" />
-              <ItemIcon :data-folder="item.folder.id" :icon="chosenIcon(item.folder.icon)" :fallback="open && item.children ? 'i-lucide-folder-open' : 'i-lucide-folder'" :class="item.folder.blocked && 'opacity-50'" class="w-5 shrink-0" />
-            </template>
-            <template #item-trailing="{ item, expanded: open }">
-              <UIcon v-if="item.folder.readOnly" name="i-lucide-eye" class="size-4 text-muted" role="img" :aria-label="t.read_only" />
-              <span v-if="item.folder.count" class="text-sm text-muted">{{ item.folder.count }}</span>
-              <UIcon v-if="item.children" name="i-lucide-chevron-down" class="size-4 text-muted transition-transform" :class="open || '-rotate-90'" />
-            </template>
-          </UTree>
+          <div
+            id="folders-width" role="separator" tabindex="0" aria-orientation="vertical" :aria-label="t.vault_folder_width" :title="t.vault_folder_width"
+            :aria-valuenow="width" :aria-valuemin="SMALLEST_WIDTH" :aria-valuemax="largestWidth(room)"
+            class="max-lg:hidden absolute inset-y-0 -end-1.5 w-3 cursor-col-resize touch-none after:absolute after:inset-y-0 after:start-1 after:w-1 after:rounded-full hover:after:bg-primary/40 focus-visible:outline-none focus-visible:after:bg-primary"
+            :class="resizing && 'after:bg-primary!'" @pointerdown="startResize" @pointermove="moveResize" @pointerup="endResize" @pointercancel="endResize" @dblclick="resize(USUAL_WIDTH)" @keydown="resizeKey"
+          />
         </nav>
 
         <section id="list" ref="list" :aria-label="title" class="h-full overflow-y-auto border-e border-default relative" :class="(state.openId > 0 || state.form) && 'max-lg:hidden'" @scroll.passive="nearEnd">
@@ -284,7 +386,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div v-else class="sticky top-0 z-10 bg-default border-b border-default flex items-center gap-1 ps-4 pe-2 min-h-15">
             <div class="flex-1 min-w-0">
               <h1 class="text-lg font-bold text-highlighted leading-tight truncate">{{ title }}</h1>
-              <p id="list-info" class="text-sm text-muted truncate" aria-live="polite">{{ state.listLoading && !state.rows.length ? t.loading : subtitle }}</p>
+              <p id="list-info" class="text-sm text-muted truncate" aria-live="polite">{{ awaited ? t.loading : subtitle }}</p>
             </div>
             <UBadge v-if="!state.searching && folder?.readOnly" color="neutral" variant="subtle" size="lg" icon="i-lucide-eye">{{ t.read_only }}</UBadge>
             <UButton v-if="canCreate" id="new-item" icon="i-lucide-plus" size="lg" class="min-h-11" :aria-label="t.vault_new_item" @click="flow.createItem()">{{ t.new }}</UButton>
@@ -296,7 +398,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <USwitch id="only-here" :model-value="state.limited" size="lg" :label="t.vault_only_here.replace('#folder#', folder.title)" @update:model-value="flow.setLimited" />
           </div>
           <div v-if="children.length" id="subfolders" class="flex flex-wrap gap-2 p-3 border-b border-default" @dragover="dragOver" @dragleave="dragLeave" @drop="drop">
-            <UButton v-for="child in children" :key="child.id" :data-folder="child.id" :class="over === child.id && 'ring-2 ring-primary bg-primary/15'" icon="i-lucide-folder" color="neutral" variant="outline" size="lg" class="min-h-11 max-w-full" @click="flow.openFolder(child.id)"><span class="truncate">{{ child.title }}</span></UButton>
+            <UButton v-for="child in children" :key="child.id" :data-folder="child.id" :class="over === child.id && 'ring-2 ring-primary bg-primary/15'" color="neutral" variant="outline" size="lg" class="min-h-11 max-w-full" @click="flow.openFolder(child.id)"><ItemIcon :icon="chosenIcon(child.icon)" fallback="i-lucide-folder" class="w-5 shrink-0" v-bind="tint(child.color)" /><span class="truncate">{{ child.title }}</span></UButton>
           </div>
           <ul class="divide-y divide-default">
             <li
@@ -339,6 +441,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               </span>
             </li>
           </ul>
+          <LoadingBones v-if="awaited" id="list-bones" icon :count="8" />
           <div v-if="state.listError" class="px-8 py-10 text-center">
             <p id="list-error" class="text-error mb-3">{{ state.listError }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.reload()">{{ t.vault_try_again }}</UButton>
@@ -356,7 +459,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <section id="detail" ref="detail" class="h-full overflow-y-auto" :class="state.openId > 0 || state.form || 'max-lg:hidden'">
           <ItemForm v-if="state.form" :config="config" :state="state" :flow="flow" :load-measure="loadMeasure" :measure="measure" />
           <ItemView v-else-if="state.openId > 0" :config="config" :state="state" :flow="flow" />
-          <div v-else class="h-full grid place-content-center text-center p-8 text-muted">
+          <div v-else-if="state.foldersReady" class="h-full grid place-content-center text-center p-8 text-muted">
             <UIcon name="i-lucide-mouse-pointer-click" class="size-10 text-dimmed mx-auto" />
             <p class="mt-3">{{ t.vault_choose_item }}</p>
           </div>
@@ -367,7 +470,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     <CardsPanel v-if="config.cards" :texts="t" :cards="state.cards" :actions="flow.cards" />
     <ImagePreview :texts="t" :preview="state.preview" :close="flow.actions.closeImage" />
     <ItemDialog :config="config" :state="state" :flow="flow" />
-    <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+    <UModal :open="leaving" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+      <template #title><DialogTitle icon="i-lucide-triangle-alert" tone="warning">{{ t.vault_leave_question }}</DialogTitle></template>
       <template #footer>
         <UButton id="leave-stay" size="lg" class="min-h-11" autofocus @click="answer(false)">{{ t.vault_leave_stay }}</UButton>
         <UButton id="leave-yes" size="lg" color="error" variant="outline" class="min-h-11" @click="answer(true)">{{ t.vault_leave }}</UButton>

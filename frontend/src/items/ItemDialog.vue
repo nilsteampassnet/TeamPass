@@ -1,11 +1,14 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
+import ColorPicker from './ColorPicker.vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import IconPicker from './IconPicker.vue'
 import { folderChoices } from './actions.js'
 import { parentChoices } from './folders.js'
 import { LEVELS } from './generator.js'
 import { sizeText } from '../shared/text.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -49,6 +52,11 @@ const heading = computed(() => {
     default: return { title: '', help: '', action: '', run: () => {} }
   }
 })
+const ICONS = {
+  move: 'i-lucide-folder-input', copy: 'i-lucide-copy', rotate: 'i-lucide-refresh-cw', history: 'i-lucide-history',
+  passkey: 'i-lucide-fingerprint', share: 'i-lucide-mail', send: 'i-lucide-send', 'many-move': 'i-lucide-folder-input',
+  'folder-add': 'i-lucide-folder-plus', 'folder-edit': 'i-lucide-folder-pen', 'folder-copy': 'i-lucide-copy'
+}
 const blocked = computed(() => {
   const { target, item, items, label, email, confirmed } = dialog.value ?? {}
   if (['folder-add', 'folder-edit', 'folder-copy'].includes(type.value)) {
@@ -118,10 +126,11 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
 
 <template>
   <UModal
-    :open="state.dialog !== null" :title="heading.title" :description="heading.help" :close="false" :dismissible="dismissible"
+    :open="state.dialog !== null" :description="heading.help" :close="false" :dismissible="dismissible"
     :ui="{ header: 'shrink-0', footer: 'justify-end flex-wrap', title: 'text-lg break-words', description: 'text-base break-words' }"
     @update:open="open => { if (!open) actions.close() }"
   >
+    <template #title><DialogTitle :icon="ICONS[type] ?? 'i-lucide-trash-2'" :tone="isDeletion ? 'error' : 'primary'">{{ heading.title }}</DialogTitle></template>
     <template v-if="dialog && (!['delete', 'passkey', 'many-delete'].includes(type) || dialog.problem)" #body>
       <form id="dialog" class="space-y-5" novalidate @submit.prevent="submit">
         <template v-if="['move', 'copy', 'many-move'].includes(type)">
@@ -156,7 +165,8 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
         <template v-else-if="['folder-add', 'folder-edit', 'folder-copy'].includes(type)">
           <UFormField :label="t.vault_folder_name">
             <div class="flex gap-2">
-              <IconPicker v-if="type !== 'folder-copy'" id="d-icon" v-model="dialog.icon" :texts="t" fallback="i-lucide-folder" />
+              <IconPicker v-if="type !== 'folder-copy'" id="d-icon" v-model="dialog.icon" :texts="t" :color="dialog.color" fallback="i-lucide-folder" />
+              <ColorPicker v-if="type !== 'folder-copy'" id="d-color" v-model="dialog.color" :texts="t" :names="config.frame.texts" />
               <UInput id="d-title" v-model="dialog.label" size="xl" class="flex-1" maxlength="250" autocomplete="off" autofocus />
             </div>
           </UFormField>
@@ -255,7 +265,8 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
         <details v-if="type === 'send'" id="d-sends" class="rounded-lg border border-default">
           <summary class="cursor-pointer px-4 py-3 font-semibold text-highlighted">{{ t.secure_send_my_sends }}<template v-if="dialog.sends"> ({{ dialog.sends.length }})</template></summary>
           <p v-if="dialog.sendsProblem" class="px-4 pb-3 text-error">{{ dialog.sendsProblem }}</p>
-          <p v-else-if="!dialog.sends?.length" class="px-4 pb-3 text-muted">{{ dialog.sends ? t.secure_send_no_active : t.loading }}</p>
+          <LoadingBones v-else-if="!dialog.sends" :count="2" :label="t.loading" />
+          <p v-else-if="!dialog.sends.length" class="px-4 pb-3 text-muted">{{ t.secure_send_no_active }}</p>
           <ul v-else class="divide-y divide-default border-t border-default">
             <li v-for="sent in dialog.sends" :key="sent.id" class="flex flex-wrap items-center gap-2 ps-4 pe-1 py-2">
               <span class="flex-1 min-w-40">

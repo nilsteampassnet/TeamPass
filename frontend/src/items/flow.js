@@ -37,6 +37,7 @@ export function buildFolders (nodes, { decode, toText, readOnlyAccount }) {
       title: link ? decode(link['data-title']) : toText(html),
       icon: decode((/data-folder="([^"]*)"/.exec(html) || [])[1]),
       iconOpen: decode((/data-folder-selected="([^"]*)"/.exec(html) || [])[1]),
+      color: (/data-color="([a-z]*)"/.exec(html) || [])[1] ?? '',
       // A folder without a link only leads to its subfolders
       blocked: !link,
       restricted: (/^ListerItems\(\d+, (\d+)/.exec(link?.onclick ?? '') || [])[1] ?? '',

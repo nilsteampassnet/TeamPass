@@ -69,6 +69,23 @@ test('the tiles show what each page holds', async () => {
   assert.deepEqual(page.counts, [{ user: 7, at: 5000000, count: 2 }], 'only a number is kept by the browser')
 })
 
+test('each tile is outlined until its own answer, or its failure', async () => {
+  let release
+  const page = await createPage(async (fields, url) => {
+    if (url.includes('kb')) throw new Error('down')
+    if (fields.type === 'get_score') await new Promise(resolve => { release = resolve })
+    return server(fields, url)
+  })
+  const opened = page.panorama.open()
+  assert.deepEqual([...page.state.reading].sort(), ['article', 'favourites', 'recent', 'renewal', 'score'])
+  for (let turn = 0; turn < 5; turn++) await settle()
+  assert.deepEqual(page.state.reading, ['score'])
+  assert.equal(page.state.article, null)
+  release()
+  await opened
+  assert.deepEqual(page.state.reading, [])
+})
+
 test('nothing is asked for a page the user cannot open', async () => {
   const page = await createPage(server, { pages: ['items', 'search'], settings: { recent: false } })
   await page.panorama.open()

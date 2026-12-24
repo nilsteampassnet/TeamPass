@@ -1,9 +1,11 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppBar from '../frame/AppBar.vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import ArticleForm from './ArticleForm.vue'
 import ArticleView from './ArticleView.vue'
 import { arrange, categoriesOf } from './flow.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -113,6 +115,7 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
       </main>
       <main v-else ref="main" class="flex-1 min-h-0 overflow-y-auto" :aria-busy="state.articleLoading">
         <ArticleView v-if="state.article" :config="config" :state="state" :flow="flow" />
+        <LoadingBones v-else-if="state.opening" id="article-bones" class="max-w-4xl mx-auto px-4 sm:px-6 pt-19" shape="article" :count="9" :label="t.loading" />
         <div v-else class="max-w-7xl mx-auto px-4 sm:px-6 py-5">
           <div class="flex flex-wrap items-center gap-3 mb-4">
             <div class="flex-1 min-w-40">
@@ -135,7 +138,11 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
             <p class="mt-3 text-lg font-semibold text-highlighted">{{ t.kb_no_entries }}</p>
             <p class="mt-1 text-muted text-balance">{{ t.kb_page_subtitle }}</p>
           </div>
-          <div v-else-if="state.loaded" class="lg:grid lg:grid-cols-[16rem_1fr] lg:gap-6 lg:items-start">
+          <div v-else-if="!state.loaded" id="bones" class="lg:grid lg:grid-cols-[16rem_1fr] lg:gap-6 lg:items-start">
+            <LoadingBones class="max-lg:hidden" shape="lines" />
+            <LoadingBones class="rounded-xl border border-default bg-default overflow-hidden" />
+          </div>
+          <div v-else class="lg:grid lg:grid-cols-[16rem_1fr] lg:gap-6 lg:items-start">
             <nav id="categories" class="hidden lg:block sticky top-5" :aria-label="t.kb_categories_view">
               <ul class="space-y-1">
                 <li v-for="category in categories" :key="category.id ?? 'all'">
@@ -182,13 +189,15 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
       </main>
     </div>
 
-    <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+    <UModal :open="leaving" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+      <template #title><DialogTitle icon="i-lucide-triangle-alert" tone="warning">{{ t.vault_leave_question }}</DialogTitle></template>
       <template #footer>
         <UButton id="leave-stay" size="lg" class="min-h-11" autofocus @click="answer(false)">{{ t.vault_leave_stay }}</UButton>
         <UButton id="leave-yes" size="lg" color="error" variant="outline" class="min-h-11" @click="answer(true)">{{ t.vault_leave }}</UButton>
       </template>
     </UModal>
-    <UModal :open="state.dialog !== null" :title="t.delete" :description="question" :close="false" @update:open="open => { if (!open) flow.closeDialog() }">
+    <UModal :open="state.dialog !== null" :description="question" :close="false" @update:open="open => { if (!open) flow.closeDialog() }">
+      <template #title><DialogTitle icon="i-lucide-trash-2" tone="error">{{ t.delete }}</DialogTitle></template>
       <template #footer>
         <UButton id="d-cancel" size="lg" color="neutral" variant="ghost" class="min-h-11" autofocus :disabled="state.dialog?.busy" @click="flow.closeDialog()">{{ t.cancel }}</UButton>
         <UButton id="d-ok" size="lg" color="error" class="min-h-11" :loading="state.dialog?.busy" @click="flow.confirmDeletion()">{{ t.delete }}</UButton>
