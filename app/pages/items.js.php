@@ -363,7 +363,8 @@ require __DIR__ . '/icon.picker.js.php';
         (int) $session->get('user-manager'),
         (int) $session->get('user-can_manage_all_users'),
         (int) $session->get('user-can_create_root_folder'),
-        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+        (int) $session->get('user-read_only')
     ) ? 'true' : 'false'; ?>;
 
     let itemListRequest = null;

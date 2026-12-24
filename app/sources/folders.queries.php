@@ -334,15 +334,6 @@ if (null !== $post_type) {
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
             }
 
             // decrypt and retrieve data in JSON format
@@ -719,7 +710,8 @@ if (null !== $post_type) {
                         (int) $session->get('user-manager'),
                         (int) $session->get('user-can_manage_all_users'),
                         (int) $session->get('user-can_create_root_folder'),
-                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                        (int) $session->get('user-read_only')
                     )
                 )
             ) {
@@ -907,15 +899,6 @@ if (null !== $post_type) {
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
             }
 
             // decrypt and retrieve data in JSON format
@@ -1002,6 +985,22 @@ if (null !== $post_type) {
             );
 
             $isPersonal = (isset($dataParent['personal_folder']) === true && (int) $dataParent['personal_folder'] == 1) ? 1 : 0;
+
+            // A read-only account only creates folders in its personal tree. The session holds the
+            // flag as the database returns it, a string: cast it before comparing.
+            if ($isPersonal === 0
+                && (int) $session->get('user-admin') !== 1
+                && (int) $session->get('user-read_only') === 1
+            ) {
+                echo prepareExchangedData(
+                    [
+                        'error' => true,
+                        'message' => $lang->get('error_not_allowed_to'),
+                    ],
+                    'encode'
+                );
+                break;
+            }
 
             // Create folder
             require_once 'folders.class.php';
@@ -1123,15 +1122,6 @@ if (null !== $post_type) {
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
             }
 
             // decrypt and retrieve data in JSON format
@@ -1210,7 +1200,8 @@ if (null !== $post_type) {
                 (int) $session->get('user-manager'),
                 (int) $session->get('user-can_manage_all_users'),
                 (int) $session->get('user-can_create_root_folder'),
-                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                (int) $session->get('user-read_only')
             );
             if ($userCanManageFolders === false) {
                 $sharedFolders = DB::queryFirstColumn(
@@ -1271,15 +1262,6 @@ if (null !== $post_type) {
                     array(
                         'error' => true,
                         'message' => $lang->get('key_is_not_correct'),
-                    ),
-                    'encode'
-                );
-                break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
                     ),
                     'encode'
                 );
@@ -1404,7 +1386,8 @@ if (null !== $post_type) {
                         (int) $session->get('user-manager'),
                         (int) $session->get('user-can_manage_all_users'),
                         (int) $session->get('user-can_create_root_folder'),
-                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                        (int) $session->get('user-read_only')
                     )
                 )
             ) {
