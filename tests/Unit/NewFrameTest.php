@@ -14,6 +14,9 @@ require_once __DIR__ . '/../../app/sources/ui_v2_frame.php';
 /**
  * Bar, panorama and appearance shared by the signed-in pages of the new interface.
  */
+defined('TP_VERSION') || define('TP_VERSION', '3.2.5');
+defined('TP_VERSION_MINOR') || define('TP_VERSION_MINOR', '0');
+
 final class NewFrameTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../..';
@@ -123,6 +126,32 @@ final class NewFrameTest extends TestCase
             preg_match_all('/#[a-z]+#/', (string) $french[$key], $translated);
             self::assertEqualsCanonicalizing($tokens[0], $translated[0], $key);
         }
+    }
+
+    /**
+     * The form is outside TeamPass: an administrator can close the way to it.
+     */
+    public function testTheOpinionsAreOnUntilAnAdministratorTurnsThemOff(): void
+    {
+        $form = $this->frame()['feedback'];
+        self::assertSame(['entries', 'url', 'version'], array_keys(array_replace(['entries' => 0, 'url' => 0, 'version' => 0], $form)));
+        self::assertStringStartsWith('https://docs.google.com/forms/d/e/', $form['url']);
+        self::assertSame(TP_VERSION . '.' . TP_VERSION_MINOR, $form['version']);
+        self::assertNull($this->frame(['ui_v2_feedback' => '0'])['feedback']);
+
+        self::assertStringContainsString("array('admin', 'ui_v2_feedback', '1'),", self::source('public/install/install-steps/run.step5.php'));
+        self::assertStringContainsString("('admin', 'ui_v2_feedback', '1')", self::source('public/install/upgrade_run_3.2.5.php'));
+        self::assertStringContainsString('rel="noopener noreferrer"', self::source('frontend/src/frame/FeedbackChoices.vue'));
+    }
+
+    /**
+     * A row left open puts the next tabs of the settings inside the one before.
+     */
+    public function testTheSettingsOfTheNewPagesAreWellClosed(): void
+    {
+        $options = self::source('app/pages/options.php');
+        self::assertStringContainsString("id='ui_v2_feedback'", $options);
+        self::assertSame(substr_count($options, '<div'), substr_count($options, '</div>'));
     }
 
     /**

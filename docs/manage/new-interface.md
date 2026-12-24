@@ -19,6 +19,8 @@ The settings are in **Settings → Options → System settings & maintenance**, 
 | Export page | **New export page** |
 | Import page | **New import page** |
 
+**Ask for opinions on the new pages**, in the same block, is on by default. It has an effect only on the new pages: see [Giving an opinion](#giving-an-opinion).
+
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
 When the web server provides the credentials (**Automatic login using http header credentials**), the classic page is used.
@@ -58,6 +60,15 @@ The choice is applied at once and kept by the browser, for all the new pages, th
 ### While a page is loading
 
 The outline of what is coming is drawn in its place: folders, items, forms, articles, tiles of the panorama. Nothing moves when the answer arrives. An answer that comes at once shows no outline, and the browsers set to reduce motion show it without animation.
+
+### Giving an opinion
+
+On a wide screen, a tab on the edge of the new pages asks what the user thinks of the page. On every screen, **Your opinion** in the account menu does the same. The answer opens a form of the TeamPass project, on Google Forms, in a new tab.
+
+- The address of the form holds the opinion, the name of the page (for example `items`) and the version of TeamPass. It never holds the address of the instance, the account, a folder or an item.
+- TeamPass itself sends nothing. The answers are recorded only when the user sends the form.
+- Each user can hide the tab. The browser remembers it.
+- **Ask for opinions on the new pages**, in the settings, removes the tab and the entry of the menu for everyone.
 
 ### Passwords page
 

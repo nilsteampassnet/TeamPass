@@ -1,6 +1,7 @@
 <script setup>
 // Bar at the top of every signed-in page: way to the other pages, account, end of the session.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch } from 'vue'
+import Feedback from './Feedback.vue'
 import Palette from './Palette.vue'
 import Panorama from './Panorama.vue'
 import ScoreRing from './ScoreRing.vue'
@@ -50,6 +51,9 @@ window.TRANSLATIONS_CLIPBOARD ??= {
 
 const theme = createTheme(reactive({}), useAppConfig().ui.colors, themeBrowser())
 const themeOpen = ref(false)
+// Null when the administrator turned the opinions off
+const { feedback } = config.frame
+const feedbackOpen = ref(false)
 
 const pageName = props.title || words.frame_passwords
 // The first page of an administrator is another one
@@ -195,6 +199,7 @@ const account = computed(() => [
     { label: words.vault_session_left.replace('#minutes#', Math.ceil(props.sessionLeft / 60)), icon: 'i-lucide-clock', onSelect: () => props.extendSession() },
     { label: words.a11y_toggle_theme, icon: theme.state.dark ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: theme.toggle },
     { label: words.theme_title, icon: 'i-lucide-palette', onSelect: () => { themeOpen.value = true } },
+    ...(feedback ? [{ label: words.frame_feedback, icon: 'i-lucide-message-circle', onSelect: () => { feedbackOpen.value = true } }] : []),
     { label: words.vault_classic_page, icon: 'i-lucide-undo-2', to: pageAddress(props.page, { ...props.classic, ui: 'classic' }) }
   ],
   [{ label: words.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
@@ -241,6 +246,7 @@ watch(sessionEnds, () => nextTick(measure))
 
     <Panorama v-if="state.open" ref="view" :words="words" :settings="settings" :state="state" :panorama="panorama" :page="page" :local="local" :top="top" @close="close" @gone="closeAtOnce" />
     <Palette v-if="palette" :words="words" :state="found" :palette="palette" :local="local" />
+    <Feedback v-if="feedback" v-model:open="feedbackOpen" :words="words" :form="feedback" :page="page" :page-name="pageName" :covered="state.open" :notify="notices.notify" />
     <ThemePanel v-model:open="themeOpen" :words="words" :theme="theme" />
   </div>
 </template>
