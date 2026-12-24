@@ -88,4 +88,37 @@ class FolderListLogicTest extends TestCase
         self::assertTrue(folderListUserCanManageSharedFolders(0, 0, 0, 0, 1));
         self::assertFalse(folderListUserCanUseRoot(0, 0, 0));
     }
+
+    public function testOnlyAKnownColourIsStored(): void
+    {
+        self::assertSame('teal', folderColor('teal'));
+        foreach (['', null, 0, true, ['teal'], 'Teal', 'red" onclick="x', '#ff0000'] as $value) {
+            self::assertSame('', folderColor($value));
+        }
+        // Same names on both sides, and a palette of Tailwind CSS for each
+        $page = (string) file_get_contents(__DIR__ . '/../../frontend/src/items/folders.js');
+        preg_match('/FOLDER_COLORS = \[(.+?)\]/s', $page, $list);
+        preg_match_all("/'([a-z]+)'/", $list[1], $names);
+        self::assertSame(FOLDER_COLORS, $names[1]);
+        $sheet = (string) file_get_contents(__DIR__ . '/../../public/dist/items.css');
+        foreach (FOLDER_COLORS as $color) {
+            self::assertStringContainsString("--color-$color-600:", $sheet);
+            self::assertStringContainsString("--color-$color-400:", $sheet);
+        }
+    }
+
+    /**
+     * The classic pages do not send the colour: they must not erase it, nor lose it on the way.
+     */
+    public function testTheColourFollowsTheFolder(): void
+    {
+        $source = static fn (string $file): string => (string) file_get_contents(__DIR__ . '/../../' . $file);
+        self::assertStringContainsString("if (isset(\$dataReceived['color']) === true) {", $source('app/sources/folders.queries.php'));
+        self::assertStringContainsString("'color' => \$nodeInfo->color,", $source('app/sources/folders.queries.php'));
+        self::assertStringContainsString("\$folderDeletedData['color']", $source('app/sources/folders.class.php'));
+        self::assertStringContainsString("\$insertData['color'] = folderColor(\$fd['color']);", $source('app/sources/utilities.queries.php'));
+        self::assertSame(2, substr_count($source('app/sources/tree.php'), 'data-color="\'.folderColor('));
+        self::assertStringContainsString("`color` VARCHAR(20) NOT NULL DEFAULT ''", $source('public/install/install-steps/run.step5.php'));
+        self::assertStringContainsString("'nested_tree', 'color', \"VARCHAR(20) NOT NULL DEFAULT ''", $source('public/install/upgrade_run_3.2.5.php'));
+    }
 }

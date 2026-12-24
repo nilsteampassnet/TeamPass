@@ -21,7 +21,8 @@ const props = defineProps({
   // More parameters of the address of the classic page
   classic: { type: Object, default: () => ({}) },
   name: { type: String, default: '' },
-  picture: { type: String, default: '' },
+  // Given by the page that changes it, the one of the session otherwise
+  picture: { type: String, default: null },
   // What the page does by itself when the panorama asks for it
   local: { type: Object, default: () => ({}) }
 })
@@ -145,6 +146,7 @@ onBeforeUnmount(() => {
 
 // ---- account
 const fullName = computed(() => props.name || config.user.name)
+const face = computed(() => props.picture ?? config.frame.picture)
 const initials = computed(() => fullName.value.split(/\s+/).filter(Boolean).map(word => word[0]).slice(0, 2).join('').toUpperCase())
 const account = computed(() => [
   [{ label: fullName.value, type: 'label' }],
@@ -182,7 +184,7 @@ watch(sessionEnds, () => nextTick(measure))
       <slot name="tools" />
       <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
         <button id="account" type="button" class="size-11 shrink-0 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="words.vault_account.replace('#name#', () => fullName)">
-          <img v-if="picture" :src="picture" alt="" class="size-9 rounded-full object-cover bg-white">
+          <img v-if="face" id="account-picture" :src="face" alt="" class="size-9 rounded-full object-cover bg-white">
           <span v-else class="grid place-items-center size-9 rounded-full bg-white text-(--tp-bar) font-bold text-sm"><template v-if="initials">{{ initials }}</template><UIcon v-else name="i-lucide-user-round" class="size-5" /></span>
         </button>
       </UDropdownMenu>

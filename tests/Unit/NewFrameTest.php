@@ -192,4 +192,41 @@ final class NewFrameTest extends TestCase
             }
         }
     }
+
+    /**
+     * The picture of the account is shown on every page, and none is asked for without one.
+     */
+    public function testThePictureOfTheAccountIsGivenToEveryPage(): void
+    {
+        self::assertSame('', $this->frame()['picture']);
+        self::assertStringContainsString(
+            "getUserAvatarUrl([\$session->get('user-avatar_thumb'), \$session->get('user-avatar')])",
+            self::source('app/sources/ui_v2_frame.php')
+        );
+        self::assertStringContainsString('props.picture ?? config.frame.picture', self::source('frontend/src/frame/AppBar.vue'));
+    }
+
+    /**
+     * Each window tells what it is about with an icon next to its title.
+     */
+    public function testEveryWindowHasAnIconInItsTitle(): void
+    {
+        foreach (glob(self::ROOT . '/frontend/src/*/*.vue') ?: [] as $file) {
+            $source = (string) file_get_contents($file);
+            $windows = preg_match_all('/<(?:UModal|USlideover)\b/', $source);
+            self::assertSame($windows, substr_count($source, '<template #title><DialogTitle '), basename($file));
+        }
+    }
+
+    /**
+     * The new profile page no longer sends the choice made for the classic passwords page: it must survive.
+     */
+    public function testTheSplitViewOfTheClassicPageIsKept(): void
+    {
+        self::assertDoesNotMatchRegularExpression('/split_?view/i', self::sources('profile/*') . self::source('app/core/profile_v2.php'));
+        self::assertStringContainsString(
+            "'split_view_mode' => \$dataReceived['split_view_mode'] ?? \$session->get('user-split_view_mode'),",
+            self::source('app/sources/users.queries.php')
+        );
+    }
 }

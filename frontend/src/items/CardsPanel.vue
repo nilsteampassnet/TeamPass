@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import CopyButton from '../shared/CopyButton.vue'
 import { expiryText, groupDigits } from './cards.js'
 import LoadingBones from '../frame/LoadingBones.vue'
@@ -71,9 +72,10 @@ const copyCode = async () => {
 
 <template>
   <USlideover
-    :open="cards.open" :title="title" :description="t.payment_cards_title" :dismissible="cards.view === 'list'" :close="{ size: 'xl', class: 'size-11 justify-center' }"
+    :open="cards.open" :description="t.payment_cards_title" :dismissible="cards.view === 'list'" :close="{ size: 'xl', class: 'size-11 justify-center' }"
     :ui="{ title: 'text-lg', body: 'p-0 sm:p-0', description: 'sr-only', footer: 'justify-end flex-wrap' }" @update:open="open => { if (!open) actions.close() }"
   >
+    <template #title><DialogTitle icon="i-lucide-credit-card">{{ title }}</DialogTitle></template>
     <template #body>
       <div id="cards-message" :role="cards.failed ? 'alert' : 'status'">
         <UAlert v-if="cards.message" class="rounded-none" :color="cards.failed ? 'error' : 'info'" variant="subtle" :icon="cards.failed ? 'i-lucide-circle-alert' : 'i-lucide-info'" :title="cards.message" :ui="{ title: 'text-highlighted' }" />

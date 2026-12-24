@@ -2709,7 +2709,8 @@ if (null !== $post_type) {
                     'agsescardid' => isset($dataReceived['agsescardid']) === true ? $dataReceived['agsescardid'] : '',
                     'name' => isset($dataReceived['name']) === true ? $dataReceived['name'] : '',
                     'lastname' => isset($dataReceived['lastname']) === true ? $dataReceived['lastname'] : '',
-                    'split_view_mode' => isset($dataReceived['split_view_mode']) === true ? $dataReceived['split_view_mode'] : '',
+                    // Not sent by the new profile page: the choice made for the classic items page is kept
+                    'split_view_mode' => $dataReceived['split_view_mode'] ?? $session->get('user-split_view_mode'),
                     'show_subfolders' => isset($dataReceived['show_subfolders']) === true ? $dataReceived['show_subfolders'] : '',
                 ];
                 

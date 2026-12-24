@@ -2,6 +2,7 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient } from '../shared/client.js'
+import { fold } from '../shared/text.js'
 
 const MAIN = 'sources/main.queries.php'
 const ITEMS = 'sources/items.queries.php'
@@ -47,8 +48,6 @@ export const ICONS = {
  * @returns {string}
  */
 export const pageAddress = (name, more = {}) => 'index.php?' + new URLSearchParams({ page: name, ...more })
-
-const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /**
  * @param {Array<{page: string, label: string}>} pages Pages of the user

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppBar from '../frame/AppBar.vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import ArticleForm from './ArticleForm.vue'
 import ArticleView from './ArticleView.vue'
 import { arrange, categoriesOf } from './flow.js'
@@ -188,13 +189,15 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
       </main>
     </div>
 
-    <UModal :open="leaving" :title="t.vault_leave_question" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+    <UModal :open="leaving" :description="t.vault_leave_help" :close="false" @update:open="open => { if (!open) answer(false) }">
+      <template #title><DialogTitle icon="i-lucide-triangle-alert" tone="warning">{{ t.vault_leave_question }}</DialogTitle></template>
       <template #footer>
         <UButton id="leave-stay" size="lg" class="min-h-11" autofocus @click="answer(false)">{{ t.vault_leave_stay }}</UButton>
         <UButton id="leave-yes" size="lg" color="error" variant="outline" class="min-h-11" @click="answer(true)">{{ t.vault_leave }}</UButton>
       </template>
     </UModal>
-    <UModal :open="state.dialog !== null" :title="t.delete" :description="question" :close="false" @update:open="open => { if (!open) flow.closeDialog() }">
+    <UModal :open="state.dialog !== null" :description="question" :close="false" @update:open="open => { if (!open) flow.closeDialog() }">
+      <template #title><DialogTitle icon="i-lucide-trash-2" tone="error">{{ t.delete }}</DialogTitle></template>
       <template #footer>
         <UButton id="d-cancel" size="lg" color="neutral" variant="ghost" class="min-h-11" autofocus :disabled="state.dialog?.busy" @click="flow.closeDialog()">{{ t.cancel }}</UButton>
         <UButton id="d-ok" size="lg" color="error" class="min-h-11" :loading="state.dialog?.busy" @click="flow.confirmDeletion()">{{ t.delete }}</UButton>

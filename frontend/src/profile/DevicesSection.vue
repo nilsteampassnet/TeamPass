@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import QrCode from '../shared/QrCode.vue'
 import EntryRow from './EntryRow.vue'
 import PasswordInput from './PasswordInput.vue'
@@ -60,7 +61,8 @@ const details = device => [
     <template #footer><p class="text-sm text-muted">{{ t.device_pairing_revoke_tip }}</p></template>
   </UCard>
 
-  <UModal :open="pairing.open" :title="t.device_pairing_associate" :description="t.device_pairing_modal_intro" :dismissible="false" :close="false">
+  <UModal :open="pairing.open" :description="t.device_pairing_modal_intro" :dismissible="false" :close="false">
+    <template #title><DialogTitle icon="i-lucide-smartphone">{{ t.device_pairing_associate }}</DialogTitle></template>
     <template #body>
       <div class="space-y-4">
         <p class="flex gap-2 text-sm text-muted break-all"><UIcon name="i-lucide-server" class="size-5 shrink-0" />{{ config.devices.server }}</p>

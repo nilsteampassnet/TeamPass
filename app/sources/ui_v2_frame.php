@@ -61,7 +61,7 @@ const UI_V2_FRAME_TEXTS = [
  * @param SessionInterface     $session  Session of the user
  * @param Language             $lang     Language of the user
  *
- * @return array{menu: list<list<array{page: string, label: string}>>|null, settings: array<string, mixed>, texts: array<string, string>}
+ * @return array{menu: list<list<array{page: string, label: string}>>|null, picture: string, settings: array<string, mixed>, texts: array<string, string>}
  */
 function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): array
 {
@@ -96,6 +96,10 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
             ),
             $menu
         ),
+        // Written in the session at the login, and each time the user changes it
+        'picture' => (string) $session->get('user-avatar') === ''
+            ? ''
+            : getUserAvatarUrl([$session->get('user-avatar_thumb'), $session->get('user-avatar')]),
         'settings' => [
             'recent' => (int) ($SETTINGS['show_last_items'] ?? 1) === 1,
             'newItem' => $hasActions && (int) $session->get('user-read_only') !== 1,

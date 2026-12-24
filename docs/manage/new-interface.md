@@ -53,6 +53,10 @@ The outline of what is coming is drawn in its place: folders, items, forms, arti
 
 The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. The **…** menu of a folder creates a subfolder, edits, copies and deletes the folder, and selects several items to move or delete them together. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
 
+- A click on a folder shows its items and unfolds it. A click on the folder already shown changes nothing, and the arrow at the end of the line folds or unfolds it without opening it.
+- The filter above the folders keeps those whose name holds every word typed, with or without its accents, under the folders that lead to them. `Esc` clears it.
+- On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
+- A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
 - `Ctrl+S` saves. Leaving a form with unsaved changes asks for a confirmation.
 - An item is shared in three ways: a copied link or an e-mail, both for someone who has an account and access to the folder, or a Secure Send for anyone, with the limits set by the administrator. The Secure Send window also lists the active links of the user, to revoke them.
@@ -87,6 +91,8 @@ The new profile page is served to everyone, administrators included. It shows th
 - the browser extension: its set-up in one click, or with a file when it does not answer, and the tokens given to it;
 - the external devices: pair one with a QR code, and revoke it;
 - under **Help and advanced**, the API key, the open API connections and the check of the personal items. The API key is hidden until it is asked for, and replacing it asks for a confirmation.
+
+**Show item details in page split view mode** is not offered: it only applies to the classic passwords page, and the choice made there is kept.
 
 Each section is shown under the same conditions as on the classic page, and the same server handlers answer both.
 

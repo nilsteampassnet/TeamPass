@@ -53,6 +53,13 @@ body {
   margin: 0;
 }
 
+/* Tailwind CSS leaves the arrow on what can be clicked */
+@layer base {
+  :where(button, summary, select, label[for], [role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"]):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+}
+
 /* Outlines of what is being loaded: a quick answer shows none of them */
 @keyframes tp-late {
   from { opacity: 0; }

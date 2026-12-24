@@ -6,7 +6,7 @@ const { test } = require('node:test')
 // Run the real logic of the new profile page (frontend/src/profile/flow.js).
 const load = () => import(pathToFileURL(join(__dirname, '../../frontend/src/profile/flow.js')).href)
 
-const VALUES = { name: 'Ann', lastname: 'O\'Hara', email: 'ann@example.test', timezone: 'UTC', language: 'english', splitView: false, subfolders: true }
+const VALUES = { name: 'Ann', lastname: 'O\'Hara', email: 'ann@example.test', timezone: 'UTC', language: 'english', subfolders: true }
 
 async function createPage ({ answers = {}, rights = {} } = {}) {
   const { createProfileFlow, createProfileState } = await load()
@@ -59,11 +59,10 @@ test('the preferences are sent like the classic page does, and read back from th
   const page = await createPage({ answers: { user_profile_update: stored({ lastname: 'O&#039;Hara &amp; Co' }) } })
   assert.equal(page.flow.isDirty(), false)
   page.state.values.lastname = ' O\'Hara & Co '
-  page.state.values.splitView = true
   assert.equal(page.flow.isDirty(), true)
   await page.flow.save()
   assert.deepEqual(page.sent, [['sources/users.queries.php', 'user_profile_update', {
-    name: 'Ann', lastname: 'O\'Hara & Co', email: 'ann@example.test', timezone: 'UTC', language: 'english', split_view_mode: '1', show_subfolders: '1'
+    name: 'Ann', lastname: 'O\'Hara & Co', email: 'ann@example.test', timezone: 'UTC', language: 'english', show_subfolders: '1'
   }]])
   assert.equal(page.state.values.lastname, 'O\'Hara & Co')
   assert.equal(page.flow.isDirty(), false)

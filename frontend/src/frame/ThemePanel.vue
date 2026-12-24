@@ -1,5 +1,6 @@
 <script setup>
 // Choice of the look, applied at once: the page behind stays visible.
+import DialogTitle from './DialogTitle.vue'
 import { COLORS, NEUTRALS, RADII } from '../shared/theme.js'
 
 const props = defineProps({
@@ -24,7 +25,8 @@ const ring = chosen => chosen ? 'ring-2 ring-primary font-semibold text-highligh
 </script>
 
 <template>
-  <USlideover v-model:open="open" :title="w.theme_title" :description="w.theme_browser" :overlay="false" :close="{ size: 'xl', 'aria-label': w.close }" :ui="{ content: 'max-w-sm', body: 'space-y-6', description: 'pe-12' }">
+  <USlideover v-model:open="open" :description="w.theme_browser" :overlay="false" :close="{ size: 'xl', 'aria-label': w.close }" :ui="{ content: 'max-w-sm', body: 'space-y-6', description: 'pe-12' }">
+    <template #title><DialogTitle icon="i-lucide-palette">{{ w.theme_title }}</DialogTitle></template>
     <template #body>
       <fieldset>
         <legend class="font-semibold text-highlighted mb-2">{{ w.theme_mode }}</legend>

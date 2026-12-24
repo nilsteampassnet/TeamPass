@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import CopyButton from '../shared/CopyButton.vue'
 import ItemIcon from './ItemIcon.vue'
 import { relativeTime } from './panels.js'
@@ -43,7 +44,8 @@ const openItem = async row => {
 </script>
 
 <template>
-  <USlideover :open="quick.open" :title="t.quick_access_title" :close="{ size: 'xl', class: 'size-11 justify-center' }" :ui="{ title: 'text-lg', body: 'p-0 sm:p-0', description: 'sr-only' }" :description="t.vault_quick_help" @update:open="open => { if (!open) panels.closeQuick() }">
+  <USlideover :open="quick.open" :close="{ size: 'xl', class: 'size-11 justify-center' }" :ui="{ title: 'text-lg', body: 'p-0 sm:p-0', description: 'sr-only' }" :description="t.vault_quick_help" @update:open="open => { if (!open) panels.closeQuick() }">
+    <template #title><DialogTitle icon="i-lucide-zap">{{ t.quick_access_title }}</DialogTitle></template>
     <template #body>
       <div id="quick" class="sticky top-0 z-10 bg-default p-4 space-y-3 border-b border-default">
         <UTabs :model-value="quick.scope" :items="scopes" :content="false" size="lg" class="w-full" @update:model-value="panels.chooseScope" />

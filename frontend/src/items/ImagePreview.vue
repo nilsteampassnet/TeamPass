@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 
 const props = defineProps({
   texts: { type: Object, required: true },
@@ -14,10 +15,11 @@ const forget = () => { image.value = props.preview }
 
 <template>
   <UModal
-    :open="preview !== null" :title="image?.name ?? ''" :description="texts.vault_image" :close="false"
+    :open="preview !== null" :description="texts.vault_image" :close="false"
     :ui="{ content: 'sm:max-w-4xl', title: 'break-words', description: 'sr-only', footer: 'justify-end' }"
     @update:open="open => { if (!open) close() }" @after:leave="forget"
   >
+    <template #title><DialogTitle icon="i-lucide-image">{{ image?.name }}</DialogTitle></template>
     <template #body>
       <img v-if="image?.source" id="preview" :src="image.source" :alt="image.name" class="mx-auto max-w-full">
       <div v-else role="status"><span class="sr-only">{{ texts.loading }}</span><USkeleton class="tp-late bg-accented h-64 w-full" aria-hidden="true" /></div>

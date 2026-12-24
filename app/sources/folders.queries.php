@@ -742,6 +742,10 @@ if (null !== $post_type) {
                 'fa_icon_selected' => empty($inputData['icon_selected']) === true ? TP_DEFAULT_ICON_SELECTED : $inputData['icon_selected'],
             );
             
+            // Left out by the classic page, which knows nothing of it
+            if (isset($dataReceived['color']) === true) {
+                $folderParameters['color'] = folderColor($dataReceived['color']);
+            }
             if ($inputData['duration'] !== -1 && $dataFolder['renewal_period'] !== $inputData['duration']) {
                 $folderParameters['renewal_period'] = $inputData['duration'];
             }
@@ -1014,6 +1018,7 @@ if (null !== $post_type) {
                 'deletion_protected' => (int) $inputData['deletion_protected'],
                 'icon' => (string) $inputData['icon'],
                 'icon_selected' => (string) $inputData['icon_selected'],
+                'color' => folderColor($dataReceived['color'] ?? ''),
                 'access_rights' => (string) $inputData['access_rights'],
                 'user_is_admin' => (int) $session->get('user-admin'),
                 'user_accessible_folders' => (array) $session->get('user-accessible_folders'),
@@ -1468,6 +1473,9 @@ if (null !== $post_type) {
                         'renewal_period' => $nodeInfo->renewal_period,
                         'bloquer_creation' => $nodeInfo->bloquer_creation,
                         'bloquer_modification' => $nodeInfo->bloquer_modification,
+                        'fa_icon' => $nodeInfo->fa_icon,
+                        'fa_icon_selected' => $nodeInfo->fa_icon_selected,
+                        'color' => $nodeInfo->color,
                         'categories'  => '',
                     )
                 );

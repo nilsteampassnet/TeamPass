@@ -125,7 +125,6 @@ export function createProfileFlow (state, config, env) {
         email: sent.email.trim(),
         timezone: sent.timezone,
         language: sent.language,
-        split_view_mode: sent.splitView ? '1' : '0',
         show_subfolders: sent.subfolders ? '1' : '0'
       }, own)
       const languageChanged = answer.language !== state.saved.language
@@ -135,7 +134,6 @@ export function createProfileFlow (state, config, env) {
         email: env.decodeEntities(answer.email),
         timezone: config.rights.timezone ? answer.timezone : sent.timezone,
         language: answer.language,
-        splitView: Number(answer.split_view_mode) === 1,
         subfolders: Number(answer.show_subfolders) === 1
       }
       // What was typed while the answer was awaited stays in the form

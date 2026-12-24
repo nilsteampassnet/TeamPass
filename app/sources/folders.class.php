@@ -33,6 +33,8 @@ use TeampassClasses\NestedTree\NestedTree;
 use TeampassClasses\SessionManager\SessionManager;
 use TeampassClasses\ConfigManager\ConfigManager;
 
+require_once __DIR__ . '/folder_list_logic.php';
+
 class FolderManager
 {
     private $lang;
@@ -454,6 +456,9 @@ class FolderManager
                 if (isset($thisSubFolders->fa_icon_selected) === true) {
                     $folderDeletedData['fa_icon_selected'] = (string) $thisSubFolders->fa_icon_selected;
                 }
+                if (isset($thisSubFolders->color) === true) {
+                    $folderDeletedData['color'] = (string) $thisSubFolders->color;
+                }
                 if (isset($thisSubFolders->is_template) === true) {
                     $folderDeletedData['is_template'] = (int) $thisSubFolders->is_template;
                 }
@@ -787,6 +792,7 @@ class FolderManager
             'deletion_protected' => (int) ($params['deletion_protected'] ?? 0),
             'fa_icon' => empty($params['icon']) ? TP_DEFAULT_ICON : $params['icon'],
             'fa_icon_selected' => empty($params['icon_selected']) ? TP_DEFAULT_ICON_SELECTED : $params['icon_selected'],
+            'color' => folderColor($params['color'] ?? ''),
             'categories' => '',
         ]);
 

@@ -131,3 +131,21 @@ function folderListUserCanManageSharedFolders(
         || $enableUserCanCreateFolders === 1
         || $canCreateRootFolder === 1;
 }
+
+/** Colours a folder can have: names of the palettes of the new interface (frontend/src/items/folders.js). */
+const FOLDER_COLORS = [
+    'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo',
+    'violet', 'purple', 'fuchsia', 'pink', 'rose',
+];
+
+/**
+ * Colour to store or to write in a page.
+ *
+ * @param mixed $color Value received or read back
+ *
+ * @return string A name of FOLDER_COLORS, or an empty string for the usual colour
+ */
+function folderColor(mixed $color): string
+{
+    return in_array($color, FOLDER_COLORS, true) === true ? $color : '';
+}

@@ -82,11 +82,12 @@ const START = { folder: 0, item: 0, itemFolder: 0, query: '' }
 test('folders keep their tree, and one with an unknown parent moves to the top', async () => {
   const { buildFolders, folderPath } = await load('flow.js')
   const { roots, byId } = buildFolders([
-    node(1, 0, 'One &lt;b>'), node(2, 1, 'Two'), node(3, 99, 'Orphan'), node(4, 0, 'Closed', { a_attr: undefined })
+    node(1, 0, 'One &lt;b>'), node(2, 1, 'Two', { text: '<i data-folder="" data-color="sky"></i>Two' }), node(3, 99, 'Orphan'), node(4, 0, 'Closed', { a_attr: undefined })
   ], { decode: v => String(v ?? '').replace('&lt;', '<'), toText: v => v.replace(/<[^>]*>/g, ''), readOnlyAccount: false })
   assert.deepEqual(roots.map(folder => folder.id), [1, 3, 4])
   assert.equal(byId.get(1).title, 'One <b>')
   assert.equal(byId.get(4).blocked, true)
+  assert.deepEqual([byId.get(1).color, byId.get(2).color], ['', 'sky'])
   assert.equal(byId.get(1).count, 3)
   assert.deepEqual(folderPath(byId, 2).map(folder => folder.id), [1, 2])
 })
