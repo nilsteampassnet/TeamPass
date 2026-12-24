@@ -85,6 +85,9 @@ General behaviour and defaults.
 | **New favourites page** | Serves the favourites page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New knowledge base page** | Serves the knowledge base page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New security posture page** | Serves the security posture page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New renewal page** | Serves the renewal page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New export page** | Serves the export page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New import page** | Serves the import page of the new interface. Default: off. See [New interface](new-interface.md) |
 
 ---
 

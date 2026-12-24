@@ -387,10 +387,11 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
     }
 }
 
-// New interface: the search, favourites, knowledge base and security posture (dashboard) pages. Off by default
-// (settings ui_v2_search, ui_v2_favourites, ui_v2_kb and ui_v2_dashboard).
+// New interface: the search, favourites, knowledge base, security posture (dashboard), renewal, export and
+// import pages. Off by default (settings ui_v2_search, ui_v2_favourites, ui_v2_kb, ui_v2_dashboard,
+// ui_v2_renewal, ui_v2_export and ui_v2_import).
 $uiV2UserPageLink = false;
-if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
     require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
     $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
     if ($requestedInterface !== '') {
@@ -400,7 +401,8 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard'], true) ==
         header('Location: index.php?page=' . $get['page'] . ($articleId > 0 ? '&id=' . $articleId : ''));
         exit;
     }
-    if (uiV2PageIsEnabled($get['page'], $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+    $uiV2UserPage = $get['page'] === 'utilities.renewal' ? 'renewal' : $get['page'];
+    if (uiV2PageIsEnabled($uiV2UserPage, $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
         && uiV2AccountIsSettled(
             DB::queryFirstRow(
                 'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
@@ -413,7 +415,7 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard'], true) ==
         ) === true
     ) {
         if ((int) $session->get('ui-classic') !== 1) {
-            include TEAMPASS_APP . ['search' => '/core/search_v2.php', 'favourites' => '/core/favourites_v2.php', 'kb' => '/core/kb_v2.php', 'dashboard' => '/core/dashboard_v2.php'][$get['page']];
+            include TEAMPASS_APP . ['search' => '/core/search_v2.php', 'favourites' => '/core/favourites_v2.php', 'kb' => '/core/kb_v2.php', 'dashboard' => '/core/dashboard_v2.php', 'renewal' => '/core/renewal_v2.php', 'export' => '/core/export_v2.php', 'import' => '/core/import_v2.php'][$uiV2UserPage];
             exit;
         }
         $uiV2UserPageLink = true;

@@ -1,4 +1,4 @@
-// Sending of an attachment, in pieces like the classic page does.
+// Sending of a file, in pieces like the classic pages do.
 
 const PIECE = 512 * 1024
 const RESIZED = ['image/jpeg', 'image/png']
@@ -10,9 +10,10 @@ const RESIZED = ['image/jpeg', 'image/png']
  * @param {object} fields Form fields repeated with every piece
  * @param {function(number): void} progress Called with the percentage sent
  * @param {function(): boolean} wanted Whether to go on
+ * @param {string} url Handler that receives the file
  * @returns {Promise<string>} Answer to the last piece
  */
-export async function sendFile (send, file, name, fields, progress, wanted) {
+export async function sendFile (send, file, name, fields, progress, wanted, url = 'sources/upload.attachments.php') {
   const chunks = Math.max(1, Math.ceil(file.size / PIECE))
   const uploadId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
   let answer = ''
@@ -25,7 +26,7 @@ export async function sendFile (send, file, name, fields, progress, wanted) {
       form.append(key, value)
     }
     form.append('file', file.slice(chunk * PIECE, (chunk + 1) * PIECE), name)
-    answer = await send('sources/upload.attachments.php', form)
+    answer = await send(url, form)
     progress(Math.round((chunk + 1) / chunks * 100))
   }
   return answer

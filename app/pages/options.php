@@ -510,6 +510,39 @@ $zones = timezone_list();
                                 <div class='toggle toggle-modern' id='ui_v2_dashboard' data-toggle-on='<?php echo $uiV2Dashboard ? 'true' : 'false'; ?>'></div>
                                 <input type='hidden' id='ui_v2_dashboard_input' value='<?php echo (int) $uiV2Dashboard; ?>' />
                             </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface renewal expiration deadline passwords page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_renewal'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_renewal_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Renewal = (int) ($SETTINGS['ui_v2_renewal'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_renewal' data-toggle-on='<?php echo $uiV2Renewal ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_renewal_input' value='<?php echo (int) $uiV2Renewal; ?>' />
+                            </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface export csv keepass pdf offline page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_export'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_export_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Export = (int) ($SETTINGS['ui_v2_export'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_export' data-toggle-on='<?php echo $uiV2Export ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_export_input' value='<?php echo (int) $uiV2Export; ?>' />
+                            </div>
+
+                        <div class='row mb-2 option' data-keywords="new design beta interface import csv keepass bitwarden lastpass 1password page display">
+                            <div class='col-10'>
+                                <?php echo $lang->get('settings_ui_v2_import'); ?>
+                                <small class='form-text text-muted'><?php echo $lang->get('settings_ui_v2_import_tip'); ?></small>
+                            </div>
+                            <div class='col-2'>
+                                <?php $uiV2Import = (int) ($SETTINGS['ui_v2_import'] ?? 0) === 1; ?>
+                                <div class='toggle toggle-modern' id='ui_v2_import' data-toggle-on='<?php echo $uiV2Import ? 'true' : 'false'; ?>'></div>
+                                <input type='hidden' id='ui_v2_import_input' value='<?php echo (int) $uiV2Import; ?>' />
+                            </div>
                         </div>
 
                     </div>
