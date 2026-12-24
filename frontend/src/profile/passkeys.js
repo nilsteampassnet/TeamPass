@@ -2,7 +2,7 @@
 // classic pages, and every decision is taken by the server.
 
 /** @returns {object} State of the passkeys, to make reactive */
-export const createPasskeysState = () => ({ loaded: false, list: [], notices: [], canWrap: false, label: '', busy: false })
+export const createPasskeysState = () => ({ loaded: false, failed: false, list: [], notices: [], canWrap: false, label: '', busy: false })
 
 /**
  * @param {object} state Reactive state, from createPasskeysState()
@@ -22,6 +22,7 @@ export function createPasskeys (state, { texts, ask, report, env, prompt }) {
   }
 
   const load = async () => {
+    state.failed = false
     try {
       const answer = await ask('webauthn_login_list', {})
       state.list = answer.credentials
@@ -33,6 +34,7 @@ export function createPasskeys (state, { texts, ask, report, env, prompt }) {
         env.passkeys.signalAccepted(answer.signal)
       }
     } catch (error) {
+      state.failed = true
       report(error)
     }
   }

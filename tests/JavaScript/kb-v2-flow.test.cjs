@@ -319,3 +319,13 @@ test('the address of a link is completed, and only the web and the mail are acce
     assert.equal(linkAddress(typed), address, typed)
   }
 })
+
+test('an article opened by its address is awaited until its answer or its failure', async () => {
+  for (const [get, shown] of [[{ error: false, entry: raw(4) }, 4], [refused('No'), undefined]]) {
+    const page = await createPage({ answers: { get_kb: get } })
+    const started = page.flow.start(4)
+    assert.equal(page.state.opening, true)
+    await started
+    assert.deepEqual([page.state.opening, page.state.article?.id], [false, shown])
+  }
+})

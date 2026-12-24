@@ -15,8 +15,8 @@ const SCOPES = ['items', 'fields', 'files', 'webauthn']
  * @returns {object} State of the accesses, to make reactive
  */
 export const createAccessState = config => ({
-  tokens: { loaded: false, list: [], busy: false, created: '' },
-  sessions: { loaded: false, list: [] },
+  tokens: { loaded: false, failed: false, list: [], busy: false, created: '' },
+  sessions: { loaded: false, failed: false, list: [] },
   apiKey: { value: config.api?.key ?? '', busy: false },
   repair: { busy: false, result: '', failed: false }
 })
@@ -39,21 +39,25 @@ export function clientName (userAgent) {
  */
 export function createAccess (state, { texts, config, ask, report, isOver, env, prompt }) {
   const loadTokens = async () => {
+    state.tokens.failed = false
     try {
       const answer = await ask('list_extension_tokens', {})
       state.tokens.list = answer.tokens.map(token => ({ ...token, label: env.decodeEntities(token.label ?? '') }))
       state.tokens.loaded = true
     } catch (error) {
+      state.tokens.failed = true
       report(error)
     }
   }
 
   const loadSessions = async () => {
+    state.sessions.failed = false
     try {
       const answer = await ask('list_api_sessions', {})
       state.sessions.list = answer.sessions.map(session => ({ ...session, name: clientName(session.user_agent) }))
       state.sessions.loaded = true
     } catch (error) {
+      state.sessions.failed = true
       report(error)
     }
   }

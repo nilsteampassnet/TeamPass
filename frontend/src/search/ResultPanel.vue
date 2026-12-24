@@ -4,6 +4,7 @@ import CopyButton from '../shared/CopyButton.vue'
 import ItemIcon from '../items/ItemIcon.vue'
 import { renderDescription } from '../items/description.js'
 import { openableUrl } from '../items/flow.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   texts: { type: Object, required: true },
@@ -43,7 +44,7 @@ const vDescription = {
         </div>
       </div>
       <UAlert v-if="state.itemProblem" id="item-problem" class="mt-6" color="warning" variant="subtle" icon="i-lucide-lock" :title="state.itemProblem" :ui="{ title: 'text-base whitespace-pre-line' }" />
-      <p v-else-if="!item" class="mt-6 text-muted" role="status">{{ t.loading }}</p>
+      <LoadingBones v-else-if="!item" id="item-bones" class="mt-6" shape="details" :count="4" :label="t.loading" />
       <template v-else>
         <dl class="mt-6 rounded-lg border border-default divide-y divide-default">
           <div v-if="item.login" class="flex items-center gap-1 ps-4 pe-1 py-1.5">

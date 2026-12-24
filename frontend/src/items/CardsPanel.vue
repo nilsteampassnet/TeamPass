@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import { expiryText, groupDigits } from './cards.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   texts: { type: Object, required: true },
@@ -79,7 +80,8 @@ const copyCode = async () => {
       </div>
 
       <template v-if="cards.view === 'list'">
-        <p v-if="!cards.rows.length" class="p-8 text-center text-muted">{{ cards.busy ? t.loading : cards.failed ? '' : t.payment_cards_empty }}</p>
+        <LoadingBones v-if="!cards.rows.length && cards.busy" icon :count="4" :label="t.loading" />
+        <p v-else-if="!cards.rows.length" class="p-8 text-center text-muted">{{ cards.failed ? '' : t.payment_cards_empty }}</p>
         <ul v-else class="divide-y divide-default border-b border-default">
           <li v-for="card in cards.rows" :key="card.id" :data-card="card.id" class="flex items-center gap-1 ps-4 pe-2 py-2">
             <span class="w-12 shrink-0 grid place-items-center text-toned">

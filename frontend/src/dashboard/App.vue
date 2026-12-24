@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import AppBar from '../frame/AppBar.vue'
 import ScorePanel from './ScorePanel.vue'
 import { INFORMATIVE, SCORED, SORTS, itemAddress } from './flow.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -97,7 +98,7 @@ const age = seconds => {
             <p id="problem" class="text-error mb-3">{{ state.problem }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.start()">{{ t.vault_try_again }}</UButton>
           </div>
-          <p v-else-if="!state.loaded" class="py-14 text-center text-muted">{{ t.loading }}</p>
+          <LoadingBones v-else-if="!state.loaded" id="bones" shape="posture" :label="t.loading" />
           <template v-else>
             <ScorePanel :texts="t" :state="state" :flow="flow" :names="names" :tones="tones" />
 

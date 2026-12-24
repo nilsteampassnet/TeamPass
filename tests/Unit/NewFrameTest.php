@@ -159,4 +159,37 @@ final class NewFrameTest extends TestCase
             }
         }
     }
+
+    /**
+     * The colours of the chosen look, before the application of the page starts.
+     */
+    public function testEveryPageIsOutlinedUntilItStarts(): void
+    {
+        $boot = uiV2Boot();
+        self::assertStringContainsString("localStorage.getItem('tpTheme')", $boot);
+        self::assertStringContainsString("const SAVED = 'tpTheme'", self::source('frontend/src/shared/theme.js'));
+        // What the browser kept only ever names a colour
+        self::assertStringContainsString('/^[a-z]+$/.test(value)', $boot);
+        self::assertStringContainsString('class="tp-boot" aria-hidden="true"', $boot);
+        foreach (self::PAGES as $page) {
+            self::assertStringContainsString('<div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>', self::source('app/core/' . $page . '_v2.php'), $page);
+            $sheet = self::source('public/dist/' . $page . '.css');
+            self::assertStringContainsString('.tp-boot', $sheet, $page);
+            self::assertStringContainsString('.tp-late', $sheet, $page);
+        }
+    }
+
+    /**
+     * A text alone while waiting makes the page jump when the answer comes.
+     */
+    public function testWhatIsAwaitedIsOutlined(): void
+    {
+        foreach (glob(self::ROOT . '/frontend/src/*/*.vue') ?: [] as $file) {
+            $source = (string) file_get_contents($file);
+            self::assertDoesNotMatchRegularExpression('/<p v-(?:else-)?if="[^"]*"[^>]*>\{\{ (?:t|w|texts)\.loading \}\}/', $source, basename($file));
+            if (str_contains($source, '<LoadingBones')) {
+                self::assertStringContainsString("import LoadingBones from './LoadingBones.vue'", str_replace('../frame/', './', $source), $file);
+            }
+        }
+    }
 }

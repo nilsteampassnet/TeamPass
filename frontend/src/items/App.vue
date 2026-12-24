@@ -13,6 +13,7 @@ import ItemView from './ItemView.vue'
 import QuickPanel from './QuickPanel.vue'
 import { chosenIcon, folderRights } from './folders.js'
 import { laprColor } from './lapr.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -99,6 +100,8 @@ const local = {
   sendSecret: sendNote,
   openItem: item => flow.openItem(item.id, item.folder)
 }
+// Nothing to show yet in the list
+const awaited = computed(() => !state.rows.length && !state.listError && !state.foldersError && (state.listLoading || !state.foldersReady))
 const allSelected = computed(() => {
   const chosen = state.selection?.length ?? 0
   return chosen > 0 && (chosen === state.rows.filter(row => !row.denied).length || 'indeterminate')
@@ -259,7 +262,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <p class="text-error mb-2">{{ state.foldersError }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.retry()">{{ t.vault_try_again }}</UButton>
           </div>
-          <p v-else-if="!state.foldersReady" class="p-2.5 text-muted" role="status">{{ t.loading }}</p>
+          <LoadingBones v-else-if="!state.foldersReady" id="folders-bones" shape="lines" :count="9" :label="t.loading" />
           <UTree v-else v-model:expanded="expanded" :model-value="selected" :items="tree" :get-key="node => node.value" size="lg" :ui="{ link: 'min-h-11 text-base' }">
             <template #item-leading="{ item, expanded: open }">
               <span v-if="over === item.folder.id" data-over class="absolute inset-0 rounded-md bg-primary/15 ring-2 ring-inset ring-primary pointer-events-none" />
@@ -284,7 +287,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div v-else class="sticky top-0 z-10 bg-default border-b border-default flex items-center gap-1 ps-4 pe-2 min-h-15">
             <div class="flex-1 min-w-0">
               <h1 class="text-lg font-bold text-highlighted leading-tight truncate">{{ title }}</h1>
-              <p id="list-info" class="text-sm text-muted truncate" aria-live="polite">{{ state.listLoading && !state.rows.length ? t.loading : subtitle }}</p>
+              <p id="list-info" class="text-sm text-muted truncate" aria-live="polite">{{ awaited ? t.loading : subtitle }}</p>
             </div>
             <UBadge v-if="!state.searching && folder?.readOnly" color="neutral" variant="subtle" size="lg" icon="i-lucide-eye">{{ t.read_only }}</UBadge>
             <UButton v-if="canCreate" id="new-item" icon="i-lucide-plus" size="lg" class="min-h-11" :aria-label="t.vault_new_item" @click="flow.createItem()">{{ t.new }}</UButton>
@@ -339,6 +342,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
               </span>
             </li>
           </ul>
+          <LoadingBones v-if="awaited" id="list-bones" icon :count="8" />
           <div v-if="state.listError" class="px-8 py-10 text-center">
             <p id="list-error" class="text-error mb-3">{{ state.listError }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.reload()">{{ t.vault_try_again }}</UButton>
@@ -356,7 +360,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <section id="detail" ref="detail" class="h-full overflow-y-auto" :class="state.openId > 0 || state.form || 'max-lg:hidden'">
           <ItemForm v-if="state.form" :config="config" :state="state" :flow="flow" :load-measure="loadMeasure" :measure="measure" />
           <ItemView v-else-if="state.openId > 0" :config="config" :state="state" :flow="flow" />
-          <div v-else class="h-full grid place-content-center text-center p-8 text-muted">
+          <div v-else-if="state.foldersReady" class="h-full grid place-content-center text-center p-8 text-muted">
             <UIcon name="i-lucide-mouse-pointer-click" class="size-10 text-dimmed mx-auto" />
             <p class="mt-3">{{ t.vault_choose_item }}</p>
           </div>

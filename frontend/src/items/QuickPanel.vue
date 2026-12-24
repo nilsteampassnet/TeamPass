@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import ItemIcon from './ItemIcon.vue'
 import { relativeTime } from './panels.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -49,7 +50,8 @@ const openItem = async row => {
         <UInput v-if="quick.rows.length >= LONG" id="quick-filter" v-model="filter" size="xl" class="w-full" icon="i-lucide-search" autocomplete="off" :placeholder="t.quick_access_filter" :aria-label="t.quick_access_filter" />
       </div>
       <p v-if="quick.problem" class="p-6 text-center text-error" role="alert">{{ quick.problem }}</p>
-      <p v-else-if="!rows.length" class="p-8 text-center text-muted" role="status">{{ quick.loading ? t.loading : empty }}</p>
+      <LoadingBones v-else-if="quick.loading && !quick.rows.length" id="quick-bones" icon :label="t.loading" />
+      <p v-else-if="!rows.length" class="p-8 text-center text-muted" role="status">{{ empty }}</p>
       <ul v-else class="divide-y divide-default">
         <li v-for="row in rows" :key="row.id" class="flex items-center pe-2 hover:bg-elevated/60">
           <button type="button" :data-quick="row.id" class="flex-1 min-w-0 flex items-center gap-3 ps-4 py-3 text-start cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary" @click="openItem(row)">

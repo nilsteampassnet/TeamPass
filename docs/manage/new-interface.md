@@ -45,6 +45,10 @@ Administrators have no access to the items: their profile page has no panorama.
 
 The choice is applied at once and kept by the browser, for all the new pages, the login page included. The classic pages only share the light or dark display.
 
+### While a page is loading
+
+The outline of what is coming is drawn in its place: folders, items, forms, articles, tiles of the panorama. Nothing moves when the answer arrives. An answer that comes at once shows no outline, and the browsers set to reduce motion show it without animation.
+
 ### Passwords page
 
 The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. The **…** menu of a folder creates a subfolder, edits, copies and deletes the folder, and selects several items to move or delete them together. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
@@ -188,6 +192,8 @@ TeamPass also falls back by itself: the classic page is served when the files of
 The sources are in `frontend/` (Vue, Nuxt UI, Tailwind CSS). The result of the build is committed in `public/dist/`, so an installation never needs Node.js, and the browser loads nothing from outside the instance.
 
 The bar at the top of the pages, the panorama and the appearance are in `frontend/src/frame/`, shared by every signed-in page. The server prepares their data in `uiV2Frame()` (`app/sources/ui_v2_frame.php`), which also decides the pages offered.
+
+Anything that waits for the server is outlined with `LoadingBones.vue` (`rows`, `lines`, `cards`, `details`, `form`, `article` or `posture`), and must go away when the request fails too. Before the application starts, `uiV2Boot()` draws the bar and a few lines in the colours chosen by the user.
 
 After any change in `frontend/`, with Node.js 22.12 or later:
 

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ArticleEditor from './ArticleEditor.vue'
 import { LIMITS, categoriesOf, isDirty } from './flow.js'
 import { sizeText } from '../shared/text.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -78,7 +79,7 @@ const drop = event => {
       </div>
     </div>
 
-    <p v-if="form.loading" class="px-8 py-14 text-center text-muted">{{ t.loading }}</p>
+    <LoadingBones v-if="form.loading" id="form-bones" class="w-full max-w-5xl mx-auto px-4 sm:px-6 py-5" shape="form" :count="3" :label="t.loading" />
     <div v-else class="flex-1 min-h-0 overflow-y-auto">
       <div class="max-w-5xl mx-auto px-4 sm:px-6 py-5 space-y-5">
         <UAlert v-if="form.problem" id="form-problem" role="alert" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="form.problem" :ui="{ title: 'text-highlighted whitespace-pre-line' }" />

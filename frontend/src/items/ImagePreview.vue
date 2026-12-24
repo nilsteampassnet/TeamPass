@@ -20,7 +20,7 @@ const forget = () => { image.value = props.preview }
   >
     <template #body>
       <img v-if="image?.source" id="preview" :src="image.source" :alt="image.name" class="mx-auto max-w-full">
-      <p v-else class="py-10 text-center text-muted" role="status">{{ texts.loading }}</p>
+      <div v-else role="status"><span class="sr-only">{{ texts.loading }}</span><USkeleton class="tp-late bg-accented h-64 w-full" aria-hidden="true" /></div>
     </template>
     <template #footer>
       <UButton id="preview-close" size="lg" color="neutral" variant="outline" class="min-h-11" @click="close()">{{ texts.close }}</UButton>

@@ -2,6 +2,7 @@
 // The page steps back and every other one appears.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
+import LoadingBones from './LoadingBones.vue'
 import { ICONS, TILES, findPages, pageAddress } from './panorama.js'
 
 const props = defineProps({
@@ -29,6 +30,9 @@ const itemAddress = item => pageAddress('items', { group: item.folder, id: item.
 const LARGE = { items: 'col-span-2 row-span-2', search: 'sm:col-span-2' }
 const SLIM = ['search', 'import', 'export']
 const HELP = { search: w.frame_search_help, import: 'CSV, KeePass, Bitwarden…', export: 'CSV, XML, PDF' }
+// What each tile waits for
+const SOURCE = { items: 'recent', favourites: 'favourites', 'utilities.renewal': 'renewal', dashboard: 'score', kb: 'article' }
+const waits = page => state.reading.includes(SOURCE[page]) && state[SOURCE[page]] === null
 const lists = computed(() => ({ items: state.recent?.slice(0, 5) ?? [], favourites: state.favourites?.slice(0, 2) ?? [] }))
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: 'medium' })
 const copyLabel = item => w.frame_copy_password.replace('#name#', () => item.label)
@@ -97,8 +101,8 @@ const openFirst = () => scroller.value?.querySelector('#panorama-found a')?.clic
             <UIcon name="i-lucide-key-round" class="size-5 shrink-0" />
             <span class="flex-1 min-w-0 sm:flex sm:gap-4 sm:justify-between"><span class="block truncate text-highlighted">{{ item.label }}</span><span class="block truncate text-sm text-muted">{{ item.path }}</span></span>
           </a>
-          <p v-if="state.searching" class="px-3 py-2.5 text-muted">{{ w.loading }}</p>
-          <p v-else-if="nothing" class="px-3 py-2.5 text-muted">{{ w.frame_nothing }}</p>
+          <LoadingBones v-if="state.searching && !state.found.length" shape="lines" :count="3" :label="w.loading" />
+          <p v-if="nothing" class="px-3 py-2.5 text-muted">{{ w.frame_nothing }}</p>
         </div>
 
         <div v-else class="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
@@ -112,7 +116,8 @@ const openFirst = () => scroller.value?.querySelector('#panorama-found a')?.clic
               </a>
             </h2>
             <p v-if="tile.page === 'items' && lists.items.length" class="text-sm text-muted">{{ w.frame_last_opened }}</p>
-            <ul v-if="lists[tile.page]?.length" class="mt-auto divide-y divide-default">
+            <div v-if="waits(tile.page)" data-bones class="tp-late mt-1 space-y-4" aria-hidden="true"><USkeleton v-for="index in tile.page === 'items' ? 5 : 2" :key="index" class="bg-accented h-4" :class="index % 2 ? 'w-3/4' : 'w-1/2'" /></div>
+            <ul v-else-if="lists[tile.page]?.length" class="mt-auto divide-y divide-default">
               <li v-for="item in lists[tile.page]" :key="item.id" class="relative z-10 flex items-center min-h-11">
                 <a :href="itemAddress(item)" :data-item="item.id" class="flex-1 min-w-0 py-2.5 truncate rounded hover:underline focus-visible:outline-2 focus-visible:outline-primary" @click="event => act(event, 'openItem', item)">{{ item.label }}</a>
                 <CopyButton :label="copyLabel(item)" :copy="() => panorama.copyPassword(item.id)" />

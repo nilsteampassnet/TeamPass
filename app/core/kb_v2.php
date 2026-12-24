@@ -163,7 +163,7 @@ if ($kbV2Live !== null) {
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/kb.css', $kbV2Public); ?>">
 </head>
 <body>
-    <div id="app" class="isolate"></div>
+    <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
         <a href="index.php?page=kb&amp;ui=classic"><?php echo $kbV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>

@@ -108,3 +108,47 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
         'texts' => $texts,
     ];
 }
+
+/**
+ * Outline of a page, shown until its application starts: the bar in the colour the user chose, and a few lines.
+ * The application replaces it. Drawn by `.tp-boot` (frontend/src/shared/main.css).
+ *
+ * @return string HTML to write inside `#app`
+ */
+function uiV2Boot(): string
+{
+    // Same choices as frontend/src/shared/theme.js, which takes over. Only names of colours are read back.
+    return <<<'HTML'
+<script>
+        (function (root) {
+            var saved = null
+            try {
+                saved = JSON.parse(localStorage.getItem('tpTheme'))
+            } catch (error) {
+                // Private browsing: the usual colours
+            }
+            var name = function (value, usual) {
+                value = /^[a-z]+$/.test(value) ? value : usual
+                return value === 'neutral' ? 'old-neutral' : value
+            }
+            if (!/(?:^|; )teampass_theme=/.test(document.cookie) && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+                root.classList.add('dark')
+            }
+            var dark = root.classList.contains('dark')
+            var greys = name(saved && saved.neutral, 'zinc')
+            var color = name(saved && saved.color, 'brand')
+            var paint = function (part, value, shade) {
+                root.style.setProperty('--tp-boot-' + part, 'var(--color-' + value + '-' + shade + ')')
+            }
+            paint('page', greys, dark ? 800 : 50)
+            paint('bone', greys, dark ? 700 : 200)
+            if (color === 'black') {
+                paint('bar', greys, dark ? 800 : 900)
+            } else {
+                paint('bar', color, dark ? 900 : color === 'brand' ? 500 : 700)
+            }
+        })(document.documentElement)
+        </script>
+        <div class="tp-boot" aria-hidden="true"><i></i><i style="width:30%;height:1.75rem"></i><i style="width:75%"></i><i style="width:60%"></i><i style="width:80%"></i><i style="width:50%"></i></div>
+HTML;
+}

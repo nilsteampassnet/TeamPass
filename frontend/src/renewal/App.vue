@@ -1,6 +1,7 @@
 <script setup>
 import PageShell from '../frame/PageShell.vue'
 import { SORTS, urgency } from './flow.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -72,7 +73,8 @@ const distance = seconds => {
         </a>
       </li>
     </ul>
-    <div v-else-if="state.loaded" id="empty" class="rounded-xl border border-default bg-default px-4 py-12 text-center">
+    <LoadingBones v-else-if="!state.loaded" id="bones" class="rounded-xl border border-default bg-default overflow-hidden" />
+    <div v-else id="empty" class="rounded-xl border border-default bg-default px-4 py-12 text-center">
       <UIcon :name="flow.isFiltered() ? 'i-lucide-search-x' : 'i-lucide-calendar-check'" class="size-12 mx-auto" :class="flow.isFiltered() ? 'text-dimmed' : 'text-success'" />
       <p class="mt-3 text-muted">{{ flow.isFiltered() ? t.security_dashboard_no_match : t.renewal_none }}</p>
     </div>

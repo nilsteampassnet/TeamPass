@@ -86,7 +86,7 @@ foreach ([
     'extension_autoconfig_success', 'extension_token_copy_once', 'extension_token_created',
     'extension_token_generate', 'extension_token_last_used', 'extension_token_never_used', 'extension_token_none',
     'extension_token_revoke', 'extension_token_revoke_confirm', 'extension_tokens', 'index_change_pw',
-    'index_new_pw', 'index_pw_error_identical', 'items_opened', 'items_page_split_view_mode', 'language',
+    'index_new_pw', 'index_pw_error_identical', 'items_opened', 'items_page_split_view_mode', 'language', 'loading',
     'lastname', 'me_api_key_replace', 'me_classic_only', 'me_identity_managed', 'me_last_sign_in',
     'me_none', 'me_password_again', 'me_password_changed', 'me_password_changed_today', 'me_password_rule',
     'me_picture_choose', 'me_roles', 'me_search', 'modification_performed', 'my_profile', 'name', 'password',
@@ -370,7 +370,7 @@ $profileV2Scripts = array_merge(
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/profile.css', $profileV2Public); ?>">
 </head>
 <body>
-    <div id="app" class="isolate"></div>
+    <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
         <a href="index.php?page=profile&amp;ui=classic"><?php echo $profileV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>

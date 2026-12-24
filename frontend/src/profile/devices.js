@@ -25,7 +25,7 @@ const emptyPairing = () => ({
 })
 
 /** @returns {object} State of the devices, to make reactive */
-export const createDevicesState = () => ({ loaded: false, list: [], search: '', pairing: emptyPairing() })
+export const createDevicesState = () => ({ loaded: false, failed: false, list: [], search: '', pairing: emptyPairing() })
 
 /**
  * @param {object} state Reactive state, from createDevicesState()
@@ -67,11 +67,13 @@ export function createDevices (state, { texts, config, read, isOver, env, prompt
   }
 
   const load = async () => {
+    state.failed = false
     try {
       const answer = await ask('list')
       state.list = answer.devices ?? []
       state.loaded = true
     } catch (error) {
+      state.failed = true
       if (!isOver(error)) {
         env.notify('error', error.message)
       }

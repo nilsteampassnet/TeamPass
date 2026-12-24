@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted } from 'vue'
 import AppBar from '../frame/AppBar.vue'
 import FavouriteEntry from './FavouriteEntry.vue'
 import { arrange, groupByFolder } from './flow.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -104,13 +105,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <p id="problem" class="text-error mb-3">{{ state.problem }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.load()">{{ t.vault_try_again }}</UButton>
           </div>
-          <div v-else-if="state.loaded && !state.items.length" id="empty" class="px-4 py-14 text-center">
+          <LoadingBones v-else-if="!state.loaded" id="bones" icon :shape="state.view === 'grid' ? 'cards' : 'rows'" :class="state.view !== 'grid' && 'rounded-xl border border-default bg-default overflow-hidden'" />
+          <div v-else-if="!state.items.length" id="empty" class="px-4 py-14 text-center">
             <UIcon name="i-lucide-star" class="size-12 text-dimmed mx-auto" />
             <p class="mt-3 text-lg font-semibold text-highlighted">{{ t.currently_no_favorites }}</p>
             <p class="mt-1 mb-4 text-muted text-balance">{{ t.favorites_empty_help }}</p>
             <UButton to="index.php?page=items" size="lg" class="min-h-11" icon="i-lucide-folder-open">{{ t.favorites_browse_items }}</UButton>
           </div>
-          <div v-else-if="state.loaded && !found.length" id="no-match" class="px-4 py-14 text-center">
+          <div v-else-if="!found.length" id="no-match" class="px-4 py-14 text-center">
             <UIcon name="i-lucide-search-x" class="size-12 text-dimmed mx-auto" />
             <p class="mt-3 mb-4 text-muted">{{ t.favorites_no_match }}</p>
             <UButton size="lg" color="neutral" variant="outline" class="min-h-11" @click="clear">{{ t.favorites_clear_search }}</UButton>

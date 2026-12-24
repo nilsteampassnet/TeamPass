@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import PageShell from '../frame/PageShell.vue'
 import { SOURCES } from './flow.js'
 import { sizeText } from '../shared/text.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -156,7 +157,8 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warn))
           <UBadge variant="soft" size="lg" :color="statuses[row.status]?.color ?? 'neutral'">{{ statuses[row.status]?.label ?? row.status }}</UBadge>
         </li>
       </ul>
-      <p v-else id="no-history" class="rounded-xl border border-default bg-default px-4 py-8 text-center text-muted">{{ state.historyReady ? t.import_followup_empty : t.loading }}</p>
+      <LoadingBones v-else-if="!state.historyReady && !state.historyFailed" id="bones" class="rounded-xl border border-default bg-default overflow-hidden" :count="3" :label="t.loading" />
+      <p v-else-if="state.historyReady" id="no-history" class="rounded-xl border border-default bg-default px-4 py-8 text-center text-muted">{{ t.import_followup_empty }}</p>
     </section>
   </PageShell>
 </template>

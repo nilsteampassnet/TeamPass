@@ -6,6 +6,7 @@ import { folderChoices } from './actions.js'
 import { parentChoices } from './folders.js'
 import { LEVELS } from './generator.js'
 import { sizeText } from '../shared/text.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -255,7 +256,8 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
         <details v-if="type === 'send'" id="d-sends" class="rounded-lg border border-default">
           <summary class="cursor-pointer px-4 py-3 font-semibold text-highlighted">{{ t.secure_send_my_sends }}<template v-if="dialog.sends"> ({{ dialog.sends.length }})</template></summary>
           <p v-if="dialog.sendsProblem" class="px-4 pb-3 text-error">{{ dialog.sendsProblem }}</p>
-          <p v-else-if="!dialog.sends?.length" class="px-4 pb-3 text-muted">{{ dialog.sends ? t.secure_send_no_active : t.loading }}</p>
+          <LoadingBones v-else-if="!dialog.sends" :count="2" :label="t.loading" />
+          <p v-else-if="!dialog.sends.length" class="px-4 pb-3 text-muted">{{ t.secure_send_no_active }}</p>
           <ul v-else class="divide-y divide-default border-t border-default">
             <li v-for="sent in dialog.sends" :key="sent.id" class="flex flex-wrap items-center gap-2 ps-4 pe-1 py-2">
               <span class="flex-1 min-w-40">

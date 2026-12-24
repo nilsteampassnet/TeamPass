@@ -1,6 +1,7 @@
 <script setup>
 import EntryRow from './EntryRow.vue'
 import { when } from './when.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -49,7 +50,8 @@ const actions = passkey => [[
           </UDropdownMenu>
         </template>
       </EntryRow>
-      <li v-if="state.loaded && !state.list.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.webauthn_login_none }}</li>
+      <li v-if="!state.loaded && !state.failed"><LoadingBones :count="2" :label="t.loading" /></li>
+      <li v-else-if="state.loaded && !state.list.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.webauthn_login_none }}</li>
     </ul>
     <div v-if="state.notices.length" class="px-4 sm:px-6 pb-4 space-y-2">
       <UAlert v-for="notice in state.notices" :key="notice.name" :color="notice.name === 'not_asked' ? 'warning' : 'info'" variant="subtle" :icon="notice.name === 'not_asked' ? 'i-lucide-triangle-alert' : 'i-lucide-info'" :description="notice.text" />

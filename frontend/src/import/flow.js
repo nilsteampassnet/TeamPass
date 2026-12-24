@@ -48,6 +48,7 @@ export function createImportState (config) {
     result: null,
     history: [],
     historyReady: false,
+    historyFailed: false,
     sessionLeft: sessionLeft(config)
   }
 }
@@ -70,6 +71,7 @@ export function createImportFlow (state, config, env) {
 
   // After a failure already told, the follow-up is refreshed without a second message
   const loadHistory = async (quiet = false) => {
+    state.historyFailed = false
     try {
       const { history } = await ask('import_tracking_status', {})
       state.history = history.map(row => ({
@@ -84,6 +86,7 @@ export function createImportFlow (state, config, env) {
       }))
       state.historyReady = true
     } catch (error) {
+      state.historyFailed = true
       if (!quiet) {
         client.report(error)
       }

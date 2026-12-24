@@ -5,6 +5,7 @@ import EntryRow from './EntryRow.vue'
 import PasswordInput from './PasswordInput.vue'
 import { isFinished } from './devices.js'
 import { when } from './when.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -53,7 +54,8 @@ const details = device => [
           <UButton class="device-revoke min-h-11" size="lg" color="error" variant="ghost" icon="i-lucide-ban" @click="flow.revoke(device)">{{ t.device_pairing_revoke }}</UButton>
         </template>
       </EntryRow>
-      <li v-if="state.loaded && !shown.length" class="px-4 sm:px-6 py-3 text-muted">{{ state.list.length ? t.device_pairing_no_results : t.device_pairing_no_devices }}</li>
+      <li v-if="!state.loaded && !state.failed"><LoadingBones :count="2" :label="t.loading" /></li>
+      <li v-else-if="state.loaded && !shown.length" class="px-4 sm:px-6 py-3 text-muted">{{ state.list.length ? t.device_pairing_no_results : t.device_pairing_no_devices }}</li>
     </ul>
     <template #footer><p class="text-sm text-muted">{{ t.device_pairing_revoke_tip }}</p></template>
   </UCard>

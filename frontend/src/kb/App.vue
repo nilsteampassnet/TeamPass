@@ -4,6 +4,7 @@ import AppBar from '../frame/AppBar.vue'
 import ArticleForm from './ArticleForm.vue'
 import ArticleView from './ArticleView.vue'
 import { arrange, categoriesOf } from './flow.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -113,6 +114,7 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
       </main>
       <main v-else ref="main" class="flex-1 min-h-0 overflow-y-auto" :aria-busy="state.articleLoading">
         <ArticleView v-if="state.article" :config="config" :state="state" :flow="flow" />
+        <LoadingBones v-else-if="state.opening" id="article-bones" class="max-w-4xl mx-auto px-4 sm:px-6 pt-19" shape="article" :count="9" :label="t.loading" />
         <div v-else class="max-w-7xl mx-auto px-4 sm:px-6 py-5">
           <div class="flex flex-wrap items-center gap-3 mb-4">
             <div class="flex-1 min-w-40">
@@ -135,7 +137,11 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
             <p class="mt-3 text-lg font-semibold text-highlighted">{{ t.kb_no_entries }}</p>
             <p class="mt-1 text-muted text-balance">{{ t.kb_page_subtitle }}</p>
           </div>
-          <div v-else-if="state.loaded" class="lg:grid lg:grid-cols-[16rem_1fr] lg:gap-6 lg:items-start">
+          <div v-else-if="!state.loaded" id="bones" class="lg:grid lg:grid-cols-[16rem_1fr] lg:gap-6 lg:items-start">
+            <LoadingBones class="max-lg:hidden" shape="lines" />
+            <LoadingBones class="rounded-xl border border-default bg-default overflow-hidden" />
+          </div>
+          <div v-else class="lg:grid lg:grid-cols-[16rem_1fr] lg:gap-6 lg:items-start">
             <nav id="categories" class="hidden lg:block sticky top-5" :aria-label="t.kb_categories_view">
               <ul class="space-y-1">
                 <li v-for="category in categories" :key="category.id ?? 'all'">

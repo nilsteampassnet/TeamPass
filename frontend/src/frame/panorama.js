@@ -76,7 +76,9 @@ export const createPanoramaState = () => ({
   favourites: null,
   renewal: null,
   score: null,
-  article: null
+  article: null,
+  // Names of those being read
+  reading: []
 })
 
 /**
@@ -150,14 +152,18 @@ export function createPanorama (state, config, env) {
     }
   }
 
-  const load = () => Promise.all(Object.entries(SOURCES).map(async ([name, source]) => {
-    try {
-      state[name] = await source()
-    } catch (error) {
-      // The tile stays a link to its page, which tells what is wrong
-      state[name] = null
-    }
-  }))
+  const load = () => {
+    state.reading = Object.keys(SOURCES)
+    return Promise.all(Object.entries(SOURCES).map(async ([name, source]) => {
+      try {
+        state[name] = await source()
+      } catch (error) {
+        // The tile stays a link to its page, which tells what is wrong
+        state[name] = null
+      }
+      state.reading = state.reading.filter(other => other !== name)
+    }))
+  }
 
   /** Number shown next to the name of the page: one request every ten minutes is enough. */
   const count = async () => {

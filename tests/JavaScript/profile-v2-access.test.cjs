@@ -293,3 +293,15 @@ test('closing cancels the invitation, and the end of the session stops the pairi
   await settle()
   assert.deepEqual([slow.state.devices.pairing.problem, slow.waits[0][0]], ['Wait', 30000])
 })
+
+test('a list that cannot be read is no longer awaited', async () => {
+  const no = { error: true, message: 'No' }
+  const answers = { webauthn_login_list: no, list_extension_tokens: no, list_api_sessions: no }
+  for (const [section, find] of [['security', state => state.passkeys], ['extension', state => state.access.tokens], ['advanced', state => state.access.sessions], ['devices', state => state.devices]]) {
+    const page = await createPage({ passkeys: helper(), section, answers: { ...answers, list: () => { throw new Error('down') } } })
+    page.flow.start()
+    await settle()
+    const { loaded, failed } = find(page.state)
+    assert.deepEqual([loaded, failed], [false, true], section)
+  }
+})

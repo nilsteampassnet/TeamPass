@@ -7,6 +7,7 @@ import FilterPanel from './FilterPanel.vue'
 import ManyDialog from './ManyDialog.vue'
 import ResultPanel from './ResultPanel.vue'
 import { activeFilters } from './filters.js'
+import LoadingBones from '../frame/LoadingBones.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -236,6 +237,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             </li>
           </ul>
 
+          <LoadingBones v-if="state.loading && !state.rows.length" id="bones" icon :count="8" />
           <div v-if="state.problem" class="px-8 py-10 text-center">
             <p id="problem" class="text-error mb-3">{{ state.problem }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.retry()">{{ t.vault_try_again }}</UButton>
