@@ -175,26 +175,24 @@ class FolderAccessModel
     }
 
     /**
-     * Returns true when the user is allowed to write into the given folder.
+     * Returns true when the given folder is one the user can access.
      *
-     * @param array $userData            JWT user data (id, folders_list, user_can_create_root_folder)
-     * @param int   $folderId            Folder ID to check
-     * @param bool  $allowCreateRootBypass When true, root-folder creators bypass the explicit-list check
+     * The right to create folders at the root opens no existing folder: it is only checked where
+     * the root itself (id 0) is the target.
+     *
+     * @param array $userData JWT user data (id, folders_list)
+     * @param int   $folderId Folder ID to check
      * @return bool
      */
-    public function canUseFolder(array $userData, int $folderId, bool $allowCreateRootBypass = false): bool
+    public function canUseFolder(array $userData, int $folderId): bool
     {
         if ($this->isFolderInsideAllowedPersonalRoot($folderId, (int) ($userData['id'] ?? 0)) === false) {
             return false;
         }
 
         $userFolders = $this->normalizeFolderIds($userData['folders_list'] ?? []);
-        if (in_array($folderId, $userFolders, true) === true) {
-            return true;
-        }
 
-        return $allowCreateRootBypass === true
-            && (int) ($userData['user_can_create_root_folder'] ?? 0) === 1;
+        return in_array($folderId, $userFolders, true) === true;
     }
 
     /**
