@@ -12,6 +12,7 @@ The settings are in **Settings → Options → System settings & maintenance**, 
 | Passwords page | **New passwords page** |
 | Profile page | **New profile page** |
 | Search page | **New search page** |
+| Favourites page | **New favourites page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
@@ -73,13 +74,25 @@ The new search page finds the items and the folders the user can open, with the 
 
 The going back works as for the passwords page.
 
+### Favourites page
+
+The new favourites page lists the items the user has starred, when the favourites are enabled (**Enable favourites**). The same server handler as the classic page answers it.
+
+- The favourites are shown as cards or as a list, sorted by date added, name, folder or last use, and can be grouped by folder. These choices are remembered in the browser, for both pages.
+- The filter at the top looks for every word, with or without its accents, in the name, the login, the web address, the description, the folder and the tags.
+- Each favourite copies its password and its login, shows its password, and opens its web address. Its name leads to the item. Showing or copying a password is written in the log of the item. One password is shown at a time, and hidden again after the delay of the settings.
+- The star removes a favourite, and **Undo** puts it back for a few seconds.
+- When some items were deleted, or can no longer be read, a message tells how many. **Details** lists them, to remove them one by one, and **Clean up** removes them all.
+
+The accounts that keep the classic passwords page keep the classic favourites page too. Administrators have no favourites. The going back works as for the passwords page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, and `index.php?page=search&ui=classic` for the search page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, and `index.php?page=favourites&ui=classic` for the favourites page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 

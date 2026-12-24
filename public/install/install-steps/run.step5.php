@@ -670,6 +670,7 @@ class DatabaseInstaller
             array('admin', 'ui_v2_items', '0'),
             array('admin', 'ui_v2_profile', '0'),
             array('admin', 'ui_v2_search', '0'),
+            array('admin', 'ui_v2_favourites', '0'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
             array('admin', 'secure_send_allow_notes', '0'),

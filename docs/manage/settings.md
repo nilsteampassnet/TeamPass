@@ -82,6 +82,7 @@ General behaviour and defaults.
 | **New passwords page** | Serves the passwords page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New profile page** | Serves the profile page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New search page** | Serves the search page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New favourites page** | Serves the favourites page of the new interface. Default: off. See [New interface](new-interface.md) |
 
 ---
 
