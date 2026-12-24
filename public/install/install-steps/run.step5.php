@@ -676,6 +676,7 @@ class DatabaseInstaller
             array('admin', 'ui_v2_renewal', '0'),
             array('admin', 'ui_v2_export', '0'),
             array('admin', 'ui_v2_import', '0'),
+            array('admin', 'ui_v2_feedback', '1'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
             array('admin', 'secure_send_allow_notes', '0'),

@@ -39,6 +39,8 @@ require_once __DIR__ . '/ui_v2_logic.php';
 const UI_V2_FRAME_TEXTS = [
     'a11y_toggle_theme', 'clipboard_clear_now', 'clipboard_cleared', 'clipboard_error', 'clipboard_unsafe',
     'clipboard_will_be_cleared', 'close', 'disconnect', 'folders', 'frame_copy_password', 'frame_expired',
+    'frame_feedback', 'frame_feedback_ask', 'frame_feedback_bad', 'frame_feedback_fair', 'frame_feedback_good',
+    'frame_feedback_help', 'frame_feedback_hidden', 'frame_feedback_hide', 'frame_feedback_show',
     'frame_generate', 'frame_generated', 'frame_go_to', 'frame_keys', 'frame_keys_find', 'frame_keys_help',
     'frame_keys_pages', 'frame_keys_palette', 'frame_keys_press', 'frame_keys_usual', 'frame_last_opened', 'frame_manage', 'frame_modified',
     'frame_nothing', 'frame_out_of', 'frame_pages', 'frame_passwords', 'frame_search_help', 'frame_soon',
@@ -56,6 +58,15 @@ const UI_V2_FRAME_TEXTS = [
 ];
 
 /**
+ * Form that collects the opinions about the new interface. The browser of the user opens it, TeamPass
+ * sends nothing. Each entry is the number of the question filled in beforehand, empty until it exists.
+ */
+const UI_V2_FEEDBACK_FORM = [
+    'url' => 'https://docs.google.com/forms/d/e/1FAIpQLSc-YXWc5Hoe85_I7L43NBd76vTXCZIiZ7rfgaHYhSPMimJXGA/viewform',
+    'entries' => ['page' => '', 'opinion' => '', 'version' => ''],
+];
+
+/**
  * Bar at the top of the signed-in pages of the new interface: the pages the user can open, what the
  * panorama needs to describe them, and the texts of both.
  *
@@ -63,7 +74,7 @@ const UI_V2_FRAME_TEXTS = [
  * @param SessionInterface     $session  Session of the user
  * @param Language             $lang     Language of the user
  *
- * @return array{menu: list<list<array{page: string, label: string}>>|null, picture: string, settings: array<string, mixed>, texts: array<string, string>}
+ * @return array{feedback: array{url: string, version: string, entries: array<string, string>}|null, menu: list<list<array{page: string, label: string}>>|null, picture: string, settings: array<string, mixed>, texts: array<string, string>}
  */
 function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): array
 {
@@ -90,6 +101,9 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
     }
 
     return [
+        'feedback' => (int) ($SETTINGS['ui_v2_feedback'] ?? 1) === 1
+            ? UI_V2_FEEDBACK_FORM + ['version' => TP_VERSION . '.' . TP_VERSION_MINOR]
+            : null,
         'menu' => $menu === null ? null : array_map(
             static fn (array $group): array => array_map(
                 static fn (string $page, string $key): array => ['page' => $page, 'label' => (string) $lang->get($key)],
