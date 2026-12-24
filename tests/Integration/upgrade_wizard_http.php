@@ -160,7 +160,7 @@ try {
         return [(int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE), (string) $body];
     };
     $login = static function () use ($http, $password, &$proof): array {
-        $http('upgrade.php');
+        $http('upgrade.php?skip_file_check=1');
         [$status, $body] = $http('upgrade_ajax.php', ['type' => 'step0', 'login' => 'admin',
             'pwd' => base64_encode(aesctr::encrypt($password, 'cpm', 128))]);
         $result = json_decode($body, true)[0] ?? [];
@@ -229,7 +229,7 @@ try {
     $store($originalPlan);
     wizardTest($http('upgrade_scripts_manager.php', ['upgrade_csrf' => str_repeat('0', 64), 'upgrade_status_proof' => $proof])[0] === 403, 'Status ignored CSRF');
     $send('upgrade_scripts_manager.php', ['upgrade_status_proof' => 'invalid'], 403);
-    $cli = new Process([PHP_BINARY, 'app/scripts/upgrade-cli.php', 'run', '--yes'], $root);
+    $cli = new Process([PHP_BINARY, 'app/scripts/upgrade-cli.php', 'run', '--yes', '--skip-file-check'], $root);
     wizardTest($cli->run() === 60 && str_contains($cli->getErrorOutput(), 'Restart from the first script'), 'CLI did not point to web checkpoint recovery');
 
     $initial = $send('upgrade_scripts_manager.php');

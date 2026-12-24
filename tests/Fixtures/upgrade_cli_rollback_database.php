@@ -39,7 +39,9 @@ function wizardTestCliRollback(string $root, string $keyPath, mysqli $db): void
         copy($root . '/app/includes/libraries/csrfp/libs/csrfp.config.sample.php', $csrf);
     }
     $cli = static function (string ...$command) use ($root): Process {
-        $process = new Process([PHP_BINARY, $root . '/app/scripts/upgrade-cli.php', ...$command,
+        // "revert" takes no file check, so it does not accept the option either
+        $skip = $command[0] === 'revert' ? [] : ['--skip-file-check'];
+        $process = new Process([PHP_BINARY, $root . '/app/scripts/upgrade-cli.php', ...$command, ...$skip,
             '--yes', '--no-email', '--wait-tasks=0'], $root);
         $process->setTimeout(90);
 
