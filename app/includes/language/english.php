@@ -751,6 +751,7 @@ return array(
     'session_expiration_in_minutes' => 'Session expiration in minutes',
     'mfa_unique_code' => 'MFA unique code',
     'task_scheduling' => 'Task scheduling',
+    'task_schedule_invalid' => 'Invalid schedule. Select a frequency and a time, and a day for a monthly task.',
     'parameter' => 'Parameter',
     'frequency' => 'Frequency',
     'in_minutes' => 'in minutes',

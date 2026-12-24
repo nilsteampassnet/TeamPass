@@ -1468,6 +1468,15 @@ switch ($post_type) {
             }
         }
 
+        // Maintenance task schedules are read by the command-line scheduler
+        require_once __DIR__ . '/maintenance_task_schedule.php';
+        if (in_array($dataReceived['field'] ?? null, maintenanceTaskSettingNames(), true)
+            && maintenanceTaskScheduleIsAcceptable($dataReceived['value'] ?? null) === false
+        ) {
+            echo prepareExchangedData(['error' => true, 'message' => $lang->get('task_schedule_invalid')], 'encode');
+            break;
+        }
+
         // Validate destructive retention policy before generic HTML sanitization
         // can coerce arrays, booleans or floats into a different value.
         if (($dataReceived['field'] ?? null) === 'secure_send_audit_retention_days') {
