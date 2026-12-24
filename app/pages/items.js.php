@@ -8483,7 +8483,9 @@ require __DIR__ . '/icon.picker.js.php';
                             } else if (_restrictedRoles) {
                                 String(_restrictedRoles).split(';').forEach(function(rid) { if (rid) _selectedValues.push('role_' + rid); });
                             }
-                            $('#form-item-restrictedto').val(_selectedValues).trigger('change');
+                            // Notify Select2 only: this runs after loading ended, and a plain change event
+                            // would flag the untouched form as modified (#5561).
+                            $('#form-item-restrictedto').val(_selectedValues).trigger('change.select2');
 
                             // Re-sync complexity meter after privileges are confirmed;
                             // reuse the pre-fetched promise — no second network request.
@@ -9757,7 +9759,8 @@ require __DIR__ . '/icon.picker.js.php';
                             // Do some prepartion
 
                             // Prepare list of users where needed
-                            $('#form-item-restrictedto, #form-item-anounce').empty().change(); //.val('')
+                            // Notify Select2 only: filling the lists is not a change made by the user (#5561)
+                            $('#form-item-restrictedto, #form-item-anounce').empty().trigger('change.select2'); //.val('')
                             // Users restriction list
                             var html_restrictions = '';
 
@@ -9817,7 +9820,7 @@ require __DIR__ . '/icon.picker.js.php';
                             } else if (restrictedRoles) {
                                 String(restrictedRoles).split(';').forEach(id => { if (id) selectedValues.push('role_' + id) })
                             }
-                            $('#form-item-restrictedto').val(selectedValues).trigger('change')
+                            $('#form-item-restrictedto').val(selectedValues).trigger('change.select2')
                         }
 
                         store.update(
