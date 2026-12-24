@@ -4979,5 +4979,6 @@ return array(
     'theme_reset' => 'Back to the original look',
     'theme_system' => 'System',
     'theme_title' => 'Appearance',
+    'vault_list_width' => 'Width of the list',
 
 );

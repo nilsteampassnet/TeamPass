@@ -4804,7 +4804,6 @@ return array(
     'vault_folder_same_place' => 'Son emplacement actuel',
     'vault_folder_up' => 'Aller au dossier parent',
     'vault_folder_width' => 'Largeur des dossiers',
-    'vault_list_width' => 'Largeur de la liste',
     'vault_folder_with_items' => 'Avec les éléments',
     'vault_folder_with_subfolders' => 'Avec les sous-dossiers',
     'vault_follow' => 'M’avertir des changements par e-mail',
@@ -4980,5 +4979,6 @@ return array(
     'theme_reset' => 'Revenir à l’apparence d’origine',
     'theme_system' => 'Système',
     'theme_title' => 'Apparence',
+    'vault_list_width' => 'Largeur de la liste',
 
 );
