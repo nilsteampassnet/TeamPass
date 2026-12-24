@@ -27,6 +27,7 @@ require_once __DIR__ . '/../../app/sources/secret_settings_logic.php';
 require_once __DIR__ . '/../../app/sources/storage_folder_logic.php';
 require_once __DIR__ . '/../../app/sources/emails_transport_logic.php';
 require_once __DIR__ . '/../../app/sources/setting_value_logic.php';
+require_once __DIR__ . '/../../app/sources/maintenance_task_schedule.php';
 
 /** Observe only persistence calls made by the real save_option_change handler. */
 final class DB
@@ -104,7 +105,7 @@ class SecureSendRetentionSettingsTest extends TestCase
         self::assertIsInt($end, "Missing case 'get_values_for_statistics': in app/sources/admin.queries.php");
         self::assertGreaterThan($start, $end, "case 'get_values_for_statistics': must follow save_option_change in app/sources/admin.queries.php");
         $handler = substr($source, $start, $end - $start);
-        $handler = str_replace(["require_once 'main.functions.php';", "require_once __DIR__ . '/secure_send_retention.php';", "require_once __DIR__ . '/emails_transport_logic.php';", "require_once __DIR__ . '/setting_value_logic.php';"], '', $handler);
+        $handler = str_replace(["require_once 'main.functions.php';", "require_once __DIR__ . '/secure_send_retention.php';", "require_once __DIR__ . '/emails_transport_logic.php';", "require_once __DIR__ . '/setting_value_logic.php';", "require_once __DIR__ . '/maintenance_task_schedule.php';"], '', $handler);
         SessionManager::$encrypted = $encrypted;
         $session = SessionManager::getSession();
         $lang = new class {
@@ -171,6 +172,23 @@ class SecureSendRetentionSettingsTest extends TestCase
             self::assertTrue($this->request('unsafe-value', false, 'session', $field)['error']);
             self::assertSame([], DB::$queries);
             self::assertSame([], DB::$writes);
+        }
+    }
+
+    /** A schedule read by the command-line scheduler is refused before any write. */
+    public function testMaintenanceTaskSchedulesAreValidatedBeforeWriting(): void
+    {
+        foreach (maintenanceTaskSettingNames() as $field) {
+            foreach (['output;$(id)', 'output;10:00', 'daily;', 'monthly;10:00', ['daily;10:00'], null] as $value) {
+                $answer = $this->request($value, field: $field);
+                self::assertTrue($answer['error']);
+                self::assertSame('task_schedule_invalid', $answer['message']);
+                self::assertSame([], DB::$writes);
+            }
+            foreach (['', 'hourly;00:15', 'daily;10:00', 'monthly;10:00;15', 'sunday;23:59'] as $value) {
+                self::assertFalse($this->request($value, field: $field)['error']);
+                self::assertCount(1, DB::$writes);
+            }
         }
     }
 

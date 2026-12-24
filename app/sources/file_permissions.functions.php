@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/file_scope.functions.php';
 
+const TP_ATTACHMENT_STAGING_PATH = 'storage/upload/.api-item-attachments';
+
 /**
  * Teampass - a collaborative passwords manager.
  * ---
@@ -237,6 +239,9 @@ function tpFilePermissionsPathIsWithin(string $relativePath, string $ruleRoot): 
  */
 function tpFilePermissionsClassifyPath(string $relativePath): string
 {
+    if (tpFilePermissionsPathIsWithin($relativePath, TP_ATTACHMENT_STAGING_PATH)) {
+        return 'attachment_staging';
+    }
     foreach (tpFilePermissionsRuntimeRules() as $rule) {
         if (tpFilePermissionsPathIsWithin($relativePath, $rule['path'])) {
             return 'runtime';
@@ -280,6 +285,9 @@ function tpFilePermissionsShallowRuntimeRoots(): array
  */
 function tpFilePermissionsIssueScope(string $relativePath): string
 {
+    if (tpFilePermissionsPathIsWithin($relativePath, TP_ATTACHMENT_STAGING_PATH)) {
+        return TP_ATTACHMENT_STAGING_PATH;
+    }
     foreach (tpFilePermissionsRuntimeRules() as $rule) {
         if (tpFilePermissionsPathIsWithin($relativePath, $rule['path'])) {
             return $rule['path'];
@@ -390,7 +398,7 @@ function tpFilePermissionsAddIssue(
     if ($reason === 'runtime_not_writable') {
         $report['counts']['runtime_not_writable']++;
     }
-    if (in_array($reason, ['world_writable', 'group_writable', 'runtime_world_accessible', 'secret_world_accessible', 'secret_group_writable', 'instance_data_world_accessible'], true)) {
+    if (in_array($reason, ['world_writable', 'group_writable', 'runtime_world_accessible', 'attachment_staging_mode', 'secret_world_accessible', 'secret_group_writable', 'instance_data_world_accessible'], true)) {
         $report['counts']['insecure_modes']++;
     }
     if ($reason === 'required_path_missing') {
@@ -453,6 +461,10 @@ function tpFilePermissionsScan(
     }
 
     $inspect = static function (string $absolutePath, string $relativePath) use (&$report, $identity): void {
+        if ($relativePath === TP_ATTACHMENT_STAGING_PATH && (is_link($absolutePath) || !is_dir($absolutePath))) {
+            tpFilePermissionsAddIssue($report, $relativePath, 'attachment_staging_invalid', 'error', '-', '0700');
+            return;
+        }
         if (is_link($absolutePath)) {
             return;
         }
@@ -478,15 +490,20 @@ function tpFilePermissionsScan(
             tpFilePermissionsAddIssue($report, $relativePath, 'world_writable', 'error', $actualMode, 'no-world-write');
         }
 
-        if ($classification === 'runtime') {
+        if ($classification === 'runtime' || $classification === 'attachment_staging') {
+            $private = $classification === 'attachment_staging';
+            $expected = $private ? ($isDirectory ? '0700' : '0600') : ($isDirectory ? '0750' : '0640');
+            if ($private && $actualMode !== $expected) {
+                tpFilePermissionsAddIssue($report, $relativePath, 'attachment_staging_mode', 'error', $actualMode, $expected);
+            }
             if ($readable === false) {
-                tpFilePermissionsAddIssue($report, $relativePath, 'runtime_not_readable', 'error', $actualMode, $isDirectory ? '0750' : '0640');
+                tpFilePermissionsAddIssue($report, $relativePath, 'runtime_not_readable', 'error', $actualMode, $expected);
             }
             if ($writable === false) {
-                tpFilePermissionsAddIssue($report, $relativePath, 'runtime_not_writable', 'error', $actualMode, $isDirectory ? '0750' : '0640');
+                tpFilePermissionsAddIssue($report, $relativePath, 'runtime_not_writable', 'error', $actualMode, $expected);
             }
-            if (($mode & 0007) !== 0 && $worldWritable === false) {
-                tpFilePermissionsAddIssue($report, $relativePath, 'runtime_world_accessible', 'warning', $actualMode, $isDirectory ? '0750' : '0640');
+            if (!$private && ($mode & 0007) !== 0 && $worldWritable === false) {
+                tpFilePermissionsAddIssue($report, $relativePath, 'runtime_world_accessible', 'warning', $actualMode, $expected);
             }
             return;
         }
@@ -533,9 +550,16 @@ function tpFilePermissionsScan(
     $inspect($rootReal, '.');
     $shallowRuntimeRoots = $deepRuntimeScan ? [] : tpFilePermissionsShallowRuntimeRoots();
     $shallowRuntimeLookup = array_fill_keys($shallowRuntimeRoots, true);
+    // Check just the optional staging node. The deep walk already visits it.
+    if (!$deepRuntimeScan && !tpFilePermissionsPathHasSymlink($rootReal, 'storage/upload')) {
+        $staging = $rootReal . '/' . TP_ATTACHMENT_STAGING_PATH;
+        if (is_link($staging) || file_exists($staging)) {
+            $inspect($staging, TP_ATTACHMENT_STAGING_PATH);
+        }
+    }
     foreach ($shallowRuntimeRoots as $relativeRoot) {
         $absoluteRoot = $rootReal . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativeRoot);
-        if (file_exists($absoluteRoot) || is_link($absoluteRoot)) {
+        if (!tpFilePermissionsPathHasSymlink($rootReal, $relativeRoot) && file_exists($absoluteRoot)) {
             $inspect($absoluteRoot, $relativeRoot);
         }
     }
@@ -790,7 +814,13 @@ function tpFilePermissionsPathHasSymlink(string $root, string $relativePath): bo
  *
  * @return array<int,string>
  */
-function tpFilePermissionsTreeRemediationCommands(array $paths, string $owner, string $fileMode, bool $pruneMetadata = false): array
+function tpFilePermissionsTreeRemediationCommands(
+    array $paths,
+    string $owner,
+    string $fileMode,
+    bool $pruneMetadata = false,
+    ?string $stagingPath = null
+): array
 {
     if ($paths === []) {
         return [];
@@ -803,10 +833,17 @@ function tpFilePermissionsTreeRemediationCommands(array $paths, string $owner, s
         $find .= '\\( ' . implode(' -o ', $pruneTests) . ' \\) -prune -o ';
     }
 
+    // Keep the same -P / -xdev walk. Never grant group access even temporarily.
+    $private = '';
+    if ($stagingPath !== null) {
+        // Shell quoting alone does not escape find's -path glob syntax.
+        $literal = addcslashes($stagingPath, '\\*?[');
+        $private = '\( -path ' . escapeshellarg($literal) . ' -o -path ' . escapeshellarg($literal . '/*') . ' \) ';
+    }
     return [
         $find . '\\( -type d -o -type f -o -type l \\) -exec chown -h -- ' . escapeshellarg($owner) . ' {} +',
-        $find . '-type d -exec chmod 0750 {} +',
-        $find . '-type f -exec chmod ' . $fileMode . ' {} +',
+        $find . ($private === '' ? '' : $private . '-type d -exec chmod 0700 {} + -o ') . '-type d -exec chmod 0750 {} +',
+        $find . ($private === '' ? '' : $private . '-type f -exec chmod 0600 {} + -o ') . '-type f -exec chmod ' . $fileMode . ' {} +',
     ];
 }
 
@@ -865,6 +902,13 @@ function tpFilePermissionsRemediationCommands(string $root, array $permissionRep
     }
     $runtimePaths = tpFilePermissionsTraversalRoots($runtimePaths);
     $runtimeArguments = implode(' ', array_map('escapeshellarg', $runtimePaths));
+    $stagingPath = null;
+    if (!tpFilePermissionsPathHasSymlink($rootReal, 'storage/upload')) {
+        $stagingPath = $rootReal . '/' . TP_ATTACHMENT_STAGING_PATH;
+        if (is_link($stagingPath) || (file_exists($stagingPath) && !is_dir($stagingPath))) {
+            $commands[] = '# Manual review: ' . TP_ATTACHMENT_STAGING_PATH . ' must be a real directory.';
+        }
+    }
 
     array_unshift(
         $commands,
@@ -874,7 +918,7 @@ function tpFilePermissionsRemediationCommands(string $root, array $permissionRep
     $commands = array_merge(
         $commands,
         tpFilePermissionsTreeRemediationCommands($protected, $codeOwner . ':' . $webGroup, 'u=rwX,g=rX,o=', true),
-        tpFilePermissionsTreeRemediationCommands($runtimePaths, $webUser . ':' . $webGroup, '0640')
+        tpFilePermissionsTreeRemediationCommands($runtimePaths, $webUser . ':' . $webGroup, '0640', stagingPath: $stagingPath)
     );
 
     $secretsPath = $rootReal . DIRECTORY_SEPARATOR . 'secrets';

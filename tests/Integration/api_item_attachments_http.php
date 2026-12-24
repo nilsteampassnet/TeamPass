@@ -273,11 +273,16 @@ function attachmentTables(): array
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
             folders TEXT, timestamp INT, invalidated_at INT',
         'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
-            renewal_period INT, personal_folder INT DEFAULT 0, deletion_protected INT DEFAULT 0',
+            renewal_period INT, personal_folder INT DEFAULT 0, deletion_protected INT DEFAULT 0,
+            bloquer_creation INT DEFAULT 0, bloquer_modification INT DEFAULT 0, fa_icon TEXT, fa_icon_selected TEXT, categories TEXT,
+            nb_items_in_folder INT DEFAULT 0, nb_subfolders INT DEFAULT 0, nb_items_in_subfolders INT DEFAULT 0',
+        'categories' => 'id INT PRIMARY KEY, parent_id INT, title TEXT, level INT, type TEXT, masked INT, `order` INT,
+            encrypted_data INT, role_visibility TEXT, is_mandatory INT',
+        'categories_folders' => 'id_category INT, id_folder INT',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',
-        'roles_title' => 'id INT PRIMARY KEY, can_create_root_folder INT DEFAULT 0',
+        'roles_title' => 'id INT PRIMARY KEY, title VARCHAR(50) DEFAULT "", can_create_root_folder INT DEFAULT 0',
         'roles_values' => 'role_id INT, folder_id INT, type VARCHAR(4)',
         'restriction_to_roles' => 'item_id INT, role_id INT',
         'items' => 'id INT PRIMARY KEY, id_tree INT, label VARCHAR(100), perso INT DEFAULT 0, restricted_to VARCHAR(255) DEFAULT "",
@@ -302,7 +307,8 @@ function attachmentTables(): array
         'sharekeys_webauthn' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT,
             api_session_id INT NULL, api_token_hash CHAR(64) NULL',
-        'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30)',
+        'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30),
+            is_in_progress INT DEFAULT 0, process_type VARCHAR(100), arguments TEXT, created_at VARCHAR(50), updated_at VARCHAR(50), output TEXT',
         'log_items' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, id_user INT, date INT, action VARCHAR(32),
             raison TEXT, old_value TEXT, encryption_type VARCHAR(32)',
         'items_revisions' => 'revision INT AUTO_INCREMENT PRIMARY KEY, item_id INT, folder_id INT, previous_folder_id INT,
@@ -464,6 +470,8 @@ try {
     require_once $root . '/app/sources/api_device_credentials.php';
     require_once __DIR__ . '/api_extension_tokens_http.php';
     checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
+    require_once __DIR__ . '/api_root_folder_right_http.php';
+    checkRootFolderRight($base, $signingKey);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);
@@ -959,6 +967,9 @@ try {
     $payload = json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
         'API edit invalidation exposed item or author metadata');
+
+    require_once __DIR__ . '/api_read_only_account_http.php';
+    checkReadOnlyAccount($base, $signingKey, $readOnly, $writer);
     checkLeaseRevocation($base, $signingKey);
 } catch (Throwable $e) {
     foreach ($servers as $server) {

@@ -200,6 +200,16 @@ if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'items_importations`') === f
     exit();
 }
 
+// Same for the passwords staged by PDF exports, encrypted since 3.2.5.2. The creation date lets the
+// background tasks purge the exports left unfinished.
+if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'export`') === false
+    || addColumnIfNotExist($pre . 'export', 'created_at', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP') === false
+) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when updating table export: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // PIN of the browser extension: optional until an administrator requires it, per user or for new
 // accounts. INSERT IGNORE: a replay never overrides that choice.
 $res = addColumnIfNotExist(

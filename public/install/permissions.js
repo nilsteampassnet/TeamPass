@@ -18,6 +18,8 @@
     runtime_not_writable: 'PHP cannot write to this runtime path.',
     world_writable: 'Every system user can write to this path.',
     runtime_world_accessible: 'Other system users can access runtime data.',
+    attachment_staging_mode: 'API attachment staging requires owner-only permissions (0700 for directories, 0600 for files).',
+    attachment_staging_invalid: 'API attachment staging requires a real directory. Check the path manually.',
     secret_not_readable: 'PHP cannot read the encryption key.',
     secret_world_accessible: 'Other system users can access the encryption key.',
     secret_group_writable: 'The encryption key is writable by its group.',

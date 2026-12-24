@@ -1695,6 +1695,7 @@ class DatabaseInstaller
             `folder_id` varchar(10) NOT NULL,
             `perso` tinyint(1) NOT NULL default '0',
             `restricted_to` varchar(200) DEFAULT NULL,
+            `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (`increment_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );

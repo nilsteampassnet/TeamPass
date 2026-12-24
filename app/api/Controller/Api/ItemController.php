@@ -600,7 +600,7 @@ class ItemController extends BaseController
             $folderAccessModel = new FolderAccessModel();
             $folderId = (int) $arrQueryStringParams['folder_id'];
 
-            if ($folderAccessModel->canUseFolder($userData, $folderId, true) === false) {
+            if ($folderAccessModel->canUseFolder($userData, $folderId) === false) {
                 return [
                     'error' => true,
                     'strErrorDesc' => 'User is not allowed in this folder',

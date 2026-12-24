@@ -132,11 +132,13 @@ final class NewItemsPageTest extends TestCase
     public function testTheFolderActionsFollowTheRulesOfTheServer(): void
     {
         $none = ['managesFolders' => false, 'usesRoot' => false, 'createsAtRoot' => false];
-        self::assertSame($none, uiV2FolderRights(0, 0, 0, 0));
-        self::assertSame(['managesFolders' => true] + $none, uiV2FolderRights(0, 1, 0, 0));
-        self::assertSame(['managesFolders' => true] + $none, uiV2FolderRights(0, 0, 0, 1));
-        self::assertSame(['managesFolders' => true, 'usesRoot' => true] + $none, uiV2FolderRights(1, 0, 0, 0));
-        self::assertSame(['managesFolders' => true, 'usesRoot' => true, 'createsAtRoot' => true], uiV2FolderRights(0, 0, 1, 0));
+        self::assertSame($none, uiV2FolderRights(0, 0, 0, 0, 0));
+        self::assertSame(['managesFolders' => true] + $none, uiV2FolderRights(0, 1, 0, 0, 0));
+        self::assertSame(['managesFolders' => true] + $none, uiV2FolderRights(0, 0, 0, 1, 0));
+        self::assertSame(['managesFolders' => true, 'usesRoot' => true] + $none, uiV2FolderRights(1, 0, 0, 0, 0));
+        self::assertSame(['managesFolders' => true, 'usesRoot' => true, 'createsAtRoot' => true], uiV2FolderRights(0, 0, 1, 0, 0));
+        // A read-only account manages no shared folder, whatever its other rights
+        self::assertSame($none, uiV2FolderRights(1, 1, 1, 1, 1));
         // The page never guesses where a folder is: a wrong parent would move it
         self::assertStringContainsString("'parentId' => (int) (\$data_this_folder['parent_id'] ?? 0),", self::source('app/sources/items.queries.php'));
     }

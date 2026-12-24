@@ -4710,16 +4710,6 @@ switch ($inputData['type']) {
             );
             break;
         }
-        if ($session->get('user-read_only') === 1) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_readonly_account'),
-                ),
-                'encode'
-            );
-            break;
-        }
         // decrypt and retreive data in JSON format
         $dataReceived = prepareExchangedData(
             $inputData['data'],
@@ -4777,6 +4767,17 @@ switch ($inputData['type']) {
             WHERE id = %i',
             $inputData['folderId']
         );
+
+        // A read-only account only changes its personal folders. The session holds the flag as the
+        // database returns it, a string: cast it before comparing (GHSA-m8rh-x95w-9jhv).
+        if (
+            (int) $data['personal_folder'] === 0
+            && (int) $session->get('user-admin') !== 1
+            && (int) $session->get('user-read_only') === 1
+        ) {
+            echo '[{"error" : "' . $lang->get('error_readonly_account') . '"}]';
+            break;
+        }
 
         // check if complexity level is good
         // if manager or admin don't care
