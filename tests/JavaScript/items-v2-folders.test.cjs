@@ -188,12 +188,14 @@ test('the filter keeps the folders whose name matches, and those above them', as
   assert.equal(byId.get(1).children.length, 1)
 })
 
-test('the width of the folders leaves room for the rest', async () => {
-  const { fitWidth, largestWidth, SMALLEST_WIDTH, USUAL_WIDTH } = await load('width.js')
-  assert.equal(fitWidth(NaN, 1400), USUAL_WIDTH)
-  assert.equal(fitWidth(333.4, 1400), 333)
-  assert.equal(fitWidth(5, 1400), SMALLEST_WIDTH)
-  assert.equal(fitWidth(5000, 1400), 560)
-  assert.equal(fitWidth(5000, 4000), 640)
-  assert.equal(largestWidth(390), USUAL_WIDTH)
+test('the widths of the folders and of the list leave room for the rest', async () => {
+  const { fitWidth, foldersLimits, listLimits } = await load('width.js')
+  const folders = foldersLimits(1400)
+  assert.deepEqual([NaN, 333.4, 5, 5000].map(value => fitWidth(value, folders)), [272, 333, 200, 560])
+  assert.equal(foldersLimits(4000).largest, 640)
+  assert.equal(foldersLimits(390).largest, 272)
+  const list = listLimits(1400, 272)
+  assert.deepEqual([NaN, 500.6, 5, 5000].map(value => fitWidth(value, list)), [384, 501, 304, 768])
+  assert.equal(fitWidth(NaN, listLimits(1024, 400)), 304)
+  assert.notEqual(list.saved, folders.saved)
 })

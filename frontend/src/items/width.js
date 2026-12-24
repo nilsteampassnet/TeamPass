@@ -1,42 +1,54 @@
-// Width of the folders, chosen by the user and kept by the browser.
+// Widths of the folders and of the list, chosen by the user and kept by the browser.
 
-export const USUAL_WIDTH = 272
-export const SMALLEST_WIDTH = 200
-const LARGEST_WIDTH = 640
-const SAVED = 'tpFoldersWidth'
+const FOLDERS = { saved: 'tpFoldersWidth', usual: 272, smallest: 200 }
+const LARGEST_FOLDERS = 640
+const LIST = { saved: 'tpListWidth', usual: 384, smallest: 304 }
+const SMALLEST_DETAIL = 360
 
 /**
  * @param {number} room Width of the page
- * @returns {number} Largest width that leaves enough for the list and the item
+ * @returns {{saved: string, usual: number, smallest: number, largest: number}}
  */
-export const largestWidth = room => Math.max(USUAL_WIDTH, Math.min(LARGEST_WIDTH, Math.round(room * 0.4)))
+export const foldersLimits = room => ({
+  ...FOLDERS, largest: Math.max(FOLDERS.usual, Math.min(LARGEST_FOLDERS, Math.round(room * 0.4)))
+})
+
+/**
+ * @param {number} room Width of the page
+ * @param {number} folders Width of the folders
+ * @returns {{saved: string, usual: number, smallest: number, largest: number}} The item keeps enough room
+ */
+export const listLimits = (room, folders) => ({
+  ...LIST, largest: Math.max(LIST.smallest, room - folders - SMALLEST_DETAIL)
+})
 
 /**
  * @param {*} value Width asked for, or read back
- * @param {number} room Width of the page
+ * @param {{usual: number, smallest: number, largest: number}} limits
  * @returns {number}
  */
-export const fitWidth = (value, room) => Number.isFinite(value)
-  ? Math.min(largestWidth(room), Math.max(SMALLEST_WIDTH, Math.round(value)))
-  : USUAL_WIDTH
+export const fitWidth = (value, { usual, smallest, largest }) =>
+  Math.min(largest, Math.max(smallest, Number.isFinite(value) ? Math.round(value) : usual))
 
 /**
+ * @param {{saved: string}} limits
  * @returns {number} Width kept by the browser, NaN without one
  */
-export const readWidth = () => {
+export const readWidth = ({ saved }) => {
   try {
-    return parseInt(window.localStorage.getItem(SAVED), 10)
+    return parseInt(window.localStorage.getItem(saved), 10)
   } catch (error) {
     return NaN
   }
 }
 
 /**
+ * @param {{saved: string}} limits
  * @param {number} value Width to keep
  */
-export const keepWidth = value => {
+export const keepWidth = ({ saved }, value) => {
   try {
-    window.localStorage.setItem(SAVED, String(value))
+    window.localStorage.setItem(saved, String(value))
   } catch (error) {
     // Private browsing: the width lasts as long as the page
   }
