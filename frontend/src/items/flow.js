@@ -24,7 +24,7 @@ const SEARCH_PAGE = 50
  * @param {boolean} options.readOnlyAccount Whether the account can only read shared folders
  * @returns {{roots: Array<object>, byId: Map<number, object>}}
  */
-export function buildFolders (nodes, { decode, toText, readOnlyAccount }) {
+export function buildFolders (nodes, { decode, toText, readOnlyAccount, access = {} }) {
   const number = value => Number(String(value ?? '').replace(/^li_/, '')) || 0
   const byId = new Map()
   for (const node of nodes) {
@@ -43,6 +43,8 @@ export function buildFolders (nodes, { decode, toText, readOnlyAccount }) {
       restricted: (/^ListerItems\(\d+, (\d+)/.exec(link?.onclick ?? '') || [])[1] ?? '',
       readOnly: link?.class === 'folder_not_droppable' || (readOnlyAccount && !personal),
       personal,
+      // Same level as the one given with the items; only the unusual ones are sent
+      access: Number(access[number(node.id)] ?? 30),
       count: Number((/items_count"[^>]*>(\d+)/.exec(html) || [])[1] ?? 0),
       children: []
     })
@@ -181,14 +183,14 @@ export function createItemsFlow (state, config, env) {
     state.foldersError = ''
     try {
       const answer = read(
-        await request(() => env.get('sources/tree.php', { force_refresh: refresh })),
+        await request(() => env.get('sources/tree.php', { force_refresh: refresh, with_access: 1 })),
         text => JSON.parse(text)
       )
       if (!Array.isArray(answer.tree)) {
         throw new Error(texts.server_answer_error)
       }
       const folders = buildFolders(answer.tree, {
-        decode, toText: env.toText, readOnlyAccount: config.user.readOnly
+        decode, toText: env.toText, readOnlyAccount: config.user.readOnly, access: answer.access
       })
       for (const folder of folders.byId.values()) {
         if (folder.personal && folder.parent === 0) {
@@ -790,9 +792,9 @@ export function createItemsFlow (state, config, env) {
     }
   }
 
-  const foldersChanged = async (wanted = 0) => {
+  const foldersChanged = async (wanted = 0, otherwise = 0) => {
     await loadFolders(1)
-    const next = [wanted, state.folderId].find(id => folder(id)) ?? firstFolder()
+    const next = [wanted, state.folderId, otherwise].find(id => folder(id)) ?? firstFolder()
     if (next === undefined) {
       clearItem()
       state.folderId = 0

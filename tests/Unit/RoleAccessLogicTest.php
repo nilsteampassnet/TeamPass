@@ -150,4 +150,22 @@ class RoleAccessLogicTest extends TestCase
             self::assertSame($type === 'NDNE' ? 20 : $score, roleAccessListScore((string) $type, true));
         }
     }
+
+    /** Same levels as do_items_list_in_folder; the usual one, 30, is left out. */
+    public function testFolderLevelsLeaveOutTheUsualOne(): void
+    {
+        $types = [1 => 'W', 2 => 'ND', 3 => 'NDNE', 4 => 'R', 5 => ''];
+        $folders = [1, 2, 3, 4, 5, 6];
+        self::assertSame([2 => 20, 3 => 15, 4 => 10, 6 => 50], roleAccessFolderLevels($folders, $types, true, false));
+        self::assertSame([2 => 20, 3 => 20, 4 => 10, 6 => 50], roleAccessFolderLevels($folders, $types, true, true));
+        self::assertSame([6 => 20], roleAccessFolderLevels([6], [], false, false));
+    }
+
+    /** The levels follow the roles: they are never kept with the cached tree. */
+    public function testTheTreeSendsTheLevelsOutOfItsCache(): void
+    {
+        $tree = (string) file_get_contents(__DIR__ . '/../../app/sources/tree.php');
+        self::assertSame(2, substr_count($tree, "] + \$folderAccess);"));
+        self::assertStringContainsString("query->get('with_access', 0) === 1", $tree);
+    }
 }

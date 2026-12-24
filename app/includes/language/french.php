@@ -4779,6 +4779,7 @@ return array(
     'vault_folder_new' => 'Nouveau dossier',
     'vault_folder_parent' => 'Le placer dans',
     'vault_folder_same_place' => 'Son emplacement actuel',
+    'vault_folder_up' => 'Aller au dossier parent',
     'vault_folder_width' => 'Largeur des dossiers',
     'vault_folder_with_items' => 'Avec les éléments',
     'vault_folder_with_subfolders' => 'Avec les sous-dossiers',

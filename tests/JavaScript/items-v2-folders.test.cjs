@@ -41,7 +41,7 @@ async function createPage ({ user = MANAGER, answers = {} } = {}) {
       return value
     },
     folder: id => byId.get(id),
-    foldersChanged: async id => page.changed.push(id),
+    foldersChanged: async (id, otherwise) => page.changed.push(otherwise ? [id, otherwise] : id),
     report: () => {},
     isOver: () => false
   }
@@ -158,7 +158,8 @@ test('a deletion needs its confirmation, then leads to the folder above', async 
   page.state.dialog.confirmed = true
   await page.folders.remove()
   assert.deepEqual(page.asked('delete_folders')[0].data, { selectedFolders: [2] })
-  assert.deepEqual(page.changed, [1])
+  // The parent is only opened when the displayed folder is gone
+  assert.deepEqual(page.changed, [[0, 1]])
 })
 
 test('the colour of a folder can be chosen, and only a known one is drawn', async () => {

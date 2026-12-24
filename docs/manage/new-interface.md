@@ -65,6 +65,8 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 
 - A click on a folder shows its items and unfolds it. A click on the folder already shown changes nothing, and the arrow at the end of the line folds or unfolds it without opening it.
 - The filter above the folders keeps those whose name holds every word typed, with or without its accents, under the folders that lead to them. `Esc` clears it, and the list then goes to the folder in use.
+- The path above the list of items, and the one of an opened item, open the parent folders. The arrow next to the name of the folder goes one level up.
+- The **…** button that appears over a folder of the tree creates a subfolder in it, modifies, copies or deletes it, according to the rights of the user. A right click does the same, as does a long press on a touch screen.
 - On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
 - A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
 - While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.

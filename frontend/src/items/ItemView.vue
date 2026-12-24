@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
+import FolderPath from './FolderPath.vue'
 import FieldTools from './FieldTools.vue'
 import ItemIcon from './ItemIcon.vue'
 import LaprPanel from './LaprPanel.vue'
@@ -26,7 +27,7 @@ const folder = computed(() => flow.folder(item.value?.folder ?? 0))
 const lock = computed(() => state.live.locks[state.openId])
 const viewers = computed(() => state.live.viewers[state.openId])
 const readOnly = computed(() => folder.value?.readOnly === true)
-const path = computed(() => flow.path(item.value?.folder ?? 0).map(other => other.title).join(' › '))
+const path = computed(() => flow.path(item.value?.folder ?? 0))
 const website = computed(() => openableUrl(item.value?.url ?? ''))
 const renewal = computed(() => {
   const due = item.value?.renewal
@@ -141,7 +142,7 @@ const vDescription = {
           <div class="min-w-0">
             <h2 id="item-label" class="text-2xl font-bold text-highlighted text-balance break-words">{{ label }}</h2>
             <USkeleton v-if="!item && !label" class="tp-late bg-accented h-6 w-48" aria-hidden="true" />
-            <p v-if="path" class="text-muted text-sm mt-0.5 break-words">{{ path }}</p>
+            <FolderPath v-if="path.length" id="item-path" class="mt-0.5" :folders="path" :label="t.folders" :open="flow.openFolder" />
           </div>
         </div>
         <LoadingBones v-if="!item" id="item-bones" class="mt-5" shape="details" :count="4" :label="t.loading" />

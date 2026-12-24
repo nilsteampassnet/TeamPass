@@ -255,7 +255,8 @@ export function createFolderActions (state, config, env, page, dialogs) {
     }
     const answer = await ask('delete_folders', { selectedFolders: [dialog.folder.id] })
     dialogs.finish(dialog, texts.vault_deleted)
-    await page.foldersChanged(Number(answer.parent_id))
+    // Its parent only takes the place of the displayed folder when that one is gone
+    await page.foldersChanged(0, Number(answer.parent_id))
   })
 
   return { open, chooseParent, isReady, save, copy, remove }

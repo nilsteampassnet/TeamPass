@@ -4797,6 +4797,7 @@ return array(
     'vault_folder_new' => 'New folder',
     'vault_folder_parent' => 'Put it in',
     'vault_folder_same_place' => 'Where it is now',
+    'vault_folder_up' => 'Go to the parent folder',
     'vault_folder_width' => 'Width of the folders',
     'vault_folder_with_items' => 'With the items',
     'vault_folder_with_subfolders' => 'With the subfolders',
