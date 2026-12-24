@@ -3,37 +3,10 @@
 // contents always come from the usual handlers. Everything is done in tick(), once a second, so
 // that a burst of events is read once.
 
+import { personName as nameOf } from '../shared/socket.js'
+
 const RETRY = 5000
 const NOTICE = 5000
-
-const nameOf = user => String(user.user_display_name || user.user_login || '').trim()
-
-/**
- * Address of the daemon, from the setting of the administrator.
- *
- * @param {string} url '/ws' behind the reverse proxy, or ws://host:port
- * @param {{protocol: string, host: string}} location Address of the page
- * @returns {string}
- */
-export function socketUrl (url, location) {
-  const secure = location.protocol === 'https:'
-  if (url.startsWith('/')) {
-    return (secure ? 'wss://' : 'ws://') + location.host + url
-  }
-  try {
-    const target = new URL(url)
-    // The browser refuses an open connection from a secure page
-    if (secure) {
-      target.protocol = 'wss:'
-    }
-    if (target.pathname === '/') {
-      target.pathname = '/ws'
-    }
-    return target.href
-  } catch (error) {
-    return socketUrl('/ws', location)
-  }
-}
 
 /**
  * @param {object} state Reactive state of the page

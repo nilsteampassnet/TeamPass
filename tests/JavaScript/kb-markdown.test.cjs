@@ -91,3 +91,18 @@ test('Keeping plain text escapes everything and preserves line breaks', () => {
   assert.equal(kb.plainTextToHtml('## Title\n**x** <b>\n\nnext'), '<p>## Title<br>**x** &lt;b&gt;</p><p>next</p>')
   assert.equal(kb.plainTextToHtml('  \n '), '')
 })
+
+test('A code block written by the editor keeps its lines and its characters', () => {
+  const text = value => ({ nodeName: '#text', nodeType: 3, nodeValue: value })
+  const element = (nodeName, childNodes = [], className = null) => ({ nodeName, nodeType: 1, childNodes, firstChild: childNodes[0], getAttribute: () => className })
+  const cases = [
+    [[text('stop *a*\n  start_b')], 'stop *a*\n  start_b'],
+    [[text('one'), element('BR'), element('B', [text('two')])], 'one\ntwo'],
+    [[text('```\nx\n```')], '```\nx\n```']
+  ]
+  cases.forEach(([children, expected]) => {
+    const html = kb.renderMarkdown('Before' + kb.codeBlock(element('PRE', children)) + 'After')
+    assert.ok(html.includes('<pre><code>' + expected + '\n</code></pre>'), html)
+  })
+  assert.match(kb.codeBlock(element('PRE', [element('CODE', [text('ls')], 'language-bash')])), /```bash\nls\n```/)
+})

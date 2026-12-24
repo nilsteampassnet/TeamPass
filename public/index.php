@@ -389,12 +389,14 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
 
 // New interface: the search and favourites pages. Off by default (settings ui_v2_search and ui_v2_favourites).
 $uiV2UserPageLink = false;
-if (in_array($get['page'], ['search', 'favourites'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+if (in_array($get['page'], ['search', 'favourites', 'kb'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
     require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
     $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
     if ($requestedInterface !== '') {
         $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
-        header('Location: index.php?page=' . $get['page']);
+        // A knowledge base article has its own address
+        $articleId = $get['page'] === 'kb' ? (int) ($_GET['id'] ?? 0) : 0;
+        header('Location: index.php?page=' . $get['page'] . ($articleId > 0 ? '&id=' . $articleId : ''));
         exit;
     }
     if (uiV2PageIsEnabled($get['page'], $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
@@ -410,7 +412,7 @@ if (in_array($get['page'], ['search', 'favourites'], true) === true && empty($se
         ) === true
     ) {
         if ((int) $session->get('ui-classic') !== 1) {
-            include TEAMPASS_APP . ($get['page'] === 'search' ? '/core/search_v2.php' : '/core/favourites_v2.php');
+            include TEAMPASS_APP . ['search' => '/core/search_v2.php', 'favourites' => '/core/favourites_v2.php', 'kb' => '/core/kb_v2.php'][$get['page']];
             exit;
         }
         $uiV2UserPageLink = true;

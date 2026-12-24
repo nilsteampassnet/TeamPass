@@ -65,7 +65,7 @@ async function createPage ({ live = { url: '/ws', token: 'T' }, state = {}, revi
 const opened = (more = {}) => ({ openId: 10, item: { id: 10, folder: 1, revision: '1', ready: true, ...more } })
 
 test('the address follows the page: proxy, secure page, unusable setting', async () => {
-  const { socketUrl } = await load()
+  const { socketUrl } = await import(pathToFileURL(join(__dirname, '../../frontend/src/shared/socket.js')).href)
   const secure = { protocol: 'https:', host: 'tp.test' }
   assert.equal(socketUrl('/ws', secure), 'wss://tp.test/ws')
   assert.equal(socketUrl('/ws', { protocol: 'http:', host: 'tp.test:8080' }), 'ws://tp.test:8080/ws')

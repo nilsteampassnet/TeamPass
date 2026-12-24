@@ -13,6 +13,7 @@ The settings are in **Settings → Options → System settings & maintenance**, 
 | Profile page | **New profile page** |
 | Search page | **New search page** |
 | Favourites page | **New favourites page** |
+| Knowledge base page | **New knowledge base page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
@@ -86,13 +87,27 @@ The new favourites page lists the items the user has starred, when the favourite
 
 The accounts that keep the classic passwords page keep the classic favourites page too. Administrators have no favourites. The going back works as for the passwords page.
 
+### Knowledge base page
+
+The new knowledge base page lists, shows and edits the articles, when the [knowledge base](../features/knowledge-base.md) is enabled (`enable_kb`). The same server handler as the classic page answers it: who can modify or delete an article does not change.
+
+- The list is filtered by category, and sorted by name or by last modification. The search looks for every word, with or without its accents, in the whole text of the articles, their name, their category and their author.
+- An article has its own address, `index.php?page=kb&id=12`, on both pages. The links and the notifications already sent keep working.
+- The editor offers titles, quotes, code, lists, links, images and tables, with the buttons to add or delete a row or a column. Pasted Markdown is formatted, and **Keep plain text** undoes it. **Markdown** shows the whole article as Markdown, to modify it there.
+- An image inserted in the text is reduced to the size set for the uploaded images, or to 1200 × 900.
+- The files are chosen at any time and sent when the article is saved. A refused file does not stop the others: the article is saved, and the file stays in the form with the reason. Deleting a file is immediate, after a confirmation.
+- While an article is being modified, nobody else can modify it, on either page. Leaving the editor with unsaved changes asks for a confirmation.
+- When the WebSocket server is enabled, the page shows who reads and who modifies an article, and the changes of the others appear by themselves.
+
+The accounts that keep the classic passwords page keep the classic knowledge base page too. Administrators have no access to the articles, as on the classic page. The going back works as for the passwords page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, and `index.php?page=favourites&ui=classic` for the favourites page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, and `index.php?page=kb&ui=classic` for the knowledge base page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 
