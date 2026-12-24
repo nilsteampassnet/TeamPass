@@ -1,5 +1,5 @@
 <script setup>
-// The page steps back and every other one appears.
+// Every page of the user, over the current one.
 import { computed, nextTick, onMounted, ref } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import LoadingBones from './LoadingBones.vue'
@@ -37,25 +37,20 @@ const lists = computed(() => ({ items: state.recent?.slice(0, 5) ?? [], favourit
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(document.documentElement.lang || undefined, { dateStyle: 'medium' })
 const copyLabel = item => w.frame_copy_password.replace('#name#', () => item.label)
 
-// ---- the page shrinks into its tile, and a tile grows into its page
+// ---- unrolled from under the bar, then rolled up: always opaque and never resized, so that nothing flashes
 const scroller = ref(null)
-const zoom = (name, out) => {
-  const box = scroller.value
-  if (box === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve()
-  const all = box.getBoundingClientRect()
-  const tile = (box.querySelector(`[data-tile="${name}"]`) ?? box.querySelector('[data-tile=others]') ?? box).getBoundingClientRect()
-  const x = tile.left - all.left + tile.width / 2
-  const y = tile.top - all.top + tile.height / 2
-  box.style.transformOrigin = `${x}px ${y}px`
-  const far = { transform: `translate(${all.width / 2 - x}px, ${all.height / 2 - y}px) scale(${Math.min(4, all.width / tile.width)})`, opacity: 0 }
-  const near = { transform: 'none', opacity: 1 }
-  return box.animate(out ? [near, far] : [far, near], { duration: 260, easing: 'cubic-bezier(.3,.7,.2,1)', fill: out ? 'forwards' : 'none' }).finished
+const unroll = out => {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve()
+  const frames = [{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0)' }]
+  return scroller.value.animate(out ? frames.reverse() : frames, {
+    duration: out ? 180 : 220, easing: 'cubic-bezier(.3,.7,.2,1)', fill: out ? 'forwards' : 'none'
+  }).finished
 }
-const leave = () => zoom(props.page, true)
+const leave = () => unroll(true)
 defineExpose({ leave })
 
 onMounted(() => {
-  zoom(props.page, false)
+  unroll(false)
   // On a phone the keyboard would hide the tiles
   if (window.matchMedia('(pointer: fine)').matches) {
     nextTick(() => document.getElementById('panorama-search')?.focus())
@@ -63,14 +58,20 @@ onMounted(() => {
 })
 
 const plain = event => event.button === 0 && !(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
-// The address is followed meanwhile: a click that opens a tab stays the browser's
+// Tile of the page being opened
+const chosen = ref('')
+// The browser follows the address, and shows the panorama until the next page is there
 const go = (event, name) => {
   if (!plain(event)) return
   if (name === props.page) {
     event.preventDefault()
     emit('close')
   } else {
-    zoom(name, true).then(() => emit('gone'))
+    chosen.value = name
+    // The page may ask to stay, to save something: it is shown again
+    window.addEventListener('beforeunload', leaving => setTimeout(() => {
+      if (leaving.defaultPrevented) emit('gone')
+    }), { once: true })
   }
 }
 const act = (event, name, ...values) => {
@@ -107,7 +108,7 @@ const openFirst = () => scroller.value?.querySelector('#panorama-found a')?.clic
 
         <div v-else class="mt-4 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           <section
-            v-for="tile in tiles" :key="tile.page" :data-tile="tile.page" :class="[LARGE[tile.page], SLIM.includes(tile.page) ? '' : 'min-h-32 sm:min-h-40', tile.page === page ? 'border-primary ring ring-primary' : 'border-default hover:border-primary']"
+            v-for="tile in tiles" :key="tile.page" :data-tile="tile.page" :class="[LARGE[tile.page], SLIM.includes(tile.page) ? '' : 'min-h-32 sm:min-h-40', tile.page === (chosen || page) ? 'border-primary ring ring-primary' : 'border-default hover:border-primary']"
             class="relative min-w-0 flex flex-col gap-2 p-3 sm:p-4 rounded-2xl border bg-default transition hover:shadow-lg"
           >
             <h2>
