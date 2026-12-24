@@ -142,7 +142,7 @@ final class NewLoginPageTest extends TestCase
     {
         $files = array_values(array_diff(scandir(self::DIST) ?: [], ['.', '..']));
         sort($files);
-        self::assertSame(['THIRD-PARTY.txt', 'items.css', 'items.js', 'login.css', 'login.js', 'profile.css', 'profile.js', 'search.css', 'search.js'], $files);
+        self::assertSame(['THIRD-PARTY.txt', 'favourites.css', 'favourites.js', 'items.css', 'items.js', 'login.css', 'login.js', 'profile.css', 'profile.js', 'search.css', 'search.js'], $files);
 
         $script = (string) file_get_contents(self::DIST . '/login.js');
         self::assertSame(0, preg_match('/\bimport\s*\(\s*["\'`]|\bfrom\s*["\'`]\.\//', $script), 'login.js loads a chunk');
@@ -191,7 +191,7 @@ final class NewLoginPageTest extends TestCase
         $system = substr($options, $start, $end - $start);
         $block = strstr($system, 'settings_group_new_design');
         self::assertIsString($block);
-        foreach (['login', 'items', 'profile', 'search'] as $page) {
+        foreach (['login', 'items', 'profile', 'search', 'favourites'] as $page) {
             self::assertSame(1, substr_count($options, "id='ui_v2_{$page}'"));
             self::assertStringContainsString("id='ui_v2_{$page}'", $block);
         }

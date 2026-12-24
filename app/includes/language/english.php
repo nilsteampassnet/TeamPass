@@ -4680,6 +4680,8 @@ return array(
     'settings_ui_v2_items_tip' => 'Serves the passwords page of the new interface to the users. It consults, creates, modifies, moves, copies, shares and deletes items, and manages folders. Each user can go back with index.php?page=items&ui=classic, and accounts with an action left to do stay on the classic page.',
     'settings_ui_v2_profile' => 'New profile page',
     'settings_ui_v2_profile_tip' => 'Serves the profile page of the new interface to everyone. It shows the account and its activity, and changes the preferences, the picture and the password. It also manages the sign-in passkeys, the browser extension, the external devices and the API access. Each user can go back with index.php?page=profile&ui=classic, and accounts with an action left to do stay on the classic page.',
+    'settings_ui_v2_favourites' => 'New favourites page',
+    'settings_ui_v2_favourites_tip' => 'Serves the favourites page of the new interface to the users, when the favourites are enabled. It filters, sorts and groups the favourites, and copies their login and password. Each user can go back with index.php?page=favourites&ui=classic, and accounts with an action left to do stay on the classic page.',
     'settings_ui_v2_search' => 'New search page',
     'settings_ui_v2_search_tip' => 'Serves the search page of the new interface to the users. It searches items and folders with the same filters as the classic page, shows an item, copies its login and password, and moves or deletes several items. Each user can go back with index.php?page=search&ui=classic, and accounts with an action left to do stay on the classic page.',
     'vault_about' => 'About',

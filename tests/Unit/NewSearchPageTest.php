@@ -64,11 +64,11 @@ final class NewSearchPageTest extends TestCase
     public function testIndexDecidesAndThePageChecksTheAccess(): void
     {
         $index = self::source('public/index.php');
-        $hook = (int) strpos($index, "include TEAMPASS_APP . '/core/search_v2.php';");
+        $hook = (int) strpos($index, "'/core/search_v2.php'");
         self::assertGreaterThan(0, $hook);
         self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
         self::assertStringContainsString(
-            "if (\$get['page'] === 'search' && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)",
+            "if (in_array(\$get['page'], ['search', 'favourites'], true) === true && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)",
             $index
         );
 
