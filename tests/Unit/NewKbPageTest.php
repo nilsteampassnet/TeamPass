@@ -74,7 +74,7 @@ final class NewKbPageTest extends TestCase
             preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', $sources, $used);
             return array_unique($used[1]);
         };
-        $used = $keys(self::sources('kb/*', 'shared/*'));
+        $used = $keys(self::sources('kb/*', 'shared/*', 'editor/*'));
         self::assertGreaterThan(50, count($used));
         preg_match('/foreach \(\[(.+?)\] as \$kbV2Key\)/s', self::source('app/core/kb_v2.php'), $list);
         preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
@@ -91,7 +91,7 @@ final class NewKbPageTest extends TestCase
 
     public function testTheBuildIsSelfContainedAndNoMarkupIsInjected(): void
     {
-        $sources = self::sources('kb/*', 'shared/*');
+        $sources = self::sources('kb/*', 'shared/*', 'editor/*');
         $script = self::source('public/dist/kb.js');
         preg_match_all('/\bi-lucide-([a-z0-9-]+)/', $sources, $icons);
         self::assertGreaterThan(15, count(array_unique($icons[1])));
@@ -115,5 +115,23 @@ final class NewKbPageTest extends TestCase
         sort($kept[1]);
         sort($accepted[1]);
         self::assertSame($accepted[1], $kept[1]);
+    }
+
+    /**
+     * An alignment is kept as an attribute, by the server and by both pages.
+     */
+    public function testTheAlignmentOfAnArticleIsKept(): void
+    {
+        preg_match("/'HTML\.Allowed',(.+?)\);/s", self::source('app/sources/kb.queries.php'), $server);
+        $config = \HTMLPurifier_Config::createDefault();
+        $config->set('HTML.Allowed', (string) preg_replace("/['\s.]/", '', $server[1]));
+        $config->set('Cache.DefinitionImpl', null);
+        $purifier = new \HTMLPurifier($config);
+        $kept = '<p align="center">a</p><h2 align="right">b</h2><div align="justify">c</div>';
+        self::assertSame($kept, $purifier->purify($kept));
+        self::assertSame('<p>a</p><p>b</p>', $purifier->purify('<p align="x" style="color:red">a</p><p style="text-align:center" onclick="x()">b</p>'));
+        foreach (['frontend/src/kb/content.js', 'app/pages/kb.js.php'] as $page) {
+            self::assertMatchesRegularExpression("/ALLOWED_ATTR: \[[^\]]*'align'\]/", self::source($page));
+        }
     }
 }

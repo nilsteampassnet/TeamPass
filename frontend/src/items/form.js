@@ -2,6 +2,9 @@
 // The server decides everything (rights, strength, lengths): the checks below only save a round trip.
 import { LEVELS, applyRules, drawOf, makePhrase } from './generator.js'
 
+import { bytesOf } from '../editor/content.js'
+import { DESCRIPTION_BYTES } from './description.js'
+
 const MAIN = 'sources/main.queries.php'
 const ITEMS = 'sources/items.queries.php'
 const RENEW_LEASE = 30000
@@ -141,6 +144,9 @@ export function findErrors (form, config) {
   }
   if (values.password === '' && !config.settings.emptyPassword) {
     errors.password = texts.password_cannot_be_empty
+  }
+  if (bytesOf(values.description) > DESCRIPTION_BYTES) {
+    errors.description = texts.vault_description_too_long
   }
   if (cleanTags(values.tags).some(tag => FORBIDDEN_IN_TAGS.test(tag))) {
     errors.tags = texts.error_tags

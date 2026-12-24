@@ -283,3 +283,14 @@ test('a list of tags that cannot be read proposes nothing', async () => {
   assert.deepEqual(await (await createForm()).form.suggestTags('a'), [])
   assert.deepEqual(await (await createForm({ answers: { tags: '<html>' } })).form.suggestTags('a'), [])
 })
+
+test('a description longer than its column is refused before it is sent', async () => {
+  const { form, state, page } = await createForm()
+  await form.create(1)
+  Object.assign(state.form.values, { label: 'a', password: 'b', description: 'é'.repeat(32768) })
+  await form.save()
+  assert.equal(state.form.errors.description, 'vault_description_too_long')
+  assert.equal(page.asked('new_item').length, 0)
+  const { findErrors } = await load('form.js')
+  assert.equal(findErrors({ ...state.form, values: { ...state.form.values, description: 'é'.repeat(32767) } }, { settings: { emptyPassword: true }, texts: {}, fields: {}, folderCategories: {} }).description, undefined)
+})

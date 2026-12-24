@@ -268,7 +268,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
       <div>
         <span id="f-description-label" class="block font-medium text-default mb-1">{{ t.description }}</span>
-        <DescriptionEditor v-model="values.description" :texts="t" labelledby="f-description-label" />
+        <DescriptionEditor v-model="values.description" :texts="t" :error="errors.description" labelledby="f-description-label" />
       </div>
 
       <UFormField :label="t.tags" :error="errors.tags">

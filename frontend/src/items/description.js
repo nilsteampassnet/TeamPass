@@ -1,5 +1,8 @@
 // Description of an item: HTML written by a user, sanitized as on the classic page.
 
+// Room of the description in the items table (TEXT)
+export const DESCRIPTION_BYTES = 65535
+
 const RULES = {
   USE_PROFILES: { html: true },
   FORBID_TAGS: ['form', 'input', 'button', 'select', 'textarea', 'style'],
@@ -37,15 +40,13 @@ export function renderDescription (text, purifier) {
 /**
  * What the user wrote in the editor.
  *
- * @param {HTMLElement} box Editable element
+ * @param {DocumentFragment} content
  * @param {object} purifier DOMPurify
  * @returns {string} HTML, '' when there is nothing to see
  */
-export function readDescription (box, purifier) {
-  if (box.textContent.trim() === '' && box.querySelector('img, hr, table') === null) {
+export function readDescription (content, purifier) {
+  if (content.textContent.trim() === '' && content.querySelector('img, hr, table') === null) {
     return ''
   }
-  const content = document.createDocumentFragment()
-  content.append(...box.cloneNode(true).childNodes)
   return purifier.sanitize(content, RULES)
 }

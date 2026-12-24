@@ -46,7 +46,7 @@ export default defineConfig(({ mode }) => {
         autoImport: { dts: false },
         components: { dts: false },
         ui: { colors: { primary: 'brand', neutral: 'zinc' } },
-        icon: { clientBundle: { scan: { globInclude: [`src/${mode}/**/*.{vue,js}`, 'src/shared/*.{vue,js}', ...(mode === 'login' ? [] : ['src/frame/*.{vue,js}'])] } } }
+        icon: { clientBundle: { scan: { globInclude: [`src/${mode}/**/*.{vue,js}`, 'src/shared/*.{vue,js}', ...(mode === 'login' ? [] : ['src/frame/*.{vue,js}']), ...(['items', 'kb'].includes(mode) ? ['src/editor/*.{vue,js}'] : [])] } } }
       }),
       license({
         thirdParty: {

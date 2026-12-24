@@ -231,7 +231,7 @@ const vDescription = {
 
         <UAccordion v-model="open" class="mt-4" type="multiple" :items="sections" :ui="{ trigger: 'text-base font-semibold min-h-12', body: 'text-base pb-5' }">
           <template #body="{ item: section }">
-            <div v-if="section.value === 'description'" id="item-description" v-description="item.description" class="description" />
+            <div v-if="section.value === 'description'" id="item-description" v-description="item.description" class="description article" />
 
             <dl v-else-if="section.value === 'fields'" id="item-fields" class="grid @xl:grid-cols-2 gap-x-8 gap-y-3">
               <div v-for="field in otherFields" :key="field.id" class="flex items-center gap-1" :class="field.long && '@xl:col-span-2'">
