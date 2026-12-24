@@ -152,7 +152,10 @@ mysqli_query(
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
      VALUES ('admin', 'ui_v2_login', '0'), ('admin', 'ui_v2_items', '0'), ('admin', 'ui_v2_profile', '0'),
             ('admin', 'ui_v2_search', '0'), ('admin', 'ui_v2_favourites', '0'), ('admin', 'ui_v2_kb', '0'),
-            ('admin', 'ui_v2_dashboard', '0')"
+            ('admin', 'ui_v2_dashboard', '0'),
+            ('admin', 'ui_v2_renewal', '0'),
+            ('admin', 'ui_v2_export', '0'),
+            ('admin', 'ui_v2_import', '0')"
 );
 ConfigManager::invalidateCache();
 

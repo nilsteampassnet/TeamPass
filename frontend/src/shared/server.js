@@ -1,10 +1,13 @@
 /* global Encryption, XMLHttpRequest */
 
-function send (method, url, body, timeout) {
+function send (method, url, body, timeout, bytes = false) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
     // `true` spelled out: the open() of csrfprotector.js makes it synchronous otherwise
     request.open(method, url, true)
+    if (bytes) {
+      request.responseType = 'arraybuffer'
+    }
     request.timeout = timeout
     if (typeof body === 'string') {
       request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded; charset=UTF-8')
@@ -12,11 +15,11 @@ function send (method, url, body, timeout) {
     request.setRequestHeader('X-Requested-With', 'XMLHttpRequest')
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) {
-        resolve(request.responseText)
+        resolve(bytes ? new Uint8Array(request.response) : request.responseText)
       } else {
         reject(Object.assign(new Error('HTTP ' + request.status), {
           status: request.status,
-          answer: request.responseText,
+          answer: bytes ? '' : request.responseText,
           retryAfter: Number(request.getResponseHeader('Retry-After')) || 0
         }))
       }
@@ -37,6 +40,17 @@ function send (method, url, body, timeout) {
  */
 export function post (url, fields, timeout = 0) {
   return send('POST', url, new URLSearchParams(fields).toString(), timeout)
+}
+
+/**
+ * POST a form answered by a file.
+ *
+ * @param {string} url Handler, relative to the page
+ * @param {object} fields Form fields
+ * @returns {Promise<Uint8Array>} Raw answer
+ */
+export function postForBytes (url, fields) {
+  return send('POST', url, new URLSearchParams(fields).toString(), 0, true)
 }
 
 /**

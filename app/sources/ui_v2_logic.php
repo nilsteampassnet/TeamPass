@@ -394,3 +394,32 @@ function uiV2AssetUrl(string $relativePath, string $publicDirectory): string
 {
     return './' . $relativePath . '?v=' . (int) @filemtime($publicDirectory . '/' . $relativePath);
 }
+
+/**
+ * Folders of a user for the lists of the new interface, in the order of the tree.
+ *
+ * An ancestor the user cannot read is not named: its folders move up.
+ *
+ * @param array<int, array<string, mixed>> $rows          Rows of nested_tree ordered by nleft: id, parent_id, title (decoded), personal_folder
+ * @param string                           $personalTitle Name of the personal folder of the user, titled with the user id in the table
+ *
+ * @return array<int, array{id: int, title: string, path: string, depth: int, personal: bool}>
+ */
+function uiV2FolderList(array $rows, string $personalTitle): array
+{
+    $folders = [];
+    foreach ($rows as $row) {
+        $parent = $folders[(int) $row['parent_id']] ?? null;
+        $title = (string) $row['title'];
+        $personal = (int) $row['personal_folder'] === 1;
+        $folders[(int) $row['id']] = [
+            'id' => (int) $row['id'],
+            'title' => $personal === true && $parent === null && ctype_digit($title) === true ? $personalTitle : $title,
+            'path' => $parent === null ? '' : ltrim($parent['path'] . ' › ' . $parent['title'], ' ›'),
+            'depth' => $parent === null ? 0 : $parent['depth'] + 1,
+            'personal' => $personal,
+        ];
+    }
+
+    return array_values($folders);
+}

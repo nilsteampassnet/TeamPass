@@ -15,6 +15,9 @@ The settings are in **Settings → Options → System settings & maintenance**, 
 | Favourites page | **New favourites page** |
 | Knowledge base page | **New knowledge base page** |
 | Security posture page | **New security posture page** |
+| Renewal page | **New renewal page** |
+| Export page | **New export page** |
+| Import page | **New import page** |
 
 The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
 
@@ -113,13 +116,40 @@ The new [security posture](../features/security-posture.md) page shows the score
 
 The score badge and the banner of the classic pages are not shown on the pages of the new interface yet. The accounts that keep the classic passwords page keep the classic security posture page too, and administrators have none, as before. The going back works as for the passwords page.
 
+### Renewal page
+
+The new [renewal](../features/renewal.md) page lists the items whose password must be changed, with their folder and their deadline. The same server handler as the classic page answers it, so both show the same items.
+
+- The nearest deadlines come first. The list can also be sorted by the furthest deadline, by name or by folder, searched, and limited to the deadlines up to a date.
+- A passed deadline and a deadline that comes soon are marked with a word and a colour.
+- A line opens its item.
+
+### Export page
+
+The new [export](../features/export.md) page makes the same CSV, XML, HTML and PDF files as the classic page, under the same conditions: export enabled, and a role allowed to export.
+
+- Ticking a folder ticks its subfolders. Each one can then be unticked. The search narrows the list, and **Select all** acts on the folders on display.
+- The page says that the CSV and XML files are readable by anyone, and asks for a password for the HTML and PDF ones.
+- A selection without any item gives a message instead of an empty file.
+
+### Import page
+
+The new [import](../features/import.md) page accepts the same files as the classic page: CSV, KeePass, Bitwarden, LastPass, 1Password and KeePassXC, when the import is enabled.
+
+- The file is chosen or dropped on the page, then read: the number of items and folders is shown before anything is created.
+- Only the folders where the account can write are offered as destination. An account that cannot create folders is told that all the items go into the chosen one.
+- The page must stay open during the import. When the connection is lost, **Continue the import** goes on from the last item created, without creating any twice.
+- The follow-up of the last imports is under the form.
+
+For these three pages too, the accounts that keep the classic passwords page keep the classic page, and the going back works as for the passwords page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, and `index.php?page=dashboard&ui=classic` for the security posture page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, `index.php?page=dashboard&ui=classic` for the security posture page, `index.php?page=utilities.renewal&ui=classic` for the renewal page, `index.php?page=export&ui=classic` for the export page, and `index.php?page=import&ui=classic` for the import page.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 

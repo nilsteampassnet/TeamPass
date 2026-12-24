@@ -250,15 +250,32 @@ if ($processDisplayText) {
 }
 
 $data = [];
+// The new interface asks for data instead of the cells of the classic table
+$wantsRows = $request->request->get('format') === 'rows';
 foreach ($rows as $record) {
     $path = [];
     $treeDesc = $tree->getPath($record['id_tree'], true);
     foreach ($treeDesc as $t) {
         // A visible child does not grant access to its ancestors' names.
         if (in_array((int) $t->id, $visibleFolders, true)) {
-            $path[] = htmlspecialchars(searchDecodeFolderTitle((string) $t->title), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8');
+            $path[] = searchDecodeFolderTitle((string) $t->title);
         }
     }
+
+    if ($wantsRows === true) {
+        $data[] = [
+            'id' => (int) $record['id'],
+            'folder' => (int) $record['id_tree'],
+            'label' => searchDecodeStoredText((string) $record['label']),
+            'path' => $path,
+            'expires' => (int) $record['expiration_date'],
+        ];
+        continue;
+    }
+    $path = array_map(
+        static fn (string $title): string => htmlspecialchars($title, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8'),
+        $path
+    );
 
     $itemUrl = 'index.php?page=items&group=' . (int) $record['id_tree'] . '&id=' . (int) $record['id'];
     $data[] = [
