@@ -38,8 +38,8 @@ class SecureSendRevocationHandlerTest extends TestCase
     protected function setUp(): void
     {
         require_once __DIR__ . '/../Fixtures/secure_send_memory_db.php';
-        require_once __DIR__ . '/../Fixtures/secure_send_dependencies.php';
         require_once __DIR__ . '/../../app/sources/secure_send_storage.php';
+        require_once __DIR__ . '/../Fixtures/secure_send_dependencies.php';
         DB::reset();
         Exchange::$decodes = 0;
         $this->log = tempnam(sys_get_temp_dir(), 'tp-revoke-handler-');

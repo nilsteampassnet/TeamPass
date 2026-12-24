@@ -259,6 +259,46 @@ try {
         unlink($sessionFile);
     }
 
+    // Account invalidations require no folder subscription. Check authorization at delivery time.
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_favourites', 'valeur' => '1']);
+    $favoriteConnections = new ConnectionManager($auth);
+    $webTab = new AuthorizationTestSocket($webSocketUser);
+    $apiTab = new AuthorizationTestSocket($apiClient->userData);
+    $apiTab->resourceId = 2;
+    $favoriteConnections->addConnection(6, $webTab);
+    $favoriteConnections->addConnection(6, $apiTab);
+    $favoriteEvents = new EventBroadcaster($favoriteConnections, $logger, Loop::get(), []);
+    $invalidate = static function (string $target = 'user', int $id = 6) use ($favoriteEvents): void {
+        DB::insert(prefixTable('websocket_events'), ['event_type' => 'user_favorites_changed',
+            'target_type' => $target, 'target_id' => $id, 'payload' => '{"item_id":11}']);
+        $favoriteEvents->pollAndBroadcast();
+    };
+    $invalidate('broadcast');
+    $invalidate('user', 7);
+    DB::insert(prefixTable('websocket_events'), array_fill(0, 20, [
+        'event_type' => 'user_favorites_changed', 'target_type' => 'user', 'target_id' => 6, 'payload' => '{"item_id":12}',
+    ]));
+    $invalidate();
+    foreach ([$webTab, $apiTab] as $tab) {
+        check(count($tab->messages) === 1 && $tab->messages[0]['event'] === 'user_favorites_changed'
+            && $tab->messages[0]['data'] === [], 'Expected one private, empty invalidation per account and batch.');
+    }
+    DB::update(prefixTable('api'), ['allowed_to_read' => 0], 'user_id = %i', 6);
+    $invalidate();
+    DB::update(prefixTable('api'), ['allowed_to_read' => 1], 'user_id = %i', 6);
+    DB::update(prefixTable('api_sessions'), ['revoked_at' => time()], 'jti = %s', 'fixture');
+    $invalidate();
+    DB::update(prefixTable('api_sessions'), ['revoked_at' => null], 'jti = %s', 'fixture');
+    DB::update(prefixTable('misc'), ['valeur' => 0], 'intitule = %s', 'enable_favourites');
+    $invalidate();
+    DB::update(prefixTable('users'), ['admin' => 1], 'id = %i', 6);
+    DB::update(prefixTable('misc'), ['valeur' => 1], 'intitule = %s', 'enable_favourites');
+    $invalidate();
+    DB::update(prefixTable('users'), ['admin' => 0], 'id = %i', 6);
+    check(count($webTab->messages) === 3 && count($apiTab->messages) === 1,
+        'Favorite events ignored changed permissions, disabled favorites or revoked sessions.');
+    echo "Favorite WebSocket invalidation checks passed.\n";
+
     $socket = new AuthorizationTestSocket($webSocketUser);
     $connections->addConnection(6, $socket);
     $snapshot = $handler->handle($socket, ['action' => 'subscribe', 'channel' => 'folder', 'data' => ['folder_id' => 21]]);

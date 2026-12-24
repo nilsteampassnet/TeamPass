@@ -28,6 +28,8 @@ const context = {
   escapeLogValue: escape,
   escapeLogAttribute: escape,
   renderLogText: escape,
+  decodeHtmlEntities: value => value,
+  logCardTitles: { card_outcomes: { refused: 'Refused' } },
   logTypeTitles: {},
   logActionTitles: { at_shown: 'Shown', at_secure_send_view: 'Viewed through Secure Send' },
   logSecureSendEventTitles: { invalidated: 'Invalidated', created: 'Link created' },
@@ -120,10 +122,10 @@ const bindingStart = dataTables.indexOf('\t\tvar mDataSrc = oCol.mData;')
 const bindingEnd = dataTables.indexOf('\n\t\toCol.fnSetData', bindingStart)
 assert.ok(bindingStart >= 0 && bindingEnd > bindingStart, 'Missing DataTables column binding')
 
-function tableHarness() {
+function tableHarness(source = 'secure_send', columns = ['date', 'event', 'user', 'item', 'send', 'policy']) {
   const warnings = []
   let options
-  const chain = { empty() { return this }, text() { return this }, appendTo() { return this } }
+  const chain = { empty() { return this }, text() { return this }, appendTo() { return this }, toggleClass() { return this } }
   const jquery = () => ({
     ...chain,
     DataTable(value) { options = value; return { destroy() {} } }
@@ -142,7 +144,7 @@ function tableHarness() {
   vm.runInContext(tableSource + '\n' + shippedFunction('_fnGetObjectDataFn') + '\n'
     + shippedFunction('_fnGetCellData') + '\n'
     + 'this.bindColumn = function(oCol) {\n' + dataTables.slice(bindingStart, bindingEnd) + '\n}', tableContext)
-  tableContext.buildLogsTable('secure_send', ['date', 'event', 'user', 'item', 'send', 'policy'])
+  tableContext.buildLogsTable(source, columns)
   const settings = {
     iDraw: 1,
     aoColumns: options.columns.map(column => {
@@ -154,10 +156,37 @@ function tableHarness() {
   }
   return {
     warnings,
+    draw(filters, request, response) {
+      const counts = []
+      tableContext.logFilters = filters
+      tableContext.refreshPurgePanel = count => counts.push(count)
+      const ajax = { params: () => request, json: () => response }
+      options.drawCallback.call({ api: () => ({ ajax, page: { info: () => response } }) })
+      return counts
+    },
     load(records) { settings.iDraw++; settings.aoData = records.map(record => ({ _aData: record })) },
     cell(rowIndex, columnIndex, type) { return tableContext._fnGetCellData(settings, rowIndex, columnIndex, type) }
   }
 }
+
+test('a late system response cannot confirm the purge count for a payment card selection', () => {
+  const table = tableHarness('payment_cards', ['date', 'label', 'outcome', 'user', 'card_id'])
+  const filters = { source: 'payment_cards', card_actions: ['read'], card_outcomes: ['accepted'] }
+  const request = { draw: 3, filters: JSON.stringify(filters) }
+  const response = { draw: 3, recordsTotal: 7 }
+  assert.deepEqual(table.draw(filters, { ...request, filters: '{"source":"system"}' }, response), [])
+  assert.deepEqual(table.draw(filters, request, { ...response, draw: 2 }), [])
+  assert.deepEqual(table.draw(filters, request, response), [7])
+  table.load([{ date: '20/12/2026', label: 'Read', outcome: 'Accepted', user: 'Test <demo>', card_id: 'ab12' }])
+  assert.equal(table.cell(0, 3, 'display'), 'Test &lt;demo&gt;')
+  assert.match(table.cell(0, 4, 'display'), />ab12</)
+  assert.equal(table.cell(0, 4, 'sort'), 'ab12')
+  assert.match(table.cell(0, 2, 'display'), /badge-success/)
+  assert.match(r.outcome({ outcome: 'Refused' }), /badge-danger/)
+  assert.equal(r.card_id({ card_id: '' }), '')
+  assert.doesNotMatch(r.card_id({ card_id: '<img>' }), /<img>/)
+  assert.deepEqual(table.warnings, [])
+})
 
 test('Secure Send details survive initial loading and filtered reloads without DataTables warnings', () => {
   const table = tableHarness()

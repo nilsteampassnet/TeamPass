@@ -1,0 +1,42 @@
+@import "../shared/main.css";
+@import "../shared/description.css";
+@source "./";
+@source "../frame";
+@source "../editor";
+
+/* Status colours used as text: at least 4.5:1 on a white page */
+:root {
+  --ui-warning: var(--color-amber-700);
+  --ui-success: var(--color-green-700);
+  --ui-error: var(--color-red-700);
+}
+
+.dark {
+  --ui-warning: var(--color-amber-400);
+  --ui-success: var(--color-green-400);
+  --ui-error: var(--color-red-400);
+}
+
+/* Surface and text in the colour given by tint(). The text keeps its contrast on the surface. */
+.tp-tint-bar {
+  background: color-mix(in oklab, var(--tint) 14%, var(--ui-bg));
+}
+
+.tp-tint-ink {
+  color: color-mix(in oklab, var(--tint), black 35%);
+}
+
+.dark .tp-tint-ink {
+  color: color-mix(in oklab, var(--tint-dark), white 35%);
+}
+
+/* What has just arrived rises into its place, one line after the other (--turn) */
+@keyframes tp-rise {
+  from { opacity: 0; transform: translateY(0.5rem); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tp-rise {
+    animation: tp-rise 0.25s calc(var(--turn, 0) * 25ms) ease-out backwards;
+  }
+}

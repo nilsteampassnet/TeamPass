@@ -38,7 +38,9 @@ function checkItemReads(
         $rows = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         attachmentCheck(array_is_list($rows), 'Expected a JSON array');
         foreach ($rows as $row) {
-            attachmentCheck(array_keys($row) === ['id', 'folder_id', 'label', 'revision'], 'Unexpected summary fields');
+            attachmentCheck(array_keys($row) === ['id', 'folder_id', 'label', 'revision', 'login', 'url', 'has_otp',
+                'favicon_url', 'fa_icon', 'tags'],
+                'Unexpected summary fields');
         }
         return $rows;
     };
@@ -60,16 +62,22 @@ function checkItemReads(
     attachmentExpect(401, attachmentRequest($base, 'GET', $target, $reader), 'Revoked session');
     DB::update(prefixTable('api_sessions'), ['revoked_at' => null, 'expires_at' => time() - 10], 'user_id = 42');
     attachmentExpect(401, attachmentRequest($base, 'GET', $target, $reader), 'Expired session');
+    $discovery = '/api/index.php/v1/misc/capabilities';
+    attachmentExpect(401, attachmentRequest($base, 'GET', $discovery, $reader), 'Expired discovery session');
     DB::update(prefixTable('api_sessions'), ['expires_at' => time() + 1800], 'user_id = 42');
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'api_rate_limit_per_minute', 'valeur' => '1']);
     $list($reader, 'folders=10', 1);
     [, , $headers] = attachmentExpect(429, attachmentRequest($base, 'GET', $target, $reader), 'Rate limit');
     attachmentCheck(stripos($headers, 'Retry-After:') !== false, 'Missing retry delay');
+    [, , $headers] = attachmentExpect(429, attachmentRequest($base, 'GET', $discovery, $reader), 'Shared discovery quota');
+    attachmentCheck(stripos($headers, 'Retry-After:') !== false, 'Missing discovery retry delay');
     DB::delete(prefixTable('misc'), 'intitule = %s', 'api_rate_limit_per_minute');
 
     $sessionKey = DB::queryFirstField('SELECT encrypted_private_key FROM %b WHERE user_id = 42', prefixTable('api_sessions'));
     DB::update(prefixTable('api_sessions'), ['encrypted_private_key' => null], 'user_id = 42');
-    $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7]];
+    attachmentExpect(200, attachmentRequest($base, 'GET', $discovery, $reader), 'Discovery without private key');
+    $expected = [['id' => 201, 'folder_id' => 10, 'label' => 'Mailbox', 'revision' => 7,
+        'login' => '', 'url' => '', 'has_otp' => 0, 'favicon_url' => '', 'fa_icon' => '', 'tags' => '']];
     attachmentCheck($list($reader, 'folders=10&&_=123&label=mail&', 1) === $expected, 'Cache buster changed the result');
     attachmentCheck($list($reader, 'folders=10,30,999&label=mail', 1) === $expected, 'Mixed folder intersection');
     attachmentCheck($list($reader, 'folders=30,999&label=mail', 0) === [], 'Denied filter widened');
@@ -123,6 +131,52 @@ function checkItemReads(
             prefixTable('log_items'), 'at_shown') === 1, 'Legacy read lost its disclosure audit');
     }
 
+    // The historical changes path must still open and audit a delivered item.
+    DB::delete(prefixTable('log_items'), 'id_item = 201');
+    DB::insert(prefixTable('items_revisions'), [
+        'revision' => 7, 'item_id' => 201, 'folder_id' => 10, 'previous_folder_id' => 0,
+        'action' => 'updated', 'changed_at' => 123456,
+    ]);
+    $changes = '/api/index.php/v1/item/changes?since=';
+    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '0', $reader), 'Initial full sync');
+    $initial = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck($initial['full_sync_required'] && $initial['cursor'] === 7 && !$initial['changed'], 'Historical baseline changed');
+    [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '6&limit=1&cursor=ignored', $reader), 'Full changes');
+    $delta = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(($delta['changed'][0]['pwd'] ?? null) === $password && $delta['changed'][0]['revision_changed_at'] === 123456
+        && $delta['has_more'] && $delta['cursor'] === 7 && !$delta['full_sync_required'] && !isset($delta['mode']),
+        'Historical delta behavior changed');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
+        prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
+    DB::delete(prefixTable('items_revisions'), 'item_id = 201');
+
+    // Both projections are served by the same four legacy routes.
+    DB::update(prefixTable('items'), ['url' => 'https://mail.example.test'], 'id = 201');
+    DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_favourites', 'valeur' => '1']);
+    foreach (['include_favorite=0', 'include_favorite=true', 'include_favorite=1&include_favorite=1'] as $invalid) {
+        attachmentExpect(400, attachmentRequest($base, 'GET', $route . '?folders=10&' . $invalid, $reader),
+            'Invalid favorite projection');
+    }
+    foreach ([false, true] as $starred) {
+        if ($starred) {
+            attachmentCheck(changeWebFavorite(42, 201, true) === true, 'Web favorite missing');
+        }
+        foreach (['summaries?folders=10', 'get?id=201', 'get?label=Mailbox', 'inFolders?folders=10',
+            'findByUrl?url=mail.example.test'] as $projection) {
+            $url = '/api/index.php/v1/item/' . $projection;
+            [, $plain] = attachmentExpect(200, attachmentRequest($base, 'GET', $url, $reader), 'Original projection');
+            [, $enriched] = attachmentExpect(200, attachmentRequest($base, 'GET', $url . '&include_favorite=1', $reader),
+                'Favorite projection');
+            $items = json_decode($enriched, true, 512, JSON_THROW_ON_ERROR);
+            attachmentCheck(count($items) === 1 && $items[0]['is_favorite'] === $starred, 'Favorite state for ' . $projection);
+            unset($items[0]['is_favorite']);
+            attachmentCheck($items === json_decode($plain, true, 512, JSON_THROW_ON_ERROR), 'Projection changed existing fields');
+        }
+    }
+    removeUserFavorite(42, 201);
+    DB::delete(prefixTable('misc'), 'intitule = %s', 'enable_favourites');
+    attachmentExpect(403, attachmentRequest($base, 'GET', $route . '?folders=10&include_favorite=1', $reader), 'Disabled flag');
+
     // Simulate an incomplete schema upgrade on the disposable database only.
     DB::query('ALTER TABLE %b RENAME COLUMN revision TO saved_revision', prefixTable('items'));
     try {
@@ -152,7 +206,9 @@ function checkItemReads(
             ]);
         }
     };
-    $add(202, 'R&amp;D O&#039;Brien &quot;&lt;100%_&gt;&quot; R&eacute;sum&eacute;', 10, [42, 45]);
+    $add(202, 'R&amp;D O&#039;Brien &quot;&lt;100%_&gt;&quot; R&eacute;sum&eacute;', 10, [42, 45],
+        ['login' => 'o&#039;brien', 'url' => 'https://example.test/?a=1&amp;b=2',
+            'favicon_url' => 'https://example.test/i.png', 'fa_icon' => 'fa-solid fa-key']);
     $add(203, 'Mailbox', 10, [42], ['restricted_to' => '41']);
     $add(204, 'Mailbox', 10, [42], ['deleted_at' => time()]);
     $add(205, 'Mailbox', 10, [42], ['inactif' => 1]);
@@ -162,7 +218,10 @@ function checkItemReads(
     $add(209, 'Mailbox', 10, [42, 45], ['restricted_to' => '45']);
     $add(211, 'Mailbox', 10, [42], ['pw' => '']);
     DB::insert(prefixTable('restriction_to_roles'), ['item_id' => 209, 'role_id' => 2]);
-    DB::insert(prefixTable('items_otp'), ['item_id' => 202, 'secret' => 'opaque']);
+    DB::insert(prefixTable('tags'), ['item_id' => 202, 'tag' => 'r&amp;d']);
+    DB::insert(prefixTable('tags'), ['item_id' => 202, 'tag' => 'o&#039;brien']);
+    DB::insert(prefixTable('items_otp'), ['item_id' => 202, 'secret' => 'opaque', 'enabled' => 1]);
+    DB::insert(prefixTable('items_otp'), ['item_id' => 209, 'secret' => 'opaque', 'enabled' => 0]);
     DB::insert(prefixTable('categories_items'), ['id' => 202, 'item_id' => 202, 'encryption_type' => 'encrypted']);
     attachmentCheck(array_column($list($reader, 'folders=10&limit=2&offset=1', 3), 'id') === [209, 202],
         'The page must use display order and skip hidden rows');
@@ -170,7 +229,13 @@ function checkItemReads(
         $rows = $list($reader, 'label=' . rawurlencode($term), 1);
         attachmentCheck($rows[0]['label'] === 'R&D O\'Brien "<100%_>" Résumé', 'Decoded label mismatch');
     }
-    foreach (['amp', 'quot', 'eacute', 'hidden-note'] as $term) {
+    attachmentCheck(array_slice(array_values($rows[0]), 4)
+        === ["o'brien", 'https://example.test/?a=1&b=2', 1, 'https://example.test/i.png', 'fa-solid fa-key', 'o\'brien, r&d'],
+        'Wrong card metadata');
+    $disabled = array_column($list($reader, 'label=mail', 2), null, 'id')[209];
+    attachmentCheck([$disabled['login'], $disabled['url'], $disabled['has_otp']] === ['', '', 0],
+        'Missing metadata or a disabled one-time code');
+    foreach (['amp', 'quot', 'eacute', 'hidden-note', 'example.test'] as $term) {
         attachmentCheck($list($reader, 'label=' . $term, 0) === [], 'Matched hidden text');
     }
     attachmentCheck(array_column($list($reader, 'label=mail', 2), 'id') === [201, 209], 'Role restriction');
@@ -204,7 +269,8 @@ function checkItemReads(
         prefixTable('sharekeys_items'), 'opaque-key'), 'Browsing migrated a sharekey');
 
     DB::delete(prefixTable('log_items'), 'id_item >= 201');
-    DB::delete(prefixTable('items_otp'), 'item_id = 202');
+    DB::delete(prefixTable('items_otp'), 'item_id IN (202, 209)');
+    DB::delete(prefixTable('tags'), 'item_id = 202');
     DB::delete(prefixTable('categories_items'), 'item_id = 202');
     DB::delete(prefixTable('restriction_to_roles'), 'item_id = 209');
     DB::delete(prefixTable('sharekeys_items'), 'object_id >= 201');

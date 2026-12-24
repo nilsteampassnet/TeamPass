@@ -18,6 +18,8 @@ The **command palette** is a keyboard-first global search: press **Ctrl+K** (⌘
 | `Enter` | Open the selected result |
 | `Esc` | Close |
 
+The pages of the new interface have the same palette, with the articles of the knowledge base as well. An item or a folder chosen from the passwords page opens there, without loading the page again.
+
 ### What is searched
 
 - **Items** — label, login, URL and tags, from the same ACL-bound search cache the Find page uses. Selecting an item jumps straight to it (`folder + item` deep link).

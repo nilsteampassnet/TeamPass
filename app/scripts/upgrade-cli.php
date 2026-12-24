@@ -63,18 +63,23 @@ Usage: php app/scripts/upgrade-cli.php <command> [options]
 Run it as the PHP service account, for example: sudo -u www-data php app/scripts/upgrade-cli.php check
 
 Commands:
-  check   [--json] [--notify]
+  check   [--json] [--notify] [--skip-file-check]
       Tell whether the deployed files can upgrade the database. Changes nothing.
       --notify e-mails the administrators once per new release waiting to be applied.
   run     [--yes] [--on-failure=revert|stop] [--wait-tasks=600] [--no-email] [--debug]
+          [--skip-file-check]
       Upgrade: maintenance mode, users disconnected, verified backup, upgrade scripts.
       On failure the backup is restored (revert, default) or the run stops resumable (stop).
   resume  <run-id> [--yes] [--on-failure=revert|stop] [--wait-tasks=600] [--no-email] [--debug]
+          [--skip-file-check]
       Continue a stopped or interrupted run from its failed step.
   revert  <run-id> [--yes] [--wait-tasks=600] [--no-email] [--debug]
       Restore the pre-upgrade backup of a run.
   status  [<run-id>] [--json]
       Show the journal of a run (the latest by default).
+
+check, run and resume first compare the deployed PHP files with app/files_reference.txt;
+--skip-file-check accepts the differences.
 
 --yes is required when the command does not run in a terminal (cron).
 
@@ -1067,6 +1072,29 @@ if (tpUpgradeCliRunsAsRoot() === true) {
 }
 if ($parsed['command'] === 'status') {
     exit(upgradeCliStatus($parsed['run_id'], $parsed['options']));
+}
+
+// Stop early when the deployed code is not the one of the release. "revert" stays
+// available: it is what gets an instance out of a failed upgrade.
+if (in_array($parsed['command'], ['check', 'run', 'resume'], true) && empty($parsed['options']['skip-file-check'])) {
+    require_once __DIR__ . '/../sources/upgrade_files_check.php';
+    $filesCheck = tpUpgradeFilesCheckLines(tpUpgradeFilesCheck(dirname(__DIR__, 2)));
+    if ($filesCheck !== []) {
+        $message = 'Some files are not those of this release. Copy them again, '
+            . 'or use --skip-file-check if you changed them on purpose.';
+        if (empty($parsed['options']['json']) === false) {
+            fwrite(STDOUT, json_encode([
+                'status' => 'blocked',
+                'exit_code' => TP_UPGRADE_CLI_EXIT_BLOCKED,
+                'reason' => 'FILES_MISMATCH',
+                'message' => $message,
+                'files' => $filesCheck,
+            ]) . PHP_EOL);
+        } else {
+            fwrite(STDERR, 'ERROR: ' . $message . PHP_EOL . '  ' . implode(PHP_EOL . '  ', $filesCheck) . PHP_EOL);
+        }
+        exit(TP_UPGRADE_CLI_EXIT_BLOCKED);
+    }
 }
 
 try {

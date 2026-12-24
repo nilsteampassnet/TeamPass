@@ -1,0 +1,243 @@
+<!-- docs/manage/new-interface.md -->
+
+## Overview
+
+The interface of TeamPass is being replaced one page at a time. Each new page has its own setting, **off by default**, and the classic page stays available next to it.
+
+The settings are in **Settings → Options → System settings & maintenance**, in the **New design (beta)** block.
+
+| Page | Setting |
+|------|-------------|
+| Login page | **New login page** |
+| Passwords page | **New passwords page** |
+| Profile page | **New profile page** |
+| Search page | **New search page** |
+| Favourites page | **New favourites page** |
+| Knowledge base page | **New knowledge base page** |
+| Security posture page | **New security posture page** |
+| Renewal page | **New renewal page** |
+| Export page | **New export page** |
+| Import page | **New import page** |
+
+**Ask for opinions on the new pages**, in the same block, is on by default. It has an effect only on the new pages: see [Giving an opinion](#giving-an-opinion).
+
+The new login page offers the same sign-in methods as the classic one: password, LDAP, OAuth2, passkeys, authenticator app, YubiKey and Duo Security. Your **Custom logo**, **Custom login background** and **Custom login text** are used by both.
+
+When the web server provides the credentials (**Automatic login using http header credentials**), the classic page is used.
+
+### Going from a page to another
+
+At the top of every new page, the name of the page and its grid icon open the **panorama**: a tile for each page the user can open, in the new or the classic interface. The logo goes straight to the passwords.
+
+- The tiles show the last opened items and the favourites, with a button to copy their password, the passwords to renew now and within 14 days, the security score, and the last modified article. Copying a password is written in the log of the item, as on its own page.
+- The search field finds a page by its name, and an item by its name, login, address, tag or folder. `Enter` opens the first result.
+- **New item**, **Send a secret** and **Generate a password** are offered when the user has the right to use them. The generated password goes straight to the clipboard.
+- `Alt+P` opens and closes the panorama, and `Escape` closes it. Each user can choose another shortcut (see below).
+- The circle next to the name of the page is the security score: a full green circle at 100, a red one at 0. The number after it is the number of passwords to renew now. Both are refreshed when the panorama is opened, and at least every ten minutes when changing page.
+
+Administrators have no access to the items: their profile page has no panorama.
+
+### Shortcuts
+
+| Keys | Action |
+|------|--------|
+| `Ctrl+F` | Goes to the search field of the page. Pressed again from this field, or on a page without one, it is the search of the browser |
+| `Ctrl+K` | Opens the [command palette](../features/command-palette.md), which searches the items, the folders, the articles of the knowledge base and the pages from anywhere. When the administrator has not enabled it, the panorama opens instead |
+| `Alt+P` | Opens and closes the panorama |
+
+On a Mac, `⌘` replaces `Ctrl`. The shortcut of the panorama is changed in **My profile → Settings → Keyboard shortcuts**: `Alt` with a letter or a digit, with or without `Shift`, or a function key from `F2` to `F10` except `F5`. The choice is kept by the browser. While a window is open, these shortcuts wait until it is closed.
+
+### Appearance
+
+**Appearance**, in the account menu, lets each user choose:
+
+- a light or a dark display, or the one of the system;
+- the main colour: the blue of TeamPass, black and white, or one of 17 others;
+- the shade of the greys, and how round the corners are.
+
+The choice is applied at once and kept by the browser, for all the new pages, the login page included. The classic pages only share the light or dark display.
+
+### While a page is loading
+
+The outline of what is coming is drawn in its place: folders, items, forms, articles, tiles of the panorama. Nothing moves when the answer arrives. An answer that comes at once shows no outline, and the browsers set to reduce motion show it without animation.
+
+### Giving an opinion
+
+On a wide screen, a tab on the edge of the new pages asks what the user thinks of the page. On every screen, **Your opinion** in the account menu does the same. The answer opens a form of the TeamPass project, on Google Forms, in a new tab.
+
+- The address of the form holds the opinion, the name of the page (for example `items`) and the version of TeamPass. It never holds the address of the instance, the account, a folder or an item.
+- TeamPass itself sends nothing. The answers are recorded only when the user sends the form.
+- Each user can hide the tab. The browser remembers it.
+- **Ask for opinions on the new pages**, in the settings, removes the tab and the entry of the menu for everyone.
+
+### Passwords page
+
+The new passwords page consults, creates and modifies items: folders, list, search, and the opened item with its password, one-time code, custom fields, attachments, previous passwords and history. The **…** menu of an opened item moves, copies, shares and deletes it. The **…** menu of a folder creates a subfolder, edits, copies and deletes the folder, and selects several items to move or delete them together. Access rights, logs and encryption are those of the classic page, because the same server handlers answer both.
+
+- A click on a folder shows its items and unfolds it. A click on the folder already shown changes nothing, and the arrow at the end of the line folds or unfolds it without opening it.
+- The filter above the folders keeps those whose name holds every word typed, with or without its accents, under the folders that lead to them. `Esc` clears it, and the list then goes to the folder in use.
+- The path above the list of items, and the one of an opened item, open the parent folders. The arrow next to the name of the folder goes one level up.
+- The **…** button that appears over a folder of the tree creates a subfolder in it, modifies, copies or deletes it, according to the rights of the user. A right click does the same, as does a long press on a touch screen.
+- The top of the list has the colour of the folder. Each item has a coloured icon, a bar for the strength of its password, and a button to copy the password when **Enable copy password icon on item list** is enabled. The colour of an item is given by TeamPass and means nothing.
+- While no item is opened, the page shows the folder at a glance, next to the list or under it on a narrow screen: its health, the passwords to renew now or within 14 days, the favourites already listed, and the last changes.
+    - The health goes from 0 to 100 and is calculated as the security score, for the items of this folder only. It is shown when the security posture page is enabled, and the reused passwords are those found by its last analysis.
+    - The changes are those of the history of the items: created, modified, moved, copied or restored. Who has read or copied a password is not shown.
+    - Only the items the user can open are counted and named.
+- On a wide screen, the edge of the folders can be dragged, or moved with the arrow keys, to change their width. The browser remembers it, and a double-click brings the usual width back.
+- A folder can have a colour, chosen next to its icon when it is created or edited. Like the icon, everyone sees it. The classic pages do not show it, and keep it when they modify the folder.
+- While an item is being modified, nobody else can modify it, on either page. The lock is released when the form is closed.
+- The description has the same buttons as the articles of the knowledge base: undo and redo, titles, lists, quote, block of code, bold, italic, underline, strikethrough, code in the text, link, image and alignment. The text of another site is pasted without its formatting.
+- An image inserted in a description, chosen, pasted or dropped, is reduced to fit in it: a description holds 64 KB, images included. Add larger images as attachments.
+- The tags of an item are chosen among those of the items the user can read, listed while typing, or typed as new ones. `Enter`, a space or a comma adds the typed tag. A tag holds 30 characters at most, in lower case.
+- `Ctrl+S` saves. Leaving a form with unsaved changes asks for a confirmation.
+- An item is shared in three ways: a copied link or an e-mail, both for someone who has an account and access to the folder, or a Secure Send for anyone, with the limits set by the administrator. The Secure Send window also lists the active links of the user, to revoke them.
+- The actions on folders follow the rights of the classic page: only the possible ones are offered. A folder stays in the shared folders or in the personal ones when it is moved. Copying a folder copies the label, the description, the login, the password and the address of its items, as on the classic page.
+- When several items are moved or deleted, those the user is not allowed to change stay where they are, and a message tells how many.
+- With a mouse, an item can be dragged from the list to a folder, in the tree or above the list. A closed folder opens when the item is held over it. The move is immediate, except when it changes the renewal of the password or when the item enters or leaves a personal folder: a window then asks for a confirmation. **Disable item drag and drop**, in the settings, applies to the new page too.
+- An item linked to a server by LAPR is marked in the list and once opened. The users who manage LAPR also see the server, the policy and the next change of the password, and can change it at once with **Rotate now**, under the same conditions as on the classic page.
+- When the templates are enabled, the form can use a category of custom fields as the template of the item, as on the classic page: once the item is opened, its fields take the place of the login, the password and the web address.
+- The options of the password generator are those of the classic page: kinds of characters, length, and for a passphrase the number of words, the separator and the capitals. What the folder requires is turned on and cannot be removed. The last choices are remembered in the browser, for both pages. Changing an option only replaces a password that has just been generated.
+- **Insert in History** adds an entry to the history of an item, when the administrator allows it and the user can modify the item. The date and the time are those typed.
+- **Email me the changes**, in the **…** menu of an item, sends an e-mail to the user when someone else changes it, as **Notify** does on the classic page.
+- An attached image can be looked at without downloading it, and a passkey can be deleted by the users who can modify the item.
+- When the check for leaked passwords is enabled, opening an item asks for a new check if the last result is older than the interval of the settings.
+- The **Server** action of the classic page (**Enable server password change**) is not taken over: **LAPR** changes the passwords on the servers.
+- The articles of the knowledge base linked to an item are listed under **About**. The link is made from the article.
+- The notifications and the quick access (recent, most used and favourite items) are those of the classic page, with the same settings. The notifications are read again every two minutes.
+- With the WebSocket server enabled, the page shows live who is reading or modifying an item, and reads again the folders, the list and the opened item when someone else changes them. A form being filled in is never replaced: a message tells that the item has changed. When the connection is lost, an icon appears in the header.
+- **Send a secret**, above the folders, sends a note, a password or a file by Secure Send without creating an item, when the administrator allows the notes.
+- **Payment cards**, above the folders too, opens the cards of the user, under the same conditions as on the classic page: HTTPS, personal folder and registered passkey. The recovery code and the cards are the same on both pages. The vault locks after two minutes, or as soon as the panel is closed.
+- When the browser extension is installed but not set up, the page offers to do it once per browser session, or does it by itself on the managed computers, as the classic pages do.
+- Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
+
+Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
+
+### Profile page
+
+The new profile page is served to everyone, administrators included. It shows the account, its roles, its activity counters and its last 40 actions, and changes:
+
+- the name, the email address and the picture, the language and the time zone. What the administrator does not let the users change (**Users can no longer edit their profile**, and the same settings for the language and the time zone) is not offered;
+- the password, for the accounts whose password is kept by TeamPass. The session goes on, and the open API connections are closed;
+- the sign-in passkeys: add, rename and delete them, and let one sign in without the password. TeamPass asks for the password first;
+- the browser extension: its set-up in one click, or with a file when it does not answer, and the tokens given to it;
+- the external devices: pair one with a QR code, and revoke it;
+- under **Help and advanced**, the API key, the open API connections and the check of the personal items. The API key is hidden until it is asked for, and replacing it asks for a confirmation.
+
+**Show item details in page split view mode** is not offered: it only applies to the classic passwords page, and the choice made there is kept.
+
+Each section is shown under the same conditions as on the classic page, and the same server handlers answer both.
+
+The going back works as for the passwords page: **Open the classic page** in the account menu, and **Use the new page** at the top of the classic page. An account with an action left to do keeps the classic page.
+
+### Search page
+
+The new search page finds the items and the folders the user can open, with the same rules as the classic one: the same server handler answers both.
+
+- The results come while the user is typing, from 2 characters, or as soon as a filter is chosen. They are sorted by label, login, folder, tag or web address, and read 50 at a time.
+- The filters are those of the classic page: folder, tags, shared or personal items, favourites, recent items, custom fields, attachments, dates, and the classification, the security and the rotation when these features are enabled. The ones in use are listed above the results, to be removed one by one. The last day of a period is included.
+- An opened result shows its login, its password, its web address, its tags and its description. **Open the item** leads to the item itself, with everything else. Showing or copying a password is written in the log of the item.
+- Several items can be moved or deleted together when the administrator allows it (**Allow user to perform massive move and delete operations**).
+- The last search is found again after a visit to an item. It is forgotten when the tab is closed.
+- Administrators, who do not have access to the items, and the accounts that keep the classic passwords page, keep the classic search page too.
+
+The going back works as for the passwords page.
+
+### Favourites page
+
+The new favourites page lists the items the user has starred, when the favourites are enabled (**Enable favourites**). The same server handler as the classic page answers it.
+
+- The favourites are shown as cards or as a list, sorted by date added, name, folder or last use, and can be grouped by folder. These choices are remembered in the browser, for both pages.
+- The filter at the top looks for every word, with or without its accents, in the name, the login, the web address, the description, the folder and the tags.
+- Each favourite copies its password and its login, shows its password, and opens its web address. Its name leads to the item. Showing or copying a password is written in the log of the item. One password is shown at a time, and hidden again after the delay of the settings.
+- The star removes a favourite, and **Undo** puts it back for a few seconds.
+- When some items were deleted, or can no longer be read, a message tells how many. **Details** lists them, to remove them one by one, and **Clean up** removes them all.
+
+The accounts that keep the classic passwords page keep the classic favourites page too. Administrators have no favourites. The going back works as for the passwords page.
+
+### Knowledge base page
+
+The new knowledge base page lists, shows and edits the articles, when the [knowledge base](../features/knowledge-base.md) is enabled (`enable_kb`). The same server handler as the classic page answers it: who can modify or delete an article does not change.
+
+- The list is filtered by category, and sorted by name or by last modification. The search looks for every word, with or without its accents, in the whole text of the articles, their name, their category and their author.
+- An article has its own address, `index.php?page=kb&id=12`, on both pages. The links and the notifications already sent keep working.
+- The editor offers titles, quotes, code, lists, links, images, alignment and tables, undo and redo, with the buttons to add or delete a row or a column. Pasted Markdown is formatted, and **Keep plain text** undoes it. **Markdown** shows the whole article as Markdown, to modify it there.
+- An image inserted in the text is reduced to the size set for the uploaded images, or to 1200 × 900.
+- The files are chosen at any time and sent when the article is saved. A refused file does not stop the others: the article is saved, and the file stays in the form with the reason. Deleting a file is immediate, after a confirmation.
+- While an article is being modified, nobody else can modify it, on either page. Leaving the editor with unsaved changes asks for a confirmation.
+- When the WebSocket server is enabled, the page shows who reads and who modifies an article, and the changes of the others appear by themselves.
+
+The accounts that keep the classic passwords page keep the classic knowledge base page too. Administrators have no access to the articles, as on the classic page. The going back works as for the passwords page.
+
+### Security posture page
+
+The new [security posture](../features/security-posture.md) page shows the score, runs the scan and lists the passwords to fix, when the security posture dashboard is enabled (`security_dashboard_enabled`). The same server handler as the classic page answers it: the score, the issues and the scan are the same on both.
+
+- The issues that lower the score come first, then the ones shown for information. A click on an indicator, or on one of the three things to fix, filters the list.
+- The search, the folder, the issue and the order last as long as the tab, for the way back from an item. Both pages share them.
+- **Fix the most urgent** and the pencil of a line open the form of the item, on the new passwords page too. They are offered under the same conditions as on the classic page.
+- **Also check Have I Been Pwned** is only offered when the breach detection is enabled.
+
+The score badge and the banner of the classic pages are not shown on the pages of the new interface yet. The accounts that keep the classic passwords page keep the classic security posture page too, and administrators have none, as before. The going back works as for the passwords page.
+
+### Renewal page
+
+The new [renewal](../features/renewal.md) page lists the items whose password must be changed, with their folder and their deadline. The same server handler as the classic page answers it, so both show the same items.
+
+- The nearest deadlines come first. The list can also be sorted by the furthest deadline, by name or by folder, searched, and limited to the deadlines up to a date.
+- A passed deadline and a deadline that comes soon are marked with a word and a colour.
+- A line opens its item.
+
+### Export page
+
+The new [export](../features/export.md) page makes the same CSV, XML, HTML and PDF files as the classic page, under the same conditions: export enabled, and a role allowed to export.
+
+- Ticking a folder ticks its subfolders. Each one can then be unticked. The search narrows the list, and **Select all** acts on the folders on display.
+- The page says that the CSV and XML files are readable by anyone, and asks for a password for the HTML and PDF ones.
+- A selection without any item gives a message instead of an empty file.
+
+### Import page
+
+The new [import](../features/import.md) page accepts the same files as the classic page: CSV, KeePass, Bitwarden, LastPass, 1Password and KeePassXC, when the import is enabled.
+
+- The file is chosen or dropped on the page, then read: the number of items and folders is shown before anything is created.
+- Only the folders where the account can write are offered as destination. An account that cannot create folders is told that all the items go into the chosen one.
+- The page must stay open during the import. When the connection is lost, **Continue the import** goes on from the last item created, without creating any twice.
+- The follow-up of the last imports is under the form.
+
+For these three pages too, the accounts that keep the classic passwords page keep the classic page, and the going back works as for the passwords page.
+
+---
+
+## Going back to the classic page
+
+An unusable login page must never lock you out:
+
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, `index.php?page=dashboard&ui=classic` for the security posture page, `index.php?page=utilities.renewal&ui=classic` for the renewal page, `index.php?page=export&ui=classic` for the export page, and `index.php?page=import&ui=classic` for the import page.
+- **For everyone, from the interface**, turn the setting off in **Settings → Options**.
+- **For everyone, from the server**, add this line to `app/config/settings.php`:
+
+```php
+define('TEAMPASS_CLASSIC_UI', true);
+```
+
+TeamPass also falls back by itself: the classic page is served when the files of the new one are missing from `public/dist/`, and a link to it appears when the new page does not start in the browser.
+
+---
+
+## For contributors
+
+The sources are in `frontend/` (Vue, Nuxt UI, Tailwind CSS). The result of the build is committed in `public/dist/`, so an installation never needs Node.js, and the browser loads nothing from outside the instance.
+
+The bar at the top of the pages, the panorama and the appearance are in `frontend/src/frame/`, shared by every signed-in page. The server prepares their data in `uiV2Frame()` (`app/sources/ui_v2_frame.php`), which also decides the pages offered.
+
+Anything that waits for the server is outlined with `LoadingBones.vue` (`rows`, `lines`, `cards`, `details`, `form`, `article` or `posture`), and must go away when the request fails too. Before the application starts, `uiV2Boot()` draws the bar and a few lines in the colours chosen by the user.
+
+After any change in `frontend/`, with Node.js 22.12 or later:
+
+```bash
+cd frontend
+npm ci
+npm run build
+```
+
+Commit `public/dist/` with the sources: the **New interface build** check fails when they do not match. The licences of the bundled software are listed in `public/dist/THIRD-PARTY.txt`, written by the build.

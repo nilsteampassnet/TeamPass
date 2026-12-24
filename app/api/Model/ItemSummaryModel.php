@@ -14,6 +14,8 @@ require_once __DIR__ . '/../../sources/stored_text_search.php';
 /** Navigation metadata only. Never hydrate an Item or load session keys on this path. */
 final class ItemSummaryModel
 {
+    public const MAX_PAGE_SIZE = 500;
+
     /**
      * Parse the original query before PHP or Symfony can collapse duplicate filters.
      *
@@ -59,7 +61,7 @@ final class ItemSummaryModel
         return [
             'folders' => array_values($folders),
             'label' => $label,
-            'limit' => self::integer($params['limit'] ?? '50', 1, 500, 'limit'),
+            'limit' => self::integer($params['limit'] ?? '50', 1, self::MAX_PAGE_SIZE, 'limit'),
             'offset' => self::integer($params['offset'] ?? '0', 0, PHP_INT_MAX, 'offset'),
         ];
     }
@@ -88,16 +90,15 @@ final class ItemSummaryModel
      */
     public function getSummaries(array $userData, array $query, array $settings): array
     {
-        $access = new FolderAccessModel();
-        $userId = (int) $userData['id'];
-        $scope = $access->getLiveItemReadScope($userData, $settings);
-        $sql = 'SELECT i.id, i.id_tree, i.label, i.revision
+        $scope = self::readScope($userData, $settings);
+        $sql = 'SELECT i.id, i.id_tree, i.label, i.revision, i.login, i.url, i.favicon_url, i.fa_icon,
+                EXISTS (SELECT 1 FROM ' . prefixTable('items_otp') . ' AS o
+                    WHERE o.item_id = i.id AND o.enabled = 1) AS has_otp,
+                (SELECT GROUP_CONCAT(tg.tag ORDER BY tg.tag SEPARATOR \', \') FROM ' . prefixTable('tags') . ' AS tg
+                    WHERE tg.item_id = i.id) AS tags
             FROM ' . prefixTable('items') . ' AS i
-            WHERE i.deleted_at IS NULL AND i.pw <> \'\'
-            AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk
-                WHERE sk.object_id = i.id AND sk.user_id = %i_user AND sk.share_key <> \'\')'
-            . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId);
-        $params = ['user' => $userId] + $scope['params'];
+            WHERE ' . $scope['sql'];
+        $params = $scope['params'];
         if ($query['folders'] !== []) {
             $sql .= ' AND i.id_tree IN %li_requested';
             $params['requested'] = $query['folders'];
@@ -114,10 +115,30 @@ final class ItemSummaryModel
             'storedTextSearchCompareRows',
             project: static fn (array $row): array => storedTextSearchSortRow($row, 'label')
         );
-        return ['rows' => array_map(self::serialize(...), $page['rows']), 'total' => $page['total']];
+        return ['rows' => array_map(self::serializeListEntry(...), $page['rows']), 'total' => $page['total']];
     }
 
-    /** Project only the fields in the closed ItemListEntry schema. */
+    /**
+     * Resolve the complete visibility predicate once for an item metadata read (alias i).
+     * A non-empty sharekey is a readiness check, never a grant.
+     *
+     * @return array{sql: string, params: array}
+     */
+    public static function readScope(array $userData, array $settings, bool $refreshCachedFolders = false): array
+    {
+        $access = new FolderAccessModel();
+        $userId = (int) $userData['id'];
+        $scope = $access->getLiveItemReadScope($userData, $settings, $refreshCachedFolders);
+        return [
+            'sql' => 'i.deleted_at IS NULL AND i.pw <> \'\'
+                AND EXISTS (SELECT 1 FROM ' . prefixTable('sharekeys_items') . ' AS sk
+                    WHERE sk.object_id = i.id AND sk.user_id = %i_user AND sk.share_key <> \'\')'
+                . $scope['sql'] . $access->getItemRestrictionSqlConstraint('i', $userId, $refreshCachedFolders),
+            'params' => ['user' => $userId] + $scope['params'],
+        ];
+    }
+
+    /** Project the fields shared with the catalogue entries of ItemSummarySyncModel. */
     public static function serialize(array $row): array
     {
         return [
@@ -125,6 +146,23 @@ final class ItemSummaryModel
             'folder_id' => (int) $row['id_tree'],
             'label' => storedTextSearchDecode((string) $row['label']),
             'revision' => (int) $row['revision'],
+        ];
+    }
+
+    /**
+     * Project only the fields in the closed ItemListEntry schema. The catalogue does
+     * not carry the additions: its fingerprints do not cover them.
+     */
+    public static function serializeListEntry(array $row): array
+    {
+        return self::serialize($row) + [
+            'login' => storedTextSearchDecode((string) $row['login']),
+            'url' => storedTextSearchDecode((string) $row['url']),
+            'has_otp' => (int) $row['has_otp'],
+            'favicon_url' => storedTextSearchDecode((string) $row['favicon_url']),
+            'fa_icon' => storedTextSearchDecode((string) $row['fa_icon']),
+            // Same shape as item/inFolders: tags joined by ", ", empty when there are none.
+            'tags' => storedTextSearchDecode((string) ($row['tags'] ?? '')),
         ];
     }
 }

@@ -62,7 +62,9 @@ class ApiHardeningPhase4Test extends TestCase
 
         $index = $this->readSource('/app/api/index.php');
         // Per-request revocation check on every endpoint
-        self::assertStringContainsString("SELECT revoked_at, expires_at FROM ' . prefixTable('api_sessions')", $index);
+        self::assertStringContainsString("apiSessionIsValid(\$userData['data']", $index);
+        $credentials = $this->readSource('/app/sources/api_device_credentials.php');
+        self::assertStringContainsString('SELECT revoked_at, expires_at, key_tempo', $credentials);
     }
 
     public function testLogoutEndpointExists(): void

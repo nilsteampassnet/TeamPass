@@ -227,6 +227,8 @@ If a user changes phone or loses their authenticator, a new code can be issued. 
 
 Users can authenticate through Microsoft Entra ID or through any OpenID Connect provider (authentik, Keycloak…). When self-registration is enabled, the account of a user who signs in for the first time is created in TeamPass.
 
+The `Client Secret` of the `OAuth` page is stored encrypted with the instance key and is never sent back to the page: once saved, its field stays empty and shows *Leave empty to keep the existing value*. Leave it empty to keep the stored secret, or type a new one to replace it. A secret saved before 3.2.5 is encrypted by the upgrade.
+
 👉 Notice that if the user belongs to groups in the identity provider and that roles with the same names exist in TeamPass, then the account is automatically associated to the matching roles when it is created (based upon their names). With Entra, nested groups count; directory roles (*Global Administrator*…) do not. The groups listed in `Allowed groups for self-registration` are left out of this matching.
 
 ### Synchronize the roles at each sign-in
@@ -269,7 +271,8 @@ authentication type of an account to local or LDAP removes them at once.
 ### Accounts are bound to their identity at the provider
 
 TeamPass finds the account of an SSO user through its login (the part before `@` of the Entra
-UPN or of `preferred_username`). It then checks that the account belongs to the identity the
+UPN, or of the [username claim](#username-claim-and-allowed-e-mail-domains) of an OpenID Connect
+provider: `preferred_username` or `email`). It then checks that the account belongs to the identity the
 provider asserted: the Entra **object id**, or the `iss` + `sub` pair of an OpenID Connect
 provider. Somebody who holds the same username at the provider is refused.
 
@@ -298,6 +301,13 @@ A refused sign-in shows one of these messages, also written to the failed authen
 | *Your identity at the identity provider is already linked to another TeamPass account…* | The username changed at the provider (UPN renamed). The log entry names the account holding the identity | Rename that account's login on the `Users` page |
 | *A TeamPass account with this login already exists and does not use single sign-on…* | Linking existing accounts is disabled | Enable the setting, or convert the account |
 | *The identity provider returned no usable identifier…* | No object id / `sub` in the provider answer | Check the provider configuration |
+| *…The domain of the e-mail address is not allowed.* | Generic provider: the address is outside `Allowed e-mail domains` (a personal Gmail account, for instance) | Expected for accounts outside the organization; otherwise add the domain |
+| *…The hosted domain ("hd") of the account is not allowed.* | Google: the account belongs to another Google Workspace organization | Same as above |
+| *…did not assert a verified e-mail address ("email_verified").* | Generic provider: the address is not verified at the provider | Verify the address at the provider |
+| *…The e-mail address is used as login, but no allowed e-mail domain is set.* | `Username claim` is `email` and `Allowed e-mail domains` is empty | Fill in the allowed domains |
+
+The last four are shown above the login form, right after the return from the provider, and are
+written to the failed authentications with the e-mail address the provider sent.
 
 **Release a link**: on the `Users` page, the action menu of an OAuth2 account offers
 *Release the SSO identity link*. Changing the authentication type of the account (OAuth2
@@ -445,13 +455,46 @@ returned by the provider's UserInfo endpoint (`URL to get user details`):
 | Claim | Scope | Used for |
 |---|---|---|
 | `sub` | `openid` | **Required.** Identifies the user. TeamPass derives the password protecting the account's encryption keys from it. |
-| `preferred_username` | `profile` | **Required.** TeamPass login: the part before `@` when the value holds one, the whole value otherwise. |
+| `preferred_username` | `profile` | **Required** with the default `Username claim`. TeamPass login: the part before `@` when the value holds one, the whole value otherwise. |
 | `given_name` (or `name`), `family_name` | `profile` | First and last name of an account created at its first sign-in. |
-| `email` | `email` | E-mail address of an account created at its first sign-in. |
+| `email` | `email` | E-mail address of an account created at its first sign-in. **Required**, and TeamPass login (part before `@`), when `Username claim` is `email`. Checked against `Allowed e-mail domains`. |
+| `email_verified` | `email` | Must be `true` when `Allowed e-mail domains` is set. |
+| `hd` | `email` | Google Workspace domain of the account. When the provider sends it, it must be in `Allowed e-mail domains`. |
 | `groups`, `realm_access.roles` | provider-specific | Group names, matched against the TeamPass role titles when the account is created, and at each sign-in when [the synchronization](#synchronize-the-roles-at-each-sign-in) is enabled. |
 
-A provider that returns no `sub` or no `preferred_username` is refused with an explicit message
-naming the missing claim.
+A provider that returns no `sub`, or no value for the username claim, is refused with an explicit
+message naming the missing claim.
+
+#### Username claim and allowed e-mail domains
+
+Two fields of the `OAuth` page apply to generic providers only (Microsoft Entra ID ignores them):
+
+* **Username claim**: the claim the TeamPass login is taken from. `preferred_username` (default)
+  suits authentik and Keycloak. Choose `email` for a provider that sends no
+  `preferred_username`, such as Google: `jdoe@example.com` signs in as `jdoe`.
+* **Allowed e-mail domains**: comma-separated list, such as `example.com, example.org`. When it is
+  set, a sign-in is refused unless the provider asserts a verified address (`email_verified`)
+  whose domain is in the list, and, when it sends the `hd` claim, a Google Workspace domain of the
+  list. Sub-domains are not included: list `mail.example.com` separately if needed.
+
+With several domains, the same part before `@` in two of them is a single TeamPass login:
+`jdoe@example.com` and `jdoe@example.org` both sign in as `jdoe`. An account already bound to its
+identity refuses the other person, but with `Link existing accounts at their first SSO sign-in`
+enabled, an existing account that is not bound yet goes to whichever of the two signs in first.
+Only list domains whose mailboxes are managed by the same organization, or keep that setting
+disabled.
+
+With `email` as username claim the list is mandatory and the page refuses to save an empty one.
+The login only keeps the part before `@`: without the list, the owner of `jdoe@gmail.com` would
+reach the TeamPass account of `jdoe@example.com`. The list also works with `preferred_username`,
+as an extra check on the address the provider sends.
+
+> ⚠️ Once the list is set, every sign-in needs `email_verified: true`, whatever the username
+> claim. Before adding the list to a working authentik or Keycloak setup, check that the provider
+> sends it (Keycloak: the *email verified* mapper of the `email` scope, and the user's e-mail
+> marked as verified), or nobody will be able to sign in.
+
+Refused sign-ins are listed [above](#accounts-are-bound-to-their-identity-at-the-provider).
 
 > ⚠️ **Three rules on the provider side, before opening the access:**
 >
@@ -500,6 +543,37 @@ application slug.
 With **Keycloak**, use `https://<host>/realms/<realm>/protocol/openid-connect/auth`, `…/token` and
 `…/userinfo`. To get the roles in `realm_access.roles` or the groups in `groups`, enable
 *Add to userinfo* on the mapper that emits them.
+
+#### Setting up Google (Google Workspace)
+
+At Google, in the [Google Cloud console](https://console.cloud.google.com/) of a project of your
+organization:
+
+1. **Google Auth Platform** > **Branding** / **Audience**: set the **User type** to `Internal`.
+   Only the accounts of your Google Workspace organization can then sign in, which is the
+   provider-side restriction recommended above.
+2. **Clients** > **Create client**: type `Web application`, with the `Callback URL` of the
+   TeamPass `OAuth` page as **Authorized redirect URI**. Note the **Client ID** and the
+   **Client Secret**.
+
+In TeamPass, on the `OAuth` page:
+
+| Field | Value |
+|---|---|
+| `Authorization Endpoint` | `https://accounts.google.com/o/oauth2/v2/auth` |
+| `Token Endpoint` | `https://oauth2.googleapis.com/token` |
+| `URL to get user details` | `https://openidconnect.googleapis.com/v1/userinfo` |
+| `Client ID` / `Client Secret` | The values of the Google client |
+| `Tenant ID` | Leave empty |
+| `Scopes` | `openid,email,profile` |
+| `Username claim` | `email` |
+| `Allowed e-mail domains` | The domain(s) of your Google Workspace organization |
+
+Google sends no groups: leave `Allowed groups for self-registration` empty and create the
+accounts in TeamPass (or let existing accounts be linked, see
+[above](#accounts-are-bound-to-their-identity-at-the-provider)), or set it to `*` to create an
+account for every user of the organization at their first sign-in. Roles cannot be synchronized
+from Google.
 
 The `Allowed groups for self-registration` field behaves as described for Entra
 [above](#setting-up-in-teampass): left empty, a user with no TeamPass account is refused; `*`

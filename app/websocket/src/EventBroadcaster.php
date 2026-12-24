@@ -125,13 +125,24 @@ class EventBroadcaster
 
                 $this->connections->beginDeliveryBatch($itemIds);
                 $deferredIds = [];
+                $invalidatedFavorites = [];
                 foreach ($events as $event) {
                     $id = (int) $event['id'];
                     if (!isset($payloads[$id])) {
                         continue;
                     }
                     try {
-                        $this->dispatchEvent($event, $payloads[$id]);
+                        // All changes in this batch are already committed. One reload per account
+                        // covers the batch, without repeating session checks for every bookmark.
+                        if ($event['event_type'] === 'user_favorites_changed' && $event['target_type'] === 'user') {
+                            $userId = (int) $event['target_id'];
+                            if (!isset($invalidatedFavorites[$userId])) {
+                                $this->dispatchEvent($event, $payloads[$id]);
+                                $invalidatedFavorites[$userId] = true;
+                            }
+                        } else {
+                            $this->dispatchEvent($event, $payloads[$id]);
+                        }
                         $processedIds[] = $id;
                     } catch (\Throwable $exception) {
                         if (Logger::isDatabaseConnectionError($exception)) {
@@ -181,6 +192,13 @@ class EventBroadcaster
      */
     private function dispatchEvent(array $event, array $payload): bool
     {
+        if ($event['event_type'] === 'user_favorites_changed') {
+            if ($event['target_type'] !== 'user' || (int) $event['target_id'] <= 0) {
+                return false;
+            }
+            // Invalidation only. No account, object or operation details cross the socket.
+            $payload = [];
+        }
         $message = [
             'type' => 'event',
             'event' => $event['event_type'],

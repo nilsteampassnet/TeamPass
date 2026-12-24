@@ -116,6 +116,7 @@ function folderListUserCanUseRoot(int $isAdmin, int $isManager, int $canCreateRo
  * Tell whether the caller may rename, move or delete a shared folder it can access.
  * Single source for the update_folder and delete_folders gates and for the Items page
  * edit form, which locked the fields on the root privilege alone (issue #5512).
+ * A read-only account never may, whatever its other grants (GHSA-m8rh-x95w-9jhv).
  * Personal folders are always manageable by their owner and are checked by the callers.
  */
 function folderListUserCanManageSharedFolders(
@@ -123,11 +124,36 @@ function folderListUserCanManageSharedFolders(
     int $isManager,
     int $canManageAllUsers,
     int $canCreateRootFolder,
-    int $enableUserCanCreateFolders
+    int $enableUserCanCreateFolders,
+    int $isReadOnly
 ): bool {
-    return $isAdmin === 1
-        || $isManager === 1
+    if ($isAdmin === 1) {
+        return true;
+    }
+    if ($isReadOnly === 1) {
+        return false;
+    }
+
+    return $isManager === 1
         || $canManageAllUsers === 1
         || $enableUserCanCreateFolders === 1
         || $canCreateRootFolder === 1;
+}
+
+/** Colours a folder can have: names of the palettes of the new interface (frontend/src/items/folders.js). */
+const FOLDER_COLORS = [
+    'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo',
+    'violet', 'purple', 'fuchsia', 'pink', 'rose',
+];
+
+/**
+ * Colour to store or to write in a page.
+ *
+ * @param mixed $color Value received or read back
+ *
+ * @return string A name of FOLDER_COLORS, or an empty string for the usual colour
+ */
+function folderColor(mixed $color): string
+{
+    return in_array($color, FOLDER_COLORS, true) === true ? $color : '';
 }

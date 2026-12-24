@@ -317,6 +317,143 @@ $theme_body = $theme === 'dark' ? 'dark-mode' : '';
 $theme_meta = $theme === 'dark' ? '#343a40' : '#fff';
 $theme_navbar = $theme === 'dark' ? 'navbar-dark' : 'navbar-white navbar-light';
 
+// New interface, one page at a time: the login page. Off by default (setting ui_v2_login).
+// index.php?ui=classic brings the classic page back for this browser session, without signing in.
+if (empty($get['page']) === true && empty($get['otv']) === true
+    && (empty($session->get('user-id')) === true
+        || null === $session->get('user-validite_pw')
+        || $session->get('user-validite_pw') === 0)
+) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    require_once TEAMPASS_APP . '/sources/http_request_login_logic.php';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php');
+        exit;
+    }
+    // Sign-in by HTTP authentication and the logout redirection stay on the classic page
+    if (uiV2PageIsEnabled(
+        'login',
+        $SETTINGS,
+        (int) $session->get('ui-classic') === 1,
+        uiV2IsForcedClassic(),
+        __DIR__ . '/dist'
+    ) === true
+        && isset($_GET['session_over']) === false
+        && httpRequestLoginIsActive($SETTINGS, $request->getUser(), $request->getPassword()) === false
+    ) {
+        // login.php handles the OAuth2 callback, then hands over to login_v2.php
+        $tpUiV2Login = true;
+        ob_start();
+        include TEAMPASS_APP . '/core/login.php';
+        exit;
+    }
+}
+
+// New interface: the passwords page. Off by default (setting ui_v2_items).
+// ui=classic-once opens the classic page for this request only: the new page links to it for the
+// actions it does not offer yet.
+$uiV2ItemsLink = false;
+if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php?' . http_build_query(array_filter([
+            'page' => 'items',
+            'group' => $request->query->getInt('group'),
+            'id' => $request->query->getInt('id'),
+        ])));
+        exit;
+    }
+    if (uiV2PageIsEnabled('items', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && uiV2AccountIsSettled(
+            DB::queryFirstRow(
+                'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+                (int) $session->get('user-id')
+            ) ?? [],
+            (int) $session->get('user-validite_pw') === 1,
+            $session->get('phpseclibv3_migration_started') === true
+                || $session->get('phpseclibv3_migration_in_progress') === true,
+            (string) $session->get('user-tree_load_strategy')
+        ) === true
+    ) {
+        if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
+            include TEAMPASS_APP . '/core/items_v2.php';
+            exit;
+        }
+        $uiV2ItemsLink = true;
+    }
+}
+
+// New interface: the search, favourites, knowledge base, security posture (dashboard), renewal, export and
+// import pages. Off by default (settings ui_v2_search, ui_v2_favourites, ui_v2_kb, ui_v2_dashboard,
+// ui_v2_renewal, ui_v2_export and ui_v2_import).
+$uiV2UserPageLink = false;
+if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        // A knowledge base article has its own address
+        $articleId = $get['page'] === 'kb' ? (int) ($_GET['id'] ?? 0) : 0;
+        header('Location: index.php?page=' . $get['page'] . ($articleId > 0 ? '&id=' . $articleId : ''));
+        exit;
+    }
+    $uiV2UserPage = $get['page'] === 'utilities.renewal' ? 'renewal' : $get['page'];
+    if (uiV2PageIsEnabled($uiV2UserPage, $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && uiV2AccountIsSettled(
+            DB::queryFirstRow(
+                'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+                (int) $session->get('user-id')
+            ) ?? [],
+            (int) $session->get('user-validite_pw') === 1,
+            $session->get('phpseclibv3_migration_started') === true
+                || $session->get('phpseclibv3_migration_in_progress') === true,
+            (string) $session->get('user-tree_load_strategy')
+        ) === true
+    ) {
+        if ((int) $session->get('ui-classic') !== 1) {
+            include TEAMPASS_APP . ['search' => '/core/search_v2.php', 'favourites' => '/core/favourites_v2.php', 'kb' => '/core/kb_v2.php', 'dashboard' => '/core/dashboard_v2.php', 'renewal' => '/core/renewal_v2.php', 'export' => '/core/export_v2.php', 'import' => '/core/import_v2.php'][$uiV2UserPage];
+            exit;
+        }
+        $uiV2UserPageLink = true;
+    }
+}
+
+// New interface: the profile page. Off by default (setting ui_v2_profile).
+$uiV2ProfileLink = false;
+if ($get['page'] === 'profile' && empty($session->get('user-id')) === false) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    $get['tab'] = is_string($_GET['tab'] ?? null) === true ? $_GET['tab'] : '';
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php?' . http_build_query(array_filter(['page' => 'profile', 'tab' => $get['tab']])));
+        exit;
+    }
+    if (uiV2PageIsEnabled('profile', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && uiV2AccountIsSettled(
+            DB::queryFirstRow(
+                'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+                (int) $session->get('user-id')
+            ) ?? [],
+            (int) $session->get('user-validite_pw') === 1,
+            $session->get('phpseclibv3_migration_started') === true
+                || $session->get('phpseclibv3_migration_in_progress') === true,
+            // The page shows no folder
+            'full'
+        ) === true
+    ) {
+        if ((int) $session->get('ui-classic') !== 1) {
+            include TEAMPASS_APP . '/core/profile_v2.php';
+            exit;
+        }
+        $uiV2ProfileLink = true;
+    }
+}
+
 ?>
 <!DOCTYPE html PUBLIC '-//W3C//DTD XHTML 1.0 Transitional//EN' 'http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd'>
 
@@ -1429,6 +1566,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                     if ($get['page'] === 'items') {
                         // SHow page with Items
                         if ((int) $session_user_admin !== 1) {
+                            if ($uiV2ItemsLink === true) {
+                                echo '<div class="text-right px-3 pt-2"><a href="index.php?page=items&amp;ui=new">'
+                                    . htmlspecialchars($lang->get('vault_new_page'), ENT_QUOTES, 'UTF-8', false) . '</a></div>';
+                            }
                             include TEAMPASS_APP . '/pages/items.php';
                         } elseif ((int) $session_user_admin === 1) {
                             include TEAMPASS_APP . '/pages/admin.php';
@@ -1456,6 +1597,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                             include __DIR__ . '/error.php';
                         }
                     } elseif (empty($get['page']) === false && file_exists(TEAMPASS_APP . '/pages/' . $get['page'] . '.php') === true) {
+                        if ($uiV2ProfileLink === true || $uiV2UserPageLink === true) {
+                            echo '<div class="text-right px-3 pt-2"><a href="index.php?page=' . ($uiV2UserPageLink === true ? $get['page'] : 'profile') . '&amp;ui=new">'
+                                . htmlspecialchars($lang->get('vault_new_page'), ENT_QUOTES, 'UTF-8', false) . '</a></div>';
+                        }
                         // deepcode ignore FileInclusion: $get['page'] is tested against file_exists just below
                         include TEAMPASS_APP . '/pages/' . basename($get['page'] . '.php');
                     } else {
@@ -1853,6 +1998,7 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
             kb_viewed_by: <?php echo json_encode($lang->get('kb_viewed_by')); ?>,
             item_reloading: <?php echo json_encode($lang->get('ws_item_reloading')); ?>,
             conflict_warning: <?php echo json_encode($lang->get('ws_conflict_warning'), JSON_HEX_TAG); ?>,
+            folder_items_changed: <?php echo json_encode($lang->get('ws_folder_items_changed'), JSON_HEX_TAG); ?>,
             item_modified_while_editing: <?php echo json_encode($lang->get('ws_item_modified_while_editing'), JSON_HEX_TAG); ?>,
             click_to_reload: <?php echo json_encode($lang->get('ws_click_to_reload')); ?>,
             connection_auth_failed: <?php echo json_encode($lang->get('ws_connection_auth_failed'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
@@ -1863,7 +2009,7 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
         };
     </script>
     <script type="text/javascript" src="./assets/js/teampass-websocket.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
-    <script type="text/javascript" src="./assets/js/teampass-websocket-init.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>"></script>
+    <script type="text/javascript" src="./assets/js/teampass-websocket-init.js?v=<?php echo TP_VERSION . '.' . TP_VERSION_MINOR; ?>-folder-refresh"></script>
     <?php
     }
     ?>

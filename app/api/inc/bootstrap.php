@@ -62,7 +62,7 @@ require API_ROOT_PATH . "/Model/FolderAccessModel.php";
 function itemAction(array $actions, array $userData, array $settings): void
 {
     $isAttachmentAction = in_array($actions[0], ['attachments', 'attachment'], true);
-    if (($isAttachmentAction || $actions[0] === 'summaries') && count($actions) !== 1) {
+    if (($isAttachmentAction || in_array($actions[0], ['summaries', 'lease'], true)) && count($actions) !== 1) {
         errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
         return;
     }
@@ -77,8 +77,9 @@ function itemAction(array $actions, array $userData, array $settings): void
         return;
     }
 
-    // Attachment methods apply their own method-specific GET/POST permissions.
-    if (!$isAttachmentAction && checkUSerCRUDRights($userData, $actions[0]) === false) {
+    // Attachment methods check API read for GET and update for both POST and DELETE.
+    $permission = $actions[0] === 'lease' ? 'update' : $actions[0];
+    if (!$isAttachmentAction && checkUSerCRUDRights($userData, $permission) === false) {
         errorHdl(
             'HTTP/1.1 403 Forbidden',
             json_encode(['error' => 'Access denied: insufficient permissions for this action'])
@@ -87,7 +88,26 @@ function itemAction(array $actions, array $userData, array $settings): void
     }
     // Perform the action
     require API_ROOT_PATH . "/Controller/Api/ItemController.php";
-    $objFeedController = new ItemController($settings);
+    $includeFavorite = false;
+    if (in_array($actions[0], ['summaries', 'get', 'inFolders', 'findByUrl'], true)) {
+        require_once API_ROOT_PATH . '/Model/UserFavoritesModel.php';
+        try {
+            $includeFavorite = UserFavoritesModel::requested((string) ($_SERVER['QUERY_STRING'] ?? ''));
+            if ($includeFavorite) {
+                header('Cache-Control: no-store');
+                $settings = UserFavoritesModel::authorize($userData) + $settings;
+            }
+        } catch (AccessScopeRefusal $e) {
+            errorHdl('HTTP/1.1 ' . $e->getCode() . ' ' . BaseController::HTTP_REASONS[$e->getCode()],
+                json_encode(['error' => $e->getMessage()]));
+            return;
+        } catch (Throwable $e) {
+            error_log('[API] Favorite authorization failed (' . get_class($e) . ')');
+            errorHdl('HTTP/1.1 500 Internal Server Error', json_encode(['error' => 'An internal error occurred.']));
+            return;
+        }
+    }
+    $objFeedController = new ItemController($settings, $includeFavorite);
     $strMethodName = $actions[0] . 'Action';
     $objFeedController->{$strMethodName}($userData);
 }

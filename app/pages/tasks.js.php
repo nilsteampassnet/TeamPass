@@ -428,6 +428,15 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         $('#'+field+'_parameter').val(frequency === null ? '<?php echo $lang->get('not_defined');?>' : (data.message + txt));
                         $("#task-define-modal").modal('hide');
                         $('#task-define-modal-type, #task-define-modal-parameter-hourly-value, #task-define-modal-parameter-daily-value, #task-define-modal-frequency').val('');
+                    } else {
+                        toastr.remove();
+                        toastr.error(
+                            $('<div>').text(data.message).html(),
+                            '', {
+                                closeButton: true,
+                                positionClass: 'toast-bottom-right'
+                            }
+                        );
                     }
                     requestRunning = false;
                 }

@@ -28,6 +28,9 @@ use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 
 class BaseController
 {
+    /** REST contract version shared by response headers and discovery. */
+    public const API_VERSION = '1';
+
     /**
      * Standard reason phrases for the HTTP status codes used by the API (RFC 9110).
      */
@@ -44,6 +47,7 @@ class BaseController
         413 => 'Content Too Large',
         415 => 'Unsupported Media Type',
         422 => 'Unprocessable Entity',
+        423 => 'Locked',
         429 => 'Too Many Requests',
         500 => 'Internal Server Error',
         503 => 'Service Unavailable',
@@ -67,6 +71,22 @@ class BaseController
     protected function statusLine(int $status): string
     {
         return 'HTTP/1.1 ' . $status . ' ' . (self::HTTP_REASONS[$status] ?? 'Error');
+    }
+
+    /** Keep diagnostics on the server without logging SQL literals, secrets or a trace. */
+    protected static function logReadFailure(string $method, Throwable $error): void
+    {
+        $message = $error->getMessage();
+        // Driver diagnostics may quote a value or part of the statement. Keep schema
+        // errors (identifier only), but withhold value-bearing diagnostics.
+        if (preg_match("/\A(?:Unknown column|Table) '[a-zA-Z0-9_.]+'/", $message, $schema)) {
+            $message = $schema[0];
+        } elseif (strpbrk($message, "'\"") !== false
+            || preg_match('/\b(?:SELECT|INSERT|UPDATE|DELETE|Bearer|password|pwd|token|secret|share_key|private_key)\b/i', $message)) {
+            $message = '[redacted]';
+        }
+        error_log(sprintf('%s failed: %s (%s): %s [%s:%d]', $method, get_class($error), $error->getCode(),
+            substr(str_replace(["\r", "\n", "\0"], ' ', $message), 0, 512), basename($error->getFile()), $error->getLine()));
     }
 
     /**
@@ -103,6 +123,9 @@ class BaseController
      */
     protected function sendProblem(int $status, string $detail, array $extraHeaders = [], array $extraMembers = []): void
     {
+        if ($status === 423) {
+            $extraMembers['code'] = 'item_locked';
+        }
         $this->sendOutput(
             json_encode([
                 'type' => 'about:blank',

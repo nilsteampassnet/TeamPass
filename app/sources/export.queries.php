@@ -83,6 +83,7 @@ if (
 
 // Same rule as the Export page: exports enabled and the user holds an allowed role.
 require_once __DIR__ . '/export_access_logic.php';
+require_once __DIR__ . '/import_staging_logic.php';
 if (exportAllowedForUser(
     $SETTINGS,
     (string) $session->get('user-roles'),
@@ -240,7 +241,7 @@ if (null !== $post_type) {
 
                         $groupNode = $dom->createElement('Group');
                         $groupNode->appendChild($dom->createElement('UUID', $generateUuid()));
-                        $groupNode->appendChild($dom->createElement('Name', $xmlValue($folders[$folderId]['title'])));
+                        $groupNode->appendChild($dom->createElement('Name', $xmlValue(html_entity_decode((string) $folders[$folderId]['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
                         $groupNode->appendChild($dom->createElement('IconID', '48'));
                         $groupNode->appendChild($buildTimes($dom));
                         $groupNode->appendChild($dom->createElement('IsExpanded', 'True'));
@@ -517,7 +518,7 @@ if (null !== $post_type) {
                                         );
                                         foreach ($rows_parent_tree as $rec_parent_tree) {
                                             $parent = $rec_parent_tree['parent_id'];
-                                            array_push($arr_trees, $rec_parent_tree['title']);
+                                            array_push($arr_trees, html_entity_decode((string) $rec_parent_tree['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                                         }
                                     }
                                     
@@ -651,7 +652,7 @@ if (null !== $post_type) {
                 $folders = $tree->getPath($post_id, true);
                 $path = array();
                 foreach ($folders as $val) {
-                    array_push($path, $val->title);
+                    array_push($path, html_entity_decode((string) $val->title, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
                 }
                 $path = implode(' » ', $path);
 
@@ -756,7 +757,10 @@ if (null !== $post_type) {
                                     'item_id' => $record['id'],
                                     'description' => cleanStringForExport((string) $record['description']),
                                     'label' => cleanStringForExport((string) $record['label']),
-                                    'pw' => cleanStringForExport(html_entity_decode($pw, ENT_QUOTES | ENT_XHTML, 'UTF-8'), true),
+                                    // Encrypted: the rows of an unfinished export stay in the table and its backups
+                                    'pw' => importStagedPasswordEncrypt(
+                                        cleanStringForExport(html_entity_decode($pw, ENT_QUOTES | ENT_XHTML, 'UTF-8'), true)
+                                    ),
                                     'login' => cleanStringForExport((string) $record['login']),
                                     'path' => $path,
                                     'url' => cleanStringForExport((string) $record['url']),
@@ -827,6 +831,9 @@ if (null !== $post_type) {
                 $dataReceived['export_tag']
             );
             $counter = DB::count();
+            // The rows are now in memory: remove them even if the PDF cannot be built, and leave
+            // the exports other users are preparing.
+            DB::delete(prefixTable('export'), 'export_tag = %s', $dataReceived['export_tag']);
             if ($counter > 0) {
                 define('K_TCPDF_THROW_EXCEPTION_ERROR', true);
                 // print
@@ -933,7 +940,7 @@ if (null !== $post_type) {
                     <tr>
                         <td>'.htmlspecialchars($record['label']).'</td>
                         <td>'.htmlspecialchars($record['login']).'</td>
-                        <td>'.htmlspecialchars($record['pw']).'</td>
+                        <td>'.htmlspecialchars(importStagedPasswordDecrypt((string) $record['pw'])).'</td>
                         <td>'.htmlspecialchars($record['url']).'</td>
                         <td>'.htmlspecialchars($record['description']).'</td>
                         <td>'.htmlspecialchars($record['email']).'</td>
@@ -954,9 +961,6 @@ if (null !== $post_type) {
 
                 //log
                 logEvents($SETTINGS, 'pdf_export', '', (string) $session->get('user-id'), $session->get('user-login'));
-
-                //clean table
-                DB::query('TRUNCATE TABLE ' . prefixTable('export'));
 
                 // Clean any content of the output buffer
                 ob_end_clean();
@@ -1080,7 +1084,7 @@ if (null !== $post_type) {
                     // Folder path
                     $arrPath = array();
                     foreach ($tree->getPath($record['id_tree'], true) as $folder) {
-                        $arrPath[] = $folder->title;
+                        $arrPath[] = html_entity_decode((string) $folder->title, ENT_QUOTES | ENT_HTML5, 'UTF-8');
                     }
 
                     // Custom fields (decrypted, role-visibility enforced)

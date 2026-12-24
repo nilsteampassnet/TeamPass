@@ -36,6 +36,8 @@ final class Fixture
     /** @var array{access: bool, edit: bool} */
     public static array $rights = ['access' => true, 'edit' => true];
 
+    public static string $time = '12:00';
+
     /** @var list<list<mixed>> */
     public static array $checks = [];
 
@@ -57,7 +59,7 @@ function prepareExchangedData(array|string $data, string $mode): array|string
             'item_id' => '42',
             'label' => 'Manual entry',
             'date' => '01/01/2026',
-            'time' => '12:00',
+            'time' => Fixture::$time,
         ];
     }
     return (string) json_encode($data);
@@ -76,10 +78,17 @@ function logItems(mixed ...$args): void
     Fixture::$logs[] = $args;
 }
 
-/** Return a fixed timestamp. */
+/** Run the shipped dateToStamp(), without loading the rest of main.functions.php. */
 function dateToStamp(string $date, string $format): int
 {
-    return 1767268800;
+    static $shipped = null;
+    if ($shipped === null) {
+        $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/main.functions.php'));
+        $start = (int) strpos($source, 'function dateToStamp(');
+        $end = (int) strpos($source, "\n}\n", $start);
+        $shipped = eval('return ' . str_replace('function dateToStamp', 'static function', substr($source, $start, $end - $start)) . "\n};");
+    }
+    return $shipped($date, $format);
 }
 
 /**
@@ -96,6 +105,7 @@ final class HistoryEntryAddAuthorizationTest extends TestCase
         DB::$lookups = [];
         Fixture::$rights = ['access' => true, 'edit' => true];
         Fixture::$checks = [];
+        Fixture::$time = '12:00';
         Fixture::$logs = [];
     }
 
@@ -179,6 +189,36 @@ final class HistoryEntryAddAuthorizationTest extends TestCase
         }
         self::assertSame([], DB::$lookups);
         self::assertSame([], Fixture::$logs);
+    }
+
+    /** The typed time is kept, round hours and midnight included, whatever the display format. */
+    public function testTheTypedTimeIsRecorded(): void
+    {
+        foreach (['12:00' => '12:00:00', '00:00' => '00:00:00', '14:05:09' => '14:05:09'] as $typed => $expected) {
+            foreach (['H:i:s', 'H:i:s a', 'g:i:s a'] as $format) {
+                Fixture::$logs = [];
+                Fixture::$time = $typed;
+                $this->runCase('fixture-key', ['insert_manual_entry_item_history' => '1', 'time_format' => $format]);
+
+                self::assertSame('2026-01-01 ' . $expected, date('Y-m-d H:i:s', (int) Fixture::$logs[0][8]), $format);
+            }
+        }
+    }
+
+    /** An unreadable time used to be recorded in 1970. */
+    public function testAnUnreadableTimeIsRefused(): void
+    {
+        Fixture::$time = 'noon';
+        $response = $this->runCase();
+
+        self::assertTrue($response['error']);
+        self::assertSame([], Fixture::$logs);
+    }
+
+    /** A date alone still means the end of that day (automatic deletion). */
+    public function testADateAloneMeansTheEndOfTheDay(): void
+    {
+        self::assertSame('2026-01-02 23:59:59', date('Y-m-d H:i:s', dateToStamp('02/01/2026', 'd/m/Y')));
     }
 
     /** A wrong session key keeps its own refusal. */

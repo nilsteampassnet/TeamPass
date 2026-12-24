@@ -1,6 +1,8 @@
 ---
 paths:
   - "app/sources/item_revisions_logic.php"
+  - "app/sources/item_summary_sync_*.php"
+  - "app/api/Model/ItemSummary*.php"
   - "app/sources/{import,fields}.queries.php"
   - "app/sources/upload.attachments.php"
   - "app/sources/users_purge.functions.php"
@@ -141,7 +143,26 @@ logic modules) holds every decision: `itemRevisionShouldBump()`, `itemRevisionJo
 `itemRevisionClassifyScanRow()`, `itemRevisionResolveCursor()`, `offlineSyncResolveWindowDays()`,
 `offlineSyncPruneCutoff()`. Unit-tested by `tests/Unit/ItemRevisionsLogicTest.php`.
 
-## Known gaps
+## Metadata catalogues
+
+`item/changes?mode=summary` uses the same revision sequence and window. Each
+catalogue has a distinct cursor chain. The server stores membership fingerprints
+and IDs in `api_catalogue_items` and an outstanding page of IDs, fingerprints and
+positions in `api_catalogues`. Never persist a response body or a label here.
+User deletion cascades. Recovery clears both tables. Maintenance removes inactive
+catalogues and allocation bounds the number per user even with an unlimited window.
+
+Lock the catalogue before the first consistent read. A request presenting the
+outstanding cursor applies that page and generates the next one in a single
+transaction. Retrying the last input regenerates the page using live permissions.
+Only acknowledged IDs can be removed. Initial reads use an ID seek up to a fixed
+ceiling. Journal pages join current authorized metadata and keep the revision of
+that row. Before completing a cycle, compare the catalogue with the current
+visible set in both directions. This catches changes to grants, delayed sharekeys
+and transactions that committed out of sequence. A quiet poll still has this
+set comparison cost. Never replace the comparison with a MAX(revision) shortcut.
+
+## Known gaps in the full item feed
 
 Disaster recovery assigns a new `misc.recovery_generation`. The changes endpoint
 returns it and requires a full rebuild for missing/mismatched generations or a

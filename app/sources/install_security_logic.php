@@ -184,6 +184,7 @@ function installAllowedActions(string $step): array
             'lapr_rate_limit',
             'items_revisions',
             'api_idempotency',
+            'api_catalogues',
             'webauthn_credentials',
             'sharekeys_webauthn',
             'user_webauthn_credentials',

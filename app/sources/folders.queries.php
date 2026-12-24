@@ -334,15 +334,6 @@ if (null !== $post_type) {
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
             }
 
             // decrypt and retrieve data in JSON format
@@ -719,7 +710,8 @@ if (null !== $post_type) {
                         (int) $session->get('user-manager'),
                         (int) $session->get('user-can_manage_all_users'),
                         (int) $session->get('user-can_create_root_folder'),
-                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                        (int) $session->get('user-read_only')
                     )
                 )
             ) {
@@ -742,6 +734,10 @@ if (null !== $post_type) {
                 'fa_icon_selected' => empty($inputData['icon_selected']) === true ? TP_DEFAULT_ICON_SELECTED : $inputData['icon_selected'],
             );
             
+            // Left out by the classic page, which knows nothing of it
+            if (isset($dataReceived['color']) === true) {
+                $folderParameters['color'] = folderColor($dataReceived['color']);
+            }
             if ($inputData['duration'] !== -1 && $dataFolder['renewal_period'] !== $inputData['duration']) {
                 $folderParameters['renewal_period'] = $inputData['duration'];
             }
@@ -903,15 +899,6 @@ if (null !== $post_type) {
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
             }
 
             // decrypt and retrieve data in JSON format
@@ -999,6 +986,22 @@ if (null !== $post_type) {
 
             $isPersonal = (isset($dataParent['personal_folder']) === true && (int) $dataParent['personal_folder'] == 1) ? 1 : 0;
 
+            // A read-only account only creates folders in its personal tree. The session holds the
+            // flag as the database returns it, a string: cast it before comparing.
+            if ($isPersonal === 0
+                && (int) $session->get('user-admin') !== 1
+                && (int) $session->get('user-read_only') === 1
+            ) {
+                echo prepareExchangedData(
+                    [
+                        'error' => true,
+                        'message' => $lang->get('error_not_allowed_to'),
+                    ],
+                    'encode'
+                );
+                break;
+            }
+
             // Create folder
             require_once 'folders.class.php';
             $folderManager = new FolderManager($lang);
@@ -1014,6 +1017,7 @@ if (null !== $post_type) {
                 'deletion_protected' => (int) $inputData['deletion_protected'],
                 'icon' => (string) $inputData['icon'],
                 'icon_selected' => (string) $inputData['icon_selected'],
+                'color' => folderColor($dataReceived['color'] ?? ''),
                 'access_rights' => (string) $inputData['access_rights'],
                 'user_is_admin' => (int) $session->get('user-admin'),
                 'user_accessible_folders' => (array) $session->get('user-accessible_folders'),
@@ -1118,15 +1122,6 @@ if (null !== $post_type) {
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
             }
 
             // decrypt and retrieve data in JSON format
@@ -1205,7 +1200,8 @@ if (null !== $post_type) {
                 (int) $session->get('user-manager'),
                 (int) $session->get('user-can_manage_all_users'),
                 (int) $session->get('user-can_create_root_folder'),
-                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                (int) $session->get('user-read_only')
             );
             if ($userCanManageFolders === false) {
                 $sharedFolders = DB::queryFirstColumn(
@@ -1266,15 +1262,6 @@ if (null !== $post_type) {
                     array(
                         'error' => true,
                         'message' => $lang->get('key_is_not_correct'),
-                    ),
-                    'encode'
-                );
-                break;
-            } elseif ($session->get('user-read_only') === 1) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
                     ),
                     'encode'
                 );
@@ -1399,7 +1386,8 @@ if (null !== $post_type) {
                         (int) $session->get('user-manager'),
                         (int) $session->get('user-can_manage_all_users'),
                         (int) $session->get('user-can_create_root_folder'),
-                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0)
+                        (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                        (int) $session->get('user-read_only')
                     )
                 )
             ) {
@@ -1468,6 +1456,9 @@ if (null !== $post_type) {
                         'renewal_period' => $nodeInfo->renewal_period,
                         'bloquer_creation' => $nodeInfo->bloquer_creation,
                         'bloquer_modification' => $nodeInfo->bloquer_modification,
+                        'fa_icon' => $nodeInfo->fa_icon,
+                        'fa_icon_selected' => $nodeInfo->fa_icon_selected,
+                        'color' => $nodeInfo->color,
                         'categories'  => '',
                     )
                 );

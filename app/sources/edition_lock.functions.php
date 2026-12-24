@@ -40,19 +40,128 @@ function lockItemEditionRevision(int $itemId): ?string
     return $revision === null ? null : (string) $revision;
 }
 
-/** List the unexpired leases for one object. */
+/** Shared validity window for web and REST editors. */
+function getEditionLockHeartbeatTimeout(): int
+{
+    return defined('EDITION_LOCK_HEARTBEAT_TIMEOUT') ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT : 300;
+}
+
+/** Release the specified API editor under the item mutex, including on logout. */
+function stopApiItemLease(int $itemId, int $leaseId, int $userId, int $folderId): void
+{
+    DB::delete(prefixTable('items_edition'), 'increment_id = %i AND item_id = %i AND user_id = %i AND api_session_id IS NOT NULL',
+        $leaseId, $itemId, $userId);
+    if (DB::affectedRows() === 1 && $folderId > 0) {
+        emitEditionLockEvent('stopped', $itemId, $folderId, '', $userId);
+    }
+}
+
+/**
+ * Release editors of revoked sessions only, optionally scoped to a login or issuing credential.
+ * Leave transaction ownership to the caller. A busy editor is rechecked on its next access.
+ */
+function releaseApiSessionLeases(int $userId, ?int $sessionId = null, ?int $sourceTokenId = null): void
+{
+    try {
+        $sql = 'SELECT e.increment_id, e.item_id FROM %l e
+                JOIN %l s ON s.id = e.api_session_id AND s.user_id = e.user_id
+                WHERE e.user_id = %i AND s.revoked_at IS NOT NULL';
+        $params = [prefixTable('items_edition'), prefixTable('api_sessions'), $userId];
+        if ($sessionId !== null) {
+            $sql .= ' AND s.id = %i';
+            $params[] = $sessionId;
+        }
+        if ($sourceTokenId !== null) {
+            $sql .= ' AND s.source_token_id = %i';
+            $params[] = $sourceTokenId;
+        }
+        $items = DB::query($sql . ' ORDER BY e.item_id', ...$params);
+    } catch (Throwable) {
+        error_log('TeamPass deferred API editor cleanup.');
+        return;
+    }
+
+    foreach ($items as $item) {
+        try {
+            $itemId = (int) $item['item_id'];
+            $guard = EditionLockGuard::acquire('items_edition', $itemId);
+            if ($guard !== null) {
+                $folderId = (int) DB::queryFirstField('SELECT id_tree FROM %l WHERE id = %i', prefixTable('items'), $itemId);
+                stopApiItemLease($itemId, (int) $item['increment_id'], $userId, $folderId);
+            }
+        } catch (Throwable) {
+            error_log('TeamPass deferred API editor cleanup.');
+        } finally {
+            unset($guard);
+        }
+    }
+}
+
+/** Recheck revocation and edit rights when another operation encounters an API lease. */
+function apiItemLeaseSessionExpiry(array $lease): ?int
+{
+    $userId = (int) $lease['user_id'];
+    $itemId = (int) $lease['item_id'];
+    $item = DB::queryFirstRow('SELECT id, id_tree, perso FROM %l WHERE id = %i AND inactif = 0
+        AND (deleted_at IS NULL OR deleted_at = 0)', prefixTable('items'), $itemId);
+    $expiresAt = $item === null ? null : DB::queryFirstField(
+        'SELECT s.expires_at FROM %l s JOIN %l a ON a.user_id = s.user_id
+         WHERE s.id = %i AND s.user_id = %i AND s.revoked_at IS NULL AND s.expires_at > %i
+         AND a.enabled = 1 AND a.allowed_to_update = 1',
+        prefixTable('api_sessions'), prefixTable('api'), (int) $lease['api_session_id'], $userId, time()
+    );
+    if ($expiresAt !== null) {
+        require_once __DIR__ . '/../api/Model/FolderAccessModel.php';
+        $settings = (new \TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
+        if ((int) ($settings['api'] ?? 0) === 1 && (new FolderAccessModel())->getLiveItemAccess($item, $userId, $settings)['edit']) {
+            return (int) $expiresAt;
+        }
+    }
+    stopApiItemLease($itemId, (int) $lease['increment_id'], $userId, (int) ($item['id_tree'] ?? 0));
+    return null;
+}
+
+/** List unexpired leases under the object mutex. */
 function activeEditionLocks(string $table, string $objectColumn, int $objectId): array
 {
     $now = time();
-    $timeout = defined('EDITION_LOCK_HEARTBEAT_TIMEOUT') ? EDITION_LOCK_HEARTBEAT_TIMEOUT : 300;
-    return DB::query(
-        'SELECT increment_id, user_id, timestamp FROM %l WHERE %l = %i AND timestamp BETWEEN %i AND %i',
+    $timeout = getEditionLockHeartbeatTimeout();
+    $leases = DB::query(
+        'SELECT * FROM %l WHERE %l = %i AND timestamp BETWEEN %i AND %i',
         prefixTable($table),
         $objectColumn,
         $objectId,
         $now - $timeout,
         $now + $timeout
     );
+    foreach ($leases as $index => $lease) {
+        if (isset($lease['api_session_id'])) {
+            $expiresAt = apiItemLeaseSessionExpiry($lease);
+            if ($expiresAt === null) {
+                unset($leases[$index]);
+            } else {
+                $leases[$index]['session_expires_at'] = $expiresAt;
+            }
+        }
+    }
+    return array_values($leases);
+}
+
+/** An API session cannot share a browser lease, even for the same account. */
+function webEditorConflictDelay(array $active, int $userId): ?int
+{
+    foreach ($active as $lease) {
+        if (isset($lease['api_session_id']) || (int) $lease['user_id'] !== $userId) {
+            return max(0, getEditionLockHeartbeatTimeout() - abs(time() - (int) $lease['timestamp']));
+        }
+    }
+    return null;
+}
+
+/** Check an ancillary web mutation under the same guard as the editor. */
+function webEditorBlocked(int $itemId, int $userId): bool
+{
+    return webEditorConflictDelay(activeEditionLocks('items_edition', 'item_id', $itemId), $userId) !== null;
 }
 
 /** Match one active editor. Older requests can use their sole unambiguous lease. */
@@ -60,7 +169,7 @@ function findEditorLease(array $locks, int $userId, int $leaseId): ?int
 {
     $owned = [];
     foreach ($locks as $lease) {
-        if ((int) $lease['user_id'] === $userId) {
+        if (!isset($lease['api_session_id']) && (int) $lease['user_id'] === $userId) {
             $owned[] = (int) $lease['increment_id'];
         }
     }

@@ -182,6 +182,18 @@ function mainQuery(array $SETTINGS)
     // no handler has to guard each of its own accesses.
     $dataReceived = mainQueryNormalizeReceivedData($dataReceived);
 
+    // The handlers must act on the very account their guard checked
+    if (receivedUserIdIsUnambiguous($dataReceived) === false) {
+        echo prepareExchangedData(
+            array(
+                'error' => true,
+                'message' => $lang->get('error_not_allowed_to'),
+            ),
+            'encode'
+        );
+        return false;
+    }
+
     switch ($inputData['type_category']) {
         case 'action_password':
             echo passwordHandler($inputData['type'], $dataReceived, $SETTINGS);
@@ -553,7 +565,11 @@ function userHandler(string $post_type, array $dataReceived, array $SETTINGS, st
                 $sessionCanManageTargetUser,
                 (string) filter_var($dataReceived['send_email'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 (string) filter_var($dataReceived['login'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
-                (string) filter_var($dataReceived['pwd'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+                // Never sanitized: verified as typed, like the sign-in does
+                teampassDecodeTransportSecret(
+                    (string) ($dataReceived['pwd'] ?? ''),
+                    (int) ($dataReceived['pwd_is_b64'] ?? 0) === 1
+                ),
                 (string) filter_var($dataReceived['token'] ?? '', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                 $SETTINGS
             );
@@ -1947,7 +1963,8 @@ function refreshUserItemsSeenList(
     if ($scope === 'starred') {
         $sourceJoin = prefixTable('users_favorites') . ' AS src ON (src.item_id = i.id)';
         $metricColumn = 'UNIX_TIMESTAMP(src.created_at) AS metric';
-        $orderBy = 'src.created_at DESC';
+        $accessClause .= ' AND i.deleted_at IS NULL';
+        $orderBy = 'src.created_at DESC, src.increment_id DESC';
     } else {
         $sourceJoin = prefixTable('users_latest_items') . ' AS src ON (src.item_id = i.id)';
         $metricColumn = $scope === 'frequent'

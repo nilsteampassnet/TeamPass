@@ -1,0 +1,19 @@
+@import "../shared/main.css";
+@import "../shared/description.css";
+
+@source "./";
+@source "../frame";
+@source "../editor";
+
+/* Status colours used as text: at least 4.5:1 on a white page */
+:root {
+  --ui-warning: var(--color-amber-700);
+  --ui-success: var(--color-green-700);
+  --ui-error: var(--color-red-700);
+}
+
+.dark {
+  --ui-warning: var(--color-amber-400);
+  --ui-success: var(--color-green-400);
+  --ui-error: var(--color-red-400);
+}

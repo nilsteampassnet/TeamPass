@@ -1453,6 +1453,30 @@ switch ($post_type) {
             }
         }
 
+        // Username claim and allowed e-mail domains of a generic OpenID Connect provider
+        if (in_array($dataReceived['field'] ?? null, ['oauth2_username_claim', 'oauth2_allowed_email_domains'], true)) {
+            require_once __DIR__ . '/oauth2_username_claim_logic.php';
+            try {
+                $dataReceived['value'] = tpOauth2UsernameSettingValue(
+                    (string) $dataReceived['field'],
+                    $dataReceived['value'] ?? null,
+                    $SETTINGS
+                );
+            } catch (InvalidArgumentException $e) {
+                echo prepareExchangedData(['error' => true, 'message' => $lang->get($e->getMessage())], 'encode');
+                break;
+            }
+        }
+
+        // Maintenance task schedules are read by the command-line scheduler
+        require_once __DIR__ . '/maintenance_task_schedule.php';
+        if (in_array($dataReceived['field'] ?? null, maintenanceTaskSettingNames(), true)
+            && maintenanceTaskScheduleIsAcceptable($dataReceived['value'] ?? null) === false
+        ) {
+            echo prepareExchangedData(['error' => true, 'message' => $lang->get('task_schedule_invalid')], 'encode');
+            break;
+        }
+
         // Validate destructive retention policy before generic HTML sanitization
         // can coerce arrays, booleans or floats into a different value.
         if (($dataReceived['field'] ?? null) === 'secure_send_audit_retention_days') {
@@ -3058,7 +3082,7 @@ case 'save_sending_statistics':
         // SECURITY (GHSA-x8jf-9g87-j232): the column name comes from the request, so restrict it to
         // the toggle fields exposed by the API users table. This page is admin-only, but the
         // allow-list prevents any arbitrary column from being written into the api table.
-        $writableApiFields = ['enabled', 'allowed_to_create', 'allowed_to_read', 'allowed_to_update', 'allowed_to_delete'];
+        $writableApiFields = ['enabled', 'allowed_to_create', 'allowed_to_read', 'allowed_to_update', 'allowed_to_delete', 'extension_pin_required'];
         if (in_array($post_field, $writableApiFields, true) === false) {
             echo prepareExchangedData(
                 array(

@@ -536,9 +536,9 @@ function tpUpgradeCliRevertNextAction(string $fromFull, bool $gitCheckout): arra
 function tpUpgradeCliParseArguments(array $arguments): array
 {
     $allowed = [
-        'check' => ['json', 'notify'],
-        'run' => ['yes', 'on-failure', 'wait-tasks', 'no-email', 'debug'],
-        'resume' => ['yes', 'on-failure', 'wait-tasks', 'no-email', 'debug'],
+        'check' => ['json', 'notify', 'skip-file-check'],
+        'run' => ['yes', 'on-failure', 'wait-tasks', 'no-email', 'debug', 'skip-file-check'],
+        'resume' => ['yes', 'on-failure', 'wait-tasks', 'no-email', 'debug', 'skip-file-check'],
         'revert' => ['yes', 'wait-tasks', 'no-email', 'debug'],
         'status' => ['json'],
         'help' => [],

@@ -5,6 +5,7 @@
 - [Installation](install/installation.md)
 - [Upgrade](install/upgrade.md)
 - [Disaster recovery](install/disaster-recovery.md)
+- [Orphaned file cleanup](install/file-cleanup.md)
 - [Docker](install/docker.md)
 - [File permissions](install/file-permissions.md)
 - [Information](install/encryption.md)
@@ -44,6 +45,7 @@
 - **Manage**
 - [Administrator live activity](manage/admin-live-activity.md)
 - [Settings](manage/settings.md)
+- [New interface](manage/new-interface.md)
 - [Email templates](manage/email-templates.md)
   - [Email transports](manage/email-transports.md)
   - [Email troubleshooting](manage/email-troubleshooting.md)

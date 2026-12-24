@@ -100,6 +100,18 @@ Each user still signs in to TeamPass once in the browser: the extension's access
 
 Give API access to the users first: **Settings → API → Users** has an **Apply to all users** menu, and **Enable API access for new users** covers the accounts created later.
 
+### Requiring a PIN
+
+The extension can lock its vault with a 6-digit PIN. It is optional unless you require it in **Settings → API → Users**:
+
+- the 🔑 column requires it for one user;
+- **Apply to all users → Require a PIN in the browser extension** does it for every listed user;
+- **New users must protect the browser extension with a PIN** covers the accounts created later.
+
+Until the PIN exists, the extension gives no password, one-time code or Secure Send link and asks the user to create it. The user can change the PIN but no longer turn it off.
+
+> ⚠️ The extension learns the rule when it signs in to the server again: at most one API token lifetime later (60 minutes by default). It is applied by the extension, on the user's computer: TeamPass never receives the PIN and cannot check that it exists, and an extension too old to know the rule ignores it. Update the extension on all computers first.
+
 ---
 
 ## Reference

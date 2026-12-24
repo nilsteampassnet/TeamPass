@@ -121,6 +121,7 @@ Each HTTP editor renews and releases its own row in `items_edition` or `kb_editi
 | Event | Target | Triggered by |
 |---|---|---|
 | `user_keys_ready` | `user` | Encryption key generation complete |
+| `user_favorites_changed` | `user` | Committed preference change. Recheck session, feature and read rights, then invalidate only this account's favorites. |
 | `task_progress` | `user` | Long-running task heartbeat |
 | `task_completed` | `user` | Background task finished |
 | `session_expired` | `user` | Session timeout |

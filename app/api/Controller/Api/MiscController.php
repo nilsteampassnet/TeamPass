@@ -27,7 +27,26 @@ use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 
 class MiscController extends BaseController
 {
+    /** Return the authenticated caller's global capabilities without opening the vault. */
+    public function capabilitiesAction(array $userData, array $settings): void
+    {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+            $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
+            return;
+        }
 
+        try {
+            require_once API_ROOT_PATH . '/Model/ApiCapabilitiesModel.php';
+            require_once API_ROOT_PATH . '/Controller/Api/ItemController.php';
+            // Optional actions can ship independently of a TeamPass release number.
+            $leases = in_array('leaseAction', get_class_methods(ItemController::class), true);
+            $body = ApiCapabilitiesModel::resolve($settings, $userData, $leases);
+            $this->sendOutput(json_encode($body, JSON_THROW_ON_ERROR), ['Content-Type: application/json', $this->statusLine(200)]);
+        } catch (Throwable $e) {
+            error_log('[API] Capability discovery failed (' . get_class($e) . ')');
+            $this->sendProblem(500, 'An internal error occurred. Please contact support.');
+        }
+    }
 
     public function refreshExtensionSettingsAction()
     {

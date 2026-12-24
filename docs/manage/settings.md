@@ -74,6 +74,21 @@ General behaviour and defaults.
 | **Password maximum length** | Upper bound on password length for items |
 | **Password default length** | Pre-filled length in the password generator. The generator enforces the folder's minimum complexity, so the effective length may be higher than this value |
 
+### New design (beta)
+
+| Setting | Description |
+|---------|-------------|
+| **New login page** | Serves the login page of the new interface to everyone. Default: off. See [New interface](new-interface.md) |
+| **New passwords page** | Serves the passwords page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New profile page** | Serves the profile page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New search page** | Serves the search page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New favourites page** | Serves the favourites page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New knowledge base page** | Serves the knowledge base page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New security posture page** | Serves the security posture page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New renewal page** | Serves the renewal page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New export page** | Serves the export page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New import page** | Serves the import page of the new interface. Default: off. See [New interface](new-interface.md) |
+
 ---
 
 ## Security
@@ -164,6 +179,7 @@ Options governing the REST API and the clients built on it (browser extension, m
 | **Enable API access for new users** (`api_enabled_for_new_users`) | Accounts created from now on (manual, LDAP, OAuth2, directory import) get API access, with the read right. Existing accounts are not changed: use **Apply to all users** on the *Users* tab. Default: off |
 | **New users can create items through the API** (`api_new_users_can_create`) | Adds the create right to those new accounts, needed to save credentials from the browser extension. Default: off |
 | **New users can update items through the API** (`api_new_users_can_update`) | Adds the update right to those new accounts. Default: off |
+| **New users must protect the browser extension with a PIN** (`api_new_users_pin_required`) | New accounts have to create a PIN in the browser extension before it gives access to their passwords. Existing accounts are not changed: use **Apply to all users** on the *Users* tab. Default: off. See [Requiring a PIN](../misc/extension.md#requiring-a-pin) |
 
 The *Browser Extension* tab also generates the files that [deploy the extension to managed computers](../misc/extension.md#deploying-to-a-fleet).
 
@@ -232,7 +248,11 @@ The vault assumes a trusted TeamPass deployment and browser. Someone who can mod
 
 Disabling the setting immediately blocks new requests and hides the entry when the item page is loaded. It retains the encrypted cards for later reactivation. Soft-deleted accounts lose access and final account deletion purges their cards from the live database. Review database-backup retention and the effect of restoring a backup before enabling cards in production. Review [PCI DSS scope and encrypted data](https://www.pcisecuritystandards.org/faqs/1086/) for the intended deployment.
 
-Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization. The **Payment cards** system log records the actor, card identifier, operation and outcome.
+Cards are available in the web interface. They are excluded from normal item exports, sharing and offline synchronization.
+
+In **Monitoring → Logs**, choose **Payment cards** to review vault unlocks, reads, creations, edits and deletions. Filter by action, outcome, date or user, or search the translated event text. A read records the release of encrypted data to the owner. It does not confirm that the browser displayed or copied the number. Unlocks apply to the whole vault and have no card ID.
+
+The source retains the same log viewing permissions and remains available when the vault is disabled. Existing entries stay in `log_system` and continue to appear in per-user activity. No migration or Syslog change is required. A **System** purge excludes card events. To remove them, an administrator must select **Payment cards**, set both dates and confirm the filtered scope. Clear free-text searches before purging.
 
 The card form can show an indicative Visa, Mastercard or American Express icon while the full number is in the browser. The browser uses bundled icons and public number patterns. The locked list shows a generic icon. Unlocking the vault loads separate encrypted network and bank previews for the list. Opening an older card makes its icons visible during the current unlock. Save that card once to create its preview for future unlocks. [Card number patterns](https://design.visa.com/patterns/card-input/)
 

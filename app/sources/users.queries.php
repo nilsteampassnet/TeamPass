@@ -44,9 +44,11 @@ use TeampassClasses\LdapExtra\OpenLdapExtra;
 use TeampassClasses\LdapExtra\ActiveDirectoryExtra;
 
 // Load functions
+require_once __DIR__ . '/avatar_storage.php';
 require_once 'main.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/api_device_credentials.php';
+require_once __DIR__ . '/attachment_purge.php';
 
 // init
 loadClasses('DB');
@@ -138,6 +140,18 @@ if (null !== $post_type) {
             $post_data,
             'decode'
         );
+    }
+
+    // The handlers must act on the very account the guard below checks
+    if (receivedUserIdIsUnambiguous($dataReceived) === false) {
+        echo prepareExchangedData(
+            array(
+                'error' => true,
+                'message' => $lang->get('error_not_allowed_to'),
+            ),
+            'encode'
+        );
+        exit;
     }
 
     // Non-manager user
@@ -601,6 +615,7 @@ if (null !== $post_type) {
                         $sessionId,
                         $userId
                     );
+                    releaseApiSessionLeases($userId, $sessionId);
                     logEvents($SETTINGS, 'user_mngt', 'at_api_session_revoked', (string) $userId, (string) $session->get('user-login'), (string) $sessionId);
                 }
                 echo prepareExchangedData(array('error' => false), 'encode');
@@ -1912,11 +1927,15 @@ if (null !== $post_type) {
                 // delete account
                 // delete user in database
                 if ($post_action_to_perform === 'delete') {
-                    DB::delete(
-                        prefixTable('users'),
-                        'id = %i',
-                        $post_id
-                    );
+                    DB::startTransaction();
+                    try {
+                        $deletedAvatars = deleteAccountCollectAvatars((int) $post_id, false);
+                        DB::commit();
+                    } catch (Throwable $e) {
+                        DB::rollback();
+                        throw $e;
+                    }
+                    cleanupUserAvatars($deletedAvatars);
                     // delete personal folder and subfolders
                     $data = DB::queryFirstRow(
                         'SELECT id FROM ' . prefixTable('nested_tree') . '
@@ -1928,23 +1947,16 @@ if (null !== $post_type) {
                     if (!empty($data['id'])) {
                         $folders = $tree->getDescendants($data['id'], true);
                         foreach ($folders as $folder) {
-                            // delete folder
-                            DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');
-                            // delete items & logs
-                            $items = DB::query(
-                                'SELECT id FROM ' . prefixTable('items') . '
-                                WHERE id_tree=%i AND perso = %i',
-                                $folder->id,
-                                '1'
-                            );
-                            foreach ($items as $item) {
-                                // Journal the purge first: nothing else survives the delete
-                                bumpItemRevision((int) $item['id'], 'purged', (int) $session->get('user-id'), (int) $folder->id);
-                                // Delete item
-                                DB::delete(prefixTable('items'), 'id = %i', $item['id']);
-                                // log
-                                DB::delete(prefixTable('log_items'), 'id_item = %i', $item['id']);
+                            DB::startTransaction();
+                            try {
+                                DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');
+                                $tokens = purgePersonalFolderItems((int) $folder->id, (int) $session->get('user-id'));
+                                DB::commit();
+                            } catch (Throwable $e) {
+                                DB::rollback();
+                                throw $e;
                             }
+                            cleanupPurgedItemAttachments($tokens, (string) ($SETTINGS['path_to_upload_folder'] ?? ''));
                         }
                         // rebuild tree
                         $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
@@ -2709,7 +2721,8 @@ if (null !== $post_type) {
                     'agsescardid' => isset($dataReceived['agsescardid']) === true ? $dataReceived['agsescardid'] : '',
                     'name' => isset($dataReceived['name']) === true ? $dataReceived['name'] : '',
                     'lastname' => isset($dataReceived['lastname']) === true ? $dataReceived['lastname'] : '',
-                    'split_view_mode' => isset($dataReceived['split_view_mode']) === true ? $dataReceived['split_view_mode'] : '',
+                    // Not sent by the new profile page: the choice made for the classic items page is kept
+                    'split_view_mode' => $dataReceived['split_view_mode'] ?? $session->get('user-split_view_mode'),
                     'show_subfolders' => isset($dataReceived['show_subfolders']) === true ? $dataReceived['show_subfolders'] : '',
                 ];
                 
@@ -2878,30 +2891,16 @@ if (null !== $post_type) {
                 break;
             }
 
-            $avatarData = DB::queryFirstRow(
-                'SELECT avatar, avatar_thumb FROM ' . prefixTable('users') . ' WHERE id = %i',
-                $session->get('user-id')
-            );
-
-            if (is_array($avatarData) === true) {
-                $avatarDir = TEAMPASS_ROOT . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'avatars';
-                foreach (['avatar', 'avatar_thumb'] as $avatarColumn) {
-                    $avatarFile = basename(trim((string) ($avatarData[$avatarColumn] ?? '')));
-                    if ($avatarFile !== '') {
-                        fileDelete($avatarDir . DIRECTORY_SEPARATOR . $avatarFile, $SETTINGS);
-                    }
-                }
+            try {
+                replaceUserAvatar((int) $session->get('user-id'));
+            } catch (Throwable $e) {
+                error_log('TEAMPASS Error - avatar removal - ' . $e->getMessage());
+                echo prepareExchangedData(
+                    ['error' => true, 'message' => $lang->get('avatar_delete_failed')],
+                    'encode'
+                );
+                break;
             }
-
-            DB::update(
-                prefixTable('users'),
-                [
-                    'avatar' => '',
-                    'avatar_thumb' => '',
-                ],
-                'id = %i',
-                $session->get('user-id')
-            );
 
             $session->set('user-avatar', '');
             $session->set('user-avatar_thumb', '');
@@ -5816,26 +5815,12 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
     $lang = new Language($session->get('user-language') ?? 'english');
     $treeChanged = false;
     
-    // Vérifier que l'utilisateur est bien marqué deleted
-    $user = DB::queryFirstRow(
-        "SELECT id, login, deleted_at FROM " . prefixTable("users") . " 
-         WHERE id = %i 
-         AND deleted_at IS NOT NULL 
-         AND deleted_at > 0",
-        $userId
-    );
-    
-    if (!$user) {
-        return [
-            'error' => true,
-            'message' => $lang->get('user_not_found_or_not_deleted'),
-            'tree_changed' => false,
-        ];
-    }
-
     DB::startTransaction();
-    
     try {
+        if (!lockDeletedAccountForPurge($userId)) {
+            DB::rollback();
+            return ['error' => true, 'message' => $lang->get('user_not_found_or_not_deleted'), 'tree_changed' => false];
+        }
         // Delete private keys
         DB::delete(
             prefixTable('user_private_keys'),
@@ -5858,6 +5843,12 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         );
         DB::delete(
             prefixTable('api_sessions'),
+            'user_id = %i',
+            $userId
+        );
+        // Sign-in passkeys, some holding a copy of the private key
+        DB::delete(
+            prefixTable('user_webauthn_credentials'),
             'user_id = %i',
             $userId
         );
@@ -5891,6 +5882,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
             $userId
         );
 
+        $purgedAttachments = [];
         // Get through each subfolder
         if (!empty($data['id'])) {
             $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
@@ -5898,22 +5890,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
             foreach ($folders as $folder) {
                 // delete folder
                 DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');
-                // delete items & logs
-                $items = DB::query(
-                    'SELECT id FROM ' . prefixTable('items') . '
-                    WHERE id_tree=%i AND perso = %i',
-                    $folder->id,
-                    '1'
-                );
-                foreach ($items as $item) {
-                    // Journal the purge first: nothing else survives the delete.
-                    // Attributed to the system: this runs outside any user session.
-                    bumpItemRevision((int) $item['id'], 'purged', 0, (int) $folder->id);
-                    // Delete item
-                    DB::delete(prefixTable('items'), 'id = %i', $item['id']);
-                    // log
-                    DB::delete(prefixTable('log_items'), 'id_item = %i', $item['id']);
-                }
+                array_push($purgedAttachments, ...purgePersonalFolderItems((int) $folder->id, 0));
             }
             $treeChanged = true;
             if ($rebuildTree === true) {
@@ -5926,12 +5903,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         // Delete objects keys
         deleteUserObjetsKeys((int) $userId);
         
-        // Delete user
-        DB::delete(
-            prefixTable('users'),
-            'id = %i',
-            $userId
-        );   
+        $deletedAvatars = deleteAccountCollectAvatars($userId);
 
         // Delete any process related to user
         $processes = DB::query(
@@ -6003,14 +5975,16 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         );
         
         DB::commit();
+        cleanupPurgedItemAttachments($purgedAttachments, (string) ($GLOBALS['SETTINGS']['path_to_upload_folder'] ?? ''));
         
+        cleanupUserAvatars($deletedAvatars);
         return [
             'error' => false,
             'message' => $lang->get('user_purged_successfully'),
             'tree_changed' => $treeChanged,
         ];
         
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         DB::rollback();
         return [
             'error' => true,

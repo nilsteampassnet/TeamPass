@@ -1419,7 +1419,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         toastr.info('<i class="fa-solid fa-cog fa-spin fa-1x mr-2"></i><?php echo $lang->get('please_wait_folders_in_construction'); ?>');
 
         if ($('#mgr-userCanManageFolders').val() === '1' && totalFolders > 0) {
-            processMgrFoldersBatch(csvOperationId, folderId, 0, totalFolders, batchSizeFolders);
+            // Every item row must be given its folder: the loop bound is the number of items
+            processMgrFoldersBatch(csvOperationId, folderId, 0, parseInt($('#mgr-items-number').text()) || 0, batchSizeFolders);
         } else {
             processMgrItems(csvOperationId, folderId);
         }

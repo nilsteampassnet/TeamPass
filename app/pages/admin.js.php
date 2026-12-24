@@ -357,6 +357,11 @@ function saveFieldValue($field, field, isSelect2) {
             }
             
             if (data.error === false) {
+                // A field carrying data-saved-value (OAuth username claim and allowed domains)
+                // remembers what is stored, to be put back if a later change is refused
+                if ($field.is('[data-saved-value]') === true) {
+                    $field.attr('data-saved-value', value);
+                }
                 if (isSecret === true) {
                     $field.val('').attr('placeholder', <?php echo json_encode($lang->get('bck_externalized_secret_keep_existing'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
                 }
@@ -369,6 +374,10 @@ function saveFieldValue($field, field, isSelect2) {
                     }
                 );
             } else {
+                // The server refused the value: show the stored one again, not the refused one
+                if ($field.is('[data-saved-value]') === true) {
+                    $field.val($field.attr('data-saved-value'));
+                }
                 toastr.error(data.message || <?php echo json_encode($lang->get('error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>, '', { timeOut: 5000, escapeHtml: true });
             }
             requestRunning = false;

@@ -218,6 +218,7 @@
                 "summary": "Get item(s) by id, label or description",
                 "description": "Exactly one of 'id', 'label' or 'description' is required. 'label' and 'description' lookups are searches: they accept 'like', 'limit' and 'offset' and return X-Total-Count. renewal_period contains the stored individual renewal setting, not the effective folder/item deadline.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "id",
                         "in": "query",
@@ -304,6 +305,7 @@
                 "summary": "Browse readable items without opening them",
                 "description": "Supply folders or a non-blank label, or both for their intersection. Only active, readable items with a stored password and a sharekey are counted, ordered by decoded label then ID. Unknown and inaccessible folders are ignored. Send each supported parameter at most once in the query string, with no request body. Empty pairs and unknown parameters are ignored. Use decimal integers without signs or leading zeros. Treat query strings and labels as confidential.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "folders",
                         "in": "query",
@@ -361,7 +363,10 @@
                                 "schema": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/components/schemas/ItemListEntry"
+                                        "oneOf": [
+                                            { "$ref": "#/components/schemas/ItemListEntry" },
+                                            { "$ref": "#/components/schemas/ItemListEntryWithFavorite" }
+                                        ]
                                     }
                                 }
                             }
@@ -393,6 +398,7 @@
                 "operationId": "itemInFolders",
                 "summary": "Get items contained in a list of folders",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "folders",
                         "in": "query",
@@ -455,6 +461,7 @@
                 "operationId": "itemFindByUrl",
                 "summary": "Find items whose URL matches",
                 "parameters": [
+                    { "$ref": "#/components/parameters/includeFavorite" },
                     {
                         "name": "url",
                         "in": "query",
@@ -579,18 +586,51 @@
         "/item/changes": {
             "get": {
                 "operationId": "itemChanges",
-                "summary": "Changes to apply to a client cache since a revision",
-                "description": "Delta feed for offline clients. Returns the items that changed after the given revision, and the ones the client must drop. Cursor based: store the returned cursor and pass it as `since` on the next call, repeating while `has_more` is true. A `full_sync_required` of true means the cursor cannot be served — read the vault through item/inFolders and adopt the returned cursor. Start there on a first synchronization, with `since=0`.",
+                "summary": "Synchronize full items or a metadata-only catalogue",
+                "description": "Choose one protocol. Full items require since (start at 0, rebuild with item/inFolders when requested). For metadata send mode=summary or mode=scope on every GET, omit since and generation, and start without cursor. Save each page and its opaque cursor atomically. Follow has_more even for empty pages. On full_sync_required discard the catalogue and restart without cursor. No body or automatic fallback to full items.",
                 "parameters": [
+                    {
+                        "name": "mode",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "summary",
+                                "scope"
+                            ]
+                        },
+                        "description": "Omit for full items. Both metadata modes require a current API session. Scope adds catalogue-local references and final access tags."
+                    },
                     {
                         "name": "since",
                         "in": "query",
-                        "required": true,
+                        "required": false,
                         "schema": {
                             "type": "integer",
                             "minimum": 0
                         },
-                        "description": "Cursor returned by the previous call, exclusive. 0 on a first synchronization."
+                        "description": "Required only for full items. Exclusive numeric cursor, initially 0."
+                    },
+                    {
+                        "name": "generation",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{32}$"
+                        },
+                        "description": "Full items only. Send the non-empty generation received at rebuild."
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^(sc1|ac1)_[a-f0-9]{64}$"
+                        },
+                        "description": "Use sc1_ with summary and ac1_ with scope. Omit for a new catalogue. Presenting the returned cursor acknowledges its page."
                     },
                     {
                         "name": "limit",
@@ -602,63 +642,35 @@
                             "maximum": 1000,
                             "default": 200
                         },
-                        "description": "Maximum journal entries scanned in one call."
+                        "description": "Maximum journal rows before deduplication, or catalogue entries during initialization and reconciliation."
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "Changes since the given revision",
+                        "description": "Full item changes or a metadata-only page.",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "cursor": {
-                                            "type": "integer",
-                                            "description": "Cursor to store and send as `since` on the next call."
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/ItemChangesResponse"
                                         },
-                                        "has_more": {
-                                            "type": "boolean",
-                                            "description": "More changes are waiting: call again with the returned cursor."
+                                        {
+                                            "$ref": "#/components/schemas/ItemSummarySyncResponse"
                                         },
-                                        "full_sync_required": {
-                                            "type": "boolean",
-                                            "description": "The cursor cannot be served. Rebuild the cache and adopt the returned cursor."
-                                        },
-                                        "changed": {
-                                            "type": "array",
-                                            "items": {
-                                                "$ref": "#/components/schemas/Item"
-                                            }
-                                        },
-                                        "removed": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "object",
-                                                "properties": {
-                                                    "id": {
-                                                        "type": "integer"
-                                                    },
-                                                    "revision": {
-                                                        "type": "integer"
-                                                    },
-                                                    "revision_changed_at": {
-                                                        "type": "integer",
-                                                        "description": "Unix UTC timestamp in seconds of the winning journal revision."
-                                                    },
-                                                    "reason": {
-                                                        "type": "string",
-                                                        "enum": [
-                                                            "deleted",
-                                                            "purged",
-                                                            "out_of_scope"
-                                                        ],
-                                                        "description": "deleted: soft deleted. purged: permanently removed. out_of_scope: still exists but no longer readable by the caller."
-                                                    }
-                                                }
-                                            }
+                                        {
+                                            "$ref": "#/components/schemas/ItemScopeSyncResponse"
                                         }
-                                    }
+                                    ]
+                                }
+                            }
+                        },
+                        "headers": {
+                            "Cache-Control": {
+                                "description": "Always no-store for catalogue modes.",
+                                "schema": {
+                                    "type": "string",
+                                    "const": "no-store"
                                 }
                             }
                         }
@@ -877,6 +889,7 @@
                 "summary": "Attach one file to an existing item",
                 "description": "Requires the API update permission and current edit access to the item. Send the original bytes as a single binary body with a known Content-Length. Files are stored encrypted and kept byte-for-byte, including images. PHP and web server limits apply to all requests. TeamPass extension and size settings apply to new writes. Before an upload that may be retried, read and save the X-TeamPass-Recovery-Generation response header from the attachment list. After a lost response, resend the same bytes, exact name, key and saved generation with a valid token for the same account. Within the configured offline synchronization window (90 days by default, 0 for no limit), a completed retry in the same generation returns the original attachment ID if the item is still writable and the attachment still exists. Recovery clears the replay journal. A stale generation returns 409 and the current generation. Verify the current item and its attachment SHA-256 values before starting a new upload after recovery.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" },
                     {
                         "name": "Idempotency-Key",
                         "in": "header",
@@ -1030,6 +1043,9 @@
                             }
                         }
                     },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
+                    },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
                     },
@@ -1050,6 +1066,76 @@
             }
         },
         "/item/attachment": {
+            "delete": {
+                "operationId": "itemAttachmentDelete",
+                "summary": "Remove one confirmed attachment from an existing item",
+                "description": "Requires a current API session, API update and current edit access to the parent item. Supply id and file_id once each as decimal digits, without a body. Leading zeros are accepted. Empty query segments and unrelated parameters are ignored. Repeated IDs, arrays, signs and spaces return 400. Use the generation from the attachment list, including initial. Retry a lost response with the same account, key, IDs and saved generation within the offline sync window. Replays recheck access and acknowledge the original removal even when the file is gone. A new key for an absent, pending or foreign file returns 404. After a restore, list and verify the target again before starting a new operation.",
+                "parameters": [
+                    { "name": "id", "in": "query", "required": true, "description": "Parent item ID.", "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } },
+                    { "name": "file_id", "in": "query", "required": true, "description": "Confirmed attachment ID from the list.", "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } },
+                    { "$ref": "#/components/parameters/ItemLease" },
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "required": true,
+                        "description": "Opaque visible ASCII key scoped to this account and attachment removal, separate from upload and item deletion.",
+                        "schema": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[!-~]+$" }
+                    },
+                    {
+                        "name": "X-TeamPass-Recovery-Generation",
+                        "in": "header",
+                        "required": true,
+                        "description": "Generation observed when selecting the attachment. Preserve it for every retry.",
+                        "schema": { "type": "string", "pattern": "^(initial|[0-9a-f]{32})$" }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Attachment removed or successful removal replayed",
+                        "headers": {
+                            "Cache-Control": { "schema": { "type": "string", "const": "no-store" } },
+                            "Idempotency-Replayed": { "$ref": "#/components/headers/Idempotency-Replayed" },
+                            "X-TeamPass-Recovery-Generation": { "$ref": "#/components/headers/X-TeamPass-Recovery-Generation" }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["item_id", "id", "deleted"],
+                                    "properties": {
+                                        "item_id": { "type": "integer", "minimum": 1 },
+                                        "id": { "type": "integer", "minimum": 1, "description": "Removed attachment ID." },
+                                        "deleted": { "type": "boolean", "const": true }
+                                    }
+                                },
+                                "example": { "item_id": 42, "id": 17, "deleted": true }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": {
+                        "description": "Only GET and DELETE are supported.",
+                        "headers": { "Allow": { "schema": { "type": "string", "const": "GET, DELETE" } } },
+                        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+                    },
+                    "409": {
+                        "description": "Generation changed, key reused with a different target, or operation in progress. Only transient conflicts include Retry-After.",
+                        "headers": {
+                            "X-TeamPass-Recovery-Generation": { "$ref": "#/components/headers/X-TeamPass-Recovery-Generation" },
+                            "Retry-After": { "schema": { "type": "integer", "minimum": 1 } }
+                        },
+                        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+                    },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
             "get": {
                 "operationId": "itemAttachmentDownload",
                 "summary": "Download a confirmed item attachment",
@@ -1144,11 +1230,169 @@
                 }
             }
         },
+        "/item/lease": {
+            "parameters": [
+                {
+                    "name": "id",
+                    "in": "query",
+                    "required": true,
+                    "schema": {
+                        "type": "integer",
+                        "minimum": 1
+                    }
+                }
+            ],
+            "post": {
+                "operationId": "itemLeaseAcquire",
+                "summary": "Acquire an item edit reservation",
+                "description": "Requires a live API session and edit access. Keep the opaque token private. Send it only in X-TeamPass-Item-Lease with the same login. A successful write consumes the reservation. Send revision on update or delete to detect stale edits.",
+                "responses": {
+                    "200": {
+                        "description": "Reservation acquired",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "revision": {
+                                            "type": "integer"
+                                        },
+                                        "expires_at": {
+                                            "type": "integer",
+                                            "description": "Unix timestamp in seconds."
+                                        },
+                                        "token": {
+                                            "type": "string",
+                                            "pattern": "^[0-9a-f]{64}$"
+                                        }
+                                    },
+                                    "required": [
+                                        "revision",
+                                        "expires_at",
+                                        "token"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "409": { "$ref": "#/components/responses/Conflict" },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "put": {
+                "operationId": "itemLeaseRenew",
+                "summary": "Renew an item edit reservation",
+                "description": "Requires the acquiring API session and its unexpired token. A missing header returns 400. An expired or mismatched reservation returns 423.",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-TeamPass-Item-Lease",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Reservation renewed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "revision": {
+                                            "type": "integer"
+                                        },
+                                        "expires_at": {
+                                            "type": "integer",
+                                            "description": "Unix timestamp in seconds."
+                                        }
+                                    },
+                                    "required": [
+                                        "revision",
+                                        "expires_at"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "409": { "$ref": "#/components/responses/Conflict" },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "delete": {
+                "operationId": "itemLeaseRelease",
+                "summary": "Release an item edit reservation",
+                "description": "Requires the acquiring API session and its unexpired token. A missing header returns 400. An expired or mismatched reservation returns 423.",
+                "parameters": [
+                    {
+                        "in": "header",
+                        "name": "X-TeamPass-Item-Lease",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "pattern": "^[0-9a-f]{64}$"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Reservation released",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "released": {
+                                            "const": true
+                                        }
+                                    },
+                                    "required": [
+                                        "released"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "409": { "$ref": "#/components/responses/Conflict" },
+                    "423": { "$ref": "#/components/responses/ItemLocked" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            }
+        },
         "/item/update": {
             "put": {
                 "operationId": "itemUpdate",
                 "summary": "Update an existing item",
                 "description": "Requires 'id' plus at least one updatable field (label, password, description, login, email, url, tags, anyone_can_modify, icon, folder_id, totp, fields, renewal_period, restricted_to, restricted_to_roles). Each restriction list that is sent replaces the stored one ([] clears it); only added entries are validated, and an entry that cannot be applied returns 422. Moving an item out of a personal folder into a shared one redistributes its encryption keys synchronously, so it must be requested on its own: combining it with any other updatable field returns 422. It returns 422 as well when a source encryption key cannot be recovered (the item stays personal), and 409 when the item was modified concurrently. Moving a shared item into the caller's personal folder deletes the other users' encryption keys in the same step; it returns 422 when the caller does not hold every key of the item yet. A move requires the delete right on the item's current folder and the edit right on the target folder, like the web interface: it returns 403 on a current folder granted as ND or NDNE, or a target folder granted as NE, NDNE or R. Omitting renewal_period preserves it; 0 disables the individual policy without resetting password age. A change to renewal_period returns 409 for an item linked to LAPR while the module is enabled (managed account or endpoint connection credential); an unchanged value is accepted.",
+                "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -1214,6 +1458,9 @@
                     "422": {
                         "$ref": "#/components/responses/UnprocessableEntity"
                     },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
+                    },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
                     },
@@ -1252,7 +1499,8 @@
                             "minimum": 0,
                             "maximum": 4294967295
                         }
-                    }
+                    },
+                    { "$ref": "#/components/parameters/ItemLease" }
                 ],
                 "responses": {
                     "200": {
@@ -1309,6 +1557,9 @@
                     },
                     "500": {
                         "$ref": "#/components/responses/InternalError"
+                    },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
                     },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
@@ -1544,6 +1795,94 @@
                 }
             }
         },
+        "/user/favorites": {
+            "get": {
+                "operationId": "userFavorites",
+                "summary": "List readable bookmarks of the current account without opening items",
+                "description": "Newest first. Requires an active API session, item read permission and enabled favorites. Administrators are excluded. Use query parameters only.",
+                "parameters": [
+                    { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 } },
+                    { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Visible favorites only. Restart pagination if the collection tag changes.",
+                        "headers": {
+                            "X-Total-Count": { "$ref": "#/components/headers/X-Total-Count" },
+                            "X-TeamPass-Favorites-Tag": {
+                                "description": "Opaque state of the complete visible collection, independent of pagination.",
+                                "schema": { "type": "string" }
+                            },
+                            "Cache-Control": { "schema": { "type": "string", "const": "no-store" } }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": { "type": "array", "items": { "$ref": "#/components/schemas/FavoriteEntry" } }
+                            }
+                        }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "put": {
+                "operationId": "addUserFavorite",
+                "summary": "Bookmark a readable item for the current account",
+                "description": "Same permissions as listing. Repetition preserves the original timestamp. Supply only the item ID in the query.",
+                "parameters": [
+                    { "name": "id", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The item is a favorite, including on retries.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "required": ["id", "is_favorite"],
+                                    "properties": {
+                                        "id": { "type": "integer", "minimum": 1 },
+                                        "is_favorite": { "type": "boolean", "const": true }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": { "$ref": "#/components/responses/NotFound" },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            },
+            "delete": {
+                "operationId": "removeUserFavorite",
+                "summary": "Remove the current account's bookmark, including after loss of item access",
+                "description": "Same account permissions as listing. Supply only the item ID in the query.",
+                "parameters": [
+                    { "name": "id", "in": "query", "required": true, "schema": { "type": "integer", "minimum": 1, "maximum": 2147483647 } }
+                ],
+                "responses": {
+                    "204": { "description": "No bookmark remains, including when it was already absent." },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            }
+        },
         "/user/list": {
             "get": {
                 "operationId": "userList",
@@ -1578,6 +1917,75 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
+                    }
+                }
+            }
+        },
+        "/sync/state": {
+            "get": {
+                "operationId": "syncState",
+                "summary": "Check current folder and permission tags without reading items",
+                "description": "Requires a live API session with item read permission. Tags are private to the account. Always reconcile item visibility separately, even if the state matches.",
+                "parameters": [
+                    { "name": "include", "in": "query", "schema": { "type": "string", "const": "folders" } },
+                    { "name": "previous", "in": "query", "description": "Previously saved state_tag.", "schema": { "$ref": "#/components/schemas/SyncTag" } }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Live state with optional authorized folders. Cache-Control: no-store.",
+                        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SyncState" } } }
+                    },
+                    "400": { "$ref": "#/components/responses/BadRequest" },
+                    "401": { "$ref": "#/components/responses/Unauthorized" },
+                    "403": { "$ref": "#/components/responses/Forbidden" },
+                    "405": { "$ref": "#/components/responses/MethodNotAllowed" },
+                    "429": { "$ref": "#/components/responses/RateLimited" },
+                    "500": { "$ref": "#/components/responses/InternalError" },
+                    "503": { "$ref": "#/components/responses/ApiDisabled" }
+                }
+            }
+        },
+        "/misc/capabilities": {
+            "get": {
+                "operationId": "miscCapabilities",
+                "summary": "Discover features and global permissions for the current API session",
+                "description": "Requires a current Bearer session. No item read permission is required. Use folder/writableFolders, secureSend/policy and offlineVault/policy for details. Discovery never authorizes an operation.",
+                "responses": {
+                    "200": {
+                        "description": "Global capabilities for this session. Never cache or reuse across accounts.",
+                        "headers": {
+                            "Cache-Control": {
+                                "schema": {
+                                    "type": "string",
+                                    "const": "no-store"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiCapabilities"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthorized"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/HttpsRequired"
+                    },
+                    "405": {
+                        "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/RateLimited"
+                    },
+                    "500": {
+                        "$ref": "#/components/responses/InternalError"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ApiDisabled"
                     }
                 }
             }
@@ -1625,6 +2033,9 @@
                 "operationId": "webauthnCreate",
                 "summary": "Create a passkey on an item",
                 "description": "TeamPass acts as the authenticator: it generates an ES256 key pair, stores the private key encrypted like an item password and returns what the extension needs to build the PublicKeyCredential. Needs the update right and edit access to the item's folder. Returns 503 while passkey support is disabled.",
+                "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" }
+                ],
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -1666,6 +2077,9 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/UnprocessableEntity"
+                    },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
                     },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
@@ -1806,6 +2220,7 @@
                 "summary": "Delete a passkey",
                 "description": "Deletes the passkey and its encryption keys. Needs the update right and edit access to the item's folder. The account on the site keeps the public key: remove it there too.",
                 "parameters": [
+                    { "$ref": "#/components/parameters/ItemLease" },
                     {
                         "name": "id",
                         "in": "query",
@@ -1852,6 +2267,9 @@
                     },
                     "405": {
                         "$ref": "#/components/responses/MethodNotAllowed"
+                    },
+                    "423": {
+                        "$ref": "#/components/responses/ItemLocked"
                     },
                     "429": {
                         "$ref": "#/components/responses/RateLimited"
@@ -2528,6 +2946,12 @@
             }
         },
         "parameters": {
+            "includeFavorite": {
+                "name": "include_favorite",
+                "in": "query",
+                "description": "Omit this parameter or supply include_favorite=1 exactly once to include is_favorite. Any other value (including 0) or a repeated parameter returns HTTP 400. Requires enabled favorites and a live read session. URL matches then use summary visibility too.",
+                "schema": { "type": "integer", "const": 1 }
+            },
             "limit": {
                 "name": "limit",
                 "in": "query",
@@ -2546,6 +2970,13 @@
                     "type": "integer",
                     "minimum": 0
                 }
+            },
+            "ItemLease": {
+                "name": "X-TeamPass-Item-Lease",
+                "in": "header",
+                "required": false,
+                "description": "Token returned by POST /item/lease for this item and API session. Required while reserved. A successful write consumes the lease.",
+                "schema": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
             },
             "IdempotencyKey": {
                 "name": "Idempotency-Key",
@@ -2607,14 +3038,341 @@
                     }
                 }
             },
-            "ItemListEntry": {
+            "ItemChangesResponse": {
+                "type": "object",
+                "properties": {
+                    "cursor": {
+                        "type": "integer",
+                        "description": "Cursor to store and send as `since` on the next call."
+                    },
+                    "has_more": {
+                        "type": "boolean",
+                        "description": "More changes are waiting: call again with the returned cursor."
+                    },
+                    "full_sync_required": {
+                        "type": "boolean",
+                        "description": "The cursor cannot be served. Rebuild the cache and adopt the returned cursor."
+                    },
+                    "changed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Item"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "integer"
+                                },
+                                "revision": {
+                                    "type": "integer"
+                                },
+                                "revision_changed_at": {
+                                    "type": "integer",
+                                    "description": "Unix UTC timestamp in seconds of the winning journal revision."
+                                },
+                                "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                        "deleted",
+                                        "purged",
+                                        "out_of_scope"
+                                    ],
+                                    "description": "deleted: soft deleted. purged: permanently removed. out_of_scope: still exists but no longer readable by the caller."
+                                }
+                            }
+                        }
+                    },
+                    "generation": {
+                        "type": "string",
+                        "pattern": "^(?:[a-f0-9]{32})?$",
+                        "description": "Empty before recovery. Omit an empty generation on subsequent requests."
+                    }
+                },
+                "required": [
+                    "cursor",
+                    "generation",
+                    "has_more",
+                    "full_sync_required",
+                    "changed",
+                    "removed"
+                ]
+            },
+            "ItemScopeSyncEntry": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": [
                     "id",
                     "folder_id",
                     "label",
-                    "revision"
+                    "revision",
+                    "revision_changed_at",
+                    "ref"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "folder_id": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "revision_changed_at": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ]
+                    },
+                    "ref": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    }
+                }
+            },
+            "ItemScopeSyncRemoval": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "ref"
+                ],
+                "properties": {
+                    "ref": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    }
+                }
+            },
+            "ItemScopeSyncState": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "state_version",
+                    "generation",
+                    "permissions_tag",
+                    "folders_tag",
+                    "state_tag",
+                    "access_scope",
+                    "scope_changed"
+                ],
+                "properties": {
+                    "state_version": {
+                        "type": "integer",
+                        "const": 1
+                    },
+                    "generation": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "permissions_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "folders_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "state_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "access_scope": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "scope_changed": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "ItemScopeSyncResponse": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "mode",
+                    "phase",
+                    "cursor",
+                    "has_more",
+                    "full_sync_required",
+                    "changed",
+                    "removed",
+                    "state"
+                ],
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "const": "scope"
+                    },
+                    "phase": {
+                        "type": "string",
+                        "enum": [
+                            "initial",
+                            "delta"
+                        ]
+                    },
+                    "cursor": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "pattern": "^ac1_[a-f0-9]{64}$"
+                    },
+                    "has_more": {
+                        "type": "boolean"
+                    },
+                    "full_sync_required": {
+                        "type": "boolean"
+                    },
+                    "changed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemScopeSyncEntry"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemScopeSyncRemoval"
+                        }
+                    },
+                    "state": {
+                        "description": "Only available on successful completion of a cycle.",
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ItemScopeSyncState"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                }
+            },
+            "ItemSummarySyncEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision",
+                    "revision_changed_at"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "folder_id": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0
+                    },
+                    "revision_changed_at": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Unix UTC seconds, null when unavailable."
+                    }
+                }
+            },
+            "ItemSummarySyncRemoval": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    }
+                }
+            },
+            "ItemSummarySyncResponse": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "mode",
+                    "phase",
+                    "cursor",
+                    "has_more",
+                    "full_sync_required",
+                    "changed",
+                    "removed"
+                ],
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "const": "summary"
+                    },
+                    "phase": {
+                        "type": "string",
+                        "enum": [
+                            "initial",
+                            "delta"
+                        ]
+                    },
+                    "cursor": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "pattern": "^sc1_[a-f0-9]{64}$",
+                        "description": "Null only when a rebuild is required."
+                    },
+                    "has_more": {
+                        "type": "boolean"
+                    },
+                    "full_sync_required": {
+                        "type": "boolean"
+                    },
+                    "changed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemSummarySyncEntry"
+                        }
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ItemSummarySyncRemoval"
+                        }
+                    }
+                }
+            },
+            "FavoriteEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "folder_id", "label", "revision", "added_at"],
+                "properties": {
+                    "id": { "type": "integer", "minimum": 1 },
+                    "folder_id": { "type": "integer", "minimum": 1 },
+                    "label": { "type": "string", "description": "Plain display text. Escape for the rendering context." },
+                    "revision": { "type": "integer", "minimum": 0 },
+                    "added_at": { "type": ["integer", "null"], "description": "Bookmark creation time in Unix seconds, or null if unknown." }
+                }
+            },
+            "ItemListEntryWithFavorite": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision",
+                    "login",
+                    "url",
+                    "has_otp",
+                    "favicon_url",
+                    "fa_icon",
+                    "tags",
+                    "is_favorite"
                 ],
                 "properties": {
                     "id": {
@@ -2633,12 +3391,107 @@
                         "type": "integer",
                         "minimum": 0,
                         "description": "Current item revision, zero before the first tracked change."
+                    },
+                    "login": {
+                        "type": "string",
+                        "description": "Plain display text, empty when the item has none. Escape for the rendering context. Added in 3.2.5.2."
+                    },
+                    "url": {
+                        "type": "string",
+                        "description": "Plain text, empty when the item has none. Check the scheme before opening it. Added in 3.2.5.2."
+                    },
+                    "has_otp": {
+                        "type": "integer",
+                        "enum": [
+                            0,
+                            1
+                        ],
+                        "description": "1 when a one-time code is enabled on the item. Added in 3.2.5.2."
+                    },
+                    "favicon_url": {
+                        "type": "string",
+                        "description": "Address of the item picture, empty when there is none. Added in 3.2.5.2."
+                    },
+                    "fa_icon": {
+                        "type": "string",
+                        "description": "Font Awesome classes chosen for the item, empty when there are none. Added in 3.2.5.2."
+                    },
+                    "tags": {
+                        "type": "string",
+                        "description": "Item tags joined by a comma and a space, as in item/inFolders, empty when there are none. Plain display text, no secret. Added in 3.2.5.2."
+                    },
+                    "is_favorite": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "ItemListEntry": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "folder_id",
+                    "label",
+                    "revision",
+                    "login",
+                    "url",
+                    "has_otp",
+                    "favicon_url",
+                    "fa_icon",
+                    "tags"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "folder_id": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "label": {
+                        "type": "string",
+                        "description": "Plain display text. Escape for the rendering context."
+                    },
+                    "revision": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Current item revision, zero before the first tracked change."
+                    },
+                    "login": {
+                        "type": "string",
+                        "description": "Plain display text, empty when the item has none. Escape for the rendering context. Added in 3.2.5.2."
+                    },
+                    "url": {
+                        "type": "string",
+                        "description": "Plain text, empty when the item has none. Check the scheme before opening it. Added in 3.2.5.2."
+                    },
+                    "has_otp": {
+                        "type": "integer",
+                        "enum": [
+                            0,
+                            1
+                        ],
+                        "description": "1 when a one-time code is enabled on the item. Added in 3.2.5.2."
+                    },
+                    "favicon_url": {
+                        "type": "string",
+                        "description": "Address of the item picture, empty when there is none. Added in 3.2.5.2."
+                    },
+                    "fa_icon": {
+                        "type": "string",
+                        "description": "Font Awesome classes chosen for the item, empty when there are none. Added in 3.2.5.2."
+                    },
+                    "tags": {
+                        "type": "string",
+                        "description": "Item tags joined by a comma and a space, as in item/inFolders, empty when there are none. Plain display text, no secret. Added in 3.2.5.2."
                     }
                 }
             },
             "Item": {
                 "type": "object",
                 "properties": {
+                    "is_favorite": { "type": "boolean", "description": "Only on reads with include_favorite=1." },
                     "id": {
                         "type": "integer"
                     },
@@ -2760,6 +3613,7 @@
             "ItemSummary": {
                 "type": "object",
                 "properties": {
+                    "is_favorite": { "type": "boolean", "description": "Only on reads with include_favorite=1." },
                     "id": {
                         "type": "integer"
                     },
@@ -3942,6 +4796,345 @@
                     }
                 }
             },
+            "SyncTag": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$",
+                "description": "Opaque, equality only. Never grants access."
+            },
+            "SyncState": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "state_version",
+                    "generation",
+                    "permissions_tag",
+                    "folders_tag",
+                    "state_tag",
+                    "reconciliation_required"
+                ],
+                "properties": {
+                    "state_version": {
+                        "type": "integer",
+                        "const": 1
+                    },
+                    "generation": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "permissions_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "folders_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "state_tag": {
+                        "$ref": "#/components/schemas/SyncTag"
+                    },
+                    "reconciliation_required": {
+                        "type": "boolean",
+                        "description": "True when previous is absent or different. Always reconcile item visibility separately."
+                    },
+                    "folders": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/SyncFolder"
+                        }
+                    }
+                }
+            },
+            "SyncFolder": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "id",
+                    "parent_id",
+                    "label",
+                    "is_personal",
+                    "is_personal_root",
+                    "access_type",
+                    "deletion_protected"
+                ],
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "parent_id": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "description": "Null at the root or when the parent is inaccessible."
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "is_personal": {
+                        "type": "boolean"
+                    },
+                    "is_personal_root": {
+                        "type": "boolean"
+                    },
+                    "access_type": {
+                        "type": "string",
+                        "enum": [
+                            "W",
+                            "ND",
+                            "NE",
+                            "NDNE",
+                            "R"
+                        ],
+                        "description": "Folder grant before account, API and object checks."
+                    },
+                    "deletion_protected": {
+                        "type": "boolean"
+                    }
+                }
+            },
+            "ApiCapabilities": {
+                "type": "object",
+                "required": ["teampass_version", "api_version", "capabilities_version", "supported", "enabled", "permissions", "limits", "policies"],
+                "properties": {
+                    "teampass_version": {
+                        "type": "string",
+                        "description": "Installed TeamPass release."
+                    },
+                    "api_version": {
+                        "type": "string",
+                        "description": "REST version, matching X-Api-Version."
+                    },
+                    "capabilities_version": {
+                        "type": "integer",
+                        "const": 1,
+                        "description": "Discovery contract version. Ignore unknown members."
+                    },
+                    "supported": {
+                        "type": "object",
+                        "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
+                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "attachment_delete", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "properties": {
+                            "item_favorite_flag": { "type": "boolean" },
+                            "user_favorites": { "type": "boolean" },
+                            "items": { "type": "boolean" },
+                            "item_summaries": { "type": "boolean" },
+                            "folders": { "type": "boolean" },
+                            "folder_permissions": { "type": "boolean" },
+                            "totp": { "type": "boolean" },
+                            "passkeys": { "type": "boolean" },
+                            "attachments": { "type": "boolean" },
+                            "attachment_upload": { "type": "boolean" },
+                            "attachment_delete": { "type": "boolean", "description": "DELETE on the singular attachment resource is implemented." },
+                            "custom_fields": { "type": "boolean" },
+                            "user_restrictions": { "type": "boolean" },
+                            "role_restrictions": { "type": "boolean" },
+                            "secure_send": { "type": "boolean" },
+                            "offline_vault": { "type": "boolean" },
+                            "item_revisions": { "type": "boolean" },
+                            "optimistic_concurrency": { "type": "boolean" },
+                            "incremental_sync": { "type": "boolean" },
+                            "summary_sync": { "type": "boolean", "description": "item/changes accepts mode=summary" },
+                            "sync_state": { "type": "boolean" },
+                            "scope_sync": { "type": "boolean", "description": "item/changes accepts mode=scope" },
+                            "access_scope_tracking": { "type": "boolean", "description": "A completed scoped catalogue reports membership and permission changes." },
+                            "item_leases": { "type": "boolean" },
+                            "websocket": { "type": "boolean" },
+                            "websocket_bearer": { "type": "boolean" },
+                            "device_pairing": { "type": "boolean" }
+                        }
+                    },
+                    "enabled": {
+                        "type": "object",
+                        "description": "Instance switches. Secure Send switches apply to creation. Device pairing also requires HTTPS.",
+                        "required": ["user_favorites", "passkeys", "custom_fields", "user_restrictions", "role_restrictions", "secure_send_create", "secure_send_notes", "offline_vault", "websocket", "device_pairing"],
+                        "properties": {
+                            "user_favorites": { "type": "boolean" },
+                            "passkeys": { "type": "boolean" },
+                            "custom_fields": { "type": "boolean" },
+                            "user_restrictions": { "type": "boolean" },
+                            "role_restrictions": { "type": "boolean" },
+                            "secure_send_create": { "type": "boolean" },
+                            "secure_send_notes": { "type": "boolean" },
+                            "offline_vault": { "type": "boolean" },
+                            "websocket": { "type": "boolean" },
+                            "device_pairing": { "type": "boolean" }
+                        }
+                    },
+                    "permissions": {
+                        "type": "object",
+                        "description": "Global eligibility for this session. A positive flag never grants access to a specific object. Check folder rights and handle refusals on every operation. TOTP configuration and restrictions require create or update on the corresponding operation.",
+                        "required": ["user_favorites", "items", "folders", "totp", "passkeys", "attachments", "custom_fields", "restrictions", "secure_send", "offline_vault", "synchronization", "item_leases", "websocket"],
+                        "properties": {
+                            "user_favorites": {
+                                "type": "object",
+                                "required": ["read", "add", "remove"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "add": { "type": "boolean" },
+                                    "remove": { "type": "boolean" }
+                                }
+                            },
+                            "items": {
+                                "type": "object",
+                                "required": ["read", "summaries", "create", "update", "delete"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "summaries": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "update": { "type": "boolean" },
+                                    "delete": { "type": "boolean" }
+                                }
+                            },
+                            "folders": {
+                                "type": "object",
+                                "required": ["read", "create", "update", "delete"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "update": { "type": "boolean" },
+                                    "delete": { "type": "boolean" }
+                                }
+                            },
+                            "totp": {
+                                "type": "object",
+                                "required": ["generate", "configure"],
+                                "properties": {
+                                    "generate": { "type": "boolean" },
+                                    "configure": { "type": "boolean" }
+                                }
+                            },
+                            "passkeys": {
+                                "type": "object",
+                                "required": ["list", "assert", "create", "delete"],
+                                "properties": {
+                                    "list": { "type": "boolean" },
+                                    "assert": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "delete": { "type": "boolean" }
+                                }
+                            },
+                            "attachments": {
+                                "type": "object",
+                                "required": ["list", "download", "upload", "delete"],
+                                "properties": {
+                                    "list": { "type": "boolean" },
+                                    "download": { "type": "boolean" },
+                                    "upload": { "type": "boolean" },
+                                    "delete": { "type": "boolean", "description": "The account has API update permission. The parent item must still be editable." }
+                                }
+                            },
+                            "custom_fields": {
+                                "type": "object",
+                                "required": ["read", "create", "update"],
+                                "properties": {
+                                    "read": { "type": "boolean" },
+                                    "create": { "type": "boolean" },
+                                    "update": { "type": "boolean" }
+                                }
+                            },
+                            "restrictions": {
+                                "type": "object",
+                                "required": ["users", "roles"],
+                                "properties": {
+                                    "users": { "type": "boolean" },
+                                    "roles": { "type": "boolean" }
+                                }
+                            },
+                            "secure_send": {
+                                "type": "object",
+                                "required": ["create_item", "create_note", "list", "revoke"],
+                                "properties": {
+                                    "create_item": { "type": "boolean" },
+                                    "create_note": { "type": "boolean" },
+                                    "list": { "type": "boolean" },
+                                    "revoke": { "type": "boolean" }
+                                }
+                            },
+                            "offline_vault": {
+                                "type": "object",
+                                "required": ["allowed"],
+                                "properties": {
+                                    "allowed": { "type": "boolean" }
+                                }
+                            },
+                            "synchronization": {
+                                "type": "object",
+                                "required": ["changes", "state"],
+                                "properties": {
+                                    "changes": { "type": "boolean" },
+                                    "state": { "type": "boolean" }
+                                }
+                            },
+                            "item_leases": {
+                                "type": "object",
+                                "required": ["acquire", "renew", "release"],
+                                "properties": {
+                                    "acquire": { "type": "boolean" },
+                                    "renew": { "type": "boolean" },
+                                    "release": { "type": "boolean" }
+                                }
+                            },
+                            "websocket": {
+                                "type": "object",
+                                "required": ["item_events", "user_favorites_changed"],
+                                "properties": {
+                                    "item_events": { "type": "boolean" },
+                                    "user_favorites_changed": { "type": "boolean" }
+                                }
+                            }
+                        }
+                    },
+                    "limits": {
+                        "type": "object",
+                        "description": "Null when unavailable or inapplicable to the caller.",
+                        "required": ["user_favorites_max_page_size", "requests_per_minute", "attachment_max_bytes", "item_summaries_max_page_size", "changes_default_page_size", "changes_max_page_size", "sync_window_days", "password_max_length"],
+                        "properties": {
+                            "user_favorites_max_page_size": { "type": ["integer", "null"] },
+                            "requests_per_minute": {
+                                "type": "integer",
+                                "description": "Per user and per IP. Zero disables throttling."
+                            },
+                            "attachment_max_bytes": {
+                                "type": ["integer", "null"],
+                                "description": "Effective TeamPass and PHP limit per upload. A proxy may impose a lower limit."
+                            },
+                            "item_summaries_max_page_size": {
+                                "type": ["integer", "null"],
+                                "description": "Maximum number of summaries per page."
+                            },
+                            "changes_default_page_size": {
+                                "type": ["integer", "null"],
+                                "description": "Default number of changes per page."
+                            },
+                            "changes_max_page_size": {
+                                "type": ["integer", "null"],
+                                "description": "Maximum number of changes per page."
+                            },
+                            "sync_window_days": {
+                                "type": ["integer", "null"],
+                                "description": "Journal window in days. Zero means no time-based pruning. This does not grant offline storage."
+                            },
+                            "password_max_length": {
+                                "type": ["integer", "null"],
+                                "description": "Configured maximum item password length in bytes."
+                            }
+                        }
+                    },
+                    "policies": {
+                        "type": "object",
+                        "description": "Policy flags indicate access to the dedicated policy routes. Idempotency and revision flags describe protocol support, independent of grants.",
+                        "required": ["https_required", "offline_vault_policy", "secure_send_policy", "item_create_idempotency", "item_delete_idempotency", "attachment_upload_idempotency", "attachment_delete_idempotency", "revision_check_on_update", "revision_check_on_delete"],
+                        "properties": {
+                            "https_required": { "type": "boolean" },
+                            "offline_vault_policy": { "type": "boolean" },
+                            "secure_send_policy": { "type": "boolean" },
+                            "item_create_idempotency": { "type": "boolean" },
+                            "item_delete_idempotency": { "type": "boolean" },
+                            "attachment_upload_idempotency": { "type": "boolean" },
+                            "attachment_delete_idempotency": { "type": "boolean" },
+                            "revision_check_on_update": { "type": "boolean" },
+                            "revision_check_on_delete": { "type": "boolean" }
+                        }
+                    }
+                }
+            },
             "OfflineVaultPolicy": {
                 "type": "object",
                 "required": [
@@ -4422,7 +5615,8 @@
                                 "token",
                                 "teampass_version",
                                 "teampass_version_major",
-                                "teampass_version_minor"
+                                "teampass_version_minor",
+                                "extension_pin_required"
                             ],
                             "properties": {
                                 "token": {
@@ -4445,6 +5639,11 @@
                                     "description": "Final TeamPass release revision component returned in the response body.",
                                     "pattern": "^\\d+$",
                                     "example": "2"
+                                },
+                                "extension_pin_required": {
+                                    "type": "boolean",
+                                    "description": "The administrator requires this user to protect the browser extension with a PIN. Applied by the extension; other API clients can ignore it.",
+                                    "example": false
                                 }
                             }
                         }
@@ -4561,6 +5760,25 @@
                     "application/problem+json": {
                         "schema": {
                             "$ref": "#/components/schemas/Problem"
+                        }
+                    }
+                }
+            },
+            "ItemLocked": {
+                "description": "An active editor holds the item or the supplied reservation is invalid. The write was refused before changing the item. The problem code is item_locked.",
+                "headers": {
+                    "Retry-After": {
+                        "description": "Only for attachment uploads blocked by a live editor without a supplied lease token. Seconds remaining unless renewed or released early.",
+                        "schema": { "type": "integer", "minimum": 1 }
+                    }
+                },
+                "content": {
+                    "application/problem+json": {
+                        "schema": {
+                            "allOf": [
+                                { "$ref": "#/components/schemas/Problem" },
+                                { "type": "object", "required": ["code"], "properties": { "code": { "const": "item_locked" } } }
+                            ]
                         }
                     }
                 }

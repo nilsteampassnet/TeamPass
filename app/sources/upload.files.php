@@ -38,6 +38,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/avatar_storage.php';
 $session = SessionManager::getSession();
 // init
 loadClasses('DB');
@@ -594,6 +595,7 @@ if (
 
     if (is_array($avatarImage) === false) {
         fileDelete($filePath, $SETTINGS);
+        cleanupUserAvatars([$newFileName . '.jpg', $newFileName . '.png']);
         echo empty($avatarImage) === false ? handleUploadError((string) $avatarImage) : handleUploadError('Avatar processing failed.');
         return false;
     }
@@ -606,33 +608,28 @@ if (
     // Remove uploaded source after server-side avatar normalization.
     fileDelete($filePath, $SETTINGS);
 
-    // make thumbnail
-    $ret = makeThumbnail(
-        $avatarFilePath,
-        $targetDir . DIRECTORY_SEPARATOR . $avatarThumbFileName,
-        40
-    );
-
-    if ($ret === false || empty($ret) === false) {
-        fileDelete($avatarFilePath, $SETTINGS);
-        // deepcode ignore XSS: $ret contains only an error message without any information, or false if error during thumbnail creation
-        echo $ret === false ? handleUploadError('Avatar thumbnail processing failed.') : handleUploadError((string) $ret);
-    
+    try {
+        $ret = makeThumbnail(
+            $avatarFilePath,
+            $targetDir . DIRECTORY_SEPARATOR . $avatarThumbFileName,
+            40
+        );
+        if ($ret === false || !empty($ret)) {
+            throw new RuntimeException('Avatar thumbnail processing failed');
+        }
+    } catch (Throwable $e) {
+        cleanupUserAvatars([$avatarFileName, $avatarThumbFileName]);
+        echo handleUploadError('Avatar thumbnail processing failed.');
         exit();
     }
 
-    // get current avatar and delete it
-    $data = DB::queryFirstRow('SELECT avatar, avatar_thumb FROM ' . prefixTable('users') . ' WHERE id=%i', $session->get('user-id'));
-    fileDelete($targetDir . DIRECTORY_SEPARATOR . $data['avatar'], $SETTINGS);
-    fileDelete($targetDir . DIRECTORY_SEPARATOR . $data['avatar_thumb'], $SETTINGS);
-
-    // store in DB the new avatar
-    DB::query(
-        'UPDATE ' . prefixTable('users') . "
-        SET avatar='" . $avatarFileName . "', avatar_thumb='" . $avatarThumbFileName . "'
-        WHERE id=%i",
-        $session->get('user-id')
-    );
+    try {
+        replaceUserAvatar((int) $session->get('user-id'), $avatarFileName, $avatarThumbFileName);
+    } catch (Throwable $e) {
+        error_log('TEAMPASS Error - avatar update - ' . $e->getMessage());
+        echo handleUploadError('Avatar update failed.');
+        exit();
+    }
 
     // store in session
     $session->set('user-avatar', $avatarFileName);

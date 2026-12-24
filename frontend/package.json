@@ -1,0 +1,28 @@
+{
+  "name": "teampass-frontend",
+  "private": true,
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "build": "vite build --mode login && vite build --mode items && vite build --mode profile && vite build --mode search && vite build --mode favourites && vite build --mode kb && vite build --mode dashboard && vite build --mode renewal && vite build --mode export && vite build --mode import"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.169",
+    "@nuxt/ui": "^4.13.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-table": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@tiptap/vue-3": "^3.35.3",
+    "tailwindcss": "^4.3.5",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "rollup-plugin-license": "^3.8.0",
+    "vite": "^8.4.5"
+  }
+}

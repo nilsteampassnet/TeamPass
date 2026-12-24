@@ -71,7 +71,10 @@ function deviceCheck(bool $condition, string $message): void
 /** Explicit fixture issuer: exercise the production transaction with a real source-linked session. */
 function deviceFixtureIssue(array $token, array $user): array
 {
-    DB::insert(prefixTable('api_sessions'), ['user_id' => $user['id'], 'source_token_id' => $token['id'], 'jti' => bin2hex(random_bytes(16))]);
+    DB::insert(prefixTable('api_sessions'), [
+        'user_id' => $user['id'], 'source_token_id' => $token['id'], 'jti' => bin2hex(random_bytes(16)),
+        'key_tempo' => bin2hex(random_bytes(16)), 'expires_at' => time() + 1800,
+    ]);
     return ['token' => 'synthetic-jwt', 'teampass_version' => 'test', 'teampass_version_major' => 'test', 'teampass_version_minor' => 'test'];
 }
 
@@ -121,7 +124,8 @@ try {
     DB::query('CREATE TABLE ' . prefixTable('users') . ' (id INT PRIMARY KEY, login VARCHAR(255), auth_type VARCHAR(32), disabled INT DEFAULT 0, admin INT DEFAULT 0, deleted_at INT NULL) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('api') . ' (user_id INT PRIMARY KEY, enabled INT) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('api_tokens') . ' (id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, purpose VARCHAR(32), expires_at INT NULL, revoked_at INT NULL, pairing_id CHAR(32), wrapped_private_key TEXT, salt VARCHAR(64)) ENGINE=InnoDB');
-    DB::query('CREATE TABLE ' . prefixTable('api_sessions') . ' (id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, jti VARCHAR(32), source_token_id INT NULL, revoked_at INT NULL, KEY source_token_id(source_token_id)) ENGINE=InnoDB');
+    DB::query('CREATE TABLE ' . prefixTable('api_sessions') . ' (id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, jti VARCHAR(32),
+        key_tempo VARCHAR(64), expires_at INT, source_token_id INT NULL, revoked_at INT NULL, KEY source_token_id(source_token_id)) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('misc') . ' (type VARCHAR(32), intitule VARCHAR(64), valeur TEXT) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('log_system') . ' (type VARCHAR(32), date INT, label VARCHAR(64), qui VARCHAR(32), field_1 TEXT) ENGINE=InnoDB');
     DB::insert(prefixTable('users'), ['id' => 42, 'login' => 'fixture', 'auth_type' => 'local']);
@@ -132,6 +136,25 @@ try {
     DB::insert(prefixTable('api_tokens'), ['user_id' => 42, 'purpose' => 'external_device']);
     $id = (int) DB::insertId();
     deviceCheck(apiDeviceAuthenticate(42, $id, $settings, 'deviceFixtureIssue') !== null, 'Allowed credential refused');
+    $claims = DB::queryFirstRow('SELECT user_id AS id, jti, key_tempo, source_token_id, expires_at AS exp FROM %b',
+        prefixTable('api_sessions'));
+    $server = $_SERVER;
+    try {
+        $_SERVER['HTTPS'] = 'on';
+        deviceCheck(apiSessionIsValid($claims, $settings), 'Linked device session refused');
+        deviceCheck(!apiSessionIsValid(['key_tempo' => 'different'] + $claims, $settings), 'Wrong session key accepted');
+        deviceCheck(!apiSessionIsValid(['extension_token_id' => $id] + $claims, $settings), 'Mixed sources accepted');
+        DB::update(prefixTable('api_sessions'), ['source_token_id' => null], 'jti = %s', $claims['jti']);
+        deviceCheck(!apiSessionIsValid($claims, $settings), 'Unlinked device session accepted');
+        DB::update(prefixTable('api_sessions'), ['source_token_id' => $id], 'jti = %s', $claims['jti']);
+        $_SERVER['HTTPS'] = 'off';
+        deviceCheck(!apiSessionIsValid($claims, $settings), 'Device session accepted over HTTP');
+    } finally {
+        $_SERVER = $server;
+    }
+    $legacy = ['id' => 42, 'exp' => time() + 600];
+    deviceCheck(apiSessionIsValid($legacy, $settings, allowLegacy: true)
+        && !apiSessionIsValid($legacy, $settings), 'Legacy fallback applied to a session-only operation');
     deviceCheck(!apiExtensionRevokeToken(42, $id, $settings), 'Extension revocation deleted a device credential');
     DB::update(prefixTable('misc'), ['valeur' => '0'], 'intitule = %s', 'extension_token_all_auth_types');
     deviceCheck(apiDeviceAuthenticate(42, $id, $settings, 'deviceFixtureIssue') !== null, 'Local device depended on the extension policy');

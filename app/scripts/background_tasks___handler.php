@@ -1605,6 +1605,7 @@ class BackgroundTasksHandler {
         $this->cleanOldFinishedTasks();
         $this->cleanOldImportFiles();
         $this->cleanAbandonedImportRows();
+        $this->cleanAbandonedExportRows();
         $this->cleanLAPRMaintenance();
     }
 
@@ -1908,6 +1909,21 @@ class BackgroundTasksHandler {
             if (LOG_TASKS=== true) $this->logger->log('Abandoned import rows purged: ' . $purged, 'INFO');
         } catch (Exception $e) {
             if (LOG_TASKS=== true) $this->logger->log('Abandoned import rows not purged: ' . $e->getMessage(), 'ERROR');
+        }
+    }
+
+    /**
+     * Purge the rows staged by PDF exports the user never finished.
+     *
+     * @return void
+     */
+    private function cleanAbandonedExportRows(): void
+    {
+        try {
+            $purged = exportStagingPurgeAbandoned();
+            if (LOG_TASKS=== true) $this->logger->log('Abandoned export rows purged: ' . $purged, 'INFO');
+        } catch (Exception $e) {
+            if (LOG_TASKS=== true) $this->logger->log('Abandoned export rows not purged: ' . $e->getMessage(), 'ERROR');
         }
     }
 

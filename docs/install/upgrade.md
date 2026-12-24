@@ -145,6 +145,8 @@ Once the script completes successfully, refresh the upgrade page and proceed to 
 
 ### Step 4a — Run the web-based upgrade wizard
 
+Both the wizard and the command line first compare the PHP files of `app/` and `public/` with `app/files_reference.txt`, and stop with the list of missing or different files. Copy the release files again, then restart PHP to clear the OPcache. If you changed these files on purpose, use the *continue anyway* link of the wizard, or the `--skip-file-check` option of the command line.
+
 On a hardened non-Docker installation, first grant the [temporary configuration write access](file-permissions.md#temporary-installupgrade-write-access) needed by the wizard. Once it completes, restore the [normal-runtime plan](file-permissions.md#quick-setup-commands) and verify access as the actual PHP account. The Docker entrypoint manages its own upgrade permissions; do not apply host `www-data` commands inside the image.
 
 * Browse to `https://<your_teampass_instance>/install/upgrade.php`
@@ -192,7 +194,7 @@ sudo -u www-data php app/scripts/upgrade-cli.php run      # asks for confirmatio
 
 `run` performs, in this order:
 
-1. the checks of `check` (PHP version and extensions, database engine and charset, upgrade scripts and the files they load present, disk space, backup key...);
+1. the comparison of the deployed files described in Step 4a, then the checks of `check` (PHP version and extensions, database engine and charset, upgrade scripts and the files they load present, disk space, backup key...);
 2. maintenance mode on, a 60-second pause so the web server sees it, then every web and API session closed;
 3. an encrypted backup of the database (`storage/onthefly/pre-upgrade-*.sql`), decrypted once to prove it can be restored. It is listed under *Administration > Backups*, in the **On the fly** tab, and is kept until an administrator deletes it;
 4. the upgrade scripts, one by one;
@@ -463,6 +465,12 @@ Connect to MySQL and run:
 ALTER TABLE teampass_misc ADD COLUMN created_at VARCHAR(255) NULL DEFAULT NULL;
 ALTER TABLE teampass_misc ADD COLUMN updated_at VARCHAR(255) NULL DEFAULT NULL;
 ```
+
+### Attachments and profile images from older installations
+
+Upgrading does not delete files left behind by earlier purges. Use the
+[orphaned file report](file-cleanup.md) to review the counts and decide whether
+to schedule a cleanup on dedicated storage.
 
 ### Background task timeout
 

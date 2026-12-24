@@ -82,6 +82,9 @@ backups/
 *.zip
 *.tar.gz
 
+# Sources of the new interface: the image uses the files built into public/dist/
+frontend/
+
 # Node modules (not needed in container)
 node_modules/
 package-lock.json

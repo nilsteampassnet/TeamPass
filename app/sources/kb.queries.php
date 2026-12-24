@@ -611,8 +611,8 @@ function kbSanitizeRichHtml(string $html): string
     // Tag/attribute allowlist mirrors the former kbRichHtmlAllowedTags()/kbRichHtmlCleanAttributes().
     $config->set(
         'HTML.Allowed',
-        'a[href|title],br,p,div,ul,ol,li,blockquote,'
-        . 'strong,b,em,i,u,s,h2,h3,h4,pre,code,hr,'
+        'a[href|title],br,p[align],div[align],ul,ol,li,blockquote,'
+        . 'strong,b,em,i,u,s,h2[align],h3[align],h4[align],pre,code,hr,'
         . 'table,thead,tbody,tr,th[colspan|rowspan],td[colspan|rowspan],'
         . 'img[src|alt|width|height|title]'
     );

@@ -63,12 +63,12 @@ if ($corsOriginsRaw === '') {
 header('Content-Type: application/json; charset=UTF-8');
 header('Access-Control-Allow-Methods: POST, GET, PUT, DELETE');
 header('Access-Control-Max-Age: 3600');
-header('Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, Idempotency-Key, X-Attachment-Name, X-TeamPass-Recovery-Generation');
-header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation');
+header('Access-Control-Allow-Headers: Content-Type, Access-Control-Allow-Headers, Authorization, X-Requested-With, Idempotency-Key, X-TeamPass-Item-Lease, X-Attachment-Name, X-TeamPass-Recovery-Generation');
+header('Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation, X-TeamPass-Favorites-Tag');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
-header('X-Api-Version: 1');
+header('X-Api-Version: ' . BaseController::API_VERSION);
 if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
@@ -111,6 +111,21 @@ $base = new BaseController();
 $uri = $base->getUriSegments();
 if (!is_array($uri)) {
     $uri = [$uri];  // ensure $uril is table
+}
+
+// Cover attachment failures that occur before controller dispatch, including rate limiting.
+if (($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'attachment') === 0) {
+    header('Cache-Control: no-store');
+}
+
+// Match the case-insensitive PHP action dispatch, including on error paths.
+$isDiscovery = ($uri[0] ?? '') === 'misc' && strcasecmp($uri[1] ?? '', 'capabilities') === 0;
+$isFavorites = ($uri[0] ?? '') === 'user' && strcasecmp($uri[1] ?? '', 'favorites') === 0;
+$isSyncState = ($uri[0] ?? '') === 'sync' && strcasecmp($uri[1] ?? '', 'state') === 0;
+$isChanges = ($uri[0] ?? '') === 'item' && strcasecmp($uri[1] ?? '', 'changes') === 0;
+$isScopeSync = $isChanges && ($_GET['mode'] ?? null) === 'scope';
+if ($isDiscovery || $isSyncState || $isChanges || $isFavorites) {
+    header('Cache-Control: no-store');
 }
 
 // Prepare DB password
@@ -223,58 +238,38 @@ if (($uri[0] ?? '') === 'devicePairing') {
         }
     }
 
-    // Per-token revocation: a token logged out via /auth/logout (or revoked from
-    // the profile) is rejected on EVERY endpoint, not only key-needing ones.
-    // Tokens issued before the api_sessions table existed have no row — they are
-    // tolerated until expiry (legacy fallback, max 24h).
-    $jwtJti = (string) ($userData['data']['jti'] ?? '');
-    if ($jwtJti !== '') {
-        $apiSession = DB::queryFirstRow(
-            'SELECT revoked_at, expires_at FROM ' . prefixTable('api_sessions') . ' WHERE jti = %s AND user_id = %i',
-            $jwtJti,
-            $jwtUserId
-        );
-        if ($apiSession !== null
-            && ($apiSession['revoked_at'] !== null || (int) $apiSession['expires_at'] < time())
-        ) {
-            errorHdl(
-                'HTTP/1.1 401 Unauthorized',
-                json_encode(['error' => 'Invalid or expired token'])
-            );
-            exit;
-        }
+    require_once __DIR__ . '/../sources/api_device_credentials.php';
+    $requiresSession = $isDiscovery || $isSyncState || $isScopeSync || $isFavorites;
+    if (!apiSessionIsValid($userData['data'], $SETTINGS, allowLegacy: !$requiresSession)) {
+        errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
+        exit;
     }
 
-    if (isset($userData['data']['extension_token_id'])) {
-        require_once __DIR__ . '/../sources/api_device_credentials.php';
-        if (!isset($apiSession) || isset($userData['data']['source_token_id'])
-            || !apiExtensionSessionSourceAllowed($jwtUserId, (int) $userData['data']['extension_token_id'])
-        ) {
-            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
-            exit;
+    // Discovery, scope and favorites reads use live grants. Keep signed limits separate from the cache.
+    $userData['data']['folders_from_cache'] = empty($userData['data']['folders_list'])
+        && empty($userData['data']['restricted_items_list']);
+    if ($requiresSession) {
+        if (count($uri) !== 2) {
+            errorHdl('HTTP/1.1 404 Not Found', json_encode(['error' => 'Unknown route']));
+        } elseif ($apiStatus['error'] !== false || (int) ($SETTINGS['api'] ?? 0) !== 1) {
+            errorHdl('HTTP/1.1 503 Service Unavailable', json_encode(['error' => 'API usage is not allowed']));
+        } elseif ($isScopeSync) {
+            itemAction(array_slice($uri, 1), $userData['data'], $SETTINGS);
+        } elseif ($isFavorites) {
+            require_once API_ROOT_PATH . '/Controller/Api/UserController.php';
+            (new UserController())->favoritesAction($userData['data']);
+        } elseif ($isDiscovery) {
+            require_once API_ROOT_PATH . '/Controller/Api/MiscController.php';
+            (new MiscController())->capabilitiesAction($userData['data'], $SETTINGS);
+        } else {
+            require_once API_ROOT_PATH . '/Controller/Api/SyncController.php';
+            (new SyncController())->stateAction($userData['data']);
         }
-    }
-
-    if (isset($userData['data']['source_token_id'])) {
-        require_once __DIR__ . '/../sources/api_device_credentials.php';
-        $SETTINGS = apiDeviceCurrentSettings($SETTINGS);
-        $sourceTokenId = (int) $userData['data']['source_token_id'];
-        $linkedSession = apiDeviceSchemaReady($SETTINGS) ? DB::queryFirstRow(
-            'SELECT source_token_id FROM ' . prefixTable('api_sessions') . ' WHERE jti = %s AND user_id = %i',
-            $jwtJti, $jwtUserId
-        ) : null;
-        if (!apiDeviceIsHttps($_SERVER, $SETTINGS)
-            || $linkedSession === null || (int) $linkedSession['source_token_id'] !== $sourceTokenId
-            || apiDeviceSessionSourceAllowed($jwtUserId, $sourceTokenId, $SETTINGS) === false
-        ) {
-            errorHdl('HTTP/1.1 401 Unauthorized', json_encode(['error' => 'Invalid or expired token']));
-            exit;
-        }
+        exit;
     }
 
     // Pin the cache before any permission read or filtering that may write it.
     $folderCacheBuild = beginUserFolderCacheBuild((int) ($userData['data']['id'] ?? 0));
-
     // Populate folders_list from cache_tree (was removed from JWT to reduce token size).
     // On cache miss or invalidation, rebuild from DB and refresh the cache.
     if (empty($userData['data']['folders_list'])) {
@@ -347,6 +342,11 @@ if (($uri[0] ?? '') === 'devicePairing') {
     }
 
 
+
+    // Only the digest crosses the transport boundary. An explicit stale header must fail closed.
+    $userData['data']['item_lease_hash'] = isset($_SERVER['HTTP_X_TEAMPASS_ITEM_LEASE'])
+        ? hash('sha256', (string) $_SERVER['HTTP_X_TEAMPASS_ITEM_LEASE'])
+        : null;
 
     // define the position of controller in $uri
     $controller = $uri[0] ?? '';

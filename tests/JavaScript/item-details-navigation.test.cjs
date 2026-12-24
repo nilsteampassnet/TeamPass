@@ -24,6 +24,7 @@ function harness(deepLink = null) {
   const modals = []
   let closed = 0
   let primaryAnswers = 0
+  let selectedFolder = 8
   const $ = value => ({
     addClass() {},
     removeClass() {},
@@ -37,12 +38,12 @@ function harness(deepLink = null) {
     return {fail: reject => { request.reject = reject }}
   }
   const context = vm.createContext({
-    $, debugJavascript: false,
+    $, window: {}, debugJavascript: false,
     showItemOnPageLoad: deepLink?.itemId !== undefined,
     itemIdToShow: deepLink?.itemId,
     itemActionOnLoad: deepLink?.action,
     store: {
-      get: key => key === 'teampassApplication' ? {selectedFolder: 8}
+      get: key => key === 'teampassApplication' ? {selectedFolder}
         : {id: 10, folderId: 8, user_can_modify: 1},
       update() {},
     },
@@ -87,6 +88,9 @@ function harness(deepLink = null) {
   const flush = () => new Promise(resolve => setImmediate(resolve))
   return {
     open: id => context.Details(id, 'show', true),
+    changeFolder: id => { selectedFolder = id },
+    refresh: current => context.Details(10, 'show', true, current),
+    expire: () => { context.window.tpWsSessionExpired = true },
     checkDeleteFrom: entry => {
       const start = page.lastIndexOf('            $.when(', page.indexOf(entry))
       const end = page.indexOf('\n            });', start)
@@ -135,6 +139,36 @@ test('opening a folder without an item leaves the details closed', () => {
   const ui = harness({})
   assert.deepEqual(ui.requests, [])
   assert.equal(ui.state(), null)
+})
+
+test('a socket drop does not strand a pending card refresh, but expiry discards the response', async () => {
+  for (const expired of [false, true]) {
+    const ui = harness()
+    let connected = true
+    ui.refresh(() => connected)
+    connected = false
+    await ui.allow(ui.requests[0])
+    assert.equal(ui.requests[1].type, 'show_details_item')
+    if (expired) ui.expire()
+    ui.requests[1].respond(null)
+    assert.equal(ui.closed(), expired ? 0 : 1)
+    assert.equal(ui.errors.length, expired ? 0 : 1)
+  }
+})
+
+test('leaving the folder invalidates both stages of an automatic card reload', async () => {
+  for (const stage of ['access', 'details']) {
+    const ui = harness()
+    ui.refresh(() => true)
+    if (stage === 'details') await ui.allow(ui.requests[0])
+    ui.changeFolder(9)
+    if (stage === 'access') await ui.allow(ui.requests[0])
+    else ui.requests[1].respond({kind: 'details'})
+    assert.equal(ui.requests.length, stage === 'access' ? 1 : 2)
+    assert.equal(ui.answers(), 0)
+    assert.equal(ui.state(), null)
+    assert.deepEqual(ui.errors, [])
+  }
 })
 
 test('closing while checking access prevents the details request', async () => {
@@ -210,3 +244,13 @@ for (const [view, entry, itemId] of [
     assert.equal(ui.modals[0][0], itemId)
   })
 }
+
+test('filling the restriction and announce lists never flags the item form as modified', () => {
+  // These updates can run after the details finished loading: a plain change event would reach the unsaved changes handler.
+  const updates = page.split('\n').filter(line => /^\s*\$\('#form-item-restrictedto[^']*'\)\.(val\(\w|empty\()/.test(line))
+  assert.equal(updates.length, 3)
+  for (const line of updates) {
+    assert.match(line, /\.trigger\('change\.select2'\)/)
+    assert.doesNotMatch(line, /\.change\(|\.trigger\('change'\)/)
+  }
+})

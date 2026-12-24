@@ -190,6 +190,36 @@ class LogsFilteringTest extends TestCase
         self::assertSame([2], $this->remainingIds('log_system'));
     }
 
+    /** A system purge cannot remove vault history, even when no type was selected. */
+    public function testPaymentCardReadAndPurgeScopesStaySeparateFromSystemRows(): void
+    {
+        $this->database->exec("INSERT INTO log_system VALUES
+            (1, 100, 'payment_card', 'payment_card_read_refused', '42', 'abc'),
+            (2, 101, 'payment_card', 'payment_card_unlock_accepted', '42', ''),
+            (3, 102, 'payment_card', 'payment_card_read_accepted', '42', 'abc'),
+            (4, 102, 'payment_card', 'payment_card_read_refused', '43', 'abc'),
+            (5, 200, 'payment_card', 'payment_card_read_refused', '42', 'abc'),
+            (6, 105, 'user_connection', 'connection', '42', ''),
+            (7, 110, 'admin_action', 'payment_card_read_refused', '42', 'abc'),
+            (8, 111, 'payment_card', 'payment_card_future_event', '42', '')");
+
+        $system = logsNormalizeFilters(['source' => 'system']);
+        $input = ['source' => 'payment_cards', 'user_id' => 42, 'card_actions' => ['read', 'delete'],
+            'card_outcomes' => ['refused']];
+        $cards = logsNormalizeFilters($input);
+        $cards['date_from'] = 100;
+        $cards['date_to'] = 200;
+        $sql = 'SELECT GROUP_CONCAT(l.id) FROM log_system l WHERE %l';
+        self::assertSame('6,7', $this->query($sql, buildSystemLogFilter($system))->fetchArray()[0]);
+        self::assertSame('1', $this->query($sql, buildPaymentCardLogFilter($cards))->fetchArray()[0]);
+        $this->purge(['source' => 'system']);
+        self::assertSame([1, 2, 3, 4, 5, 8], $this->remainingIds('log_system'));
+        $this->purge($input);
+        self::assertSame([2, 3, 4, 5, 8], $this->remainingIds('log_system'));
+        $this->purge(['source' => 'payment_cards']);
+        self::assertSame([5], $this->remainingIds('log_system'));
+    }
+
     /** Verify the displayed action is searchable and raw timestamps cannot add matches. */
     public function testTranslatedActionSearchAndGlobalSearchExcludeTimestampNoise(): void
     {

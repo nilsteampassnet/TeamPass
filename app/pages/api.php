@@ -290,6 +290,8 @@ function getDomainFromSettingsUrl(string $url): string
                                                 <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_create" data-value="0"><?php echo htmlspecialchars($lang->get('api_bulk_deny_create'), ENT_QUOTES, 'UTF-8'); ?></a>
                                                 <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_update" data-value="1"><?php echo htmlspecialchars($lang->get('api_bulk_allow_update'), ENT_QUOTES, 'UTF-8'); ?></a>
                                                 <a class="dropdown-item api-bulk-action" href="#" data-field="allowed_to_update" data-value="0"><?php echo htmlspecialchars($lang->get('api_bulk_deny_update'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="extension_pin_required" data-value="1"><?php echo htmlspecialchars($lang->get('api_bulk_require_pin'), ENT_QUOTES, 'UTF-8'); ?></a>
+                                                <a class="dropdown-item api-bulk-action" href="#" data-field="extension_pin_required" data-value="0"><?php echo htmlspecialchars($lang->get('api_bulk_unrequire_pin'), ENT_QUOTES, 'UTF-8'); ?></a>
                                             </div>
                                         </div>
                                         <button type="button" class="btn btn-default pointer infotip" title="<?php echo $lang->get('build_missing_api_keys'); ?>" id="button-refresh-users-api">
@@ -331,6 +333,17 @@ function getDomainFromSettingsUrl(string $url): string
                                         <div class='toggle toggle-modern' id='api_new_users_can_update' data-toggle-on='<?php echo (int) ($SETTINGS['api_new_users_can_update'] ?? 0) === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='api_new_users_can_update_input' value='<?php echo (int) ($SETTINGS['api_new_users_can_update'] ?? 0) === 1 ? '1' : '0'; ?>' />
                                     </div>
                                 </div>
+                                <div class='row mb-2'>
+                                    <div class='col-10'>
+                                        <?php echo htmlspecialchars($lang->get('api_new_users_pin_required'), ENT_QUOTES, 'UTF-8'); ?>
+                                        <small class='form-text text-muted'>
+                                            <?php echo htmlspecialchars($lang->get('api_new_users_pin_required_tip'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </small>
+                                    </div>
+                                    <div class='col-2'>
+                                        <div class='toggle toggle-modern' id='api_new_users_pin_required' data-toggle-on='<?php echo (int) ($SETTINGS['api_new_users_pin_required'] ?? 0) === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='api_new_users_pin_required_input' value='<?php echo (int) ($SETTINGS['api_new_users_pin_required'] ?? 0) === 1 ? '1' : '0'; ?>' />
+                                    </div>
+                                </div>
 
                                 <div class="row mb-3<?php echo $apiKeysCount > 0 ? '' : ' hidden'; ?>">
                                     <div class="col-12 col-lg-6">
@@ -355,6 +368,7 @@ function getDomainFromSettingsUrl(string $url): string
                                                 <th><i class="fa-solid fa-glasses infotip" title="<?php echo $lang->get('allowed_to_read'); ?>"></i></th>
                                                 <th><i class="fa-solid fa-pencil infotip" title="<?php echo $lang->get('allowed_to_update'); ?>"></i></th>
                                                 <th><i class="fa-solid fa-trash infotip" title="<?php echo $lang->get('allowed_to_delete'); ?>"></i></th>
+                                                <th><i class="fa-solid fa-key infotip" title="<?php echo htmlspecialchars($lang->get('extension_pin_required'), ENT_QUOTES, 'UTF-8'); ?>"></i></th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -368,6 +382,7 @@ function getDomainFromSettingsUrl(string $url): string
                                                     <td><i class="fas '.(intval($key['allowed_to_read']) === 1 ? 'fa-toggle-on text-info' : 'fa-toggle-off').' mr-1 text-center pointer api-clickme-action" data-field="allowed_to_read" data-increment-id="' . strval($key['increment_id']) . '"></i></td>
                                                     <td><i class="fas '.(intval($key['allowed_to_update']) === 1 ? 'fa-toggle-on text-info' : 'fa-toggle-off').' mr-1 text-center pointer api-clickme-action" data-field="allowed_to_update" data-increment-id="' . strval($key['increment_id']) . '"></i></td>
                                                     <td><i class="fas '.(intval($key['allowed_to_delete']) === 1 ? 'fa-toggle-on text-info' : 'fa-toggle-off').' mr-1 text-center pointer api-clickme-action" data-field="allowed_to_delete" data-increment-id="' . strval($key['increment_id']) . '"></i></td>
+                                                    <td><i class="fas '.(intval($key['extension_pin_required'] ?? 0) === 1 ? 'fa-toggle-on text-info' : 'fa-toggle-off').' mr-1 text-center pointer api-clickme-action" data-field="extension_pin_required" data-increment-id="' . strval($key['increment_id']) . '"></i></td>
                                                 </tr>';
                                             } ?>
                                         </tbody>

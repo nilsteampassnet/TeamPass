@@ -248,8 +248,8 @@ if (isset($params['action']) && $params['action'] === 'logs') {
 
     // Knowledge base logs are misc rows served by kb.queries.php, which owns their admin gate.
     // Falling through to the system branch here would answer system rows under the knowledge base
-    // column set, which is exactly what DataTables reports as an unknown parameter.
-    if ($filters['source'] === 'kb') {
+    // column set. Reject stale payment card filters here too, before picking a query.
+    if ($filters['source'] === 'kb' || $filters['invalid_card_filter']) {
         http_response_code(400);
         echo (string) json_encode(
             [
@@ -354,6 +354,38 @@ if (isset($params['action']) && $params['action'] === 'logs') {
                 'api' => strpos((string) ($record['raison'] ?? ''), 'tp_src=api') !== false,
                 'personal' => (int) ($record['personal_folder'] ?? 0) === 1,
             ];
+        }
+    } elseif ($filters['source'] === 'payment_cards') {
+        require_once __DIR__ . '/payment_card_logs.php';
+
+        $sWhere = buildPaymentCardLogFilter($filters);
+        $from = prefixTable('log_system') . ' AS l
+            LEFT JOIN ' . prefixTable('users') . ' AS u ON (l.qui = u.id)';
+        $select = 'SELECT l.id, l.date, l.label, l.qui, l.field_1, u.login, u.name, u.lastname
+            FROM ' . $from . ' WHERE %l';
+        $dateFormat = $SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'];
+        $sqlOrder = ['date' => 'l.date', 'card_id' => 'l.field_1'][$orderedKey] ?? null;
+        if ($sqlOrder !== null) {
+            $select .= ' ORDER BY ' . $sqlOrder . ' ' . $orderDirection . ', l.id ' . $orderDirection;
+        }
+
+        // Keep ordinary date and card ID pages in SQL. Translations and legacy user names
+        // must be matched and sorted as displayed, before taking a page.
+        if ($sqlOrder !== null && $filters['term'] === '') {
+            $iTotal = (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . $from . ' WHERE %l', $sWhere);
+            $rows = DB::query($select . ' LIMIT %i, %i', $sWhere, $sLimitStart, $sLimitLength);
+            $data = iterator_to_array(paymentCardLogRows($rows, $lang, $dateFormat), false);
+        } else {
+            $page = paymentCardLogPage(
+                storedTextSearchRows(DB::queryWalk($select, $sWhere)),
+                $lang, $dateFormat, $filters['term'], $sqlOrder === null ? $orderedKey : '',
+                $orderDirection, $sLimitStart, $sLimitLength
+            );
+            $iTotal = $page['total'];
+            $data = $page['rows'];
+        }
+        foreach ($data as $index => $entry) {
+            unset($data[$index]['id'], $data[$index]['_search_key']);
         }
     } elseif ($filters['source'] === 'secure_send') {
         $sWhere = buildSecureSendLogFilter($filters);
@@ -513,11 +545,6 @@ if (isset($params['action']) && $params['action'] === 'logs') {
                 $display = normalizeLogDisplayValue((string) $lang->get($label));
             } elseif ($typeKey === 'admin') {
                 $display = normalizeLogDisplayValue(formatAdminLogLabel($label, $lang));
-            } elseif ($typeKey === 'payment_cards') {
-                $display = normalizeLogDisplayValue($lang->get($label));
-                if ($user === '') {
-                    $user = normalizeLogDisplayValue((string) ($record['who'] ?? ''));
-                }
             } else {
                 $display = normalizeLogDisplayValue(str_replace([chr(10), chr(13)], [' ', ' '], stripslashes($label)));
                 // Signed in with a passkey alone: say so, and which one while it still exists
@@ -534,9 +561,7 @@ if (isset($params['action']) && $params['action'] === 'logs') {
             }
 
             $target = '';
-            if ($typeKey === 'payment_cards') {
-                $target = normalizeLogDisplayValue($field1);
-            } elseif ($typeKey === 'admin' && $field1 !== '') {
+            if ($typeKey === 'admin' && $field1 !== '') {
                 // Only user management names its target by id. Administration rows carry free
                 // text there (a backup file name, a recipient address), and resolving those as an
                 // id labelled every one of them "Removed user (...)".

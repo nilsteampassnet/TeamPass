@@ -786,9 +786,11 @@
         };
     }
 
+    const tools = { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview, cardNumberHasLuhnWarning };
     if (typeof module !== 'undefined') {
-        module.exports = { readKey, recoveryCode, encryptCard, decryptCard, cardNetwork, decryptLogoPreview, cardNumberHasLuhnWarning };
+        module.exports = tools;
     } else {
-        window.tpPaymentCards = { attach };
+        // The new interface (frontend/src/items/cards.js) uses the same encryption
+        window.tpPaymentCards = { attach, ...tools };
     }
 })();

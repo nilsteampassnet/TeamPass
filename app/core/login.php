@@ -86,6 +86,15 @@ if (isset($_GET['code']) === true && isset($_GET['state']) === true && $get['pos
         header('Location: index.php');
         exit;
     } else {
+        if (isset($userInfo['refusal']) === true) {
+            // Sign-in refused because of the e-mail address (allowed domains): keep a trace of
+            // the attempt, as for the other refused sign-ins (log_system.field_1 is a VARCHAR(250)).
+            // Control characters and double quotes are dropped: the address also lands inside
+            // userid="..." of the syslog line.
+            $refusedEmail = mb_substr(preg_replace('/[^\P{C}]|"/u', '', (string) $userInfo['refusedEmail']) ?? '', 0, 250);
+            logEvents($SETTINGS, 'failed_auth', (string) $userInfo['refusal'], '', $refusedEmail, $refusedEmail);
+        }
+
         // Show the error (missing claim, rejected code, unreachable provider...)
         echo 'Unable to retrieve the user information from the OAuth2 provider: ' . htmlspecialchars($userInfo['message'], ENT_QUOTES, 'UTF-8');
     };
@@ -109,6 +118,11 @@ if (null !== $session->get('userOauth2Info') && empty($session->get('userOauth2I
     $userOauth2InfoJson = json_encode($session->get('userOauth2Info'));
 }
 
+// Sign-in with the credentials of the web server: login.js.php submits it without a password
+require_once TEAMPASS_APP . '/sources/http_request_login_logic.php';
+$loginHttpRequest = empty($userOauth2InfoJson) === true // an OAuth2 return fills the form itself
+    && httpRequestLoginIsActive($SETTINGS, $request->getUser(), $request->getPassword());
+
 // Custom logo and background (Settings → Options): the name of an image placed in
 // public/assets/custom/, or a URL. Resolved and validated by branding_logic.php.
 $brandingDirectory = TEAMPASS_ROOT . '/public/assets/custom';
@@ -117,6 +131,12 @@ $loginBackgroundUrl = brandingBackgroundUrl((string) ($SETTINGS['custom_login_ba
 $loginBackgroundStyle = $loginBackgroundUrl === ''
     ? ''
     : ' style="background-image: url(\'' . htmlspecialchars($loginBackgroundUrl, ENT_QUOTES, 'UTF-8') . '\');"';
+
+// New interface (setting ui_v2_login, decided by index.php): everything above is shared.
+if (($tpUiV2Login ?? false) === true) {
+    require TEAMPASS_APP . '/core/login_v2.php';
+    return;
+}
 
 echo '
 <body class="hold-transition login-page '.($theme_body ?? '').'"'.$loginBackgroundStyle.'>
@@ -148,22 +168,9 @@ echo '
                 <div class="input-group-prepend infotip" title="' . $lang->get('login') . '">
                     <span class="input-group-text"><i class="fa-solid fa-user fa-fw"></i></span>
                 </div>';
-if (
-    isset($SETTINGS['enable_http_request_login']) === true
-    && (int) $SETTINGS['enable_http_request_login'] === 1
-    && $request->getUser() !== null
-    && ! (isset($SETTINGS['maintenance_mode']) === true
-        && (int) $SETTINGS['maintenance_mode'] === 1)
-) {
-    if (strpos($request->getUser(), '@') !== false) {
-        $username = explode('@', $request->getUser())[0];
-    } elseif (strpos($request->getUser(), '\\') !== false) {
-        $username = explode('\\', $request->getUser())[1];
-    } else {
-        $username = $request->getUser();
-    }
+if ($loginHttpRequest === true) {
     echo '
-            <input type="text" id="login" class="form-control" aria-label="' . $lang->get('login') . '" placeholder="', filter_var($username, FILTER_SANITIZE_FULL_SPECIAL_CHARS), '" readonly>';
+            <input type="text" id="login" class="form-control" aria-label="' . $lang->get('login') . '" value="', filter_var(httpRequestLoginUsername($request->getUser()), FILTER_SANITIZE_FULL_SPECIAL_CHARS), '" readonly>';
 } else {
     echo '
             <input type="text" id="login" class="form-control" aria-label="' . $lang->get('login') . '" placeholder="' . $lang->get('index_login') . '" value="'.(null !== $session->get('user-login') && empty($session->get('user-login')) === false ? filter_var($session->get('user-login'), FILTER_SANITIZE_FULL_SPECIAL_CHARS) : '').'">';
@@ -171,11 +178,7 @@ if (
 
 echo '
         </div>';
-if (! (isset($SETTINGS['enable_http_request_login']) === true
-    && (int) $SETTINGS['enable_http_request_login'] === 1
-    && $request->getUser() !== null
-    && ! (isset($SETTINGS['maintenance_mode']) === true
-        && (int) $SETTINGS['maintenance_mode'] === 1))) {
+if ($loginHttpRequest === false) {
     echo '
         <div class="input-group has-feedback mb-2">
             <div class="input-group-prepend infotip" title="' . $lang->get('password') . '">
@@ -261,35 +264,6 @@ if (isset($SETTINGS['google_authentication']) === true && (int) $SETTINGS['googl
             </div>
             <div id="div-2fa-google-qr" class="row mt-2 "></div>
         </div>';
-}
-
-if (isset($SETTINGS['enable_http_request_login']) === true
-    && (int) $SETTINGS['enable_http_request_login'] === 1
-    && $request->getUser() !== null
-    && (isset($SETTINGS['maintenance_mode']) === false
-    && (int) $SETTINGS['maintenance_mode'] === 1)
-) {
-    echo '
-<script>
-var seconds = 1;
-function updateLogonButton(timeToGo){
-    document.getElementById("but_identify_user").value = "' . $lang->get('duration_login_attempt') . ' " + timeToGo;
-}
-$( window ).on( "load", function() {
-    updateLogonButton(seconds);
-    setInterval(function() {
-        seconds--;
-        if (seconds >= 0) {
-            updateLogonButton(seconds);
-        } else if(seconds === 0) {
-            launchIdentify("", "' . $nextUrl . '");
-        }
-        updateLogonButton(seconds);
-    },
-    500
-    );
-});
-</script>';
 }
 
 // Yubico authentication

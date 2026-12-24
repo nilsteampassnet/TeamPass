@@ -1066,7 +1066,7 @@ class TaskWorker {
             $this->softDeleteUserForInactivity($userId, $now);
 
             if ($action === 'hard_delete') {
-                $res = tpPurgeDeletedUserById($userId);
+                $res = tpPurgeDeletedUserById($userId, (string) ($this->settings['path_to_upload_folder'] ?? ''));
                 if (!empty($res['error'])) {
                     throw new Exception('purge_failed');
                 }

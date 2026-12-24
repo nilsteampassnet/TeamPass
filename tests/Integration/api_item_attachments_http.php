@@ -43,7 +43,7 @@ if ($raceWorker) {
     $pauseQuery = match ($mode) {
         'list' => 'SELECT id, name, extension, size FROM ' . prefixTable('files'),
         'move' => 'SELECT credential.id, sharekey.share_key, sharekey.increment_id',
-        'restore-upload' => 'SELECT id, status, owner_token_hash',
+        'restore-upload', 'restore-delete', 'revoke-delete' => 'SELECT id, status, owner_token_hash',
         'private-move', 'private-bulk-move' => 'SELECT id_tree FROM ' . prefixTable('items'),
     };
     $paused = false;
@@ -71,7 +71,7 @@ if ($raceWorker) {
     } elseif (in_array($mode, ['private-move', 'private-bulk-move'], true)) {
         moveSharedItemToPersonalFolderWithAttachmentLock($itemId, 10, 21, $userId, $mode === 'private-bulk-move');
         echo '{"state":"moved"}';
-    } elseif ($mode === 'restore-upload') {
+    } elseif (in_array($mode, ['restore-upload', 'restore-delete', 'revoke-delete'], true)) {
         require $root . '/app/api/Model/ApiIdempotencyModel.php';
         require $root . '/app/api/Model/ItemAttachmentModel.php';
         $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
@@ -82,9 +82,17 @@ if ($raceWorker) {
         try {
             $upload = ['stream' => $source, 'name' => 'before-restore.txt', 'length' => strlen($bytes)];
             $actor = ['id' => $userId, 'username' => 'attachment-test-' . $userId];
-            $result = (new ItemAttachmentModel())->upload(
-                $itemId, $upload, 'restore-race', $actor, $settings, 'initial'
-            );
+            $model = new ItemAttachmentModel();
+            if ($mode === 'restore-upload') {
+                $result = $model->upload($itemId, $upload, 'restore-race', $actor, $settings, 'initial');
+            } else {
+                $actor += DB::queryFirstRow('SELECT jti, key_tempo, expires_at AS exp FROM %b
+                    WHERE user_id = %i AND revoked_at IS NULL ORDER BY id DESC LIMIT 1', prefixTable('api_sessions'), $userId);
+                $actor['folders_from_cache'] = true;
+                $fileId = (int) DB::queryFirstField('SELECT id FROM %b WHERE id_item = %i AND confirmed = 1 ORDER BY id',
+                    prefixTable('files'), $itemId);
+                $result = $model->deleteAttachment($itemId, $fileId, $mode, $actor, $settings, 'initial');
+            }
             echo json_encode($result, JSON_THROW_ON_ERROR);
         } catch (ItemAttachmentApiRefusal $exception) {
             echo json_encode([
@@ -183,9 +191,12 @@ function attachmentServer(string $root, string $work, string $postLimit = '2M', 
 
 /** Build a request that can also participate in a concurrent test. */
 function attachmentRequest(string $base, string $method, string $target, ?string $jwt = null, ?string $key = null, mixed $parts = null,
-    ?string $generation = null): CurlHandle
+    ?string $generation = null, ?string $lease = null): CurlHandle
 {
     $headers = ['Expect:'];
+    if ($lease !== null) {
+        $headers[] = 'X-TeamPass-Item-Lease: ' . $lease;
+    }
     if ($jwt !== null) {
         $headers[] = 'Authorization: Bearer ' . $jwt;
     }
@@ -244,7 +255,8 @@ function attachmentTables(): array
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL, key_tempo VARCHAR(64), key_tempo_created_at INT,
             email VARCHAR(100) DEFAULT "", can_create_root_folder INT DEFAULT 0, can_manage_all_users INT DEFAULT 0',
         'user_private_keys' => 'user_id INT, is_current INT, private_key TEXT',
-        'users_favorites' => 'user_id INT, item_id INT, created_at INT',
+        'users_favorites' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, item_id INT,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY (user_id, item_id)',
         'users_latest_items' => 'user_id INT, item_id INT, accessed_at INT',
         'auth_failures' => 'source VARCHAR(32), value VARCHAR(100), unlock_at DATETIME',
         'log_system' => 'type VARCHAR(64), date VARCHAR(32), label VARCHAR(100), qui VARCHAR(32), field_1 TEXT',
@@ -252,7 +264,7 @@ function attachmentTables(): array
             token_hash CHAR(64) UNIQUE, wrapped_private_key TEXT, salt CHAR(32)',
         'api' => 'user_id INT PRIMARY KEY, enabled INT DEFAULT 1, allowed_to_create INT DEFAULT 1,
             value TEXT, allowed_folders TEXT, encrypted_private_key TEXT, session_key_salt CHAR(32),
-            session_key VARCHAR(64), session_aes_key TEXT, timestamp INT,
+            session_key VARCHAR(64), session_aes_key TEXT, timestamp VARCHAR(50),
             allowed_to_read INT DEFAULT 1, allowed_to_update INT DEFAULT 1, allowed_to_delete INT DEFAULT 0',
         'api_rate_limit' => 'scope_key VARCHAR(64), window_start INT, hits INT, PRIMARY KEY (scope_key, window_start)',
         'api_sessions' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, jti VARCHAR(32), revoked_at INT NULL,
@@ -261,18 +273,24 @@ function attachmentTables(): array
         'cache_tree' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, data TEXT, visible_folders TEXT,
             folders TEXT, timestamp INT, invalidated_at INT',
         'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
-            renewal_period INT, personal_folder INT DEFAULT 0',
+            renewal_period INT, personal_folder INT DEFAULT 0, deletion_protected INT DEFAULT 0,
+            bloquer_creation INT DEFAULT 0, bloquer_modification INT DEFAULT 0, fa_icon TEXT, fa_icon_selected TEXT, categories TEXT,
+            nb_items_in_folder INT DEFAULT 0, nb_subfolders INT DEFAULT 0, nb_items_in_subfolders INT DEFAULT 0',
+        'categories' => 'id INT PRIMARY KEY, parent_id INT, title TEXT, level INT, type TEXT, masked INT, `order` INT,
+            encrypted_data INT, role_visibility TEXT, is_mandatory INT',
+        'categories_folders' => 'id_category INT, id_folder INT',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',
-        'roles_title' => 'id INT PRIMARY KEY, can_create_root_folder INT DEFAULT 0',
+        'roles_title' => 'id INT PRIMARY KEY, title VARCHAR(50) DEFAULT "", can_create_root_folder INT DEFAULT 0',
         'roles_values' => 'role_id INT, folder_id INT, type VARCHAR(4)',
         'restriction_to_roles' => 'item_id INT, role_id INT',
         'items' => 'id INT PRIMARY KEY, id_tree INT, label VARCHAR(100), perso INT DEFAULT 0, restricted_to VARCHAR(255) DEFAULT "",
             inactif INT DEFAULT 0, deleted_at INT NULL, revision INT DEFAULT 0, revision_changed_at INT DEFAULT 0, updated_at INT, pw TEXT,
             pw_iv TEXT, description TEXT, url TEXT, login TEXT, email TEXT, viewed_no INT DEFAULT 0, fa_icon TEXT, favicon_url TEXT,
             anyone_can_modify INT DEFAULT 0, renewal_period INT DEFAULT 0, created_at INT',
-        'items_otp' => 'item_id INT PRIMARY KEY, secret TEXT, algorithm VARCHAR(12), digits INT, period INT',
+        'items_otp' => 'item_id INT PRIMARY KEY, secret TEXT, algorithm VARCHAR(12), digits INT, period INT,
+            enabled INT NOT NULL DEFAULT 0',
         'tags' => 'item_id INT, tag VARCHAR(100)',
         'cache' => 'id INT PRIMARY KEY, label TEXT, description TEXT, tags TEXT, url TEXT, id_tree INT, perso INT,
             restricted_to TEXT, login TEXT, folder TEXT, author INT, renewal_period INT, timestamp INT',
@@ -285,10 +303,12 @@ function attachmentTables(): array
         'categories_items' => 'id INT PRIMARY KEY, item_id INT, encryption_type VARCHAR(32)',
         'sharekeys_fields' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
         'sharekeys_logs' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
-        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT',
+        'webauthn_credentials' => 'id INT PRIMARY KEY, item_id INT, rp_id VARCHAR(255)',
         'sharekeys_webauthn' => 'increment_id INT PRIMARY KEY, object_id INT, user_id INT, share_key TEXT',
-        'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT',
-        'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30)',
+        'items_edition' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, timestamp INT, user_id INT,
+            api_session_id INT NULL, api_token_hash CHAR(64) NULL',
+        'background_tasks' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, item_id INT, finished_at VARCHAR(30),
+            is_in_progress INT DEFAULT 0, process_type VARCHAR(100), arguments TEXT, created_at VARCHAR(50), updated_at VARCHAR(50), output TEXT',
         'log_items' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, id_item INT, id_user INT, date INT, action VARCHAR(32),
             raison TEXT, old_value TEXT, encryption_type VARCHAR(32)',
         'items_revisions' => 'revision INT AUTO_INCREMENT PRIMARY KEY, item_id INT, folder_id INT, previous_folder_id INT,
@@ -369,10 +389,33 @@ try {
         $tables[] = $name;
     }
 
+    require_once $root . '/app/sources/item_summary_sync_schema.php';
+    foreach (itemSummarySyncSchema(DB_PREFIX) as $index => $sql) {
+        DB::query($sql);
+        $tables[] = ['api_catalogues', 'api_catalogue_items'][$index];
+    }
+    // Replaying the migration must preserve state. Purging the account must remove both levels.
+    DB::insert(prefixTable('users'), ['id' => 999, 'login' => 'catalogue-fixture']);
+    DB::insert(prefixTable('api_catalogues'), [
+        'user_id' => 999, 'generation' => '', 'touched_at' => time(), 'next_hash' => str_repeat('a', 64),
+        'position_json' => '{}', 'pending_json' => '{}',
+    ]);
+    DB::insert(prefixTable('api_catalogue_items'), [
+        'catalogue_id' => DB::insertId(), 'item_id' => 1, 'fingerprint' => str_repeat('b', 64),
+    ]);
+    foreach (itemSummarySyncSchema(DB_PREFIX) as $sql) {
+        DB::query($sql);
+    }
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogue_items')) === 1,
+        'Migration lost catalogue membership');
+    DB::delete(prefixTable('users'), 'id = 999');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b', prefixTable('api_catalogue_items')) === 0,
+        'Account purge left catalogue membership behind');
+
     $signingKey = bin2hex(random_bytes(32));
     foreach ([
         'api' => '1', 'api_jwt_secret' => $signingKey, 'enable_pf_feature' => '1', 'upload_maxfilesize' => '1mb',
-        'upload_docext' => 'txt', 'path_to_upload_folder' => $uploadDir, 'websocket_enabled' => '1',
+        'webauthn_provider_enabled' => '1', 'upload_docext' => 'txt', 'path_to_upload_folder' => $uploadDir, 'websocket_enabled' => '1',
     ] as $setting => $value) {
         DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $setting, 'valeur' => $value]);
     }
@@ -407,16 +450,28 @@ try {
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
+    require_once __DIR__ . '/api_capabilities_http.php';
+    checkApiCapabilities($base, $signingKey, $writer, $administrator, $readOnly);
+
     // Share the disposable vault, RSA sessions and real HTTP router with item reads.
     require_once __DIR__ . '/api_item_reads_http.php';
     checkItemReads($base, $reader, $writer, $readOnly, $administrator, $servers[0]['errors']);
 
     [$servers[], $secondBase] = attachmentServer($root, $work, '1200K', '2M');
+    require_once __DIR__ . '/api_item_summary_sync_http.php';
+    checkItemSummarySync($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
+    require_once __DIR__ . '/api_user_favorites_http.php';
+    checkUserFavorites($base, $secondBase, $reader, $writer, $administrator, $readOnly, $signingKey);
+    require_once __DIR__ . '/api_access_scope_http.php';
+    checkAccessScopeState($base, $reader, $writer, $administrator, $readOnly, $signingKey, $servers[0]['errors']);
+    checkScopeCatalogue($base, $secondBase, $reader, $writer, $signingKey);
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';
     require_once __DIR__ . '/api_extension_tokens_http.php';
-    checkExtensionTokens($base, $signingKey, $route . '101', $other);
+    checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
+    require_once __DIR__ . '/api_root_folder_right_http.php';
+    checkRootFolderRight($base, $signingKey);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);
@@ -575,9 +630,17 @@ try {
     attachmentExpect(404, attachmentRequest($base, 'GET', $route . '103', $writer), 'Ambiguous personal ownership');
     DB::delete(prefixTable('nested_tree'), 'id = %i', 22);
 
-    DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 42, 'timestamp' => time()]);
-    [, , $lockHeaders] = attachmentExpect(409, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
-    attachmentCheck(stripos($lockHeaders, 'Retry-After:') !== false, 'Edit conflict lacks Retry-After');
+    // A second tab with an older heartbeat must not shorten the remaining delay.
+    $deadline = time() + 73;
+    foreach ([$deadline, $deadline - 40] as $expiry) {
+        DB::insert(prefixTable('items_edition'), ['item_id' => 104, 'user_id' => 41,
+            'timestamp' => $expiry - getEditionLockHeartbeatTimeout()]);
+    }
+    $beforeUpload = time();
+    [, , $lockHeaders] = attachmentExpect(423, attachmentRequest($base, 'POST', $route . '104', $writer, 'active-editor', $file), 'Live edit lock');
+    attachmentCheck(preg_match('/^Retry-After: (\d+)\r?$/mi', $lockHeaders, $delay) === 1
+        && (int) $delay[1] >= $deadline - time() && (int) $delay[1] <= $deadline - $beforeUpload,
+        'A same-account browser edit must report the longest remaining heartbeat');
     DB::delete(prefixTable('items_edition'), 'item_id = %i', 104);
     [$first, $second] = [
         attachmentRequest($base, 'POST', $route . '104', $writer, 'same-time', $file),
@@ -690,6 +753,8 @@ try {
     DB::update(prefixTable('api'), ['allowed_to_update' => 0], 'user_id = %i', 45);
     attachmentExpect(403, attachmentRequest($base, 'POST', $route . '107', $readOnly, 'personal-update-revoked', $file),
         'API update permission revoked even on a personal item');
+    // Keep the shared-item read-only check independent of the revoked API grant.
+    DB::update(prefixTable('api'), ['allowed_to_update' => 1], 'user_id = %i', 45);
 
     $visibleBeforeRevocation = attachmentRace($work, 'list', 110, 42, static function () use ($base, $route, $writer, $file): void {
         DB::update(prefixTable('items'), ['restricted_to' => '41'], 'id = %i', 110);
@@ -799,16 +864,30 @@ try {
         attachmentCheck($privateBytes === $bytes, 'Moving an item to personal storage changed its attachment bytes');
     }
 
+    require_once __DIR__ . '/api_item_attachment_delete_http.php';
+    $limited = attachmentToken(41, $signingKey, '21');
+    $removedTarget = checkAttachmentDeletion($base, $secondBase, $writer, $reauthorized, $reader, $readOnly, $limited,
+        $administrator, $file, $uploadDir, $work);
+
     $restoredGeneration = bin2hex(random_bytes(16));
     $filesBeforeRestore = DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files'));
-    $interruptedByRestore = attachmentRace($work, 'restore-upload', 112, 41, static function () use ($restoredGeneration): void {
-        DB::startTransaction();
-        DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
-        DB::insert(prefixTable('misc'), [
-            'type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration,
-        ]);
-        DB::commit();
+    $interruptedByRestore = attachmentRace($work, 'restore-upload', 112, 41, static function () use ($restoredGeneration, $work): void {
+        $delete = attachmentRace($work, 'restore-delete', 125, 41, static function () use ($restoredGeneration): void {
+            DB::startTransaction();
+            DB::query('DELETE FROM %b', prefixTable('api_idempotency'));
+            DB::insert(prefixTable('misc'), [
+                'type' => 'admin', 'intitule' => 'recovery_generation', 'valeur' => $restoredGeneration,
+            ]);
+            DB::commit();
+        });
+        attachmentCheck($delete === ['status' => 409, 'generation' => $restoredGeneration],
+            'An in-flight delete did not detect recovery');
     });
+    [, , $staleHeaders] = attachmentExpect(409, attachmentRequest($base, 'DELETE', $removedTarget, $writer,
+        'remove-one', null, 'initial'), 'Pre-recovery retry after journal invalidation');
+    attachmentCheck(stripos($staleHeaders, 'X-TeamPass-Recovery-Generation: ' . $restoredGeneration) !== false
+        && (int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 125 AND confirmed = 1', prefixTable('files')) === 1,
+        'Recovery conflict lost the current generation or a confirmed file');
     attachmentCheck($interruptedByRestore === ['status' => 409, 'generation' => $restoredGeneration],
         'The upload started before recovery did not recognize the new generation');
     attachmentCheck(DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 112', prefixTable('files')) === $filesBeforeRestore,
@@ -826,11 +905,58 @@ try {
     attachmentExpect(201, attachmentRequest($base, 'POST', $route . '111', $writer, 'post-restore', $file, $restoredGeneration),
         'A reconciled client can resume writing in the current vault generation');
 
+    // Reconcile from a fresh list and use a current session without embedded folder IDs.
+    $current = attachmentToken(41, $signingKey, '');
+    [, $listed, $headers] = attachmentExpect(200, attachmentRequest($base, 'GET', $route . '125', $current),
+        'List surviving attachments after recovery');
+    $survivors = json_decode($listed, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(count($survivors) === 1 && preg_match('/^X-TeamPass-Recovery-Generation: ([a-f0-9]{32})\r?$/mi', $headers, $match)
+        && $match[1] === $restoredGeneration, 'Missing current generation after recovery');
+    $chosen = $survivors[0]['id'];
+    $selected = $download . '125&file_id=' . $chosen;
+    $revisionCount = static fn (): int => (int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM %b WHERE item_id = 125', prefixTable('items_revisions')
+    );
+    $beforeRemoval = $revisionCount();
+    foreach ([$base, $secondBase] as $attempt => $server) {
+        [, $body, $headers] = attachmentExpect(200, attachmentRequest($server, 'DELETE', $selected, $current,
+            'reconciled-remove', null, $match[1]), 'Reconciled removal after recovery');
+        attachmentCheck(json_decode($body, true) === ['item_id' => 125, 'id' => $chosen, 'deleted' => true]
+            && stripos($headers, 'X-TeamPass-Recovery-Generation: ' . $restoredGeneration) !== false
+            && (stripos($headers, 'Idempotency-Replayed: true') !== false) === ($attempt === 1)
+            && $revisionCount() === $beforeRemoval + 1, 'Removal after recovery was not replayed exactly once');
+    }
+    attachmentExpect(404, attachmentRequest($base, 'GET', $selected, $current), 'Removed download after recovery');
+
+    require_once __DIR__ . '/api_item_leases_http.php';
+    checkItemLeases($base, $secondBase, $writer, $reader, $readOnly, $administrator, $signingKey, $file, $restoredGeneration);
+
     // A regular API edit must refresh other sessions without sending the edited item.
     DB::insert(prefixTable('items'), ['id' => 115, 'id_tree' => 10, 'label' => 'Before edit']);
     DB::insert(prefixTable('cache'), ['id' => 115]);
     $lastEvent = (int) DB::queryFirstField('SELECT MAX(increment_id) FROM %b', prefixTable('websocket_events'));
-    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit'])];
+    $edit = ['content_type' => 'application/json', 'body' => json_encode(['id' => 115, 'label' => 'After edit', 'revision' => 0])];
+    // A newer expired lease must not mask a live editor. A matching revision is insufficient.
+    DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 42, 'timestamp' => time()]);
+    DB::insert(prefixTable('items_edition'), ['item_id' => 115, 'user_id' => 41, 'timestamp' => time() - 600]);
+    $updateRoute = '/api/index.php/v1/item/update';
+    $deleteRoute = '/api/index.php/v1/item/delete?id=115';
+    DB::update(prefixTable('api'), ['allowed_to_delete' => 1], 'user_id = %i', 41);
+    attachmentExpect(403, attachmentRequest($base, 'PUT', $updateRoute, $reader, null, $edit), 'Denied before lock check');
+    attachmentExpect(200, attachmentRequest($base, 'GET', $route . '115', $writer), 'Read during edit');
+    [, $problem] = attachmentExpect(423, attachmentRequest($base, 'PUT', $updateRoute, $writer, null, $edit), 'Web edit');
+    $problem = json_decode($problem, true, 512, JSON_THROW_ON_ERROR);
+    attachmentCheck(($problem['code'] ?? '') === 'item_locked' && $problem['status'] === 423
+        && array_diff(array_keys($problem), ['type', 'title', 'status', 'detail', 'error', 'code']) === [],
+        'Unexpected lock error metadata');
+    attachmentExpect(423, attachmentRequest($base, 'DELETE', $deleteRoute, $writer, 'locked-delete'), 'Reserved delete');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id = 115 AND revision = 0 AND inactif = 0 AND label = %s',
+        prefixTable('items'), 'Before edit') === 1
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE id_item = 115', prefixTable('log_items'))
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE item_id = 115', prefixTable('items_revisions'))
+        && !DB::queryFirstField('SELECT 1 FROM %b WHERE increment_id > %i', prefixTable('websocket_events'), $lastEvent),
+        'A denied write changed the item, journal, audit or event queue');
+    DB::update(prefixTable('items_edition'), ['timestamp' => time() - 600], 'item_id = %i', 115);
     attachmentExpect(200, attachmentRequest($base, 'PUT', '/api/index.php/v1/item/update', $writer, null, $edit),
         'Update via the item API');
     $events = DB::query('SELECT event_type, target_type, target_id, payload FROM %b WHERE increment_id > %i',
@@ -841,6 +967,10 @@ try {
     $payload = json_decode($events[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
         'API edit invalidation exposed item or author metadata');
+
+    require_once __DIR__ . '/api_read_only_account_http.php';
+    checkReadOnlyAccount($base, $signingKey, $readOnly, $writer);
+    checkLeaseRevocation($base, $signingKey);
 } catch (Throwable $e) {
     foreach ($servers as $server) {
         fwrite(STDERR, (string) file_get_contents($server['errors']));

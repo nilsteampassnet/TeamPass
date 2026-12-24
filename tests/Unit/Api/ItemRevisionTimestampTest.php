@@ -63,7 +63,7 @@ class ItemRevisionTimestampTest extends TestCase
         $updateProperties = $spec['paths']['/item/update']['put']['responses']['200']['content']['application/json']['schema']['properties'];
         self::assertArrayHasKey('revision_changed_at', $updateProperties);
 
-        $removedProperties = $spec['paths']['/item/changes']['get']['responses']['200']['content']['application/json']['schema']['properties']['removed']['items']['properties'];
+        $removedProperties = $spec['components']['schemas']['ItemChangesResponse']['properties']['removed']['items']['properties'];
         self::assertArrayHasKey('revision_changed_at', $removedProperties);
     }
 

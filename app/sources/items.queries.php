@@ -48,6 +48,7 @@ require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
 require_once __DIR__ . '/new_badge_logic.php';
+require_once __DIR__ . '/folder_overview.functions.php';
 require_once __DIR__ . '/attachment_pending_storage.php';
 require_once __DIR__ . '/secure_send_access.php';
 require_once __DIR__ . '/secure_send_active.php';
@@ -1333,8 +1334,9 @@ switch ($inputData['type']) {
             $inputData['itemId'],
             $session->get('user-id')
             );
-        // If no sharekey found, and item is not personal, then stop the process
-        if (DB::count() === 0 && intval($dataItem['perso']) !== 1) {
+        // If no sharekey found, and item is not personal, then stop the process.
+        // An item whose password was removed has no sharekey
+        if (DB::count() === 0 && intval($dataItem['perso']) !== 1 && (string) $dataItem['pw'] !== '') {
             if (defined('LOG_TO_SERVER') && LOG_TO_SERVER === true) {
                 error_log('TEAMPASS | user '.$session->get('user-id').' has no sharekey for item '.$inputData['itemId']);
             }
@@ -2202,9 +2204,9 @@ switch ($inputData['type']) {
                 );
             }
 
-            // Manage retriction_to_roles
+            // Manage retriction_to_roles. An empty list removes the restrictions, as for the users
             if (
-                count($post_restricted_to_roles) > 0
+                (count($post_restricted_to_roles) > 0 || (int) $SETTINGS['restricted_to'] === 1)
                 && isset($SETTINGS['restricted_to_roles']) === true
                 && (int) $SETTINGS['restricted_to_roles'] === 1
             ) {
@@ -2259,9 +2261,9 @@ switch ($inputData['type']) {
                 }
 
                 if ((int) $SETTINGS['restricted_to'] === 1) {
-                    $diffRolesRestiction = array_diff(
-                        $arrayOfRestrictionRoles,
-                        $arrayOfRestrictionRolesOld
+                    $diffRolesRestiction = array_merge(
+                        array_diff($arrayOfRestrictionRoles, $arrayOfRestrictionRolesOld),
+                        array_diff($arrayOfRestrictionRolesOld, $arrayOfRestrictionRoles)
                     );
                 }
             }
@@ -2812,7 +2814,9 @@ switch ($inputData['type']) {
                 $session->get('user-id'),
                 $inputData['itemId']
             );
-            if (DB::count() === 0) {
+            // An item whose password was removed has no sharekey: there is nothing to decrypt
+            $sourceHasPassword = (string) $originalRecord['pw'] !== '';
+            if ($userKey === null && $sourceHasPassword === true) {
                 // ERROR - No sharekey found for this item and user
                 echo (string) prepareExchangedData(
                     array(
@@ -2826,7 +2830,7 @@ switch ($inputData['type']) {
 
             // Decrypt / Encrypt the password with automatic v1→v3 migration
             $cryptedStuff = doDataEncryption(
-                teampassDecryptPasswordValue(
+                $sourceHasPassword === false ? '' : teampassDecryptPasswordValue(
                     $originalRecord['pw'],
                     decryptUserObjectKeyWithMigration(
                         $userKey['share_key'],
@@ -3356,6 +3360,8 @@ switch ($inputData['type']) {
                 break;
             } else {
                 $pw = '';
+                // Without a password there is no key to wait for
+                $pwIsEmptyNormal = (string) $dataItem['pw'] === '';
             }
         } else {
             $pwIsEmptyNormal = true;
@@ -3623,6 +3629,7 @@ switch ($inputData['type']) {
                     );
                 }
                 $arrData['pw_health'] = [
+                    'strength' => folderOverviewStrength($passwordHealthStatus, $complexityLevel),
                     'weak' => $passwordHealthStatus === 'weak' ? 1 : 0,
                     'unassessed' => $passwordHealthStatus === 'unassessed' ? 1 : 0,
                     'reused' => $flagReused,
@@ -4057,6 +4064,8 @@ switch ($inputData['type']) {
             break;
         }
 
+        // Once per request, and it writes the last activity of the user: not in the read-only transaction
+        refreshUserFolderPermissionScope($SETTINGS);
         DB::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
         DB::startTransaction();
         try {
@@ -4218,7 +4227,7 @@ switch ($inputData['type']) {
             }
 
             // disable add bookmark if alread bookmarked
-            $returnArray['favourite'] = in_array($inputData['id'], $session->get('user-favorites')) === true ? 1 : 0;
+            $returnArray['favourite'] = (int) isUserFavorite((int) $session->get('user-id'), (int) $inputData['id']);
 
             // get OTP enabled for item
             $returnArray['otp_for_item_enabled'] = intval($dataItem['otp_for_item_enabled']);
@@ -4701,16 +4710,6 @@ switch ($inputData['type']) {
             );
             break;
         }
-        if ($session->get('user-read_only') === 1) {
-            echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_readonly_account'),
-                ),
-                'encode'
-            );
-            break;
-        }
         // decrypt and retreive data in JSON format
         $dataReceived = prepareExchangedData(
             $inputData['data'],
@@ -4768,6 +4767,17 @@ switch ($inputData['type']) {
             WHERE id = %i',
             $inputData['folderId']
         );
+
+        // A read-only account only changes its personal folders. The session holds the flag as the
+        // database returns it, a string: cast it before comparing (GHSA-m8rh-x95w-9jhv).
+        if (
+            (int) $data['personal_folder'] === 0
+            && (int) $session->get('user-admin') !== 1
+            && (int) $session->get('user-read_only') === 1
+        ) {
+            echo '[{"error" : "' . $lang->get('error_readonly_account') . '"}]';
+            break;
+        }
 
         // check if complexity level is good
         // if manager or admin don't care
@@ -5168,7 +5178,8 @@ switch ($inputData['type']) {
                     'SELECT i.id AS id, i.item_key AS item_key, i.restricted_to, i.perso,
                     i.label, i.description, i.login,
                     i.anyone_can_modify, i.id_tree AS tree_id, i.fa_icon,
-                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email
+                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email,
+                    i.complexity_level, i.pw_len, (LENGTH(i.pw) > 0) AS has_password
                     FROM ' . prefixTable('items') . ' AS i
                     INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON (i.id_tree = n.id)
                     WHERE %l
@@ -5183,7 +5194,8 @@ switch ($inputData['type']) {
                     'SELECT i.id AS id, i.item_key AS item_key, i.restricted_to, i.perso,
                     i.label, i.description, i.login,
                     i.anyone_can_modify, i.id_tree AS tree_id, i.fa_icon,
-                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email
+                    n.renewal_period, i.renewal_period AS item_renewal_period, i.created_at, i.url AS link, i.email,
+                    i.complexity_level, i.pw_len, (LENGTH(i.pw) > 0) AS has_password
                     FROM ' . prefixTable('items') . ' AS i
                     INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON (i.id_tree = n.id)
                     WHERE %l
@@ -5202,6 +5214,7 @@ switch ($inputData['type']) {
 
             // --- Batch fetch data for all items to avoid N+1 queries ---
             $allItemIds = array_column($rows, 'id');
+            $favoriteIds = userFavoriteLookup((int) $currentUserId, $allItemIds);
             $batchRestrictedToRoles = [];
             $batchUserIncludedInRole = [];
             $batchItemRestrictionRoleIds = [];
@@ -5362,7 +5375,7 @@ switch ($inputData['type']) {
                     $html_json[$record['id']]['login'] = $record['login'];
                     $html_json[$record['id']]['anyone_can_modify'] = intval($record['anyone_can_modify']);
                     $html_json[$record['id']]['is_result_of_search'] = 0;
-                    $html_json[$record['id']]['is_favourited'] = in_array($record['id'], $session->get('user-favorites')) === true ? 1 : 0;
+                    $html_json[$record['id']]['is_favourited'] = (int) isset($favoriteIds[$record['id']]);
                     $html_json[$record['id']]['link'] = $record['link'];
                     $html_json[$record['id']]['email'] = $record['email'] ?? '';
                     $html_json[$record['id']]['fa_icon'] = $record['fa_icon'];
@@ -5544,6 +5557,19 @@ switch ($inputData['type']) {
                     if ($showNewBadge && $right > 10) {
                         $html_json[$record['id']]['new_badge_expires_at'] = newBadgeExpiresAt($record['created_at'], $now);
                     }
+                    if ($right > 10) {
+                        $passwordLength = $record['pw_len'] === null ? null : (int) $record['pw_len'];
+                        $html_json[$record['id']]['strength'] = folderOverviewStrength(
+                            securityPasswordHealthStatus(
+                                $record['complexity_level'],
+                                $passwordLength,
+                                // A passkey item stores an empty password, encrypted
+                                (int) $record['has_password'] === 1
+                                    && ((int) $passwordLength > 0 || isset($batchWebauthnCounts[(int) $record['id']]) === false)
+                            ),
+                            $record['complexity_level']
+                        );
+                    }
                     $html_json[$record['id']]['renewal'] = in_array($right, [20, 30, 40, 50, 60, 70], true)
                         ? renewalStatus($renewalDays, $renewalDue, $SETTINGS) : null;
                     $html_json[$record['id']]['perso'] = 'fa-tag mi-red';
@@ -5616,6 +5642,35 @@ switch ($inputData['type']) {
             'encode'
         );
 
+        break;
+
+    /*
+     * CASE
+     * Health, renewals and last changes of a folder, for the new passwords page
+     */
+    case 'folder_overview':
+        $dataReceived = $inputData['key'] === $session->get('key')
+            ? prepareExchangedData($inputData['data'], 'decode')
+            : null;
+        $folderId = is_array($dataReceived) === true ? (int) ($dataReceived['id'] ?? 0) : 0;
+        if ($folderId <= 0
+            || in_array($folderId, array_map('intval', (array) $session->get('user-accessible_folders')), true) === false
+        ) {
+            echo (string) prepareExchangedData(
+                ['error' => true, 'message' => $lang->get('error_not_allowed_to')],
+                'encode'
+            );
+            break;
+        }
+
+        $overview = folderOverviewRead($folderId, (int) $session->get('user-id'), $SETTINGS);
+        foreach ($overview['activity'] as $index => $line) {
+            // The scheduled rotations are written by the internal account
+            if ($line['user_id'] === (int) TP_USER_ID) {
+                $overview['activity'][$index]['name'] = $lang->get('lapr_system_scheduler');
+            }
+        }
+        echo (string) prepareExchangedData(['error' => false] + $overview, 'encode');
         break;
 
     case 'get_item_password':
@@ -5836,7 +5891,7 @@ switch ($inputData['type']) {
 
         // do query on this folder
         $data_this_folder = DB::queryFirstRow(
-            'SELECT id, personal_folder, title
+            'SELECT id, parent_id, personal_folder, title
             FROM ' . prefixTable('nested_tree') . '
             WHERE id = %s',
             $inputData['folderId']
@@ -6042,6 +6097,7 @@ switch ($inputData['type']) {
 
         $returnValues = array(
             'folderId' => (int) $inputData['folderId'],
+            'parentId' => (int) ($data_this_folder['parent_id'] ?? 0),
             'error' => false,
             'val' => $data !== null ? intval($data['valeur']) : 0,
             'visibility' => $visibilite,
@@ -6184,7 +6240,7 @@ switch ($inputData['type']) {
 
         $credentialItemId = (int) $credential['item_id'];
         $passkeyGuard = EditionLockGuard::acquire('items_edition', $credentialItemId, 2);
-        if ($passkeyGuard === null) {
+        if ($passkeyGuard === null || webEditorBlocked($credentialItemId, (int) $session->get('user-id'))) {
             echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('edition_lock_busy')], 'encode');
             break;
         }
@@ -6278,41 +6334,15 @@ switch ($inputData['type']) {
         $action = (int) filter_var($dataReceived['action'], FILTER_SANITIZE_NUMBER_INT);
         $itemId = (int) filter_var($dataReceived['item_id'], FILTER_SANITIZE_NUMBER_INT);
 
-        // Recheck item access when adding; stale bookmarks can always be removed.
-        if ($action === 0 && favouriteItemIsReadable((int) $session->get('user-id'), $itemId) === false) {
+        if ((int) ($SETTINGS['enable_favourites'] ?? 0) !== 1 || !in_array($action, [0, 1], true)
+            || changeWebFavorite((int) $session->get('user-id'), $itemId, $action === 0) === null
+        ) {
             echo (string) prepareExchangedData(
-                array(
-                    'error' => true,
-                    'message' => $lang->get('error_not_allowed_to_access_this_folder'),
-                ),
+                ['error' => true, 'message' => $lang->get('error_not_allowed_to_access_this_folder')],
                 'encode'
             );
             break;
         }
-
-        if ($action === 0) {
-            // Add to favorites
-            addUserFavorite((int) $session->get('user-id'), $itemId);
-            SessionManager::addRemoveFromSessionArray('user-favorites', [$itemId], 'add');
-        } elseif ($action === 1) {
-            // Remove from favorites
-            removeUserFavorite((int) $session->get('user-id'), $itemId);
-            SessionManager::addRemoveFromSessionArray('user-favorites', [$itemId], 'remove');
-
-            // refresh session fav list
-            if ($session->has('user-favorites_tab')) {
-                $user_favorites_tab = $session->get('user-favorites_tab');
-                foreach ($user_favorites_tab as $key => $value) {
-                    if ($key === $inputData['id']) {
-                        SessionManager::addRemoveFromSessionAssociativeArray('user-favorites_tab', [$key], 'remove');
-                        break;
-                    }
-                }
-            }
-        }
-
-        $favs = getUserFavorites((int) $session->get('user-id'));
-        $session->set('user-favorites', $favs);
 
         echo (string) prepareExchangedData(
             array(
@@ -6631,6 +6661,9 @@ switch ($inputData['type']) {
         // Track items skipped because the user lacks the required rights (#5275)
         $deniedItems = 0;
 
+        // Track items skipped because someone else is modifying them, like the single paths
+        $lockedItems = 0;
+
         // Track items left in place because their encryption keys could not be recovered
         $failedItems = 0;
 
@@ -6653,6 +6686,7 @@ switch ($inputData['type']) {
         // loop on items to move
         foreach (explode(';', $post_item_ids) as $item_id) {
             if (empty($item_id) === false) {
+                $editionGuard = null;
                 // get data about item
                 $dataSource = DB::queryFirstRow(
                     'SELECT i.pw, f.personal_folder,i.id_tree, f.title,i.label
@@ -6700,6 +6734,13 @@ switch ($inputData['type']) {
                     || (bool) ($laprRelation['is_credential'] ?? false) === true
                 ) {
                     $laprBlockedItems++;
+                    continue;
+                }
+
+                // Held until the end of this item, so that nobody opens it for edition meanwhile
+                $editionGuard = guardItemForBulkChange((int) $item_id, $session);
+                if ($editionGuard === null) {
+                    $lockedItems++;
                     continue;
                 }
 
@@ -6810,6 +6851,8 @@ switch ($inputData['type']) {
         require_once TEAMPASS_APP . '/sources/main.functions.php';
         updateCacheTable('reload', null);
 
+        unset($editionGuard);
+
         // Refresh tree counters for all affected folders (#5221)
         foreach ($folderCounterDeltas as $folderId => $folderDelta) {
             adjustFolderItemsCounter((int) $folderId, (int) $folderDelta);
@@ -6821,6 +6864,9 @@ switch ($inputData['type']) {
         $massMoveMessages = [];
         if ($deniedItems > 0) {
             $massMoveMessages[] = str_replace('#nb#', (string) $deniedItems, $lang->get('mass_operation_partially_denied'));
+        }
+        if ($lockedItems > 0) {
+            $massMoveMessages[] = str_replace('#nb#', (string) $lockedItems, $lang->get('mass_operation_items_locked'));
         }
         if ($laprBlockedItems > 0) {
             $massMoveMessages[] = str_replace('#nb#', (string) $laprBlockedItems, $lang->get('lapr_mass_operation_items_skipped'));
@@ -6889,6 +6935,9 @@ switch ($inputData['type']) {
         // Track items skipped because the user lacks the delete right (#5275)
         $deniedItems = 0;
 
+        // Track items skipped because someone else is modifying them, like the single paths
+        $lockedItems = 0;
+
         // LAPR: an item still referenced by a managed account or an enrolled endpoint
         // cannot be deleted — the relationship has no FK and would be orphaned. The
         // whole batch is resolved in one pass, exactly like the single delete_item path.
@@ -6901,6 +6950,7 @@ switch ($inputData['type']) {
         // loop on items to delete
         foreach (explode(';', $post_item_ids) as $item_id) {
             if (empty($item_id) === false) {
+                $editionGuard = null;
                 // get info
                 $dataSource = DB::queryFirstRow(
                     'SELECT label, id_tree
@@ -6941,6 +6991,13 @@ switch ($inputData['type']) {
                     continue;
                 }
 
+                // Held until the end of this item, so that nobody opens it for edition meanwhile
+                $editionGuard = guardItemForBulkChange((int) $item_id, $session);
+                if ($editionGuard === null) {
+                    $lockedItems++;
+                    continue;
+                }
+
                 // delete item consists in disabling it
                 DB::update(
                     prefixTable('items'),
@@ -6971,6 +7028,8 @@ switch ($inputData['type']) {
             }
         }
 
+        unset($editionGuard);
+
         // Refresh tree counters for all affected folders (#5221)
         foreach ($folderCounterDeltas as $folderId => $folderDelta) {
             adjustFolderItemsCounter((int) $folderId, (int) $folderDelta);
@@ -6981,6 +7040,9 @@ switch ($inputData['type']) {
         $massDeleteMessages = [];
         if ($deniedItems > 0) {
             $massDeleteMessages[] = str_replace('#nb#', (string) $deniedItems, $lang->get('mass_operation_partially_denied'));
+        }
+        if ($lockedItems > 0) {
+            $massDeleteMessages[] = str_replace('#nb#', (string) $lockedItems, $lang->get('mass_operation_items_locked'));
         }
         if ($laprBlockedItems > 0) {
             $massDeleteMessages[] = str_replace('#nb#', (string) $laprBlockedItems, $lang->get('lapr_mass_operation_items_skipped'));
@@ -7158,6 +7220,19 @@ switch ($inputData['type']) {
             break;
         }
 
+        // The browser sends the time as 14:05 or 14:05:00, whatever the display format of the instance
+        $entryDate = dateToStamp(
+            $date . ' ' . (substr_count((string) $time, ':') === 1 ? $time . ':00' : $time),
+            $SETTINGS['date_format'] . ' H:i:s'
+        );
+        if ($entryDate === 0) {
+            echo (string) prepareExchangedData(
+                array('error' => true, 'message' => $lang->get('all_fields_mandatory')),
+                'encode'
+            );
+            break;
+        }
+
         logItems(
             $SETTINGS,
             $item_id,
@@ -7167,7 +7242,7 @@ switch ($inputData['type']) {
             $session->get('user-login'),
             htmlspecialchars_decode($label, ENT_QUOTES),
             null,
-            (string) dateToStamp($date.' '.$time, $SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'])
+            (string) $entryDate
         );
 
         // Never read the history back: the newest row by date belongs to whoever wrote it last.
@@ -7868,7 +7943,8 @@ switch ($inputData['type']) {
                     );
                 }
             } elseif ($record['action'] === 'at_manual') {
-                $detail = $escapeDetail($reason[0]);
+                // Free text: what follows a colon belongs to it
+                $detail = $escapeDetail($record['raison']);
                 $action = $lang->get($record['action']);
             } elseif ($record['action'] === 'at_webauthn_credential_used') {
                 // The reason is the relying party the passkey signed in to
@@ -8303,6 +8379,7 @@ switch ($inputData['type']) {
             $folderCounterDeltas = [];
 
             foreach( $selectedItemIds as $itemId) {
+                $editionGuard = null;
                 // Check that user can access this item
                 $granted = accessToItemIsGranted((int) $itemId, $SETTINGS);
                 if ($granted !== true) {
@@ -8337,6 +8414,20 @@ switch ($inputData['type']) {
                     continue;
                 }
 
+                // Someone else is modifying this item
+                $editionGuard = guardItemForBulkChange((int) $itemId, $session);
+                if ($editionGuard === null) {
+                    $failedDeletions[$itemId] = $lang->get('error_item_currently_being_updated');
+                    continue;
+                }
+
+                // LAPR: same guard as delete_item, a referenced item cannot be deleted
+                $laprDeletionBlocker = laprItemsDeletionBlocker([(int) $itemId], $SETTINGS);
+                if ($laprDeletionBlocker !== '') {
+                    $failedDeletions[$itemId] = $lang->get($laprDeletionBlocker);
+                    continue;
+                }
+
                 // delete item consists in disabling it
                 DB::update(
                     prefixTable('items'),
@@ -8367,6 +8458,8 @@ switch ($inputData['type']) {
                 // Ajouter l'item à la liste des succès
                 $successfulDeletions[] = $itemId;
             }
+
+            unset($editionGuard);
 
             // Refresh tree counters for all affected folders (#5221)
             foreach ($folderCounterDeltas as $folderId => $folderDelta) {
@@ -8779,20 +8872,6 @@ function getItemRestrictedUsersList(int $itemId, int $userId): bool
 }
 
 /**
- * Returns the edition lock heartbeat expiry delay in seconds.
- *
- * Uses the EDITION_LOCK_HEARTBEAT_TIMEOUT constant when defined; defaults to 300 s.
- *
- * @return int Expiry delay in seconds (always > 0)
- */
-function getEditionLockHeartbeatTimeout(): int
-{
-    return defined('EDITION_LOCK_HEARTBEAT_TIMEOUT')
-        ? (int) EDITION_LOCK_HEARTBEAT_TIMEOUT
-        : 300;
-}
-
-/**
  * Returns the most recent edition lock row for an item, or null if none exists.
  *
  * @param int $itemId Item ID to look up
@@ -8818,7 +8897,7 @@ function getLatestItemEditionLock(int $itemId): ?array
  * Returns ['allowed' => false, 'reason' => string] otherwise, with an optional 'delay' key
  * (seconds remaining) when the item is locked by another user.
  *
- * Possible reasons: 'invalid', 'missing', 'locked_by_other_user', 'missing_active_lock'.
+ * Possible reasons: 'invalid', 'locked_by_other_user', 'missing_active_lock'.
  *
  * @param int $itemId Item ID
  * @param int $userId Current user ID
@@ -8831,42 +8910,34 @@ function getItemEditionLockSaveStatus(int $itemId, int $userId, int $leaseId = 0
         return ['allowed' => false, 'reason' => 'invalid'];
     }
 
-    $locks = DB::query(
-        'SELECT timestamp, user_id, increment_id
-         FROM ' . prefixTable('items_edition') . '
-         WHERE item_id = %i
-         ORDER BY increment_id DESC',
-        $itemId
-    );
-    if (count($locks) === 0) {
-        return ['allowed' => false, 'reason' => 'missing'];
-    }
-
-    $now = time();
-    $timeout = getEditionLockHeartbeatTimeout();
-    $active = [];
-
-    foreach ($locks as $lock) {
-        $elapsed = abs($now - (int) $lock['timestamp']);
-        if ($elapsed > $timeout) {
-            continue;
-        }
-
-        if ((int) $lock['user_id'] !== $userId) {
-            return [
-                'allowed' => false,
-                'reason' => 'locked_by_other_user',
-                'delay' => max(0, $timeout - $elapsed),
-            ];
-        }
-
-        $active[] = $lock;
+    $active = activeEditionLocks('items_edition', 'item_id', $itemId);
+    $delay = webEditorConflictDelay($active, $userId);
+    if ($delay !== null) {
+        return ['allowed' => false, 'reason' => 'locked_by_other_user', 'delay' => $delay];
     }
 
     $selectedLease = findEditorLease($active, $userId, $leaseId);
     return $selectedLease !== null
         ? ['allowed' => true, 'lease_id' => $selectedLease]
         : ['allowed' => false, 'reason' => 'missing_active_lock'];
+}
+
+/**
+ * Keep an item from being opened for edition while a bulk action changes it.
+ *
+ * @param int   $itemId  Item
+ * @param mixed $session Session of the user
+ *
+ * @return EditionLockGuard|null Null when someone else is modifying the item
+ */
+function guardItemForBulkChange(int $itemId, $session): ?EditionLockGuard
+{
+    $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+    if ($guard === null || isItemLocked($itemId, $session, (int) $session->get('user-id'))['status'] === true) {
+        return null;
+    }
+
+    return $guard;
 }
 
 /**
@@ -8894,14 +8965,12 @@ function isItemLocked(int $itemId, $session, int $userId, string $actionType = '
     }
 
     $now = time();
-    $lastLock = getLatestItemEditionLock($itemId);
-
     $active = activeEditionLocks('items_edition', 'item_id', $itemId);
-    foreach ($active as $lease) {
-        if ((int) $lease['user_id'] !== $userId) {
-            return ['status' => true, 'delay' => max(0, getEditionLockHeartbeatTimeout() - abs($now - (int) $lease['timestamp']))];
-        }
+    $delay = webEditorConflictDelay($active, $userId);
+    if ($delay !== null) {
+        return ['status' => true, 'delay' => $delay];
     }
+    $lastLock = getLatestItemEditionLock($itemId);
 
     if ($active !== []) {
         if ($actionType !== 'edit') {

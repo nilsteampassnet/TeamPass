@@ -9,7 +9,7 @@ const { readFileSync } = require('node:fs')
 const vm = require('node:vm')
 
 const source = readFileSync(require.resolve('../../app/pages/search.js.php'), 'utf8').replace(/\r\n/g, '\n')
-const begin = source.indexOf('    const setSearchFavourite =')
+const begin = source.indexOf('    const updateSearchFavourites =')
 const end = source.indexOf('    // Row actions.', begin)
 assert.ok(begin > 0 && end > begin, 'The shipped favorites handler must be present')
 const handler = source.slice(begin, end).replace(/<\?php[\s\S]*?\?>/g, '"test-session-key"')
@@ -31,6 +31,7 @@ const setup = ({ filtered = false, info = { start: 0, recordsDisplay: 2 }, focus
   const document = { body: {} }
   document.activeElement = document.body
   const selection = {
+    on(name, callback) { document[name] = callback },
     prop(name, value) { for (const row of rows) row.disabled = value; return this },
     tooltip() { return this },
     is() { return focused },
@@ -41,7 +42,12 @@ const setup = ({ filtered = false, info = { start: 0, recordsDisplay: 2 }, focus
     if (typeof value !== 'string' || !value.startsWith('{')) return selection
     const holder = JSON.parse(value)
     const button = {
-      attr(name, value) { holder.attributes[name] = value; return this },
+      length: 1,
+      attr(name, value) {
+        if (value === undefined) return holder.attributes[name]
+        holder.attributes[name] = value
+        return this
+      },
       find(selector) {
         assert.equal(selector, 'i')
         return { attr(name, value) { assert.equal(name, 'class'); holder.icon = value } }
@@ -78,7 +84,7 @@ const setup = ({ filtered = false, info = { start: 0, recordsDisplay: 2 }, focus
     page
   }
   const context = vm.createContext({
-    $, oTable, pendingFavourites, document,
+    $, oTable, pendingFavourites, document, window: {},
     favouriteLabels: { add: 'Favorite', remove: 'Unfavorite', error: 'Request failed' },
     collectFilters: () => ({ favourites: filtered }),
     toastr: { error: (...args) => errors.push(args) }
@@ -86,6 +92,7 @@ const setup = ({ filtered = false, info = { start: 0, recordsDisplay: 2 }, focus
   vm.runInContext(handler + '\nglobalThis.changeFavourite = setSearchFavourite;', context)
   return {
     change: context.changeFavourite, pendingFavourites, requests, errors, rows, reloads, pages, document,
+    reconcile: ids => document['teampass:favorites:changed']({}, new Set(ids)),
     respondWith(fn) { responder = fn },
     state: () => JSON.parse(rows[0].cells[7]),
     refocused: () => refocused,
@@ -193,6 +200,20 @@ for (const info of [{ start: 10, recordsDisplay: 11 }, { start: 10, recordsDispl
     assert.deepEqual(app.pages, info.start >= info.recordsDisplay ? ['last'] : [])
   })
 }
+
+test('remote stars update the table cache without reposting or rewriting unchanged rows', () => {
+  const app = setup()
+  app.reconcile([1, 2])
+  app.reconcile([1])
+  assert.equal(app.state().attributes['aria-pressed'], 'true')
+  assert.equal(app.writtenCells(), 1)
+  app.reconcile([])
+  assert.equal(app.state().attributes['aria-label'], 'Favorite')
+  assert.equal(app.requests.length, 0)
+  const filtered = setup({ filtered: true })
+  filtered.reconcile([2])
+  assert.deepEqual(filtered.reloads, [false])
+})
 
 test('changing the result page while saving does not update an unrelated row', async () => {
   const app = setup()

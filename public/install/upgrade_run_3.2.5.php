@@ -82,6 +82,19 @@ if ($db_link) {
 
 //--->BEGIN 3.2.5
 
+require_once TEAMPASS_ROOT . '/app/sources/item_summary_sync_schema.php';
+try {
+    foreach (itemSummarySyncSchema($pre) as $catalogueSql) {
+        if (mysqli_query($db_link, $catalogueSql) === false) {
+            throw new RuntimeException('Catalogue setup failed.');
+        }
+    }
+} catch (InvalidArgumentException | RuntimeException) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to install API catalogue synchronization."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Each upgrade_run script is replayed on every upgrade.
 require_once TEAMPASS_ROOT . '/app/sources/payment_cards_logic.php';
 try {
@@ -117,13 +130,55 @@ mysqli_query(
      VALUES ('admin', 'oauth2_sync_roles', '0')"
 );
 
+// Generic OpenID Connect providers without preferred_username (Google): the login keeps coming
+// from preferred_username and no e-mail domain is enforced until an administrator changes them.
+// INSERT IGNORE: a replay never overrides that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'oauth2_username_claim', 'preferred_username'), ('admin', 'oauth2_allowed_email_domains', '')"
+);
+
 // The New badge stays off until an administrator opts in. A replay preserves that choice.
 mysqli_query(
     $db_link,
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
      VALUES ('admin', 'show_new_badge', '0')"
 );
+
+// The pages of the new interface stay off until an administrator opts in, and ask for opinions once on. A replay preserves that choice.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'ui_v2_login', '0'), ('admin', 'ui_v2_items', '0'), ('admin', 'ui_v2_profile', '0'),
+            ('admin', 'ui_v2_search', '0'), ('admin', 'ui_v2_favourites', '0'), ('admin', 'ui_v2_kb', '0'),
+            ('admin', 'ui_v2_dashboard', '0'),
+            ('admin', 'ui_v2_renewal', '0'),
+            ('admin', 'ui_v2_export', '0'),
+            ('admin', 'ui_v2_import', '0'),
+            ('admin', 'ui_v2_feedback', '1')"
+);
 ConfigManager::invalidateCache();
+
+// Attachment cleanup checks for other references across items, including pending uploads.
+try {
+    $fileIndex = checkIndexExist($pre . 'files', 'idx_files_file', 'ADD INDEX idx_files_file (`file`)');
+} catch (mysqli_sql_exception) {
+    $fileIndex = false;
+}
+if ($fileIndex === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to index attachment storage references."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
+// Existing browser leases keep both columns NULL.
+if (!addColumnIfNotExist($pre . 'items_edition', 'api_session_id', 'INT(12) DEFAULT NULL')
+    || !addColumnIfNotExist($pre . 'items_edition', 'api_token_hash', 'CHAR(64) DEFAULT NULL')) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to upgrade item editing leases."}]';
+    mysqli_close($db_link);
+    exit();
+}
 
 // The CSV import keeps the item e-mail (#5537): the staging table needs the column.
 $res = addColumnIfNotExist(
@@ -145,12 +200,62 @@ if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'items_importations`') === f
     exit();
 }
 
+// Same for the passwords staged by PDF exports, encrypted since 3.2.5.2. The creation date lets the
+// background tasks purge the exports left unfinished.
+if (mysqli_query($db_link, 'DELETE FROM `' . $pre . 'export`') === false
+    || addColumnIfNotExist($pre . 'export', 'created_at', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP') === false
+) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when updating table export: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
+// PIN of the browser extension: optional until an administrator requires it, per user or for new
+// accounts. INSERT IGNORE: a replay never overrides that choice.
+$res = addColumnIfNotExist(
+    $pre . 'api',
+    'extension_pin_required',
+    "INT(1) NOT NULL DEFAULT '0' AFTER `allowed_to_delete`"
+);
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field extension_pin_required to table api: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'api_new_users_pin_required', '0')"
+);
+ConfigManager::invalidateCache();
+
+// Colour of a folder, a name of FOLDER_COLORS, empty for the usual one.
+$res = addColumnIfNotExist($pre . 'nested_tree', 'color', "VARCHAR(20) NOT NULL DEFAULT '' AFTER `fa_icon_selected`");
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field color to table nested_tree: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,
     "INSERT INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`) VALUES ('admin', 'upgrade_timestamp', " . time() . ")
      ON DUPLICATE KEY UPDATE `valeur` = VALUES(`valeur`)"
 );
+
+// Encrypt the credential settings still stored in plaintext, the OAuth2 client secret included
+// since 3.2.5 (secret_settings_logic.php). Idempotent and never blocking: a value that cannot be
+// encrypted is left as it is and keeps working (tpGetSecretSetting() still accepts plaintext).
+$secretSettingsStats = tpEncryptStoredSecretSettings($SETTINGS);
+if ($secretSettingsStats['encrypted'] + $secretSettingsStats['flagged'] + $secretSettingsStats['failed'] > 0) {
+    error_log(
+        'TEAMPASS Upgrade 3.2.5 - credential settings: '
+        . $secretSettingsStats['encrypted'] . ' encrypted, '
+        . $secretSettingsStats['flagged'] . ' flagged, '
+        . $secretSettingsStats['failed'] . ' left in plaintext'
+    );
+}
 
 //--->END 3.2.5
 

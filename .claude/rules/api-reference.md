@@ -31,6 +31,14 @@ GET /api/v2/item/get       # unknown version → 404 "Unknown route"
 
 All responses include `X-Api-Version: 1`.
 
+**Authenticated discovery** — `GET /api/v1/misc/capabilities` runs after session,
+source-token and CRUD checks and before building the folder cache. Keep its explicit
+allow-list in `ApiCapabilitiesModel` in sync with OpenAPI and the actual permission
+predicates. The flags describe global eligibility only. Never return credentials,
+settings arrays, role lists or object data. The extension settings route stays independent.
+A new route must be mapped in `ROUTE_FEATURES` (`tests/Unit/Api/ApiCapabilitiesTest.php`).
+`item_leases` is announced from `ItemController::leaseAction`: rename both together.
+
 **OpenAPI contract:** `GET /api/v1/openapi.json` serves the machine-readable OpenAPI 3.1 spec (static file `app/api/openapi.json`, no JWT required, gated by the global `api` setting). The sentinel test `tests/Unit/Api/OpenApiContractTest.php` keeps the spec and the controllers in sync (every documented path ↔ a `*Action` method).
 
 ---
@@ -43,7 +51,7 @@ All error responses use `Content-Type: application/problem+json`:
 { "type": "about:blank", "title": "Bad Request", "status": 400, "detail": "<message>", "error": "<message>" }
 ```
 
-The legacy `error` member duplicates `detail` and is kept for backward compatibility (browser extension, scripts) for one major version. Extension members go through the 4th parameter of `BaseController::sendProblem()` (`$extraMembers`), which can never override the standard ones — the Secure Send endpoints use it for their `reason` code. Status lines use standard reason phrases only. `405` responses carry an `Allow:` header listing the supported methods. Empty collections return `200` + `[]` (never a 204 with a body). Exposed headers for browser clients: `Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow`.
+The legacy `error` member duplicates `detail` and is kept for backward compatibility (browser extension, scripts) for one major version. Extension members go through the 4th parameter of `BaseController::sendProblem()` (`$extraMembers`), which can never override the standard ones — the Secure Send endpoints use it for their `reason` code. Status lines use standard reason phrases only. `405` responses carry an `Allow:` header listing the supported methods. Empty collections return `200` + `[]` (never a 204 with a body). Exposed headers for browser clients: `Access-Control-Expose-Headers: X-Api-Version, X-Total-Count, Location, Allow, Idempotency-Replayed, Retry-After, Content-Disposition, X-TeamPass-Recovery-Generation`.
 
 ---
 
@@ -155,6 +163,28 @@ Every `/authorize*` call inserts a row in `teampass_api_sessions` keyed by the J
 
 All require `Authorization: Bearer <jwt>`.
 
+### `POST`, `PUT`, `DELETE /api/v1/item/lease?id=…`
+
+An optional reservation requires a live API session, update permission and current
+edit access. POST returns `token`, `revision` and `expires_at` (Unix seconds).
+Keep the opaque token in memory. Send it only in `X-TeamPass-Item-Lease` with
+the same Bearer session on PUT to renew, DELETE to cancel or a write to that item.
+Never put the token in URLs or logs. Treat the lease as consumed after a successful write.
+If post-update cleanup fails, the save still succeeds and the lease can remain until expiry.
+Logout, revocation and expiry invalidate it. If the acquisition response is lost,
+wait for expiry before acquiring again.
+
+An editing browser tab blocks API writes even from the same account. A crashed
+tab can hold the reservation for the heartbeat timeout (normally five minutes).
+Two API logins of that account also have separate ownership. Reads remain available.
+
+A live editor or invalid lease returns `423` with `code` set to `item_locked` on
+`/item/lease`, `/item/update`, `/item/delete`, `/webauthn/create`, `/webauthn/delete`
+and attachment uploads and removals. A blocked attachment write without a token
+includes `Retry-After` in seconds. Never discard an invalid token and retry implicitly.
+Keep the original revision when updating or deleting an item. Stale revisions and a busy
+short-lived database guard still return `409`.
+
 ### `GET /api/item/summaries`
 
 Browse without opening items. Requires `allowed_to_read`. Supply `folders` (comma-separated
@@ -164,7 +194,7 @@ parameters only. Empty pairs and unknown options are ignored. Duplicate supporte
 parameters, malformed filters and missing filters return `400`. Use unsigned decimal
 integers without leading zeros. `limit` defaults to 50 (1–500) and `offset` to 0.
 
-Returns an array of `{ id, folder_id, label, revision }` ordered by decoded label then ID,
+Returns an array of `{ id, folder_id, label, revision, login, url, has_otp, favicon_url, fa_icon }` ordered by decoded label then ID,
 with `Cache-Control: no-store` and `X-Total-Count` before pagination. The same live folder
 and item restrictions as `item/get` apply. Only items with a stored password and a
 non-empty sharekey for the caller qualify. Unknown and inaccessible folders contribute
@@ -252,14 +282,43 @@ Get current TOTP code for an item.
 
 ---
 
+### `GET /api/sync/state`
+
+Advertised by `supported.sync_state` and `permissions.synchronization.state`.
+Compare the last `state_tag` using `previous`. Use `include=folders` for the
+authorized tree. Resolve live grants without populating the folder cache.
+An unchanged tag still requires item reconciliation because an individual
+restriction or a late sharekey can change visibility independently.
+
 ### `GET /api/item/changes`
+
+**Access tracking.** With `supported.scope_sync`, use `mode=scope` and its own
+`ac1_` cursor chain. Follow the catalogue acknowledgement rules below.
+Each readable entry includes a catalogue-local `ref`. Removals carry only that
+reference. Derive the completed cycle's `state` in the same snapshot as the
+final visibility comparison. Revalidate the session and grants after acquiring
+the catalogue lock. See [access change tracking](../../docs/api/api-basic.md#scope-sync).
+
+**Catalogue protocol.** Announced by `supported.summary_sync` in `misc/capabilities`. Use `mode=summary` without `since` or `generation`. Start
+without `cursor`, then send the last opaque cursor with every page and poll.
+Never retry as a full read. A server unaware of the mode rejects the missing
+`since`. The client commits the cursor with its page and follows `has_more`,
+including empty pages. A reset requires a fresh catalogue. See
+[the protocol and error handling](../../docs/api/api-basic.md#item-summary-sync).
+The closed summary entry has `id`, `folder_id`, `label`, `revision` and nullable
+`revision_changed_at`, not the other fields of `item/summaries`
+(the catalogue fingerprints do not cover them). Only acknowledged IDs can appear in `removed`, without a reason.
+The controller dispatches before any private key retrieval. The catalogue
+requires an active API session and the same read permissions as summaries.
+
+**Full items (mode omitted).**
 
 Delta feed for offline clients (mobile vault). Answers "what must I apply since revision N".
 
 **Params:** `since` (int, **required**, exclusive; `0` on a first sync), `limit` (default 200, max 1000).
 
 **Generation support is required for every offline client.** Send `generation`
-(32 lowercase hexadecimal characters after recovery, empty before the first recovery)
+(32 lowercase hexadecimal characters after recovery, omit the parameter before the first recovery)
 adopted from the full-sync response on every delta request. Every response includes the current generation
 (empty before the first recovery). A missing/mismatched generation or a cursor
 beyond the current journal forces a full sync, including when the restored
@@ -344,6 +403,7 @@ neither those values, the request body nor the raw key is persisted.
 | `POST /api/item/attachments?id=N` | One `application/octet-stream` body with a known `Content-Length`, a required `Idempotency-Key` and the percent-encoded UTF-8 name in `X-Attachment-Name`. Returns `201` with `id`, `item_id`, and the download `Location`. | API update and current item edit access. |
 | `GET /api/item/attachments?id=N` | Returns confirmed files as an array of `{id, name, size}`, with byte sizes. | API read and current item read access. |
 | `GET /api/item/attachment?id=N&file_id=M` | Returns the original bytes with `Content-Disposition` and `Cache-Control: no-store`. | API read, current item read access, and a usable sharekey for encrypted files. |
+| `DELETE /api/item/attachment?id=N&file_id=M` | Remove one confirmed file with no body. Send `Idempotency-Key` and the generation from the list, including `initial`. Returns `200` with `{"item_id":42,"id":17,"deleted":true}` for item 42 and file 17. | Current API session, API update and current item edit access. |
 
 Use the item ID returned by `POST /api/item/create`. Calculate SHA-256 on the original
 file and independently on the downloaded response body. The API preserves file bytes
@@ -372,7 +432,15 @@ synchronization window returns the original `201`, ID and `Location` with
 `Idempotency-Replayed: true`.
 A conflict with `Retry-After` can be retried after that delay. A conflict caused by a
 different request under the same key requires a different key. Current access is
-required on replays, and a replay of a removed attachment returns `404`.
+required on replays. Replaying the **upload** of a removed attachment returns `404`.
+
+For removal, check `supported.attachment_delete`, `permissions.attachments.delete`
+and `policies.attachment_delete_idempotency`. Within the replay window, retry after a
+lost response with the same account, key, IDs and saved `X-TeamPass-Recovery-Generation`.
+After rechecking access, the API returns the original `200` with
+`Idempotency-Replayed: true`. A new key for the missing file returns `404`.
+If the generation changes, stop retrying, list again and confirm the selection
+before starting any new removal.
 
 ### `PUT /api/item/update`
 
@@ -574,6 +642,18 @@ Soft-delete a folder and **all its descendants** into the recycle bin; every con
 ---
 
 ## User Endpoints
+
+### `GET`, `PUT`, `DELETE /api/v1/user/favorites`
+
+See the [bookmark protocol](../../docs/api/api-basic.md#user-favorites).
+Dispatch before the folder cache, with a verified API session. Check the live
+account, feature and read grants again after locking. GET and PUT use the
+summary predicate. DELETE can remove a stale preference without revealing its
+previous state. Keep the web and API writers under the same account lock.
+Bookmarks do not open items, change revisions or acquire editing leases.
+Only `include_favorite=1` on summaries, get, inFolders and findByUrl adds
+`is_favorite`. Keep both summary schemas closed. The opt-in response contains
+all nine fields of `ItemListEntry` plus `is_favorite`. The catalogue stays unchanged.
 
 ### `GET /api/user/list`
 
@@ -795,7 +875,7 @@ On HTTPS: `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
 
 ## Known Gaps (Vague 3 Roadmap)
 
-**Items:** move, copy, history, favorites (toggle), attachments (upload/download/delete), request_access, edition_lock.
+**Items:** move, copy, history, request_access, edition_lock.
 
 **Secure Send:** channel attribution in the journal (plan §8). ~~item links, note sends, inventory, revocation~~ — done (`/secureSend/policy`, `/secureSend/create`, `/secureSend/list`, `/secureSend/revoke`).
 

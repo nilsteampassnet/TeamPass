@@ -69,7 +69,7 @@ function findBuildDescriptionPreview(string $description, int $maxLength = 200):
 
     // Preserve visual boundaries between rich-text blocks before removing tags.
     $decodedDescription = preg_replace(
-        '#<\s*(?:br|hr|/p|/div|/li|/ul|/ol|/blockquote|/h[1-6]|/tr|/td|/th|/table)\b[^>]*>#iu',
+        '#<\s*(?:br|hr|/p|/?div|/li|/ul|/ol|/blockquote|/h[1-6]|/tr|/td|/th|/table)\b[^>]*>#iu',
         ' ',
         $decodedDescription
     ) ?? $decodedDescription;

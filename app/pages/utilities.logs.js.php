@@ -116,6 +116,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'items' => logsVisibleColumns('items', []),
             'kb' => logsVisibleColumns('kb', []),
             'secure_send' => logsVisibleColumns('secure_send', []),
+            'payment_cards' => logsVisibleColumns('payment_cards', []),
         ],
         JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
     ); ?>;
@@ -141,6 +142,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'item' => $lang->get('logs_col_item'),
             'send' => $lang->get('logs_col_secure_send_link'),
             'policy' => $lang->get('details'),
+            'outcome' => $lang->get('logs_card_outcomes'),
+            'card_id' => $lang->get('logs_card_id'),
         ],
         JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE
     ); ?>;
@@ -193,8 +196,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'failed' => $lang->get('logs_type_failed'),
             'errors' => $lang->get('logs_type_errors'),
             'admin' => $lang->get('logs_type_admin'),
-            'payment_cards' => $lang->get('logs_type_payment_cards'),
         ],
+        JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE
+    ); ?>;
+
+    const logCardTitles = <?php echo (string) json_encode(
+        logsPaymentCardFacetLabels($lang),
         JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE
     ); ?>;
 
@@ -352,6 +359,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
       if (facet === 'types') return logTypeTitles[value] || value
       if (facet === 'actions') return logActionTitles[value] || value
       if (facet === 'events') return logSecureSendEventTitles[value] || value
+      if (facet === 'card_actions' || facet === 'card_outcomes') return logCardTitles[facet][value] || value
       if (facet === 'channel') return logMessages[value] || value
       if (facet === 'scope') return $('#logs-scope option[value="' + value + '"]').text().trim()
       if (facet === 'user_id') return logMessages.facetUser + ': ' + select2Text('#logs-user', value)
@@ -401,6 +409,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     // few pieces of markup the table shows (badges, the unlock button) are built here.
     const logCellRenderers = {
       type: (row) => '<span class="badge badge-info">' + escapeLogValue(logTypeTitles[row.type] || row.type) + '</span>',
+      card_id: (row) => row.card_id ? '<span class="logs-card-id">' + renderLogText(row.card_id) + '</span>' : '',
+      outcome: (row) => {
+        if (!row.outcome) return ''
+        const color = decodeHtmlEntities(row.outcome) === logCardTitles.card_outcomes.refused ? 'danger' : 'success'
+        return '<span class="badge badge-' + color + '">' + renderLogText(row.outcome) + '</span>'
+      },
       source: (row) => escapeLogValue(logMessages[row.source] || row.source),
       channel: (row) => escapeLogValue(logMessages[row.channel] || row.channel),
       // A view written by the One-Time View account is the recipient of a Secure Send link.
@@ -458,14 +472,14 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
      * plain ajax reload.
      *
      * @param {Array} columns Column keys, in display order.
-     * @return {void}
+     * @return {boolean} Whether a new table has started its initial request.
      */
     function buildLogsTable(source, columns) {
         // The source is part of the signature: two sources could otherwise agree on their column
         // list and keep a table still pointed at the previous endpoint.
         const signature = source + ':' + columns.join(',')
         if (signature === logCurrentSignature && oTableLogs !== null) {
-            return
+            return false
         }
         logCurrentSignature = signature
 
@@ -474,6 +488,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             oTableLogs = null
         }
 
+        // A second scroll container on the table separates the mobile header from the rows.
+        $('#table-logs').toggleClass('table-responsive-sm', source !== 'payment_cards')
         $('#table-logs tbody').empty()
         $('#table-logs thead tr').empty()
         columns.forEach((key) => {
@@ -497,7 +513,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             'scrollX': true,
             'autoWidth': false,
             // Knowledge base logs are misc rows owned by the knowledge base handler, which holds
-            // their administrator gate; the other two families are SQL tables. Only the transport
+            // their administrator gate; the other sources use the logs endpoint. Only the transport
             // differs, the filter payload is the same one.
             'ajax': source === 'kb'
                 ? {
@@ -523,7 +539,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 'data': key === 'actions' || key === 'policy' ? null : key,
                 'defaultContent': key === 'actions' || key === 'policy' ? '' : null,
                 'orderable': key !== 'actions',
-                'className': (key === 'api' || key === 'personal' || key === 'actions') ? 'text-center' : '',
+                'className': source === 'payment_cards' && (key === 'label' || key === 'user')
+                    ? 'logs-card-text'
+                    : (key === 'api' || key === 'personal' || key === 'actions') ? 'text-center' : '',
                 'render': function(data, type, row) {
                     if (type !== 'display') {
                         return data
@@ -535,9 +553,14 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 'url': '<?php echo $SETTINGS['cpassman_url']; ?>/includes/language/datatables.<?php echo $session->get('user-language'); ?>.txt'
             },
             'drawCallback': function() {
-                refreshPurgePanel()
+                const table = this.api()
+                const request = table.ajax.params()
+                if (request && request.filters === JSON.stringify(logFilters) && table.ajax.json()?.draw === request.draw) {
+                    refreshPurgePanel(table.page.info().recordsTotal)
+                }
             }
         })
+        return true
     }
 
     // Rebuild the payload, the chips and the table, then reload.
@@ -547,12 +570,14 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         applySourceVisibility(source)
         logFilters = collectFilters()
         renderChips()
+        // Never carry a confirmation or a row count across a change of source or facet.
         refreshPurgePanel()
 
         clearTimeout(logsDebounce)
         logsDebounce = setTimeout(() => {
-            buildLogsTable(source, logVisibleColumns(source, logFilters.types || []))
-            oTableLogs.ajax.reload(null, true)
+            if (!buildLogsTable(source, logVisibleColumns(source, logFilters.types || []))) {
+                oTableLogs.ajax.reload(null, true)
+            }
         }, immediate === true ? 0 : 300)
     }
 
@@ -631,6 +656,13 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                     }
                 }
             }
+        }).on('select2:open', function() {
+            // Select2 attaches the dropdown to the document after opening the control.
+            window.setTimeout(() => {
+                if ($(this).next('.select2').hasClass('select2-container--open')) {
+                    document.querySelector('.select2-container--open .select2-search__field')?.focus()
+                }
+            }, 0)
         })
     }
     facetSelect2('#logs-user', 'user_options', logMessages.facetUser)
@@ -644,9 +676,10 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
      * The button stays unavailable while a facet the deletion cannot express is active: a purge
      * that silently ignored one would destroy more than the table announced.
      *
+     * @param {number|null} count Matching rows, or null until the current filters have loaded.
      * @return {void}
      */
-    function refreshPurgePanel() {
+    function refreshPurgePanel(count = null) {
         if ($('#logs-purge-footer').length === 0) {
             return
         }
@@ -668,16 +701,14 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         if (logFilters.scope) blocking.push(logMessages.facetScope)
 
         const hasDates = !!logFilters.date_from && !!logFilters.date_to
-        const count = oTableLogs !== null ? oTableLogs.page.info().recordsTotal : 0
-
-        const parts = []
+        const parts = [$('.logs-source:checked').next('label').text().trim()]
         $('#logs-chips .logs-chip').each(function() {
             parts.push($(this).text().replace(/\s*$/, ''))
         })
-        $('#logs-purge-scope').text(
+        $('#logs-purge-scope').toggleClass('hidden', count === null).text(
             logMessages.purgeScope
                 .replace('#tp_count#', count)
-                .replace('#tp_scope#', parts.length === 0 ? '-' : parts.join(' · '))
+                .replace('#tp_scope#', () => parts.join(' · '))
         )
 
         let message = ''
@@ -688,8 +719,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         }
 
         $('#logs-purge-blocked').text(message).toggleClass('hidden', message === '')
-        $('.group-confirm-purge').toggleClass('hidden', message !== '')
-        if (message !== '') {
+        const blocked = message !== '' || !count
+        $('.group-confirm-purge').toggleClass('hidden', blocked)
+        if (blocked) {
             $('#checkbox-purge-confirm').iCheck('uncheck')
         }
     }

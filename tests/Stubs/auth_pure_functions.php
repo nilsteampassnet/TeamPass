@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/../../app/sources/http_request_login_logic.php';
+
 /**
  * Pure functions extracted verbatim from production code for unit testing.
  *
@@ -70,8 +72,7 @@ function isAccountExpired(array $userADInfos): bool
 
 /**
  * Resolve the effective username and clear-text password from the request.
- * When HTTP Basic auth is active AND maintenance mode is on, the server-side
- * PHP_AUTH_USER / PHP_AUTH_PW values take priority over the form fields.
+ * The HTTP credentials are used when the form sent no password and the setting allows it.
  */
 function identifyGetUserCredentials(
     array $SETTINGS,
@@ -79,34 +80,20 @@ function identifyGetUserCredentials(
     string $serverPHPAuthPw,
     string $userPassword,
     string $userLogin
-): array {
-    if ((int) $SETTINGS['enable_http_request_login'] === 1
-        && $serverPHPAuthUser !== null
-        && (int) $SETTINGS['maintenance_mode'] === 1
+): array
+{
+    if ($userPassword === ''
+        && httpRequestLoginIsActive($SETTINGS, $serverPHPAuthUser, $serverPHPAuthPw) === true
     ) {
-        if (strpos($serverPHPAuthUser, '@') !== false) {
-            return [
-                'username'      => explode('@', $serverPHPAuthUser)[0],
-                'passwordClear' => $serverPHPAuthPw,
-            ];
-        }
-
-        if (strpos($serverPHPAuthUser, '\\') !== false) {
-            return [
-                'username'      => explode('\\', $serverPHPAuthUser)[1],
-                'passwordClear' => $serverPHPAuthPw,
-            ];
-        }
-
         return [
-            'username'      => $serverPHPAuthPw,
-            'passwordClear' => $serverPHPAuthPw,
+            'username' => (string) filter_var(httpRequestLoginUsername($serverPHPAuthUser), FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+            'passwordClear' => $serverPHPAuthPw
         ];
     }
 
     return [
-        'username'      => $userLogin,
-        'passwordClear' => $userPassword,
+        'username' => $userLogin,
+        'passwordClear' => $userPassword
     ];
 }
 

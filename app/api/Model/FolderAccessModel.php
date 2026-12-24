@@ -175,26 +175,24 @@ class FolderAccessModel
     }
 
     /**
-     * Returns true when the user is allowed to write into the given folder.
+     * Returns true when the given folder is one the user can access.
      *
-     * @param array $userData            JWT user data (id, folders_list, user_can_create_root_folder)
-     * @param int   $folderId            Folder ID to check
-     * @param bool  $allowCreateRootBypass When true, root-folder creators bypass the explicit-list check
+     * The right to create folders at the root opens no existing folder: it is only checked where
+     * the root itself (id 0) is the target.
+     *
+     * @param array $userData JWT user data (id, folders_list)
+     * @param int   $folderId Folder ID to check
      * @return bool
      */
-    public function canUseFolder(array $userData, int $folderId, bool $allowCreateRootBypass = false): bool
+    public function canUseFolder(array $userData, int $folderId): bool
     {
         if ($this->isFolderInsideAllowedPersonalRoot($folderId, (int) ($userData['id'] ?? 0)) === false) {
             return false;
         }
 
         $userFolders = $this->normalizeFolderIds($userData['folders_list'] ?? []);
-        if (in_array($folderId, $userFolders, true) === true) {
-            return true;
-        }
 
-        return $allowCreateRootBypass === true
-            && (int) ($userData['user_can_create_root_folder'] ?? 0) === 1;
+        return in_array($folderId, $userFolders, true) === true;
     }
 
     /**
@@ -316,12 +314,14 @@ class FolderAccessModel
      *
      * @return array{sql: string, params: array}
      */
-    public function getLiveItemReadScope(array $userData, array $settings): array
+    public function getLiveItemReadScope(array $userData, array $settings, bool $refreshCachedFolders = false): array
     {
         $userId = (int) $userData['id'];
         $scope = securityPostureReadFolderScope($userId, $settings);
         $live = $scope['folders'];
-        $folders = array_values(array_intersect($live, $this->normalizeFolderIds($userData['folders_list'] ?? '')));
+        $folders = $refreshCachedFolders && ($userData['folders_from_cache'] ?? false) === true
+            ? $live
+            : array_values(array_intersect($live, $this->normalizeFolderIds($userData['folders_list'] ?? '')));
         $items = $this->normalizeItemIds($userData['restricted_items_list'] ?? '');
         if ($live === [] || ($folders === [] && $items === [])) {
             return ['sql' => ' AND 1 = 0', 'params' => []];
@@ -401,12 +401,21 @@ class FolderAccessModel
      * A direct per-user grant (users_groups) always yields full write access and overrides
      * a role-based restriction — same priority as identUser() in main.functions.php.
      *
+     * The read-only flag of the account comes before both: such an account only writes in its
+     * own personal folders, as on the web.
+     *
      * @param int $folderId Folder to evaluate
      * @param int $userId   User to evaluate
      * @return array{type: string, create: bool, edit: bool, delete: bool}
      */
     public function getFolderAccessLevelForUser(int $folderId, int $userId): array
     {
+        if ($this->isReadOnlyAccount($userId) === true
+            && $this->isOwnPersonalFolder($folderId, $userId) === false
+        ) {
+            return ['type' => 'R', 'create' => false, 'edit' => false, 'delete' => false];
+        }
+
         // Direct folder grants (groupes_visibles) are always writable
         $directGrant = DB::queryFirstField(
             'SELECT COUNT(*) FROM ' . prefixTable('users_groups') . ' WHERE user_id = %i AND group_id = %i',
@@ -453,6 +462,36 @@ class FolderAccessModel
             case 'R':    return ['type' => 'R',    'create' => false, 'edit' => false, 'delete' => false];
             default:     return ['type' => 'W',    'create' => true,  'edit' => true,  'delete' => true];
         }
+    }
+
+    /**
+     * Returns true when the account itself is flagged read-only (users.read_only).
+     *
+     * @param int $userId
+     * @return bool
+     */
+    public function isReadOnlyAccount(int $userId): bool
+    {
+        return (int) DB::queryFirstField(
+            'SELECT read_only FROM ' . prefixTable('users') . ' WHERE id = %i',
+            $userId
+        ) === 1;
+    }
+
+    /**
+     * Returns true when the folder belongs to the user's own personal tree.
+     *
+     * @param int $folderId
+     * @param int $userId
+     * @return bool
+     */
+    private function isOwnPersonalFolder(int $folderId, int $userId): bool
+    {
+        $folder = getFolderIdentityWithPersonalFlag($folderId);
+
+        return $folder !== null
+            && $folder['personal_folder'] === 1
+            && $this->isFolderInsideAllowedPersonalRoot($folderId, $userId);
     }
 
     /**
@@ -544,9 +583,10 @@ class FolderAccessModel
      *
      * @param string $itemAlias SQL alias of the items table in the caller's query (e.g. 'i')
      * @param int    $userId    Current user ID
+     * @param bool   $fresh     Read roles inside the current catalogue snapshot.
      * @return string Clause starting with ' AND '
      */
-    public function getItemRestrictionSqlConstraint(string $itemAlias, int $userId): string
+    public function getItemRestrictionSqlConstraint(string $itemAlias, int $userId, bool $fresh = false): string
     {
         if ($userId <= 0) {
             return ' AND 1 = 0';
@@ -556,7 +596,7 @@ class FolderAccessModel
             $userId,
             // Canonical memoised reader of the roles a user holds, both sources (manual and
             // AD/LDAP) — same one every other authorization predicate uses.
-            securityPostureUserRoleIds($userId),
+            securityPostureUserRoleIds($userId, $fresh),
             $itemAlias,
             prefixTable('restriction_to_roles')
         );

@@ -14,7 +14,7 @@ class ApiAccessLogicTest extends TestCase
     public function testNewAccountsAreClosedByDefault(): void
     {
         self::assertSame(
-            ['enabled' => 0, 'allowed_to_read' => 1, 'allowed_to_create' => 0, 'allowed_to_update' => 0],
+            ['enabled' => 0, 'allowed_to_read' => 1, 'allowed_to_create' => 0, 'allowed_to_update' => 0, 'extension_pin_required' => 0],
             apiNewUserAccess([])
         );
     }
@@ -30,7 +30,7 @@ class ApiAccessLogicTest extends TestCase
     public function testOptInGrantsTheChosenRights(): void
     {
         self::assertSame(
-            ['enabled' => 1, 'allowed_to_read' => 1, 'allowed_to_create' => 1, 'allowed_to_update' => 0],
+            ['enabled' => 1, 'allowed_to_read' => 1, 'allowed_to_create' => 1, 'allowed_to_update' => 0, 'extension_pin_required' => 0],
             apiNewUserAccess(['api_enabled_for_new_users' => '1', 'api_new_users_can_create' => '1'])
         );
     }
@@ -47,9 +47,21 @@ class ApiAccessLogicTest extends TestCase
         self::assertSame(0, $access['allowed_to_update']);
     }
 
+    public function testRequiredPinAppliesEvenWhileTheAccessIsClosed(): void
+    {
+        $access = apiNewUserAccess(['api_new_users_pin_required' => '1']);
+
+        self::assertSame(0, $access['enabled']);
+        self::assertSame(1, $access['extension_pin_required']);
+    }
+
     public function testBulkChangeRefusesOtherColumnsAndValues(): void
     {
         self::assertSame(['field' => 'enabled', 'value' => 1], apiBulkAccessChange('enabled', '1'));
+        self::assertSame(
+            ['field' => 'extension_pin_required', 'value' => 0],
+            apiBulkAccessChange('extension_pin_required', 0)
+        );
         self::assertNull(apiBulkAccessChange('allowed_to_delete', 1));
         self::assertNull(apiBulkAccessChange('value', 1));
         self::assertNull(apiBulkAccessChange('enabled', 2));

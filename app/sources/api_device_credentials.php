@@ -30,6 +30,48 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/api_device_logic.php';
+require_once __DIR__ . '/edition_lock.functions.php';
+
+/**
+ * Validate a signed JWT against its live session, also after a lock wait or on replay.
+ * Only legacy routes accept a missing session row, never for a source-bound JWT.
+ * Device requests refresh the caller's settings before checking transport and policy.
+ */
+function apiSessionIsValid(array $claims, array &$settings, bool $allowLegacy = false): bool
+{
+    $userId = (int) ($claims['id'] ?? 0);
+    $jti = (string) ($claims['jti'] ?? '');
+    $device = isset($claims['source_token_id']);
+    $extension = isset($claims['extension_token_id']);
+    if ($userId <= 0 || ($device && $extension) || (int) ($claims['exp'] ?? 0) <= time()) {
+        return false;
+    }
+    if ($device) {
+        $settings = apiDeviceCurrentSettings($settings);
+        if (!apiDeviceSchemaReady($settings) || !apiDeviceIsHttps($_SERVER, $settings)) {
+            return false;
+        }
+    }
+
+    // Installations predating device pairing do not have the source column.
+    $session = $jti === '' ? null : DB::queryFirstRow(
+        'SELECT revoked_at, expires_at, key_tempo' . ($device ? ', source_token_id' : '')
+        . ' FROM ' . prefixTable('api_sessions') . ' WHERE jti = %s AND user_id = %i',
+        $jti, $userId
+    );
+    if ($session === null) {
+        return $allowLegacy && !$device && !$extension;
+    }
+    if ($session['revoked_at'] !== null || (int) $session['expires_at'] <= time()
+        || empty($session['key_tempo']) || !hash_equals((string) $session['key_tempo'], (string) ($claims['key_tempo'] ?? ''))) {
+        return false;
+    }
+    if ($device) {
+        $sourceId = (int) $claims['source_token_id'];
+        return (int) $session['source_token_id'] === $sourceId && apiDeviceSessionSourceAllowed($userId, $sourceId, $settings);
+    }
+    return !$extension || apiExtensionSessionSourceAllowed($userId, (int) $claims['extension_token_id']);
+}
 
 /**
  * Recheck the originating extension PAT without reading the token or wrapped key.
@@ -137,8 +179,8 @@ function apiDeviceCurrentSettings(array $settings): array
  * Serialize device authentication with revocation. Lock order: user, then credential.
  * The callback must issue the JWT and its source-linked session on this connection.
  *
- * @param callable(array,array):(array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}) $issue JWT issuer
- * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string}|array{error:string,info:string}|null Authentication result
+ * @param callable(array,array):(array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}) $issue JWT issuer
+ * @return array{token:string,teampass_version:string,teampass_version_major:string,teampass_version_minor:string,extension_pin_required:bool}|array{error:string,info:string}|null Authentication result
  */
 function apiDeviceAuthenticate(int $userId, int $tokenId, array $settings, callable $issue): ?array
 {
@@ -277,6 +319,7 @@ function apiRevokeTokenSessions(int $userId, int $tokenId): void
 {
     DB::update(prefixTable('api_sessions'), ['revoked_at' => time()],
         'user_id = %i AND source_token_id = %i AND revoked_at IS NULL', $userId, $tokenId);
+    releaseApiSessionLeases($userId, sourceTokenId: $tokenId);
 }
 
 /** Revoke inside the caller's transaction, after locking the user and credential. */

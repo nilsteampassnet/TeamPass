@@ -666,6 +666,17 @@ class DatabaseInstaller
             array('admin', 'syslog_port', '514'),
             array('admin', 'manager_move_item', '0'),
             array('admin', 'roles_access_resolution', 'restrictive'),
+            array('admin', 'ui_v2_login', '0'),
+            array('admin', 'ui_v2_items', '0'),
+            array('admin', 'ui_v2_profile', '0'),
+            array('admin', 'ui_v2_search', '0'),
+            array('admin', 'ui_v2_favourites', '0'),
+            array('admin', 'ui_v2_kb', '0'),
+            array('admin', 'ui_v2_dashboard', '0'),
+            array('admin', 'ui_v2_renewal', '0'),
+            array('admin', 'ui_v2_export', '0'),
+            array('admin', 'ui_v2_import', '0'),
+            array('admin', 'ui_v2_feedback', '1'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
             array('admin', 'secure_send_allow_notes', '0'),
@@ -766,11 +777,14 @@ class DatabaseInstaller
             array('admin', 'oauth2_client_appname', 'Login with Azure'),
             array('admin', 'oauth2_api_enabled', '0'),
             array('admin', 'oauth2_link_existing_accounts', '0'),
+            array('admin', 'oauth2_username_claim', 'preferred_username'),
+            array('admin', 'oauth2_allowed_email_domains', ''),
             array('admin', 'oauth2_sync_roles', '0'),
             array('admin', 'extension_token_all_auth_types', '0'),
             array('admin', 'api_enabled_for_new_users', '0'),
             array('admin', 'api_new_users_can_create', '0'),
             array('admin', 'api_new_users_can_update', '0'),
+            array('admin', 'api_new_users_pin_required', '0'),
             array('admin', 'device_pairing_schema', '3'),
             array('admin', 'device_pairing_enabled', '0'),
             array('admin', 'device_pairing_token_lifetime_days', '90'),
@@ -893,6 +907,7 @@ class DatabaseInstaller
             `renewal_period` int(5) NOT null DEFAULT '0',
             `fa_icon` VARCHAR(100) NOT NULL DEFAULT 'fas fa-folder',
             `fa_icon_selected` VARCHAR(100) NOT NULL DEFAULT 'fas fa-folder-open',
+            `color` VARCHAR(20) NOT NULL DEFAULT '',
             `categories` longtext NOT NULL,
             `nb_items_in_folder` int(10) NOT NULL DEFAULT '0',
             `nb_subfolders` int(10) NOT NULL DEFAULT '0',
@@ -1142,7 +1157,8 @@ class DatabaseInstaller
             `content` longblob DEFAULT NULL,
             `confirmed` INT(1) NOT NULL DEFAULT '0',
             PRIMARY KEY (`id`),
-            INDEX idx_files_item_confirmed (`id_item`, `confirmed`)
+            INDEX idx_files_item_confirmed (`id_item`, `confirmed`),
+            INDEX idx_files_file (`file`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );
     }
@@ -1424,6 +1440,8 @@ class DatabaseInstaller
             `item_id` int(11) NOT NULL,
             `user_id` int(12) NOT NULL,
             `timestamp` int(11) NOT NULL,
+            `api_session_id` int(12) DEFAULT NULL,
+            `api_token_hash` char(64) DEFAULT NULL,
             KEY `item_id_idx` (`item_id`),
             PRIMARY KEY (`increment_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;'
@@ -1499,6 +1517,7 @@ class DatabaseInstaller
             `allowed_to_read` int(1) NOT NULL DEFAULT '1',
             `allowed_to_update` int(1) NOT NULL DEFAULT '0',
             `allowed_to_delete` int(1) NOT NULL DEFAULT '0',
+            `extension_pin_required` int(1) NOT NULL DEFAULT '0',
             `encrypted_private_key` TEXT NULL,
             `session_key_salt` VARCHAR(64) NULL,
             `session_key` varchar(64) NULL,
@@ -1676,6 +1695,7 @@ class DatabaseInstaller
             `folder_id` varchar(10) NOT NULL,
             `perso` tinyint(1) NOT NULL default '0',
             `restricted_to` varchar(200) DEFAULT NULL,
+            `created_at` timestamp DEFAULT CURRENT_TIMESTAMP,
             PRIMARY KEY (`increment_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );
@@ -2533,6 +2553,15 @@ class DatabaseInstaller
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     COMMENT='Item change journal feeding the offline synchronization delta feed'"
         );
+    }
+
+    /** Install the optional metadata synchronization state after users. */
+    private function api_catalogues(): void
+    {
+        require_once TEAMPASS_ROOT . '/app/sources/item_summary_sync_schema.php';
+        foreach (itemSummarySyncSchema($this->inputData['tablePrefix']) as $sql) {
+            DB::query($sql);
+        }
     }
 
     // Create table api_idempotency

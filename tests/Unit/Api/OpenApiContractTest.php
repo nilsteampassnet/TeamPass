@@ -29,6 +29,7 @@ class OpenApiContractTest extends TestCase
         'authorizeToken' => 'AuthController.php',
         'auth' => 'AuthController.php',
         'item' => 'ItemController.php',
+        'sync' => 'SyncController.php',
         'folder' => 'FolderController.php',
         'user' => 'UserController.php',
         'misc' => 'MiscController.php',
@@ -80,6 +81,13 @@ class OpenApiContractTest extends TestCase
         self::assertArrayHasKey('securitySchemes', $spec['components'] ?? []);
     }
 
+    /** The advertised REST version must match the published contract. */
+    public function testRestVersionMatchesOpenApi(): void
+    {
+        require_once __DIR__ . '/../../../app/api/Controller/Api/BaseController.php';
+        self::assertSame($this->getSpec()['info']['version'], BaseController::API_VERSION);
+    }
+
     /** The optional policy has the same range and omission semantics as the API model. */
     public function testItemRenewalContract(): void
     {
@@ -113,6 +121,25 @@ class OpenApiContractTest extends TestCase
         self::assertSame([true, true, false], array_column($upload['parameters'], 'required'));
         foreach ([$attachments['get']['responses']['200'], $upload['responses']['201'], $upload['responses']['409']] as $response) {
             self::assertArrayHasKey($generation, $response['headers']);
+        }
+    }
+
+    /** A removal is a keyed, generation-bound operation on the singular resource only. */
+    public function testAttachmentDeletionContract(): void
+    {
+        $paths = $this->getSpec()['paths'];
+        self::assertArrayNotHasKey('delete', $paths['/item/attachments']);
+        $delete = $paths['/item/attachment']['delete'];
+        self::assertArrayNotHasKey('requestBody', $delete);
+        $generation = 'X-TeamPass-Recovery-Generation';
+        self::assertSame(['id', 'file_id', 'Idempotency-Key', $generation], array_column($delete['parameters'], 'name'));
+        self::assertSame([true, true, true, true], array_column($delete['parameters'], 'required'));
+        $responses = $delete['responses'];
+        self::assertSame(['item_id', 'id', 'deleted'], $responses['200']['content']['application/json']['schema']['required']);
+        self::assertArrayHasKey('Idempotency-Replayed', $responses['200']['headers']);
+        self::assertSame('GET, DELETE', $responses['405']['headers']['Allow']['schema']['const']);
+        foreach ([200, 409] as $status) {
+            self::assertArrayHasKey($generation, $responses[$status]['headers']);
         }
     }
 
@@ -209,7 +236,7 @@ class OpenApiContractTest extends TestCase
     {
         $spec = $this->getSpec();
 
-        foreach (['/item/get', '/item/inFolders', '/item/summaries', '/folder/listFolders'] as $path) {
+        foreach (['/item/get', '/item/inFolders', '/item/summaries', '/folder/listFolders', '/user/favorites'] as $path) {
             $headers = $spec['paths'][$path]['get']['responses']['200']['headers'] ?? [];
             self::assertArrayHasKey(
                 'X-Total-Count',
@@ -240,6 +267,18 @@ class OpenApiContractTest extends TestCase
             __DIR__ . '/../../..' . self::CONTROLLER_DIR . '/FolderController.php'
         );
         self::assertStringContainsString('$intSuccessStatus = 201;', $folderController);
+    }
+
+    public function testExtensionPinRequirementMatchesRuntimeResponse(): void
+    {
+        $schema = $this->getSpec()['components']['responses']['JwtToken']['content']['application/json']['schema'];
+
+        self::assertSame('boolean', $schema['properties']['extension_pin_required']['type'] ?? null);
+        self::assertContains('extension_pin_required', $schema['required']);
+        self::assertStringContainsString(
+            "'extension_pin_required' => \$this->isExtensionPinRequired(",
+            (string) file_get_contents(__DIR__ . '/../../../app/api/Model/AuthModel.php')
+        );
     }
 
     public function testServerVersionFieldsMatchRuntimeResponses(): void

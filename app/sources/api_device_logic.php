@@ -56,12 +56,18 @@ function apiDeviceIsHttps(array $server, array $settings): bool
         );
 }
 
-/** Evaluate the dedicated device policy without enabling or depending on extension credentials. */
-function apiDeviceAccountAllowed(array $settings, ?array $user): bool
+/** Whether the installation supports and enables pairing new devices. */
+function apiDevicePairingEnabled(array $settings): bool
 {
     return (int) ($settings['device_pairing_schema'] ?? 0) >= 3
         && (int) ($settings['api'] ?? 0) === 1
-        && (int) ($settings['device_pairing_enabled'] ?? 0) === 1
+        && (int) ($settings['device_pairing_enabled'] ?? 0) === 1;
+}
+
+/** Evaluate the dedicated device policy without enabling or depending on extension credentials. */
+function apiDeviceAccountAllowed(array $settings, ?array $user): bool
+{
+    return apiDevicePairingEnabled($settings)
         && $user !== null
         && ($user['deleted_at'] ?? null) === null
         && apiAuthAccountRefusalReason($user, false, false) === '';

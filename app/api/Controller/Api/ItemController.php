@@ -34,24 +34,46 @@ require_once __DIR__ . '/../../Model/ItemSummaryModel.php';
 class ItemController extends BaseController
 {
     /** Reuse the router's settings for folder access and item hydration. */
-    public function __construct(private readonly array $settings = [])
+    public function __construct(private readonly array $settings = [], private readonly bool $includeFavorite = false)
     {
     }
 
-    /** Keep diagnostics on the server without logging SQL literals, secrets or a trace. */
-    private static function logReadFailure(string $method, Throwable $error): void
+    /** Preserve every legacy response shape unless the authorized option was requested. */
+    private function withFavoriteFlags(array $rows, array $user): array
     {
-        $message = $error->getMessage();
-        // Driver diagnostics may quote a value or part of the statement. Keep schema
-        // errors (identifier only), but withhold value-bearing diagnostics.
-        if (preg_match("/\A(?:Unknown column|Table) '[a-zA-Z0-9_.]+'/", $message, $schema)) {
-            $message = $schema[0];
-        } elseif (strpbrk($message, "'\"") !== false
-            || preg_match('/\b(?:SELECT|INSERT|UPDATE|DELETE|Bearer|password|pwd|token|secret|share_key|private_key)\b/i', $message)) {
-            $message = '[redacted]';
+        return $this->includeFavorite ? UserFavoritesModel::withFlags($rows, (int) $user['id']) : $rows;
+    }
+
+    /** Manage a short-lived editor without opening the item or returning any content. */
+    public function leaseAction(array $userData): void
+    {
+        $request = symfonyRequest::createFromGlobals();
+        $method = $request->getMethod();
+        if (!in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
+            $this->sendProblem(405, 'Method not supported', ['Allow: POST, PUT, DELETE']);
+            return;
         }
-        error_log(sprintf('%s failed: %s (%s): %s [%s:%d]', $method, get_class($error), $error->getCode(),
-            substr(str_replace(["\r", "\n", "\0"], ' ', $message), 0, 512), basename($error->getFile()), $error->getLine()));
+        $itemId = filter_var($request->query->all()['id'] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 2147483647],
+        ]);
+        $needsToken = $method !== 'POST';
+        if ($itemId === false || count($request->query->all()) !== 1
+            || $needsToken !== isset($userData['item_lease_hash'])) {
+            $this->sendProblem(400, 'Supply only id in the query and the lease header only for renewal or release.');
+            return;
+        }
+        try {
+            $result = ItemEditionModel::change($method, $itemId, $userData, $this->settings);
+            if ($result['status'] !== 200) {
+                $this->sendProblem($result['status'], $result['detail']);
+                return;
+            }
+            $this->sendOutput(json_encode($result['body'], JSON_THROW_ON_ERROR), [
+                'Content-Type: application/json', 'Cache-Control: no-store', 'HTTP/1.1 200 OK',
+            ]);
+        } catch (Throwable) {
+            $this->sendProblem(500, 'The edit reservation could not be processed.');
+        }
     }
 
     /** List readable item labels without disclosing or auditing item secrets. */
@@ -77,7 +99,7 @@ class ItemController extends BaseController
 
         try {
             $page = (new ItemSummaryModel())->getSummaries($userData, $query, $this->settings);
-            $this->sendOutput(json_encode($page['rows'], JSON_THROW_ON_ERROR), [
+            $this->sendOutput(json_encode($this->withFavoriteFlags($page['rows'], $userData), JSON_THROW_ON_ERROR), [
                 'Content-Type: application/json',
                 'X-Total-Count: ' . $page['total'],
             ]);
@@ -117,11 +139,7 @@ class ItemController extends BaseController
                 throw new ItemAttachmentApiRefusal(409, 'The vault was restored. Verify the current attachments before retrying.');
             }
 
-            try {
-                $key = ApiIdempotencyModel::validateKey((string) $request->headers->get('Idempotency-Key', ''));
-            } catch (InvalidArgumentException $e) {
-                throw new ItemAttachmentApiRefusal(400, $e->getMessage());
-            }
+            $key = $this->attachmentKey($request);
             $upload = $this->attachmentUpload($request);
             try {
                 $result = $model->upload($itemId, $upload, $key, $userData, $settings, $generation);
@@ -142,19 +160,24 @@ class ItemController extends BaseController
         }
     }
 
-    /** Download the exact bytes of a confirmed attachment authorized through its parent item. */
+    /** Download or remove one confirmed attachment authorized through its parent item. */
     public function attachmentAction(array $userData): void
     {
         header('Cache-Control: no-store');
         $request = symfonyRequest::createFromGlobals();
-        if ($request->getMethod() !== 'GET') {
-            $this->sendProblem(405, 'Method not supported.', ['Allow: GET']);
+        $method = $request->getRealMethod();
+        if (!in_array($method, ['GET', 'DELETE'], true)) {
+            $this->sendProblem(405, 'Method not supported.', ['Allow: GET, DELETE']);
             return;
         }
 
         $stream = null;
         try {
-            $settings = $this->attachmentSettings($userData, 'allowed_to_read');
+            $settings = $this->attachmentSettings($userData, $method === 'DELETE' ? 'allowed_to_update' : 'allowed_to_read');
+            if ($method === 'DELETE') {
+                $this->deleteAttachment($request, $userData, $settings);
+                return;
+            }
             $itemId = $this->attachmentQueryId($request, 'id');
             $fileId = $this->attachmentQueryId($request, 'file_id');
             $file = (new ItemAttachmentModel())->findForDownload($itemId, $fileId, (int) $userData['id'], $settings);
@@ -193,6 +216,67 @@ class ItemController extends BaseController
             if (is_resource($stream)) {
                 fclose($stream);
             }
+        }
+    }
+
+    /**
+     * Read both IDs before PHP can collapse repeated parameters or normalize their names.
+     *
+     * @return int[] Item ID followed by attachment ID.
+     * @phpstan-return array{int, int}
+     */
+    private function attachmentRemovalIds(string $query): array
+    {
+        $ids = [];
+        foreach (explode('&', $query) as $pair) {
+            $parts = explode('=', $pair, 2);
+            $name = urldecode($parts[0]);
+            $field = explode('[', $name, 2)[0];
+            if ($field !== 'id' && $field !== 'file_id') {
+                continue;
+            }
+            $value = urldecode($parts[1] ?? '');
+            $id = (int) $value;
+            if ($name !== $field || isset($ids[$field]) || !ctype_digit($value) || $id < 1 || $id > 2147483647) {
+                throw new ItemAttachmentApiRefusal(400, 'Supply each attachment identifier once as a positive decimal integer.');
+            }
+            $ids[$field] = $id;
+        }
+        if (!isset($ids['id'], $ids['file_id'])) {
+            throw new ItemAttachmentApiRefusal(400, 'Both id and file_id are required.');
+        }
+        return [$ids['id'], $ids['file_id']];
+    }
+
+    /** Remove one confirmed attachment without accepting a request body. */
+    private function deleteAttachment(symfonyRequest $request, array $userData, array $settings): void
+    {
+        [$itemId, $fileId] = $this->attachmentRemovalIds((string) $request->server->get('QUERY_STRING', ''));
+        if ((int) $request->headers->get('Content-Length', '0') !== 0 || fgetc($request->getContent(true)) !== false) {
+            throw new ItemAttachmentApiRefusal(400, 'Attachment removal does not accept a request body.');
+        }
+        $model = new ItemAttachmentModel();
+        header('X-TeamPass-Recovery-Generation: ' . $model->recoveryGeneration());
+        $generation = (string) $request->headers->get('X-TeamPass-Recovery-Generation', '');
+        if (preg_match('/\A(?:initial|[0-9a-f]{32})\z/', $generation) !== 1) {
+            throw new ItemAttachmentApiRefusal(400, 'A valid X-TeamPass-Recovery-Generation header is required.');
+        }
+        $result = $model->deleteAttachment($itemId, $fileId, $this->attachmentKey($request), $userData, $settings, $generation);
+        $headers = ['Content-Type: application/json', $this->statusLine(200)];
+        if ($result['replayed']) {
+            $headers[] = 'Idempotency-Replayed: true';
+        }
+        unset($result['replayed']);
+        $this->sendOutput(json_encode($result, JSON_THROW_ON_ERROR), $headers);
+    }
+
+    /** Both attachment writes require an explicit idempotency key. */
+    private function attachmentKey(symfonyRequest $request): string
+    {
+        try {
+            return ApiIdempotencyModel::validateKey((string) $request->headers->get('Idempotency-Key', ''));
+        } catch (InvalidArgumentException $e) {
+            throw new ItemAttachmentApiRefusal(400, $e->getMessage());
         }
     }
 
@@ -476,7 +560,7 @@ class ItemController extends BaseController
                         $sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset, $sqlParams, $this->settings
                     );
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
-                    $responseData = json_encode($arrItems);
+                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData));
                     $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
                 }
             } catch (Throwable $e) {
@@ -516,7 +600,7 @@ class ItemController extends BaseController
             $folderAccessModel = new FolderAccessModel();
             $folderId = (int) $arrQueryStringParams['folder_id'];
 
-            if ($folderAccessModel->canUseFolder($userData, $folderId, true) === false) {
+            if ($folderAccessModel->canUseFolder($userData, $folderId) === false) {
                 return [
                     'error' => true,
                     'strErrorDesc' => 'User is not allowed in this folder',
@@ -802,7 +886,7 @@ class ItemController extends BaseController
                     $arrItems = $itemModel->getItems(
                         $sqlExtra, $sqlLimit, $userPrivateKey, $userData['id'], $showItem, $sqlOffset, $sqlParams, $this->settings
                     );
-                    $responseData = json_encode($arrItems);
+                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData));
                     // Pagination contract only applies to searches (a get-by-id is a single resource)
                     if ($showItem === false) {
                         $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
@@ -845,6 +929,18 @@ class ItemController extends BaseController
     public function changesAction(array $userData): void
     {
         $request = symfonyRequest::createFromGlobals();
+        require_once __DIR__ . '/../../Model/ItemSummarySyncModel.php';
+        try {
+            $summary = itemSummarySyncQuery((string) $request->server->get('QUERY_STRING', ''));
+        } catch (InvalidArgumentException $e) {
+            header('Cache-Control: no-store');
+            $this->sendProblem(400, $e->getMessage());
+            return;
+        }
+        if ($summary !== null) {
+            $this->summaryChanges($request, $userData, $summary);
+            return;
+        }
 
         if (strtoupper($request->getMethod()) !== 'GET') {
             $this->sendProblemFromHeader(
@@ -857,6 +953,10 @@ class ItemController extends BaseController
 
         $arrQueryStringParams = $this->getQueryStringParams();
 
+        if (array_key_exists('mode', $arrQueryStringParams)) {
+            $this->sendProblem(400, 'Supply synchronization options in the query string only.');
+            return;
+        }
         if (isset($arrQueryStringParams['since']) === false) {
             $this->sendProblem(400, 'Parameter since is mandatory');
             return;
@@ -989,6 +1089,31 @@ class ItemController extends BaseController
     }
     //end changesAction()
 
+    /** Keep catalogue requests separate from all session key loading and item hydration. */
+    private function summaryChanges(symfonyRequest $request, array $userData, array $query): void
+    {
+        header('Cache-Control: no-store');
+        if ($request->getRealMethod() !== 'GET') {
+            $this->sendProblem(405, 'Method not supported', ['Allow: GET']);
+            return;
+        }
+        if (fread($request->getContent(true), 1) !== '') {
+            $this->sendProblem(400, 'Supply synchronization options in the query string only.');
+            return;
+        }
+        try {
+            $page = (new ItemSummarySyncModel())->page(
+                $userData, $this->settings, $query['cursor'], $query['limit'], $query['scoped'] ?? false
+            );
+            $this->sendOutput(json_encode($page, JSON_THROW_ON_ERROR), ['Content-Type: application/json']);
+        } catch (AccessScopeRefusal $e) {
+            $this->sendProblem($e->getCode(), $e->getMessage());
+        } catch (Throwable $e) {
+            self::logReadFailure(__METHOD__, $e);
+            $this->sendProblem(500, 'Something went wrong. Please contact support.');
+        }
+    }
+
     /**
      * Find items by URL
      * Searches for items matching a specific URL
@@ -1046,17 +1171,23 @@ class ItemController extends BaseController
                     $strErrorDesc = 'Invalid session or user keys not found';
                     $strErrorHeader = 'HTTP/1.1 401 Unauthorized';
                 } else {
-                    // Query items with the specific URL
+                    // For the opt-in projection, enforce the complete summary scope too.
+                    $params = ['url' => '%' . $likeUrl . '%'];
+                    if ($this->includeFavorite) {
+                        $scope = ItemSummaryModel::readScope($userData, $this->settings);
+                        $sql_constraint = ' AND ' . $scope['sql'];
+                        $params += $scope['params'];
+                    }
                     $rows = DB::query(
                         "SELECT i.id, i.label, i.login, i.url, i.id_tree, i.favicon_url,
                                 i.revision, i.revision_changed_at,
                                 CASE WHEN o.enabled = 1 THEN 1 ELSE 0 END AS has_otp
                         FROM " . prefixTable('items') . " AS i
                         LEFT JOIN " . prefixTable('items_otp') . " AS o ON (o.item_id = i.id)
-                        WHERE i.url LIKE %s" . $sql_constraint . "
+                        WHERE i.url LIKE %s_url" . $sql_constraint . "
                             AND i.deleted_at IS NULL
                         ORDER BY i.label ASC",
-                        "%" . $likeUrl . "%"
+                        $params
                     );
 
                     // Fetch all sharekeys for matched items in a single query (avoids N+1)
@@ -1097,13 +1228,13 @@ class ItemController extends BaseController
                     }
 
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
-                    $responseData = json_encode($ret);
+                    $responseData = json_encode($this->withFavoriteFlags($ret, $userData));
                     if (count($ret) > 0) {
                         $this->markApiFunctionalActivity($userData);
                     }
                 }
-            } catch (Error $e) {
-                error_log('ItemController error: ' . $e->getMessage());
+            } catch (Throwable $e) {
+                self::logReadFailure(__METHOD__, $e);
                 $strErrorDesc = 'Something went wrong. Please contact support.';
                 $strErrorHeader = 'HTTP/1.1 500 Internal Server Error';
             }
