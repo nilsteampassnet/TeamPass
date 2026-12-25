@@ -16,6 +16,8 @@ require_once __DIR__ . '/../../app/sources/otp.functions.php';
  * - The items were sanitized with FILTER_SANITIZE_FULL_SPECIAL_CHARS before the
  *   password was encrypted, so "a&b" was stored as "a&amp;b". The CSV import already
  *   kept the raw password; the KeePass import now does the same.
+ * - An entry holding a single String field reached buildItemDefinition() as the field
+ *   itself instead of a list of fields: a TypeError aborted the whole import.
  *
  * The handler needs a session and a database, so the production sections are
  * extracted and evaluated in isolation.
@@ -45,15 +47,23 @@ class KeepassImportRegressionTest extends TestCase
         return self::between(self::source(), "case 'keepass_create_items':", "case 'keepass_finalize':");
     }
 
-    public function testEntryWithoutTitleOrUserNameGetsEmptyDefaults(): void
+    /**
+     * Declare the functions that turn the KeePass XML into folders and items.
+     */
+    private static function loadXmlFunctions(): void
     {
-        if (function_exists(__NAMESPACE__ . '\\buildItemDefinition') === false) {
+        if (function_exists(__NAMESPACE__ . '\\recursive') === false) {
             eval('namespace ' . __NAMESPACE__ . '; ' . self::between(
                 self::source(),
-                'function buildItemDefinition(',
-                '/**'
+                'function recursive(',
+                '// Start the recursive processing'
             ));
         }
+    }
+
+    public function testEntryWithoutTitleOrUserNameGetsEmptyDefaults(): void
+    {
+        self::loadXmlFunctions();
 
         $item = buildItemDefinition([['Key' => 'Password', 'Value' => 'secret']], 7);
 
@@ -61,6 +71,33 @@ class KeepassImportRegressionTest extends TestCase
         self::assertSame('', $item['UserName']);
         self::assertSame('secret', $item['Password']);
         self::assertSame(7, $item['parentFolderId']);
+    }
+
+    public function testEntryWithASingleStringFieldIsImported(): void
+    {
+        self::loadXmlFunctions();
+
+        $xml = <<<'XML'
+            <Group>
+                <Entry>
+                    <String><Key>Title</Key><Value>Only a title</Value></String>
+                </Entry>
+                <Entry>
+                    <String><Key>Title</Key><Value>Mail</Value></String>
+                    <String><Key>Password</Key><Value ProtectInMemory="True">secret</Value></String>
+                </Entry>
+                <Entry>
+                    <String><Key>Notes</Key><Value /></String>
+                </Entry>
+            </Group>
+            XML;
+        $group = json_decode((string) json_encode(simplexml_load_string($xml)), true);
+
+        $result = recursive($group, 7, ['folders' => [], 'items' => []], 1);
+
+        self::assertSame(['Only a title', 'Mail', ''], array_column($result['items'], 'Title'));
+        self::assertSame(['', 'secret', ''], array_column($result['items'], 'Password'));
+        self::assertSame([7, 7, 7], array_column($result['items'], 'parentFolderId'));
     }
 
     public function testRawPasswordsSurviveTheHtmlSanitization(): void
