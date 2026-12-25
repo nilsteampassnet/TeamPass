@@ -2267,13 +2267,18 @@ class DatabaseInstaller
         );
     }
 
-    // Create the journal of the settings and the choices of the administrators
-    private function control_centre()
+    // Create table settings_journal (what the settings held before each change)
+    private function settings_journal()
     {
         require_once __DIR__ . '/../../../app/sources/pilot.functions.php';
-        foreach (pilotSchemaSql($this->inputData['tablePrefix']) as $sql) {
-            DB::query($sql);
-        }
+        DB::query(pilotSchemaSql($this->inputData['tablePrefix'])['settings_journal']);
+    }
+
+    // Create table pilot_state (choices of the administrators in their control centre)
+    private function pilot_state()
+    {
+        require_once __DIR__ . '/../../../app/sources/pilot.functions.php';
+        DB::query(pilotSchemaSql($this->inputData['tablePrefix'])['pilot_state']);
     }
 
     // Create table import_tracking (per-operation import follow-up)

@@ -335,7 +335,8 @@ function performStep5() {
         { id: 'check87', action: 'secure_send_attachments' },
         { id: 'check88', action: 'payment_cards' },
         { id: 'check89', action: 'api_catalogues' },
-        { id: 'check90', action: 'control_centre' }
+        { id: 'check90', action: 'settings_journal' },
+        { id: 'check91', action: 'pilot_state' }
     ];
     
     let errorOccurred = false; // Variable to track errors

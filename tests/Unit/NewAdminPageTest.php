@@ -52,9 +52,12 @@ final class NewAdminPageTest extends TestCase
 
     public function testTheTablesComeWithTheInstallationAndTheUpgrade(): void
     {
-        self::assertStringContainsString("action: 'control_centre'", self::source('public/install/install-steps/install.js'));
-        self::assertStringContainsString('private function control_centre()', self::source('public/install/install-steps/run.step5.php'));
-        self::assertStringContainsString("'control_centre'", self::source('app/sources/install_security_logic.php'));
+        // A restored backup is complete when it holds a table for each of these steps: they have its name
+        foreach (['settings_journal', 'pilot_state'] as $table) {
+            self::assertStringContainsString("action: '" . $table . "'", self::source('public/install/install-steps/install.js'));
+            self::assertStringContainsString('private function ' . $table . '()', self::source('public/install/install-steps/run.step5.php'));
+            self::assertContains($table, installAllowedActions('step5'));
+        }
         foreach (['public/install/install-steps/run.step5.php', 'public/install/upgrade_run_3.2.5.php'] as $script) {
             self::assertStringContainsString('pilotSchemaSql(', self::source($script));
         }

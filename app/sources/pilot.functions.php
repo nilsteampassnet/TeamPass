@@ -64,12 +64,12 @@ const PILOT_PAGES = [
  *
  * @param string $prefix Prefix of the tables
  *
- * @return array<int, string>
+ * @return array{settings_journal: string, pilot_state: string}
  */
 function pilotSchemaSql(string $prefix): array
 {
     return [
-        'CREATE TABLE IF NOT EXISTS `' . $prefix . 'settings_journal` (
+        'settings_journal' => 'CREATE TABLE IF NOT EXISTS `' . $prefix . 'settings_journal` (
             `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
             `batch` varchar(32) NOT NULL,
             `created_at` int(10) unsigned NOT NULL,
@@ -85,7 +85,7 @@ function pilotSchemaSql(string $prefix): array
             KEY `idx_settings_journal_batch` (`batch`),
             KEY `idx_settings_journal_created` (`created_at`)
         ) CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
-        'CREATE TABLE IF NOT EXISTS `' . $prefix . 'pilot_state` (
+        'pilot_state' => 'CREATE TABLE IF NOT EXISTS `' . $prefix . 'pilot_state` (
             `user_id` int(10) unsigned NOT NULL DEFAULT 0,
             `name` varchar(30) NOT NULL,
             `value` mediumtext NOT NULL,
