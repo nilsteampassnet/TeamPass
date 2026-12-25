@@ -3,6 +3,7 @@
 
 import { createItemActions } from './actions.js'
 import { createFolderActions } from './folders.js'
+import { createIconList } from './icons.js'
 import { createItemForm } from './form.js'
 import { createRotations, readLapr } from './lapr.js'
 import { createLive } from './live.js'
@@ -37,7 +38,7 @@ export function buildFolders (nodes, { decode, toText, readOnlyAccount, access =
       title: link ? decode(link['data-title']) : toText(html),
       icon: decode((/data-folder="([^"]*)"/.exec(html) || [])[1]),
       iconOpen: decode((/data-folder-selected="([^"]*)"/.exec(html) || [])[1]),
-      color: (/data-color="([a-z]*)"/.exec(html) || [])[1] ?? '',
+      color: (/data-color="(#[0-9a-f]{6}|[a-z]*)"/.exec(html) || [])[1] ?? '',
       // A folder without a link only leads to its subfolders
       blocked: !link,
       restricted: (/^ListerItems\(\d+, (\d+)/.exec(link?.onclick ?? '') || [])[1] ?? '',
@@ -1014,6 +1015,7 @@ export function createItemsFlow (state, config, env) {
     panels,
     cards,
     folders: { ...folders, open: leavingForm(folders.open) },
+    icons: createIconList(env, sessionKey),
     setSelecting,
     toggleRow,
     selectAll,

@@ -119,6 +119,7 @@ const flow = createItemsFlow(state, config, {
     return postForm(url, form)
   },
   cards,
+  catalog: window.TeampassIconCatalog,
   language: document.documentElement.lang || undefined,
   confirmLeave: () => shell.confirmLeave(),
   // csrfprotector.js only completes XMLHttpRequest, which stops with the page
