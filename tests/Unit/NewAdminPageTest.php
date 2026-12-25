@@ -87,6 +87,15 @@ final class NewAdminPageTest extends TestCase
         self::assertLessThan(strpos($handler, 'switch ('), strpos($handler, "'pilot_names_shown'"));
     }
 
+    /**
+     * MySQL refuses an unsigned subtraction with a negative result: a task can start before its own creation
+     * time, by a second or two.
+     */
+    public function testNoUnsignedValueIsSubtracted(): void
+    {
+        self::assertDoesNotMatchRegularExpression('/AS UNSIGNED\)\s*-/', self::source('app/sources/pilot.functions.php'));
+    }
+
     public function testNoSecretIsWrittenInTheJournal(): void
     {
         $functions = self::source('app/sources/pilot.functions.php');
@@ -101,12 +110,12 @@ final class NewAdminPageTest extends TestCase
 
     public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
     {
-        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::sources('admin/*'), $used);
+        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::sources('admin/*', 'frame/*', 'shared/*'), $used);
         $used = array_unique($used[1]);
         self::assertGreaterThan(20, count($used));
         preg_match('/foreach \(\[(.+?)\] as \$adminV2Key\)/s', self::source('app/core/admin_v2.php'), $list);
         preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
-        self::assertSame([], array_values(array_diff($used, $passed[1], self::frameTexts())), 'used by the page but not passed to it');
+        self::assertSame([], array_values(array_diff($used, $passed[1])), 'used by the page but not passed to it');
 
         // The keys written whole by the server: a stem ends with _ or is completed by pilotCount()
         preg_match_all("/'(pilot_[a-z0-9_]*[a-z0-9])'(?! \.)/", self::server(), $server);
@@ -186,17 +195,5 @@ final class NewAdminPageTest extends TestCase
         self::assertSame(0, preg_match('/\bimport\s*\(\s*["\'`]|\bfrom\s*["\'`]\.\//', $script), 'admin.js loads a chunk');
         self::assertDoesNotMatchRegularExpression('/url\(\s*["\']?(?:https?:)?\/\/|@import/i', self::source('public/dist/admin.css'));
         self::assertDoesNotMatchRegularExpression('/v-html|innerHTML|insertAdjacentHTML/', $sources);
-    }
-
-    /**
-     * Texts of the bar and of the shared client, passed by uiV2Frame().
-     *
-     * @return array<int, string>
-     */
-    private static function frameTexts(): array
-    {
-        preg_match_all("/'([a-z0-9_]+)'/", self::source('app/sources/ui_v2_frame.php'), $keys);
-
-        return $keys[1];
     }
 }

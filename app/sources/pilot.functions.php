@@ -379,7 +379,7 @@ function pilotLastDay(int $now, callable $say): array
     }
     $day = ['signed' => 0, 'signedApi' => 0, 'refused' => 0];
     foreach (DB::query(
-        'SELECT FLOOR((CAST(date AS UNSIGNED) - %i) / 3600) AS slot, type, (field_1 LIKE %s) AS api, COUNT(*) AS times
+        'SELECT FLOOR((CAST(date AS SIGNED) - %i) / 3600) AS slot, type, (field_1 LIKE %s) AS api, COUNT(*) AS times
         FROM ' . prefixTable('log_system') . '
         WHERE CAST(date AS UNSIGNED) >= %i AND CAST(date AS UNSIGNED) <= %i
             AND (type = %s OR (type = %s AND label NOT LIKE %s))
@@ -549,7 +549,7 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
             SUM(CASE WHEN is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls) THEN 1 ELSE 0 END) AS waiting,
             SUM(CASE WHEN is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls) AND process_type IN %ls THEN 1 ELSE 0 END) AS mails,
             SUM(CASE WHEN status = %s AND CAST(finished_at AS UNSIGNED) >= %i THEN 1 ELSE 0 END) AS failed,
-            SUM(CASE WHEN CAST(created_at AS UNSIGNED) >= %i AND CAST(started_at AS UNSIGNED) - CAST(created_at AS UNSIGNED) > 180 AND next_attempt_at = 0 THEN 1 ELSE 0 END) AS waited
+            SUM(CASE WHEN CAST(created_at AS UNSIGNED) >= %i AND CAST(started_at AS UNSIGNED) > CAST(created_at AS UNSIGNED) + 180 AND next_attempt_at = 0 THEN 1 ELSE 0 END) AS waited
         FROM ' . prefixTable('background_tasks'),
         ['', '0'],
         ['', '0'],

@@ -63,7 +63,7 @@ if ($adminV2Access->checkSession() === false || $adminV2Access->userAccessPage('
 
 $adminV2Texts = [];
 foreach ([
-    'loading', 'pilot_admins', 'pilot_all_done', 'pilot_all_done_help', 'pilot_apply', 'pilot_bench_title',
+    'error_not_allowed_to', 'loading', 'server_answer_error', 'vault_session_extended', 'pilot_admins', 'pilot_all_done', 'pilot_all_done_help', 'pilot_apply', 'pilot_bench_title',
     'pilot_crowd_many', 'pilot_day', 'pilot_decisions', 'pilot_deduced', 'pilot_done', 'pilot_door_api',
     'pilot_door_away', 'pilot_door_factor', 'pilot_door_links', 'pilot_door_print', 'pilot_doors_closed_many',
     'pilot_doors_closed_one', 'pilot_doors_open', 'pilot_fader_api', 'pilot_fader_away', 'pilot_fader_factor',
