@@ -1417,6 +1417,12 @@ switch ($inputData['type']) {
          */
         function buildItemDefinition(array $strings, string|int $previousFolder) : array
         {
+            // If a single field is found, wrap it into an array
+            // (same normalization as handleEntries does for single entries)
+            if (isset($strings['Key'])) {
+                $strings = [$strings];
+            }
+
             $itemDefinition = [];
             // Loop through each 'String' entry and map keys and values
             foreach ($strings as $entry) {
