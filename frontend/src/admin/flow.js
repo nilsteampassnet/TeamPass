@@ -216,6 +216,7 @@ export function createPilotFlow (state, config, env) {
 
   const profile = () => state.page.profile || state.page.guessed
   const waiting = () => {
+    if (state.page === null) return []
     const byId = Object.fromEntries(state.page.decisions.map(decision => [decision.id, decision]))
     const { order } = state.page.profiles[profile()]
     return order.map(id => byId[id])

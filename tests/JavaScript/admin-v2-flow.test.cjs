@@ -159,3 +159,9 @@ test('only a release of GitHub is announced', async () => {
   assert.equal((await start('https://github.com/nilsteampassnet/TeamPass/releases/9.9')).state.release.version, '9.9')
   assert.equal((await start('javascript:alert(1)')).state.release, null)
 })
+
+test('nothing waits while the first answer is missing', async () => {
+  const page = await createPage(() => ({ error: true, message: 'Refused' }))
+  assert.equal(page.state.problem, 'Refused')
+  assert.deepEqual(page.flow.waiting(), [])
+})
