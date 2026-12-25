@@ -1,0 +1,161 @@
+const assert = require('node:assert/strict')
+const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { test } = require('node:test')
+
+// Run the real logic of the control centre (frontend/src/admin/flow.js) with a fake server.
+const load = () => import(pathToFileURL(join(__dirname, '../../frontend/src/admin/flow.js')).href)
+const NOW = 100 * 86400
+const step = (id, more) => ({ id, ...more })
+const person = change => ({ admin: false, roles: [2], mfa: true, factor: false, away: 1, api: false, apiAllowed: true, prints: 0, ...change })
+
+const createBench = change => ({
+  named: false,
+  watch: null,
+  roles: { 2: 'Infra', 3: 'Finance' },
+  faders: [
+    { key: 'factor', now: 'now', steps: [step('now', { admins: false, roles: [3] }), step('all', { admins: true, roles: [] })] },
+    { key: 'links', now: '7', steps: [7, 3, 1].map(value => step(String(value), { value })) },
+    { key: 'shown', now: '4', steps: [30, 8, 4].map(value => step(String(value), { value })) },
+    { key: 'away', now: '0', steps: [0, 90].map(value => step(String(value), { value })) },
+    { key: 'api', now: 'all', steps: ['all', 'known', 'used', 'off'].map(id => step(id)) },
+    { key: 'print', now: 'now', steps: [step('now', { roles: [2, 3] }), step('used', { roles: [3] })] }
+  ],
+  people: [person(), person({ admin: true, roles: [], mfa: false }), person({ roles: [3, 2], away: 200, prints: 2, api: true, factor: true })],
+  links: [
+    { person: 0, at: NOW - 5 * 86400, hours: 100, closed: true },
+    { person: 0, at: NOW - 2 * 86400, hours: 2, closed: true },
+    { person: 2, at: NOW - 86400, hours: null, closed: false }
+  ],
+  shown: [{ person: 2, at: NOW - 86400, times: 2 }, { person: 0, at: NOW - 86400, times: 1 }],
+  ...change
+})
+
+const kindsOf = (events, key) => events.filter(event => event.key === key).map(({ person, kind }) => [person, kind])
+
+test('a rule left in place changes nothing', async () => {
+  const { inPlace, replay } = await load()
+  const bench = createBench()
+  assert.deepEqual(replay(bench, NOW, inPlace(bench), inPlace(bench)), [])
+})
+
+test('the last days are replayed with other rules', async () => {
+  const { inPlace, kindsByPerson, replay } = await load()
+  const bench = createBench()
+  const from = inPlace(bench)
+  const events = replay(bench, NOW, from, { factor: 'all', links: '3', shown: '8', away: '90', api: 'used', print: 'used' })
+  assert.deepEqual(kindsOf(events, 'factor'), [[0, 'step'], [1, 'step']])
+  assert.deepEqual(kindsOf(events, 'links'), [[0, 'lost']])
+  assert.deepEqual(kindsOf(events, 'shown'), [[2, 'eased']])
+  assert.deepEqual(kindsOf(events, 'away'), [[2, 'off']])
+  assert.deepEqual(kindsOf(events, 'api'), [[0, 'off'], [1, 'off']])
+  assert.deepEqual(kindsOf(events, 'print'), [[0, 'off']])
+  assert.equal(kindsByPerson(events).get(0), 'lost')
+  assert.equal(kindsByPerson(events).get(2), 'eased')
+  assert.deepEqual(kindsOf(replay(bench, NOW, from, { ...from, api: 'off' }), 'api'), [[0, 'off'], [1, 'off'], [2, 'lost']])
+})
+
+test('an observation only counts what happened since', async () => {
+  const { inPlace, replay } = await load()
+  const bench = createBench()
+  const from = inPlace(bench)
+  const read = NOW - 5 * 86400 + 100 * 3600
+  assert.equal(replay(bench, NOW, from, { ...from, links: '3' }, read).length, 1)
+  assert.equal(replay(bench, NOW, from, { ...from, links: '3' }, read + 1).length, 0)
+})
+
+test('the doors left open follow the notches', async () => {
+  const { inPlace, openDoors } = await load()
+  const bench = createBench()
+  const doors = levels => Object.fromEntries(openDoors(bench, NOW, { ...inPlace(bench), ...levels }).map(({ id, value }) => [id, value]))
+  assert.deepEqual(doors({}), { factor: 2, links: 1, away: 1, api: 2, print: 2 })
+  assert.deepEqual(doors({ factor: 'all', links: '1', away: '90', api: 'used', print: 'used' }), { factor: 0, links: 0, away: 0, api: 0, print: 1 })
+})
+
+test('everybody stands in one group, the parts of the map never overlap', async () => {
+  const { dayOf, groups, places } = await load()
+  assert.deepEqual(groups(createBench()).flatMap(({ people }) => people).sort(), [0, 1, 2])
+  const organs = ['people', 'api', 'base', 'crypto', 'syslog', 'cores', 'tasks', 'backup', 'live', 'redis', 'mail', 'linux', 'directory'].map(id => ({ id }))
+  for (const small of [false, true]) {
+    const spots = Object.values(places(organs, small))
+    assert.equal(spots.length, organs.length)
+    for (const [index, [x, y]] of spots.entries()) {
+      assert.ok(x > 5 && x < 95 && y > 5 && y < 95)
+      assert.ok(spots.slice(index + 1).every(([a, b]) => Math.hypot(a - x, b - y) > 8))
+    }
+  }
+  assert.deepEqual([dayOf(0, NOW, 30), dayOf(NOW, NOW, 30), dayOf(NOW - 90 * 86400, NOW, 30)], [1, 30, 1])
+})
+
+const createPageData = change => ({
+  profile: '',
+  guessed: 'solo',
+  profiles: { solo: { view: 'brief', order: ['links', 'away'] }, system: { view: 'map', order: ['away', 'links'] } },
+  decisions: [{ id: 'away', title: 'Close' }, { id: 'links', title: 'Shorten', fader: 'links', step: '3' }],
+  bench: createBench(),
+  ...change
+})
+
+async function createPage (answer) {
+  const { createPilotFlow, createPilotState } = await load()
+  const page = { sent: [], notices: [] }
+  const config = { sessionKey: 'KEY', serverTime: 1000, sessionEnd: 4600, user: { id: 7 }, texts: new Proxy({}, { get: (target, key) => String(key) }) }
+  page.state = createPilotState(config)
+  page.flow = createPilotFlow(page.state, config, {
+    post: async (url, fields) => {
+      const data = fields.data ? JSON.parse(fields.data) : {}
+      page.sent.push([fields.type, data])
+      return JSON.stringify(await answer(fields.type, data))
+    },
+    codec: { encode: data => JSON.stringify(data), decode: text => JSON.parse(text) },
+    toText: message => String(message ?? ''),
+    notify: (...notice) => page.notices.push(notice),
+    navigate: () => {},
+    now: () => NOW * 1000,
+    setTimeout: () => 0,
+    clearTimeout: () => {}
+  })
+  await page.flow.start()
+  return page
+}
+
+test('the page starts on the view of the administrator, the decisions in its order', async () => {
+  const page = await createPage(type => type === 'pilot_get' ? { error: false, page: createPageData({ profile: 'system' }) } : { error: true })
+  assert.equal(page.state.view, 'map')
+  assert.deepEqual(page.flow.waiting().map(({ id }) => id), ['away', 'links'])
+  assert.deepEqual(page.flow.moved(), [])
+  assert.equal(page.state.release, null)
+})
+
+test('a decision is settled with what was shown, and a refusal keeps it', async () => {
+  let refuse = true
+  const page = await createPage((type, data) => type === 'pilot_settle' && refuse
+    ? { error: true, message: 'Changed' }
+    : { error: false, batch: 'B1', page: createPageData() })
+  page.state.open = 'links'
+  const [, links] = page.state.page.decisions
+  assert.equal(await page.flow.settle(links), '')
+  assert.equal(page.state.open, 'links')
+  assert.equal(page.notices.length, 1)
+  refuse = false
+  assert.equal(await page.flow.settle(links), 'B1')
+  assert.equal(page.state.open, '')
+  const { id, title, step } = page.sent.at(-1)[1]
+  assert.deepEqual([id, title, step], ['links', 'Shorten', '3'])
+})
+
+test('a try moves the bench only, until it is sent', async () => {
+  const page = await createPage(() => ({ error: false, batch: 'B2', page: createPageData() }))
+  page.flow.prepare({ links: '3', shown: 'unknown' })
+  assert.equal(page.state.view, 'bench')
+  assert.deepEqual(page.flow.moved(), ['links'])
+  await page.flow.send('watch')
+  assert.deepEqual([page.sent.at(-1)[0], page.sent.at(-1)[1].how, page.sent.at(-1)[1].chosen.links], ['pilot_bench', 'watch', '3'])
+  assert.deepEqual(page.flow.moved(), [])
+})
+
+test('only a release of GitHub is announced', async () => {
+  const start = url => createPage(type => type === 'pilot_get' ? { error: false, page: createPageData() } : { error: false, has_update: true, latest_version: '9.9', release_url: url })
+  assert.equal((await start('https://github.com/nilsteampassnet/TeamPass/releases/9.9')).state.release.version, '9.9')
+  assert.equal((await start('javascript:alert(1)')).state.release, null)
+})

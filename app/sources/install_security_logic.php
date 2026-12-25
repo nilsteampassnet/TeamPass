@@ -185,6 +185,7 @@ function installAllowedActions(string $step): array
             'items_revisions',
             'api_idempotency',
             'api_catalogues',
+            'control_centre',
             'webauthn_credentials',
             'sharekeys_webauthn',
             'user_webauthn_credentials',

@@ -142,7 +142,7 @@ final class NewLoginPageTest extends TestCase
     {
         $files = array_values(array_diff(scandir(self::DIST) ?: [], ['.', '..']));
         sort($files);
-        self::assertSame(['THIRD-PARTY.txt', 'dashboard.css', 'dashboard.js', 'export.css', 'export.js', 'favourites.css', 'favourites.js', 'import.css', 'import.js', 'items.css', 'items.js', 'kb.css', 'kb.js', 'login.css', 'login.js', 'profile.css', 'profile.js', 'renewal.css', 'renewal.js', 'search.css', 'search.js'], $files);
+        self::assertSame(['THIRD-PARTY.txt', 'admin.css', 'admin.js', 'dashboard.css', 'dashboard.js', 'export.css', 'export.js', 'favourites.css', 'favourites.js', 'import.css', 'import.js', 'items.css', 'items.js', 'kb.css', 'kb.js', 'login.css', 'login.js', 'profile.css', 'profile.js', 'renewal.css', 'renewal.js', 'search.css', 'search.js'], $files);
 
         $script = (string) file_get_contents(self::DIST . '/login.js');
         self::assertSame(0, preg_match('/\bimport\s*\(\s*["\'`]|\bfrom\s*["\'`]\.\//', $script), 'login.js loads a chunk');

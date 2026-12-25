@@ -39,7 +39,8 @@ class HealthSystemConsistencyTest extends TestCase
         $root = __DIR__ . '/../..';
         $this->mainSource = $this->read($root . '/app/sources/main.functions.php');
         $this->backupSource = $this->read($root . '/app/sources/backup.functions.php');
-        $this->utilitiesSource = $this->read($root . '/app/sources/utilities.queries.php');
+        $this->utilitiesSource = $this->read($root . '/app/sources/utilities.queries.php')
+            . $this->read($root . '/app/sources/server_info.functions.php');
         $this->healthLogsFunctionsSource = $this->read($root . '/app/sources/health.logs.functions.php');
         $this->laprMonitoringSource = $this->read($root . '/app/sources/lapr.monitoring.functions.php');
         $this->adminSource = $this->read($root . '/app/sources/admin.queries.php');

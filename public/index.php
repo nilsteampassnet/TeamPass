@@ -422,6 +422,34 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
     }
 }
 
+// New interface: the control centre of the administrators. Off by default (setting ui_v2_admin).
+$uiV2AdminLink = false;
+if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && (int) ($SETTINGS['ui_v2_admin'] ?? 0) === 1) {
+    require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
+    require_once TEAMPASS_APP . '/sources/pilot.functions.php';
+    if ($get['page'] === 'admin') {
+        $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+        if ($requestedInterface !== '') {
+            $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+            header('Location: index.php?page=admin');
+            exit;
+        }
+        // The classic page stays the only one until the database is upgraded
+        if (uiV2PageIsEnabled('admin', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+            && (int) $session->get('user-validite_pw') === 1
+            && pilotIsInstalled() === true
+        ) {
+            if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
+                include TEAMPASS_APP . '/core/admin_v2.php';
+                exit;
+            }
+            $uiV2AdminLink = true;
+        }
+    } elseif (empty($get['page']) === false) {
+        pilotCountVisit((int) $session->get('user-id'), (string) $get['page']);
+    }
+}
+
 // New interface: the profile page. Off by default (setting ui_v2_profile).
 $uiV2ProfileLink = false;
 if ($get['page'] === 'profile' && empty($session->get('user-id')) === false) {
@@ -1585,6 +1613,10 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                         // Define if user is allowed to see management pages
                         if ($session_user_admin === 1) {
                             // deepcode ignore FileInclusion: $get['page'] is secured through usage of array_keys test bellow
+                            if ($uiV2AdminLink === true) {
+                                echo '<div class="text-right px-3 pt-2"><a href="index.php?page=admin&amp;ui=new">'
+                                    . htmlspecialchars($lang->get('vault_new_page'), ENT_QUOTES, 'UTF-8', false) . '</a></div>';
+                            }
                             include TEAMPASS_APP . '/pages/' . basename($mngPages[$get['page']]);
                         } elseif (
                             ($session_user_manager === 1 || $session_user_human_resources === 1)

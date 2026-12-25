@@ -156,9 +156,26 @@ mysqli_query(
             ('admin', 'ui_v2_renewal', '0'),
             ('admin', 'ui_v2_export', '0'),
             ('admin', 'ui_v2_import', '0'),
+            ('admin', 'ui_v2_admin', '0'),
             ('admin', 'ui_v2_feedback', '1')"
 );
 ConfigManager::invalidateCache();
+
+// Journal of the settings and choices of the administrators, used by their control centre.
+require_once __DIR__ . '/../../app/sources/pilot.functions.php';
+try {
+    $pilotSetup = true;
+    foreach (pilotSchemaSql($pre) as $pilotSql) {
+        $pilotSetup = $pilotSetup && mysqli_query($db_link, $pilotSql);
+    }
+} catch (mysqli_sql_exception) {
+    $pilotSetup = false;
+}
+if ($pilotSetup === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to create the journal of the settings."}]';
+    mysqli_close($db_link);
+    exit();
+}
 
 // Attachment cleanup checks for other references across items, including pending uploads.
 try {

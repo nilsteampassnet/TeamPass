@@ -676,6 +676,7 @@ class DatabaseInstaller
             array('admin', 'ui_v2_renewal', '0'),
             array('admin', 'ui_v2_export', '0'),
             array('admin', 'ui_v2_import', '0'),
+            array('admin', 'ui_v2_admin', '0'),
             array('admin', 'ui_v2_feedback', '1'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
@@ -2264,6 +2265,15 @@ class DatabaseInstaller
             `imported_at` INT(12) NULL DEFAULT NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );
+    }
+
+    // Create the journal of the settings and the choices of the administrators
+    private function control_centre()
+    {
+        require_once __DIR__ . '/../../../app/sources/pilot.functions.php';
+        foreach (pilotSchemaSql($this->inputData['tablePrefix']) as $sql) {
+            DB::query($sql);
+        }
     }
 
     // Create table import_tracking (per-operation import follow-up)

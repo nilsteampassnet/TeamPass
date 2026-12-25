@@ -45,6 +45,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 require_once 'main.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/licence.functions.php';
+require_once __DIR__ . '/pilot.functions.php';
 require_once __DIR__ . '/storage_folder_logic.php';
 $session = SessionManager::getSession();
 $request = SymfonyRequest::createFromGlobals();
@@ -1831,6 +1832,17 @@ switch ($post_type) {
                 );
             }
         }
+
+        // What the setting held, so that an administrator can tell what changed
+        pilotJournal(
+            bin2hex(random_bytes(16)),
+            (int) $session->get('user-id'),
+            'settings',
+            '',
+            (string) $post_field,
+            isset($data[0]['valeur']) ? (string) $data[0]['valeur'] : null,
+            (string) $post_value
+        );
 
         // Keep local settings array aligned with the saved value
         $SETTINGS[$post_field] = $post_value;
