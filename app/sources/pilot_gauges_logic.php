@@ -139,7 +139,7 @@ function pilotGauges(array $SETTINGS, array $facts, array $waiting, array $pages
     ]);
     $links = $figures['links'];
     $add('links', 'send', 'security', $links, $links === 0 ? 'good' : 'watch', $few($links), [
-        'unit' => $unit('links', $links), 'kept' => 'log', 'decisions' => ['links'], 'page' => 'options', 'what' => ['days' => PILOT_UNREAD_DAYS],
+        'unit' => $unit('links', $links), 'kept' => 'log', 'decisions' => ['links'], 'page' => 'uploads', 'what' => ['days' => PILOT_UNREAD_DAYS],
     ] + ((int) ($SETTINGS['otv_is_enabled'] ?? 0) === 1 ? $said($say('pilot_gauge_links_life', ['days' => pilotCount(max(1, (int) ($SETTINGS['otv_expiration_period'] ?? 7)), 'pilot_days', $say)])) : []));
 
     // ---- server
@@ -184,7 +184,7 @@ function pilotGauges(array $SETTINGS, array $facts, array $waiting, array $pages
     // Below this, the logs are too young to say that a right is unused
     $wide = $facts['covered'] >= PILOT_MIN_DAYS && count($printers) > $using;
     $add('export', 'printer', 'proof', count($printers), $wide ? 'watch' : 'good', $using / max(1, count($printers)), [
-        'of' => max(count($facts['roles']), count($printers)), 'line' => $using, 'decisions' => ['print'], 'page' => 'options',
+        'of' => max(count($facts['roles']), count($printers)), 'line' => $using, 'decisions' => ['print'], 'page' => 'uploads',
     ] + $said($printers === [] ? '' : pilotCount($using, 'pilot_gauge_export_used', $say)));
     ['logged' => $logged, 'born' => $born] = $figures;
     $goal = min(PILOT_GOAL_LOGS, max(0, $born - 1));

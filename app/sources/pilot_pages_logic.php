@@ -38,24 +38,38 @@ require_once __DIR__ . '/pilot_logic.php';
 const PILOT_RIGHTS = ['', 'R', 'NDNE', 'NE', 'ND', 'W'];
 /** Rights changed at once, at most: a change must fit in one line of the journal. */
 const PILOT_RIGHTS_AT_ONCE = 5000;
+/** Settings of the methods a second factor can be asked with. */
+const PILOT_METHODS = ['google_authentication', 'duo', 'yubico_authentication'];
+/** Hours of the day offered to a task. */
+const PILOT_HOURS = [
+    '00:00', '00:30', '01:00', '01:30', '02:00', '02:30', '03:00', '03:30', '04:00', '04:30', '05:00', '05:30',
+    '06:00', '06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
+    '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30',
+    '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30', '23:00', '23:30',
+];
 /** What an account can be. */
 const PILOT_ACCOUNT_STATES = ['open', 'off', 'trash'];
 
 /**
- * Rules of each page. `switch`: setting that turns the rule on. `knobs`: settings changed inside the
- * sentence, with the values offered and the one in use when nothing is stored. `needs`: setting without
- * which the rule does nothing.
+ * Rules of each page. `at`: step of the page the rule stands in. `switch`: setting that turns the rule on.
+ * `knobs`: settings changed inside the sentence, with the values offered and the one in use when nothing is
+ * stored; a knob with a `unit` holds a number, and `none` is what 0 means; the value of a knob of `roles` is
+ * a list of roles (an empty one means nobody with `nobody`, everybody without it), the one of a knob of `time`
+ * an hour of the day, the one of a knob of `moment` a format, read as an example, and `per` is what one unit
+ * weighs once stored. The values of a knob of `list` come with the settings, given by the page.
+ * `needs`: settings without which the rule does nothing; one of them is enough in `any`, and
+ * `filled` lists the ones that only have to be filled in. A need starting with @ is a fact given by the page.
  */
 const PILOT_RULES = [
     'accounts' => [
         'asleep' => ['icon' => 'moon', 'switch' => 'inactive_users_mgmt_enabled', 'knobs' => [
-            'days' => ['setting' => 'inactive_users_mgmt_inactivity_days', 'values' => ['30', '60', '90', '180', '365'], 'default' => '90'],
-            'grace' => ['setting' => 'inactive_users_mgmt_grace_days', 'values' => ['0', '7', '15', '30'], 'default' => '7'],
+            'days' => ['setting' => 'inactive_users_mgmt_inactivity_days', 'values' => ['30', '60', '90', '180', '365'], 'default' => '90', 'unit' => 'days'],
+            'grace' => ['setting' => 'inactive_users_mgmt_grace_days', 'values' => ['0', '7', '15', '30'], 'default' => '7', 'unit' => 'after', 'none' => 'at_once'],
             'action' => ['setting' => 'inactive_users_mgmt_action', 'values' => ['disable', 'soft_delete', 'hard_delete'], 'default' => 'disable'],
         ]],
         'leaver' => ['icon' => 'log-out', 'switch' => 'leaver_risk_enabled'],
-        'mark' => ['icon' => 'key-round', 'switch' => 'leaver_risk_auto_flag', 'needs' => 'leaver_risk_enabled'],
-        'extension' => ['icon' => 'puzzle', 'switch' => 'api_enabled_for_new_users', 'needs' => 'api'],
+        'mark' => ['icon' => 'key-round', 'switch' => 'leaver_risk_auto_flag', 'needs' => ['leaver_risk_enabled']],
+        'extension' => ['icon' => 'puzzle', 'switch' => 'api_enabled_for_new_users', 'needs' => ['api']],
     ],
     'rights' => [
         'several' => ['icon' => 'layers', 'knobs' => [
@@ -64,27 +78,455 @@ const PILOT_RULES = [
         'inherit' => ['icon' => 'folder-tree', 'switch' => 'subfolder_rights_as_parent'],
         'own' => ['icon' => 'folder-lock', 'switch' => 'enable_pf_feature'],
     ],
+    'directories' => [
+        'ldap' => ['at' => 'ldap', 'icon' => 'book-user', 'switch' => 'ldap_mode', 'filled' => ['ldap_hosts', 'ldap_bdn', 'ldap_type']],
+        'arrive' => ['at' => 'ldap', 'icon' => 'user-check', 'switch' => 'enable_ad_user_auto_creation', 'needs' => ['ldap_mode']],
+        'groups' => ['at' => 'ldap', 'icon' => 'users', 'switch' => 'enable_ad_users_with_ad_groups', 'needs' => ['ldap_mode']],
+        'beside' => ['at' => 'ldap', 'icon' => 'key-round', 'switch' => 'ldap_and_local_authentication', 'needs' => ['ldap_mode']],
+        'oauth' => ['at' => 'oauth', 'icon' => 'book-user', 'switch' => 'oauth2_enabled', 'filled' => ['oauth2_client_id', 'oauth2_client_secret', 'oauth2_client_endpoint']],
+        'link' => ['at' => 'oauth', 'icon' => 'user-check', 'switch' => 'oauth2_link_existing_accounts', 'needs' => ['oauth2_enabled']],
+        'sync' => ['at' => 'oauth', 'icon' => 'users', 'switch' => 'oauth2_sync_roles', 'needs' => ['oauth2_enabled']],
+    ],
+    'signin' => [
+        'pass' => ['at' => 'pass', 'icon' => 'key-round', 'knobs' => [
+            'change' => ['setting' => 'pw_life_duration', 'values' => ['0', '90', '180', '365'], 'default' => '0', 'unit' => 'every', 'none' => 'on_request'],
+        ]],
+        'passkey' => ['at' => 'pass', 'icon' => 'lock-keyhole', 'knobs' => [
+            'passkey' => ['setting' => 'webauthn_login_mode', 'values' => ['0', '1', '2'], 'default' => '0'],
+        ]],
+        'admins' => ['at' => 'factor', 'icon' => 'shield-alert', 'switch' => 'admin_2fa_required', 'any' => PILOT_METHODS],
+        'asked' => ['at' => 'factor', 'icon' => 'smartphone', 'any' => PILOT_METHODS, 'knobs' => [
+            'roles' => ['setting' => 'mfa_for_roles', 'values' => [], 'default' => '', 'roles' => true],
+        ]],
+        'totp' => ['at' => 'factor', 'icon' => 'hourglass', 'switch' => 'google_authentication', 'knobs' => [
+            'reset' => ['setting' => 'ga_reset_by_user', 'values' => ['1', '0'], 'default' => '0'],
+        ]],
+        'duo' => ['at' => 'factor', 'icon' => 'shield-alert', 'switch' => 'duo', 'filled' => ['duo_ikey', 'duo_skey', 'duo_host']],
+        'yubico' => ['at' => 'factor', 'icon' => 'key-square', 'switch' => 'yubico_authentication'],
+        'session' => ['at' => 'session', 'icon' => 'hourglass', 'knobs' => [
+            'time' => ['setting' => 'default_session_expiration_time', 'values' => ['15', '30', '60', '240'], 'default' => '60', 'unit' => 'minutes'],
+            'most' => ['setting' => 'maximum_session_expiration_time', 'values' => ['60', '240', '480', '720'], 'default' => '60', 'unit' => 'minutes'],
+        ]],
+        'https' => ['at' => 'session', 'icon' => 'lock', 'switch' => 'enable_sts'],
+        'tell' => ['at' => 'session', 'icon' => 'mail', 'switch' => 'enable_send_email_on_user_login'],
+    ],
+    'blocks' => [
+        'tries' => ['icon' => 'lock', 'knobs' => [
+            'tries' => ['setting' => 'nb_bad_authentication', 'values' => ['0', '5', '10', '20'], 'default' => '10', 'unit' => 'tries', 'none' => 'no_time'],
+            'lock' => ['setting' => 'bruteforce_lock_duration', 'values' => ['10', '30', '60', '1440'], 'default' => '10', 'unit' => 'minutes'],
+        ]],
+        'address' => ['icon' => 'shield-alert', 'knobs' => [
+            'tries' => ['setting' => 'nb_bad_authentication_by_ip', 'values' => ['0', '15', '30', '100'], 'default' => '30', 'unit' => 'tries', 'none' => 'no_time'],
+        ]],
+        'black' => ['icon' => 'ban', 'switch' => 'network_blacklist_enabled'],
+        'white' => ['icon' => 'user-check', 'switch' => 'network_whitelist_enabled'],
+        'proxy' => ['icon' => 'server-cog', 'knobs' => [
+            'proxy' => ['setting' => 'network_security_mode', 'values' => ['direct', 'reverse_proxy'], 'default' => 'direct'],
+        ]],
+    ],
+    'secrets' => [
+        'size' => ['icon' => 'key-round', 'knobs' => [
+            'size' => ['setting' => 'pwd_default_length', 'values' => ['12', '16', '20', '24', '32'], 'default' => '14', 'unit' => 'characters'],
+        ]],
+        'shown' => ['icon' => 'eye', 'knobs' => [
+            'shown' => ['setting' => 'password_overview_delay', 'values' => ['4', '8', '15', '30'], 'default' => '4', 'unit' => 'seconds'],
+        ]],
+        'copied' => ['icon' => 'timer-off', 'knobs' => [
+            'copied' => ['setting' => 'clipboard_life_duration', 'values' => ['0', '15', '30', '60'], 'default' => '0', 'unit' => 'seconds_later', 'none' => 'never'],
+        ]],
+        'leaks' => ['icon' => 'radio', 'switch' => 'hibp_enabled', 'knobs' => [
+            'leaks' => ['setting' => 'hibp_check_interval_days', 'values' => ['1', '7', '30', '90'], 'default' => '7', 'unit' => 'days'],
+        ]],
+        'expire' => ['icon' => 'calendar-clock', 'switch' => 'activate_expiration'],
+        'digest' => ['icon' => 'mail', 'switch' => 'security_nudges_email_enabled', 'needs' => ['security_dashboard_enabled', 'security_nudges_enabled'], 'knobs' => [
+            'digest' => ['setting' => 'security_nudges_email_frequency_days', 'values' => ['1', '7', '30'], 'default' => '7', 'unit' => 'every'],
+        ]],
+        'once' => ['icon' => 'send', 'switch' => 'enable_delete_after_consultation'],
+    ],
+    'api' => [
+        'open' => ['icon' => 'puzzle', 'switch' => 'api'],
+        'fresh' => ['icon' => 'user-check', 'switch' => 'api_enabled_for_new_users', 'needs' => ['api']],
+        'create' => ['icon' => 'file-check', 'switch' => 'api_new_users_can_create', 'needs' => ['api', 'api_enabled_for_new_users']],
+        'update' => ['icon' => 'wrench', 'switch' => 'api_new_users_can_update', 'needs' => ['api', 'api_enabled_for_new_users']],
+        'pin' => ['icon' => 'lock-keyhole', 'switch' => 'api_new_users_pin_required', 'needs' => ['api']],
+        'offline' => ['icon' => 'hard-drive', 'switch' => 'offline_vault_enabled', 'needs' => ['api'], 'knobs' => [
+            'keep' => ['setting' => 'offline_vault_max_retention_days', 'values' => ['1', '7', '14', '30'], 'default' => '14', 'unit' => 'days'],
+        ]],
+        'phone' => ['icon' => 'smartphone', 'switch' => 'device_pairing_enabled', 'needs' => ['api']],
+        'rate' => ['icon' => 'cpu', 'needs' => ['api'], 'knobs' => [
+            'rate' => ['setting' => 'api_rate_limit_per_minute', 'values' => ['0', '30', '60', '300'], 'default' => '0', 'unit' => 'requests', 'none' => 'no_limit'],
+            'token' => ['setting' => 'api_token_duration', 'values' => ['15', '60', '240', '480'], 'default' => '60', 'unit' => 'minutes'],
+        ]],
+        'safe' => ['icon' => 'lock', 'switch' => 'api_require_https', 'needs' => ['api']],
+    ],
+    'health' => [
+        'pause' => ['icon' => 'construction', 'switch' => 'maintenance_mode'],
+        'live' => ['icon' => 'zap', 'switch' => 'websocket_enabled'],
+        'redis' => ['icon' => 'cpu', 'switch' => 'redis_session_enabled', 'needs' => ['@redis']],
+        'gcm' => ['icon' => 'lock-keyhole', 'switch' => 'aes_v2_write_enabled', 'needs' => ['@gcm']],
+    ],
+    'tasks' => [
+        'para' => ['icon' => 'layers', 'knobs' => [
+            'para' => ['setting' => 'max_parallel_tasks', 'values' => ['1', '2', '3', '4', '5'], 'default' => '2', 'unit' => 'tasks'],
+            'stop' => ['setting' => 'task_maximum_run_time', 'values' => ['5', '10', '30', '60'], 'default' => '10', 'unit' => 'minutes', 'per' => 60],
+        ]],
+        'each' => ['icon' => 'calculator', 'knobs' => [
+            'keys' => ['setting' => 'items_ops_job_frequency', 'values' => ['1', '5', '15', '30'], 'default' => '1', 'unit' => 'each'],
+            'count' => ['setting' => 'items_statistics_job_frequency', 'values' => ['5', '15', '30'], 'default' => '5', 'unit' => 'each'],
+        ]],
+        'kept' => ['icon' => 'history', 'knobs' => [
+            'kept' => ['setting' => 'tasks_history_delay', 'values' => ['1', '7', '30', '90'], 'default' => '7', 'unit' => 'days', 'per' => 86400],
+        ]],
+        'trace' => ['icon' => 'scroll-text', 'switch' => 'enable_tasks_log', 'knobs' => [
+            'trace' => ['setting' => 'tasks_log_retention_delay', 'values' => ['7', '30', '90'], 'default' => '30', 'unit' => 'days'],
+        ]],
+    ],
+    'backups' => [
+        'nightly' => ['icon' => 'archive', 'switch' => 'bck_scheduled_enabled', 'knobs' => [
+            'often' => ['setting' => 'bck_scheduled_frequency', 'values' => ['daily', 'weekly', 'monthly'], 'default' => 'daily'],
+            'hour' => ['setting' => 'bck_scheduled_time', 'values' => [], 'default' => '02:00', 'time' => true],
+            'keep' => ['setting' => 'bck_scheduled_retention_days', 'values' => ['7', '30', '90', '365'], 'default' => '30', 'unit' => 'days'],
+        ]],
+        'offsite' => ['icon' => 'cloud-upload', 'switch' => 'bck_externalized_run_after_scheduled', 'needs' => ['bck_externalized_enabled', 'bck_scheduled_enabled']],
+        'papers' => ['icon' => 'file-check', 'switch' => 'bck_scheduled_include_documents', 'needs' => ['bck_scheduled_enabled']],
+        'report' => ['icon' => 'mail', 'switch' => 'bck_scheduled_email_report_enabled', 'needs' => ['bck_scheduled_enabled'], 'knobs' => [
+            'when' => ['setting' => 'bck_scheduled_email_report_only_failures', 'values' => ['0', '1'], 'default' => '0'],
+        ]],
+    ],
+    'emails' => [
+        'tell' => ['icon' => 'log-in', 'switch' => 'enable_send_email_on_user_login'],
+        'changed' => ['icon' => 'key-round', 'switch' => 'enable_email_notification_on_user_pw_change'],
+        'seen' => ['icon' => 'eye', 'switch' => 'enable_email_notification_on_item_shown'],
+        'custom' => ['icon' => 'mail', 'switch' => 'emails_templates_enabled'],
+    ],
+    'linux' => [
+        'lapr' => ['icon' => 'server-cog', 'switch' => 'lapr_enabled'],
+        'rotate' => ['icon' => 'refresh-cw', 'switch' => 'lapr_scheduler_enabled', 'needs' => ['lapr_enabled'], 'knobs' => [
+            'look' => ['setting' => 'lapr_scheduler_interval_minutes', 'values' => ['5', '15', '30', '60'], 'default' => '5', 'unit' => 'each'],
+            'again' => ['setting' => 'lapr_max_retries', 'values' => ['1', '3', '5'], 'default' => '3', 'unit' => 'times'],
+        ]],
+        'checked' => ['icon' => 'plug-zap', 'switch' => 'lapr_endpoint_checks_enabled', 'needs' => ['lapr_enabled'], 'knobs' => [
+            'check' => ['setting' => 'lapr_endpoint_check_interval_minutes', 'values' => ['60', '360', '720', '1440'], 'default' => '1440', 'unit' => 'each'],
+        ]],
+        'range' => ['icon' => 'shield-alert', 'switch' => 'lapr_allowlist_enabled', 'needs' => ['lapr_enabled'], 'filled' => ['lapr_allowlist']],
+        'alert' => ['icon' => 'mail', 'switch' => 'lapr_alert_email_enabled', 'needs' => ['lapr_enabled'], 'filled' => ['lapr_alert_email_recipient']],
+        'audit' => ['icon' => 'scroll-text', 'needs' => ['lapr_enabled'], 'knobs' => [
+            'audit' => ['setting' => 'lapr_audit_retention_days', 'values' => ['0', '90', '365', '730'], 'default' => '365', 'unit' => 'days', 'none' => 'forever'],
+        ]],
+    ],
+    'reviews' => [
+        'review' => ['icon' => 'clipboard-check', 'switch' => 'access_reviews_enabled'],
+    ],
+    'reports' => [
+        'reports' => ['icon' => 'file-check', 'switch' => 'compliance_reports_enabled'],
+        'rhythm' => ['icon' => 'calendar-clock', 'switch' => 'rotation_tracking_enabled'],
+        'labels' => ['icon' => 'layers', 'switch' => 'data_classification_enabled'],
+    ],
+    'logs' => [
+        'log' => ['icon' => 'eye', 'switch' => 'log_accessed'],
+        'syslog' => ['icon' => 'scroll-text', 'switch' => 'syslog_enable', 'filled' => ['syslog_host']],
+        'byhand' => ['icon' => 'history', 'switch' => 'insert_manual_entry_item_history'],
+        'sends' => ['icon' => 'send', 'knobs' => [
+            'sends' => ['setting' => 'secure_send_audit_retention_days', 'values' => ['0', '90', '365', '730'], 'default' => '0', 'unit' => 'days', 'none' => 'forever'],
+        ]],
+    ],
+    // Nothing to settle there
+    'trash' => [],
+    'sharing' => [
+        'share' => ['icon' => 'send', 'switch' => 'otv_is_enabled', 'knobs' => [
+            'days' => ['setting' => 'otv_expiration_period', 'values' => ['1', '2', '3', '7', '14', '30'], 'default' => '7', 'unit' => 'days'],
+            'views' => ['setting' => 'secure_send_max_views', 'values' => ['1', '3', '5', '10'], 'default' => '5', 'unit' => 'times'],
+        ]],
+        'note' => ['icon' => 'pencil-line', 'switch' => 'secure_send_allow_notes', 'needs' => ['otv_is_enabled']],
+        'phrase' => ['icon' => 'asterisk', 'switch' => 'secure_send_require_passphrase', 'needs' => ['otv_is_enabled']],
+        'sender' => ['icon' => 'user-check', 'switch' => 'secure_send_show_sender_name', 'needs' => ['otv_is_enabled']],
+        'invite' => ['icon' => 'mail', 'switch' => 'secure_send_allow_email', 'needs' => ['otv_is_enabled']],
+        'joined' => ['icon' => 'paperclip', 'switch' => 'secure_send_allow_attachments', 'needs' => ['otv_is_enabled']],
+        'export' => ['icon' => 'printer', 'switch' => 'allow_print', 'knobs' => [
+            'printers' => ['setting' => 'roles_allowed_to_print_select', 'values' => [], 'default' => '', 'roles' => true, 'nobody' => true],
+        ]],
+        'anyfile' => ['icon' => 'file-check', 'switch' => 'upload_all_extensions_file'],
+        'shrink' => ['icon' => 'image', 'switch' => 'upload_imageresize_options'],
+    ],
+    'fields' => [
+        'extra' => ['icon' => 'layers', 'switch' => 'item_extra_fields'],
+        'template' => ['icon' => 'file-check', 'switch' => 'item_creation_templates', 'needs' => ['item_extra_fields']],
+    ],
+    'identity' => [
+        'speak' => ['icon' => 'languages', 'knobs' => [
+            'language' => ['setting' => 'default_language', 'values' => [], 'default' => 'english', 'list' => '@languages'],
+            'zone' => ['setting' => 'timezone', 'values' => [], 'default' => 'UTC', 'list' => '@zones'],
+        ]],
+        'dates' => ['icon' => 'calendar-clock', 'knobs' => [
+            'date' => ['setting' => 'date_format', 'values' => ['d/m/Y', 'm/d/Y', 'd-M-Y', 'd/m/y', 'm/d/y', 'd-M-y', 'd-m-y', 'Y-m-d'], 'default' => 'd/m/Y', 'moment' => true],
+            'hour' => ['setting' => 'time_format', 'values' => ['H:i:s', 'H:i:s a', 'g:i:s a', 'G:i:s'], 'default' => 'H:i:s', 'moment' => true],
+        ]],
+        'design' => ['icon' => 'sparkles', 'switch' => 'ui_v2'],
+        'opinion' => ['icon' => 'message-circle', 'switch' => 'ui_v2_feedback', 'needs' => ['ui_v2']],
+        'quick' => ['icon' => 'history', 'switch' => 'show_last_items', 'knobs' => [
+            'latest' => ['setting' => 'max_latest_items', 'values' => ['5', '10', '20', '30'], 'default' => '10', 'unit' => 'items'],
+        ]],
+        'favourite' => ['icon' => 'star', 'switch' => 'enable_favourites'],
+        'palette' => ['icon' => 'text-search', 'switch' => 'command_palette_enabled'],
+        'bell' => ['icon' => 'bell', 'switch' => 'notification_center_enabled'],
+        'tips' => ['icon' => 'lightbulb', 'switch' => 'micro_learning_enabled'],
+        'online' => ['icon' => 'users', 'switch' => 'show_online_users_list'],
+    ],
+    'settings' => [],
+    'import' => [
+        'bring' => ['icon' => 'file-input', 'switch' => 'allow_import'],
+    ],
 ];
+
+/**
+ * What is written by hand on a page, by step: setting => {kind, label, help}. `kind` is 'text', 'number', 'secret',
+ * 'switch' or the list of the values offered. A number goes from `least` to `most`, and is stored with its `suffix`. A value
+ * offered reads as the text named by `words`. A secret is never sent to the browser nor written in the journal.
+ */
+const PILOT_FIELDS = [
+    'directories' => [
+        'ldap' => [
+            'host' => [
+                'ldap_type' => ['kind' => ['ActiveDirectory', 'OpenLDAP'], 'label' => 'settings_ldap_type'],
+                'ldap_hosts' => ['kind' => 'text', 'label' => 'pilot_field_hosts'],
+                'ldap_port' => ['kind' => 'number', 'label' => 'settings_ldap_port'],
+                'ldap_ssl' => ['kind' => 'switch', 'label' => 'settings_ldap_ssl'],
+                'ldap_tls' => ['kind' => 'switch', 'label' => 'settings_ldap_tls'],
+                'ldap_tls_certificate_check' => ['kind' => ['LDAP_OPT_X_TLS_HARD', 'LDAP_OPT_X_TLS_DEMAND', 'LDAP_OPT_X_TLS_TRY', 'LDAP_OPT_X_TLS_ALLOW', 'LDAP_OPT_X_TLS_NEVER'], 'label' => 'pilot_field_certificate'],
+            ],
+            'bind' => [
+                'ldap_username' => ['kind' => 'text', 'label' => 'pilot_field_reader'],
+                'ldap_password' => ['kind' => 'secret', 'label' => 'password'],
+            ],
+            'find' => [
+                'ldap_bdn' => ['kind' => 'text', 'label' => 'pilot_field_base'],
+                'ldap_dn_additional_user_dn' => ['kind' => 'text', 'label' => 'pilot_field_below'],
+                'ldap_user_attribute' => ['kind' => 'text', 'label' => 'pilot_field_login'],
+                'ldap_user_object_filter' => ['kind' => 'text', 'label' => 'pilot_field_filter'],
+            ],
+            'door' => [
+                'ldap_allowed_login_group_dn' => ['kind' => 'text', 'label' => 'pilot_field_door'],
+                'ldap_allowed_login_group_mode' => ['kind' => ['group', 'user'], 'label' => 'pilot_field_door_mode'],
+            ],
+            'role' => [],
+        ],
+        'oauth' => [
+            'app' => [
+                'oauth2_client_appname' => ['kind' => 'text', 'label' => 'pilot_field_button'],
+                'oauth2_client_id' => ['kind' => 'text', 'label' => 'client_id'],
+                'oauth2_client_secret' => ['kind' => 'secret', 'label' => 'client_secret'],
+            ],
+            'login' => [
+                'oauth2_tenant_id' => ['kind' => 'text', 'label' => 'tenant_id'],
+                'oauth2_client_endpoint' => ['kind' => 'text', 'label' => 'pilot_field_endpoint'],
+            ],
+            'claim' => [
+                'oauth2_username_claim' => ['kind' => ['preferred_username', 'email'], 'label' => 'pilot_field_claim'],
+                'oauth2_allowed_email_domains' => ['kind' => 'text', 'label' => 'pilot_field_domains'],
+            ],
+            'join' => [
+                'oauth_self_register_groups' => ['kind' => 'text', 'label' => 'pilot_field_groups'],
+            ],
+        ],
+    ],
+    'blocks' => [
+        'proxy' => [
+            'proxy' => [
+                'network_security_header' => ['kind' => ['x-forwarded-for', 'x-real-ip'], 'label' => 'network_security_header'],
+                'network_trusted_proxies' => ['kind' => 'text', 'label' => 'pilot_field_proxies'],
+            ],
+        ],
+    ],
+    'linux' => [
+        'linux' => [
+            'linux' => [
+                'lapr_allowlist' => ['kind' => 'text', 'label' => 'pilot_field_hosts_allowed'],
+                'lapr_alert_email_recipient' => ['kind' => 'text', 'label' => 'pilot_field_alert'],
+                'lapr_ssh_connect_timeout' => ['kind' => 'number', 'label' => 'lapr_ssh_connect_timeout_setting'],
+            ],
+        ],
+    ],
+    'logs' => [
+        'syslog' => [
+            'syslog' => [
+                'syslog_host' => ['kind' => 'text', 'label' => 'syslog_host'],
+                'syslog_port' => ['kind' => 'number', 'label' => 'syslog_port'],
+            ],
+        ],
+    ],
+    'sharing' => [
+        'files' => [
+            'link' => [
+                'otv_subdomain' => ['kind' => 'text', 'label' => 'pilot_field_share_address'],
+            ],
+            'files' => [
+                'upload_maxfilesize' => ['kind' => 'number', 'label' => 'pilot_field_file_size', 'suffix' => 'mb'],
+                'upload_docext' => ['kind' => 'text', 'label' => 'pilot_field_docs'],
+                'upload_imagesext' => ['kind' => 'text', 'label' => 'pilot_field_images'],
+                'upload_pkgext' => ['kind' => 'text', 'label' => 'pilot_field_archives'],
+                'upload_otherext' => ['kind' => 'text', 'label' => 'pilot_field_others'],
+                'upload_imageresize_width' => ['kind' => 'number', 'label' => 'pilot_field_width'],
+                'upload_imageresize_height' => ['kind' => 'number', 'label' => 'pilot_field_height'],
+                'upload_imageresize_quality' => ['kind' => 'number', 'label' => 'pilot_field_quality', 'most' => 100],
+            ],
+        ],
+    ],
+    'identity' => [
+        'brand' => [
+            'brand' => [
+                'public_entity_name' => ['kind' => 'text', 'label' => 'pilot_field_entity'],
+                'custom_login_text' => ['kind' => 'text', 'label' => 'pilot_field_welcome'],
+                'custom_logo' => ['kind' => 'text', 'label' => 'pilot_field_logo'],
+                'custom_login_background' => ['kind' => 'text', 'label' => 'pilot_field_background'],
+            ],
+        ],
+    ],
+    // What no page of its own holds, by theme
+    'settings' => [
+        'all' => [
+            'installation' => [
+                'cpassman_url' => ['kind' => 'text', 'label' => 'pilot_setting_cpassman_url'],
+                'cpassman_dir' => ['kind' => 'text', 'label' => 'pilot_setting_cpassman_dir'],
+                'path_to_upload_folder' => ['kind' => 'text', 'label' => 'pilot_setting_path_to_upload_folder'],
+                'path_to_files_folder' => ['kind' => 'text', 'label' => 'pilot_setting_path_to_files_folder'],
+                'favicon' => ['kind' => 'text', 'label' => 'pilot_setting_favicon'],
+                'get_tp_info' => ['kind' => 'switch', 'label' => 'pilot_setting_get_tp_info', 'help' => 'settings_get_tp_info_tip'],
+            ],
+            'safety' => [
+                'encryptClientServer' => ['kind' => 'switch', 'label' => 'pilot_setting_encryptClientServer'],
+                'enable_http_request_login' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_http_request_login'],
+                'secure_display_image' => ['kind' => 'switch', 'label' => 'pilot_setting_secure_display_image', 'help' => 'settings_secure_display_image_tip'],
+                'pwd_maximum_length' => ['kind' => 'number', 'label' => 'pilot_setting_pwd_maximum_length', 'help' => 'admin_pwd_maximum_length_tip'],
+                'restricted_to' => ['kind' => 'switch', 'label' => 'pilot_setting_restricted_to'],
+                'restricted_to_roles' => ['kind' => 'switch', 'label' => 'pilot_setting_restricted_to_roles'],
+                'security_dashboard_enabled' => ['kind' => 'switch', 'label' => 'pilot_setting_security_dashboard_enabled', 'help' => 'settings_security_dashboard_tip'],
+                'security_dashboard_min_password_length' => ['kind' => 'number', 'label' => 'pilot_setting_security_dashboard_min_password_length', 'help' => 'settings_security_dashboard_min_password_length_tip', 'least' => 0],
+                'security_dashboard_overshared_threshold' => ['kind' => 'number', 'label' => 'pilot_setting_security_dashboard_overshared_threshold', 'help' => 'settings_security_dashboard_overshared_tip'],
+                'security_nudges_enabled' => ['kind' => 'switch', 'label' => 'pilot_setting_security_nudges_enabled', 'help' => 'settings_security_nudges_tip'],
+                'security_nudges_stale_scan_days' => ['kind' => 'number', 'label' => 'pilot_setting_security_nudges_stale_scan_days', 'help' => 'settings_security_nudges_stale_tip'],
+            ],
+            'items' => [
+                'duplicate_folder' => ['kind' => 'switch', 'label' => 'pilot_setting_duplicate_folder'],
+                'duplicate_item' => ['kind' => 'switch', 'label' => 'pilot_setting_duplicate_item'],
+                'item_duplicate_in_same_folder' => ['kind' => 'switch', 'label' => 'pilot_setting_item_duplicate_in_same_folder'],
+                'create_item_without_password' => ['kind' => 'switch', 'label' => 'pilot_setting_create_item_without_password'],
+                'upload_zero_byte_file' => ['kind' => 'switch', 'label' => 'pilot_setting_upload_zero_byte_file'],
+                'enable_payment_cards' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_payment_cards', 'help' => 'payment_cards_enable_help'],
+                'delay_item_edition' => ['kind' => 'number', 'label' => 'pilot_setting_delay_item_edition', 'help' => 'settings_delay_for_item_edition_tip', 'least' => 0],
+            ],
+            'freedom' => [
+                'enable_user_can_create_folders' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_user_can_create_folders'],
+                'can_create_root_folder' => ['kind' => 'switch', 'label' => 'pilot_setting_can_create_root_folder'],
+                'manager_edit' => ['kind' => 'switch', 'label' => 'pilot_setting_manager_edit'],
+                'manager_move_item' => ['kind' => 'switch', 'label' => 'pilot_setting_manager_move_item'],
+                'anyone_can_modify' => ['kind' => 'switch', 'label' => 'pilot_setting_anyone_can_modify', 'help' => 'settings_anyone_can_modify_tip'],
+                'anyone_can_modify_bydefault' => ['kind' => 'switch', 'label' => 'pilot_setting_anyone_can_modify_bydefault'],
+                'enable_massive_move_delete' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_massive_move_delete', 'help' => 'enable_massive_move_delete_tip'],
+                'disable_drag_drop' => ['kind' => 'switch', 'label' => 'pilot_setting_disable_drag_drop'],
+                'disable_user_edit_profile' => ['kind' => 'switch', 'label' => 'pilot_setting_disable_user_edit_profile'],
+                'disable_user_edit_language' => ['kind' => 'switch', 'label' => 'pilot_setting_disable_user_edit_language'],
+                'disable_user_edit_timezone' => ['kind' => 'switch', 'label' => 'pilot_setting_disable_user_edit_timezone'],
+                'disable_user_edit_tree_load_strategy' => ['kind' => 'switch', 'label' => 'pilot_setting_disable_user_edit_tree_load_strategy'],
+            ],
+            'display' => [
+                'show_only_accessible_folders' => ['kind' => 'switch', 'label' => 'pilot_setting_show_only_accessible_folders', 'help' => 'show_only_accessible_folders_tip'],
+                'tree_counters' => ['kind' => 'switch', 'label' => 'pilot_setting_tree_counters', 'help' => 'settings_tree_counters_tip'],
+                'show_description' => ['kind' => 'switch', 'label' => 'pilot_setting_show_description'],
+                'show_item_data' => ['kind' => 'switch', 'label' => 'pilot_setting_show_item_data', 'help' => 'show_item_data_tip'],
+                'copy_to_clipboard_small_icons' => ['kind' => 'switch', 'label' => 'pilot_setting_copy_to_clipboard_small_icons'],
+                'show_new_badge' => ['kind' => 'switch', 'label' => 'pilot_setting_show_new_badge', 'help' => 'settings_show_new_badge_tip'],
+                'highlight_selected' => ['kind' => 'switch', 'label' => 'pilot_setting_highlight_selected'],
+                'highlight_favorites' => ['kind' => 'switch', 'label' => 'pilot_setting_highlight_favorites'],
+                'show_corrupted_items_in_list' => ['kind' => 'switch', 'label' => 'pilot_setting_show_corrupted_items_in_list'],
+                'limited_search_default' => ['kind' => 'switch', 'label' => 'pilot_setting_limited_search_default'],
+                'nb_items_by_query' => ['kind' => 'text', 'label' => 'pilot_setting_nb_items_by_query'],
+            ],
+            'together' => [
+                'enable_kb' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_kb', 'help' => 'settings_kb_tip'],
+                'enable_suggestion' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_suggestion', 'help' => 'settings_suggestion_tip'],
+                'settings_offline_mode' => ['kind' => 'switch', 'label' => 'pilot_setting_settings_offline_mode', 'help' => 'settings_offline_mode_tip'],
+                'offline_key_level' => ['kind' => ['0', '20', '38', '48', '60'], 'label' => 'pilot_setting_offline_key_level', 'words' => 'pilot_strength_'],
+                'enable_server_password_change' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_server_password_change', 'help' => 'server_password_change_enable_tip'],
+            ],
+            'machines' => [
+                'websocket_host' => ['kind' => 'text', 'label' => 'pilot_setting_websocket_host'],
+                'websocket_port' => ['kind' => 'number', 'label' => 'pilot_setting_websocket_port'],
+                'redis_host' => ['kind' => 'text', 'label' => 'pilot_setting_redis_host'],
+                'redis_port' => ['kind' => 'number', 'label' => 'pilot_setting_redis_port'],
+                'redis_prefix' => ['kind' => 'text', 'label' => 'pilot_setting_redis_prefix'],
+                'health_logs_mode' => ['kind' => ['auto', 'manual'], 'label' => 'pilot_setting_health_logs_mode', 'words' => 'pilot_found_'],
+                'health_webserver_log_path' => ['kind' => 'text', 'label' => 'pilot_setting_health_webserver_log_path'],
+                'health_webserver_access_log_path' => ['kind' => 'text', 'label' => 'pilot_setting_health_webserver_access_log_path'],
+                'health_php_fpm_log_path' => ['kind' => 'text', 'label' => 'pilot_setting_health_php_fpm_log_path'],
+                'health_teampass_log_path' => ['kind' => 'text', 'label' => 'pilot_setting_health_teampass_log_path'],
+            ],
+        ],
+    ],
+];
+
+/**
+ * Rules of a page as they are declared.
+ *
+ * @param string $page Key of PILOT_RULES
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function pilotRulesOf(string $page): array
+{
+    return PILOT_RULES[$page] ?? [];
+}
 
 /**
  * Words of a value inside a sentence.
  *
- * @param string                                               $knob  Name of the place in the sentence
+ * @param string                                               $name  Name of the place in the sentence
+ * @param array<string, mixed>                                 $knob  Knob, in PILOT_RULES
  * @param string                                               $value Value of the setting
  * @param callable(string, array<string, string|int>=): string $say   Text of a language key
  *
  * @return string
  */
-function pilotRuleWord(string $knob, string $value, callable $say): string
+function pilotRuleWord(string $name, array $knob, string $value, callable $say): string
 {
-    if ($knob === 'days') {
-        return pilotCount((int) $value, 'pilot_rule_days', $say);
+    if (isset($knob['time'])) {
+        return $value;
     }
-    if ($knob === 'grace') {
-        return (int) $value === 0 ? $say('pilot_rule_at_once') : pilotCount((int) $value, 'pilot_rule_after', $say);
+    if (isset($knob['moment'])) {
+        // The end of the year: no doubt between the day and the month
+        return date($value, (int) mktime(17, 5, 9, 12, 31));
+    }
+    if (isset($knob['unit']) === false) {
+        return $say('pilot_rule_' . $name . '_' . $value);
+    }
+    $number = (int) $value;
+    if ($number === 0 && isset($knob['none'])) {
+        return $say('pilot_rule_' . $knob['none']);
     }
 
-    return $say('pilot_rule_' . $knob . '_' . $value);
+    $inHours = ['minutes' => 'pilot_rule_hours', 'each' => 'pilot_rule_each_hours'][$knob['unit']] ?? '';
+
+    return $inHours !== '' && $number >= 60 && $number % 60 === 0
+        ? pilotCount(intdiv($number, 60), $inHours, $say)
+        : pilotCount($number, 'pilot_rule_' . $knob['unit'], $say);
+}
+
+/**
+ * Tell what a rule lacks to do something.
+ *
+ * @param array<string, mixed> $rule     Rule, in PILOT_RULES
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return bool
+ */
+function pilotRuleIsIdle(array $rule, array $SETTINGS): bool
+{
+    $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
+    // The installer stores 0 where nothing was filled in
+    $isEmpty = static fn (string $setting): bool => in_array(trim((string) ($SETTINGS[$setting] ?? '')), ['', '0'], true);
+
+    return array_filter($rule['needs'] ?? [], $isOn) !== ($rule['needs'] ?? [])
+        || (isset($rule['any']) && array_filter($rule['any'], $isOn) === [])
+        || array_filter($rule['filled'] ?? [], $isEmpty) !== [];
 }
 
 /**
@@ -99,34 +541,152 @@ function pilotRuleWord(string $knob, string $value, callable $say): string
 function pilotRules(string $page, array $SETTINGS, callable $say): array
 {
     $rules = [];
-    foreach (PILOT_RULES[$page] ?? [] as $id => $rule) {
+    foreach (pilotRulesOf($page) as $id => $rule) {
         $knobs = [];
         foreach ($rule['knobs'] ?? [] as $name => $knob) {
-            $value = trim((string) ($SETTINGS[$knob['setting']] ?? '')) === '' ? $knob['default'] : (string) $SETTINGS[$knob['setting']];
-            // A value set elsewhere stays offered as it is, when it can be read
-            $values = in_array($value, $knob['values'], true) || ctype_digit($knob['default']) === false
-                ? $knob['values']
-                : array_merge($knob['values'], [(string) (int) $value]);
-            $value = in_array($value, $values, true) ? $value : ($values === $knob['values'] ? $knob['default'] : (string) (int) $value);
-            sort($values, ctype_digit($knob['default']) ? SORT_NUMERIC : SORT_REGULAR);
-            $values = ctype_digit($knob['default']) ? $values : $knob['values'];
+            $stored = trim((string) ($SETTINGS[$knob['setting']] ?? ''));
+            if (isset($knob['roles'])) {
+                $knobs[$name] = ['value' => implode(',', pilotRoleList($stored)), 'choices' => [], 'roles' => true, 'nobody' => $knob['nobody'] ?? false];
+                continue;
+            }
+            $value = $stored === '' ? $knob['default'] : $stored;
+            if (isset($knob['list'])) {
+                $names = (array) ($SETTINGS[$knob['list']] ?? []) + [$value => $value];
+                $knobs[$name] = ['value' => $value, 'choices' => array_map(static fn (string $id, string $word): array => ['id' => $id, 'name' => $word], array_map('strval', array_keys($names)), $names)];
+                continue;
+            }
+            $values = $knob['values'];
+            if (isset($knob['unit'])) {
+                // A number set elsewhere stays offered as it is
+                $value = (string) max(0, $stored === '' ? (int) $value : (int) ceil((int) $value / ($knob['per'] ?? 1)));
+                $values = array_values(array_unique(array_merge($values, [$value])));
+                sort($values, SORT_NUMERIC);
+            } elseif (isset($knob['time'])) {
+                $value = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value) === 1 ? $value : $knob['default'];
+                $values = array_values(array_unique(array_merge(PILOT_HOURS, [$value])));
+                sort($values);
+            }
             $knobs[$name] = [
-                'value' => $value,
-                'choices' => array_map(static fn (string $choice): array => ['id' => $choice, 'name' => pilotRuleWord((string) $name, $choice, $say)], $values),
+                'value' => in_array($value, $values, true) ? $value : $knob['default'],
+                'choices' => array_map(static fn (string $choice): array => ['id' => $choice, 'name' => pilotRuleWord((string) $name, $knob, $choice, $say)], $values),
             ];
         }
         $rules[] = [
             'id' => $id,
+            'at' => $rule['at'] ?? '',
             'icon' => 'i-lucide-' . $rule['icon'],
             'text' => $say('pilot_rule_' . $id),
             'help' => $say('pilot_rule_' . $id . '_help'),
             'on' => isset($rule['switch']) ? (int) ($SETTINGS[$rule['switch']] ?? 0) === 1 : null,
-            'idle' => isset($rule['needs']) && (int) ($SETTINGS[$rule['needs']] ?? 0) !== 1 ? $say('pilot_rule_' . $id . '_idle') : '',
+            'idle' => pilotRuleIsIdle($rule, $SETTINGS) ? $say('pilot_rule_' . $id . '_idle') : '',
             'knobs' => $knobs,
         ];
     }
 
     return $rules;
+}
+
+/**
+ * A field as the browser shows it.
+ *
+ * @param string                                               $setting Setting
+ * @param array{kind: string|array<int, string>, label: string, help?: string, suffix?: string, least?: int, most?: int, words?: string} $field Kind and label
+ * @param string                                               $stored  Value stored
+ * @param callable(string, array<string, string|int>=): string $say     Text of a language key
+ *
+ * @return array<string, mixed> A secret only says whether it is stored
+ */
+function pilotField(string $setting, array $field, string $stored, callable $say): array
+{
+    $value = html_entity_decode($stored, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    if (isset($field['suffix'])) {
+        $value = (string) (int) $value;
+    }
+    if ($field['kind'] === 'switch') {
+        $value = $value === '1' ? '1' : '0';
+    }
+    if (isset($field['words']) && is_array($field['kind']) && in_array($value, $field['kind'], true) === false) {
+        $value = $field['kind'][0];
+    }
+
+    return [
+        'id' => $setting,
+        'kind' => is_array($field['kind']) ? 'choice' : $field['kind'],
+        'label' => trim(strip_tags($say($field['label']))),
+        'help' => isset($field['help']) ? trim(html_entity_decode(strip_tags($say($field['help'])), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : '',
+        'value' => $field['kind'] === 'secret' ? '' : ($field['kind'] === 'text' && $value === '0' ? '' : $value),
+        'kept' => $field['kind'] === 'secret' && in_array($value, ['', '0'], true) === false,
+        'choices' => is_array($field['kind']) ? array_map(static fn (string $choice): array => ['id' => $choice, 'name' => $say(($field['words'] ?? 'pilot_choice_') . strtolower(str_replace('-', '_', $choice)))], $field['kind']) : [],
+    ];
+}
+
+/**
+ * Fields of a page, by step.
+ *
+ * @param string                                               $page     Key of PILOT_FIELDS
+ * @param string                                               $part     Part of the page
+ * @param array<string, mixed>                                 $SETTINGS TeamPass settings
+ * @param callable(string, array<string, string|int>=): string $say      Text of a language key
+ *
+ * @return array<string, array<int, array<string, mixed>>> A secret only says whether it is stored
+ */
+function pilotFields(string $page, string $part, array $SETTINGS, callable $say): array
+{
+    $steps = [];
+    foreach (PILOT_FIELDS[$page][$part] ?? [] as $step => $fields) {
+        $steps[$step] = [];
+        foreach ($fields as $setting => $field) {
+            $steps[$step][] = pilotField($setting, $field, (string) ($SETTINGS[$setting] ?? ''), $say);
+        }
+    }
+
+    return $steps;
+}
+
+/**
+ * Fields to write, checked against the kind of each one.
+ *
+ * @param string $page  Key of PILOT_FIELDS
+ * @param mixed  $asked Setting => value, from the browser
+ *
+ * @return array{settings: array<string, string>, secrets: array<string, string>}|null null when something is
+ *         not offered. An empty secret keeps the one stored
+ */
+function pilotFieldsAsked(string $page, mixed $asked): ?array
+{
+    if (is_array($asked) === false || $asked === []) {
+        return null;
+    }
+    $known = [];
+    foreach (PILOT_FIELDS[$page] ?? [] as $steps) {
+        $known = array_merge($known, ...array_values($steps));
+    }
+    $sorted = ['settings' => [], 'secrets' => []];
+    foreach ($asked as $setting => $value) {
+        $kind = $known[$setting]['kind'] ?? null;
+        if ($kind === null || is_string($value) === false || mb_strlen($value) > 1000) {
+            return null;
+        }
+        if ($kind === 'secret') {
+            if ($value !== '') {
+                $sorted['secrets'][$setting] = $value;
+            }
+            continue;
+        }
+        $value = trim($value);
+        $isFine = match (true) {
+            is_array($kind) => in_array($value, $kind, true),
+            $kind === 'switch' => in_array($value, ['0', '1'], true),
+            $kind === 'number' => ctype_digit($value) && (int) $value >= ($known[$setting]['least'] ?? 1) && (int) $value <= ($known[$setting]['most'] ?? 65535),
+            default => preg_match('/[\x00-\x1F\x7F]/', $value) !== 1,
+        };
+        if ($isFine === false) {
+            return null;
+        }
+        $sorted['settings'][$setting] = $value . ($known[$setting]['suffix'] ?? '');
+    }
+
+    return $sorted;
 }
 
 /**
@@ -150,19 +710,26 @@ function pilotRuleSettings(string $page, array $rules, mixed $asked): ?array
         if ($rule === null || is_array($wanted) === false) {
             return null;
         }
-        $known = PILOT_RULES[$page][$id];
+        $known = pilotRulesOf($page)[$id];
         if (isset($known['switch']) && is_bool($wanted['on'] ?? null)) {
             if ($wanted['on'] !== $rule['on']) {
                 $settings[$known['switch']] = $wanted['on'] ? '1' : '0';
             }
         }
         foreach ((array) ($wanted['knobs'] ?? []) as $name => $value) {
+            if (is_string($value) && isset($known['knobs'][$name]['roles']) && preg_match('/^(\d+(,\d+)*)?$/', $value) === 1) {
+                $list = pilotRoleList($value);
+                if (implode(',', $list) !== $rule['knobs'][$name]['value']) {
+                    $settings[$known['knobs'][$name]['setting']] = $list === [] ? '' : (string) json_encode($list);
+                }
+                continue;
+            }
             $offered = array_column($rule['knobs'][$name]['choices'] ?? [], 'id');
             if (is_string($value) === false || in_array($value, $offered, true) === false) {
                 return null;
             }
             if ($value !== $rule['knobs'][$name]['value']) {
-                $settings[$known['knobs'][$name]['setting']] = $value;
+                $settings[$known['knobs'][$name]['setting']] = isset($known['knobs'][$name]['per']) ? (string) ((int) $value * $known['knobs'][$name]['per']) : $value;
             }
         }
     }
@@ -247,4 +814,86 @@ function pilotRightsAsked(mixed $asked, array $roles, array $folders): ?array
     }
 
     return ['before' => $before, 'after' => $after];
+}
+
+/**
+ * Address of a list of the network, from its key in the journal.
+ *
+ * @param string $key `blacklist:address` or `whitelist:address`
+ *
+ * @return array{0: string, 1: string} List and address
+ */
+function pilotNetworkKey(string $key): array
+{
+    [$list, $address] = explode(':', $key . ':', 3);
+
+    return [$list, $address];
+}
+
+/**
+ * Step of the page of the directories a step of the LDAP test belongs to.
+ *
+ * @param string $code Code of ldapRunConfigurationTest()
+ *
+ * @return string Key of PILOT_FIELDS['directories']['ldap']
+ */
+function pilotTestStep(string $code): string
+{
+    return match ($code) {
+        'ldap_step_settings' => 'host',
+        'ldap_step_connection' => 'bind',
+        'ldap_step_allowed_group' => 'door',
+        'ldap_step_user_search', 'ldap_step_user_enabled', 'ldap_step_bind', 'ldap_step_expiration' => 'find',
+        default => 'role',
+    };
+}
+
+/**
+ * Every setting held by the rules or the fields of a page, so that it can be found from the list of all of them.
+ *
+ * @param array<string, array<int, array<string, mixed>>> $rules  Page => rules, from pilotRules()
+ * @param array<string, array<int, array<string, mixed>>> $fields Page => fields, from pilotField()
+ * @param array<int, string>                              $roles  Names of the roles, by id
+ * @param callable(string): string                        $name   Name of a setting
+ * @param callable(string, array<string, string|int>=): string $say Text of a language key
+ *
+ * @return array<int, array{page: string, id: string, text: string, value: string, names: array<int, string>, settings: array<int, string>}>
+ */
+function pilotHeldSettings(array $rules, array $fields, array $roles, callable $name, callable $say): array
+{
+    $held = [];
+    foreach ($rules as $page => $list) {
+        foreach ($list as $rule) {
+            $known = pilotRulesOf($page)[$rule['id']];
+            $settings = array_values(array_filter(array_merge([$known['switch'] ?? null], array_column($known['knobs'] ?? [], 'setting'))));
+            $words = [];
+            foreach ($rule['knobs'] as $knob => $place) {
+                $titles = array_map(static fn (int $id): string => $roles[$id] ?? '#' . $id, isset($place['roles']) ? pilotRoleList($place['value']) : []);
+                $words['#' . $knob . '#'] = isset($place['roles'])
+                    ? ($titles === [] ? $say($place['nobody'] ? 'pilot_seen_by_none' : 'pilot_all_roles') : implode(', ', $titles))
+                    : (string) (array_column($place['choices'], 'name', 'id')[$place['value']] ?? '');
+            }
+            $held[] = [
+                'page' => $page,
+                'id' => $rule['id'],
+                'text' => strtr($rule['text'], $words),
+                'value' => $rule['on'] === null ? '' : $say($rule['on'] ? 'pilot_settings_on' : 'pilot_settings_off'),
+                'names' => array_map($name, $settings),
+                'settings' => $settings,
+            ];
+        }
+    }
+    foreach ($fields as $page => $list) {
+        foreach ($list as $field) {
+            $value = match ($field['kind']) {
+                'secret' => $say($field['kept'] ? 'pilot_settings_kept' : 'pilot_settings_empty'),
+                'switch' => $say($field['value'] === '1' ? 'pilot_settings_on' : 'pilot_settings_off'),
+                'choice' => (string) (array_column($field['choices'], 'name', 'id')[$field['value']] ?? $field['value']),
+                default => $field['value'] === '' ? $say('pilot_settings_empty') : $field['value'],
+            };
+            $held[] = ['page' => $page, 'id' => $field['id'], 'text' => $field['label'], 'value' => $value, 'names' => [$name($field['id'])], 'settings' => [$field['id']]];
+        }
+    }
+
+    return $held;
 }

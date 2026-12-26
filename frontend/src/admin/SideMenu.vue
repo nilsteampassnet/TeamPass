@@ -2,7 +2,7 @@
 // The menu says how each subject is before it is opened: its worst indicator, and what waits.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { pageAddress } from '../frame/panorama.js'
-import { STATES, TOPICS, fill, figureOf, nameOf, worstOf } from './flow.js'
+import { STATES, SUBJECTS, fill, figureOf, nameOf, worstOf } from './flow.js'
 import { FORMER, PAGES } from './pages.js'
 
 const props = defineProps({
@@ -20,6 +20,7 @@ const today = computed(() => {
 })
 const about = id => {
   const gauges = state.page.gauges.filter(({ topic }) => topic === id)
+  if (!gauges.length) return { line: t[`pilot_topic_${id}_about`] }
   const worst = worstOf(gauges)
   if (worst.state === 'good') return { state: 'good', line: t.pilot_menu_good }
   const value = worst.value === null ? worst.trend : `${figureOf(worst.value)} ${worst.of !== null ? '/ ' + figureOf(worst.of) : worst.unit}`
@@ -27,7 +28,7 @@ const about = id => {
 }
 const lines = computed(() => [
   { id: 'today', icon: 'i-lucide-sun', line: today.value, count: flow.waiting().length },
-  ...TOPICS.map(({ id, icon }) => ({ id, icon, count: flow.waiting(id).length, ...about(id) })),
+  ...SUBJECTS.map(({ id, icon }) => ({ id, icon, count: flow.waiting(id).length, ...about(id) })),
   { id: 'rules', icon: 'i-lucide-sliders-vertical', line: t.pilot_topic_rules_about, count: flow.waiting('rules').length }
 ])
 // Under the subject opened, its pages. The former ones leave the control centre: their sign says so
@@ -37,7 +38,7 @@ const inside = id => [
   ...Object.entries(PAGES).filter(([, { topic }]) => topic === id).map(([view, { icon }]) => ({ id: view, icon, name: nameOf(t, view), draft: isDraft(view) })),
   ...(id === subject.value ? FORMER[id] ?? [] : []).map(page => ({ id: page, icon: 'i-lucide-arrow-up-right', name: labels.value[page], href: pageAddress(page) }))
 ]
-const isDraft = view => Object.keys(state.rules[view]).length > 0 || (view === 'rights' && Object.keys(state.painted).length > 0)
+const isDraft = view => Object.keys(state.rules[view]).length > 0 || Object.keys(state.fields[view]).length > 0 || (view === 'rights' && Object.keys(state.painted).length > 0)
 // On a narrow page the menu scrolls sideways: the line chosen stays in sight
 const list = ref(null)
 const follow = async () => {
@@ -50,7 +51,7 @@ const told = count => fill(count === 1 ? t.pilot_menu_count_one : t.pilot_menu_c
 </script>
 
 <template>
-  <nav :aria-label="t.pilot_menu" class="max-lg:-mx-4 max-lg:sm:-mx-6 max-lg:px-4 max-lg:sm:px-6 max-lg:pb-1 max-lg:mb-4 max-lg:overflow-x-auto lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
+  <nav :aria-label="t.pilot_menu" class="max-lg:relative max-lg:-mx-4 max-lg:sm:-mx-6 max-lg:px-4 max-lg:sm:px-6 max-lg:pb-1 max-lg:mb-4 max-lg:overflow-x-auto lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
     <ul ref="list" class="flex lg:flex-col gap-1.5 lg:gap-1 max-lg:w-max">
       <li v-for="entry in lines" :key="entry.id" class="max-lg:flex max-lg:gap-1.5" :class="entry.id === 'rules' && 'lg:mt-3 lg:pt-3 lg:border-t border-default'">
         <button :id="'menu-' + entry.id" type="button" class="w-full flex items-center gap-3 rounded-xl px-3 min-h-12 lg:min-h-15 lg:py-1.5 text-start cursor-pointer" :class="state.view === entry.id ? 'bg-primary text-inverted' : 'max-lg:bg-default hover:bg-elevated'" :aria-current="state.view === entry.id ? 'page' : undefined" @click="flow.go(entry.id)">

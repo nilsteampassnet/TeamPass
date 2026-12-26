@@ -210,11 +210,107 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_sentences':
-        $batch = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang);
-        if ($batch === null) {
+        $done = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
+        break;
+
+    case 'pilot_fields':
+        $done = pilotWriteFields($text('view'), $data['fields'] ?? null, $userId, $SETTINGS);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
+        break;
+
+    case 'pilot_address':
+        $done = pilotChangeAddress($text('list'), $text('ip'), $text('note'), ($data['keep'] ?? false) === true, $userId);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('list') . '; ' . mb_substr($text('ip'), 0, 50));
+        break;
+
+    case 'pilot_free':
+        $refusal = pilotFree($text('source'), $text('value'), $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
+    case 'pilot_group':
+        $role = (int) ($data['role'] ?? 0);
+        if ($text('group') === '' || mb_strlen($text('group')) > 500) {
+            $refuse('error_not_allowed_to');
+        }
+        $done = pilotChangeDoors('@ldap_groups', 'directories', [$text('group') => $role === 0 ? null : ['name' => mb_substr($text('name'), 0, 255), 'role' => $role]], $userId);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, 'directories');
+        break;
+
+    case 'pilot_plan':
+        $settings = pilotPlanSettings(pilotPlans($SETTINGS), $data['plans'] ?? null);
+        if ($settings === null || $settings === []) {
             $refuse('pilot_settled_meanwhile');
         }
-        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
+        $batch = pilotApplySteps(['tasks' => ['id' => 'tasks', 'settings' => $settings]], [], $userId, 'tasks');
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, implode(', ', array_keys($settings)));
+        break;
+
+    case 'pilot_leave':
+        $refusal = pilotDisconnect((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
+    case 'pilot_try':
+        if ($text('login') === '' || $text('password') === '') {
+            $refuse('error_empty_data');
+        }
+        $more['walk'] = pilotTryLdap($text('login'), $text('password'), $SETTINGS, $lang);
+        break;
+
+    case 'pilot_log':
+        $asked = pilotLogAsked($data, time());
+        if (($data['write'] ?? false) !== true) {
+            $more['log'] = pilotLog($asked, $SETTINGS, $lang);
+            break;
+        }
+        $more['file'] = pilotLogFile($asked, $SETTINGS, $lang);
+        logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
+        break;
+
+    case 'pilot_shape':
+        $id = (int) ($data['id'] ?? 0);
+        $refusal = match ($text('do')) {
+            'group' => pilotWriteGroup($id, $text('name'), pilotIds($data['folders'] ?? null), $userLogin),
+            'field' => pilotWriteField($data, $userLogin),
+            'order' => pilotOrderFields($id, pilotIds($data['ids'] ?? null), $userLogin),
+            'drop' => pilotDropField($id, $userId, $userLogin),
+            default => 'error_not_allowed_to',
+        };
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, 'fields');
+        break;
+
+    case 'pilot_image':
+        $done = pilotKeepImage($text('kind'), $text('image'));
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $more['name'] = $done['name'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $done['name']);
         break;
 
     default:
@@ -223,12 +319,18 @@ switch ((string) $request->request->get('type', '')) {
 
 $SETTINGS = pilotSettings();
 // The page of a subject comes with the answer: what was just changed is already in it
-$pages = ['accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage'];
+$pages = [
+    'accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage', 'directories' => 'pilotDirectoriesPage', 'signin' => 'pilotSigninPage',
+    'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
+    'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
+    'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
+    'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage', 'settings' => 'pilotSettingsPage',
+];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account'], true) === false) {
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

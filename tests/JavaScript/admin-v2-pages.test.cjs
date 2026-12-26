@@ -106,3 +106,42 @@ test('a page opens, keeps its draft while another is shown, and forgets it once 
   assert.equal(state.pages.accounts.rules[0].on, true)
   assert.deepEqual(asked.at(-1), ['pilot_sentences', 'accounts'])
 })
+
+test('a second factor is asked by any role of somebody, and never without a method', async () => {
+  const { askedFactor, drafted, rolesOf } = await load('pages.js')
+  const on = (id, value) => ({ id, on: value, knobs: {} })
+  const rules = [on('admins', true), { id: 'asked', on: null, knobs: { roles: { value: '2,3', choices: [], roles: true } } }, on('totp', false), on('duo', false), on('yubico', false)]
+  const people = [{ id: 1, admin: true, mfa: false, roles: [] }, { id: 2, admin: false, mfa: true, roles: [1, 3] }, { id: 3, admin: false, mfa: true, roles: [1] }, { id: 4, admin: false, mfa: false, roles: [2] }]
+  const asked = draft => askedFactor(people, drafted(rules, draft)).map(({ id }) => id)
+  assert.deepEqual(asked({}), [])
+  assert.deepEqual(asked({ totp: { on: true, knobs: {} } }), [1, 2])
+  assert.deepEqual(asked({ totp: { on: true, knobs: {} }, asked: { on: null, knobs: { roles: '' } } }), [1, 2, 3])
+  assert.deepEqual([rolesOf(''), rolesOf('2,10')], [[], [2, 10]])
+})
+
+test('a draft reads as words', async () => {
+  const { drafted } = await load('pages.js')
+  assert.equal(drafted([rule()], {}).asleep.words.days, '90 days')
+  assert.deepEqual(drafted([rule()], { asleep: { on: true, knobs: { days: '30' } } }).asleep, { on: true, knobs: { days: '30' }, words: { days: '30 days' } })
+})
+
+test('only the fields that differ are sent, whatever the shape of the page', async () => {
+  const { changedFields, fieldsOf } = await load('pages.js')
+  const [host, secret] = [{ id: 'host', value: 'a' }, { id: 'secret', value: '' }]
+  assert.deepEqual(fieldsOf({ fields: { ldap: { one: [host], none: [] }, oauth: { two: [secret] } } }), [host, secret])
+  assert.deepEqual(fieldsOf({ fields: { proxy: [host] } }), [host])
+  assert.deepEqual(fieldsOf({}), [])
+  assert.deepEqual(changedFields([host, secret], { host: 'a', secret: 'x', gone: '1' }), { secret: 'x' })
+})
+
+test('an address is an IPv4 one, or a range', async () => {
+  const { isAddress } = await load('pages.js')
+  assert.deepEqual(['10.0.0.1', ' 10.0.0.0/24 ', '10.0.0.256', '10.0.0', '10.0.0.0/33', 'a'].map(isAddress), [true, true, false, false, false, false])
+})
+
+test('every page without a former one has its own view in the address, and former pages lead to a page', async () => {
+  const { FORMER, PAGES, REPLACED } = await load('pages.js')
+  for (const view of Object.values(REPLACED)) assert.ok(PAGES[view])
+  for (const page of Object.values(FORMER).flat()) assert.equal(REPLACED[page], undefined)
+  for (const [view, { page }] of Object.entries(PAGES)) if (page !== 'admin') assert.equal(REPLACED[page], view)
+})
