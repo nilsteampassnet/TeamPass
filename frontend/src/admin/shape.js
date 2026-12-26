@@ -1,5 +1,6 @@
 // Decisions of the pages that make an instance look like the organisation it belongs to.
 // Nothing here touches the DOM nor the server, so the tests run in Node.
+import { plain } from './pages.js'
 
 /** Files that can be imported, as frontend/src/import names them. */
 export const SOURCES = ['csv', 'keepass', 'bitwarden', 'lastpass', '1password', 'keepassxc']
@@ -70,4 +71,16 @@ export const branchOf = (folders, id) => {
   if (at < 0) return []
   const end = folders.findIndex((folder, index) => index > at && folder.depth <= folders[at].depth)
   return folders.slice(at, end < 0 ? undefined : end).map(folder => folder.id)
+}
+
+/**
+ * Settings that answer what is typed: every word has to be found, in any order.
+ *
+ * @param {Array<{text: string}>} list Settings, `text` being what is searched
+ * @param {string} term What is typed
+ * @returns {Array<object>}
+ */
+export const findSettings = (list, term) => {
+  const words = plain(term).split(/\s+/).filter(Boolean)
+  return list.filter(({ text }) => words.every(word => plain(text).includes(word)))
 }

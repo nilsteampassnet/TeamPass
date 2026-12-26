@@ -324,7 +324,7 @@ $pages = [
     'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
     'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
     'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
-    'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage',
+    'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage', 'settings' => 'pilotSettingsPage',
 ];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);

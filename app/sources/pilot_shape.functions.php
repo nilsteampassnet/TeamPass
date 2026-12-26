@@ -36,6 +36,7 @@ use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_shape_logic.php';
 require_once __DIR__ . '/branding_logic.php';
+require_once __DIR__ . '/storage_folder_logic.php';
 
 /**
  * What the page of the sharing shows.
@@ -366,6 +367,35 @@ function pilotImportPage(array $SETTINGS, Language $lang): array
 }
 
 /**
+ * What the list of all the settings shows: those without a page of their own, and where the others are.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotSettingsPage(array $SETTINGS, Language $lang): array
+{
+    $say = pilotSay($lang);
+    $rules = $fields = [];
+    foreach (array_keys(PILOT_RULES) as $page) {
+        $rules[$page] = pilotRules($page, pilotWithLists($page, $SETTINGS), $say);
+    }
+    foreach (array_diff(array_keys(PILOT_FIELDS), ['settings']) as $page) {
+        $fields[$page] = [];
+        foreach (array_keys(PILOT_FIELDS[$page]) as $part) {
+            $fields[$page] = array_merge($fields[$page], ...array_values(pilotFields($page, (string) $part, $SETTINGS, $say)));
+        }
+    }
+
+    return [
+        'names' => array_map(static fn (string $step): string => $say('pilot_set_' . $step), array_combine(array_keys(PILOT_FIELDS['settings']['all']), array_keys(PILOT_FIELDS['settings']['all']))),
+        'fields' => pilotFields('settings', 'all', $SETTINGS, $say),
+        'held' => pilotHeldSettings($rules, $fields, array_column(pilotRoleSheets(), 'name', 'id'), static fn (string $field): string => pilotSettingName($field, $lang), $say),
+    ];
+}
+
+/**
  * Fields of these pages, once checked for what they are.
  *
  * @param array<string, string> $settings Setting => value typed
@@ -392,6 +422,27 @@ function pilotShapeFields(array $settings, array $SETTINGS): array
     }
     if (isset($settings['public_entity_name'])) {
         $settings['public_entity_name'] = brandingPublicEntityName($settings['public_entity_name']);
+    }
+    foreach (['cpassman_url', 'favicon'] as $field) {
+        $address = $settings[$field] ?? null;
+        if ($address !== null && ($address !== '' || $field === 'cpassman_url') && (filter_var($address, FILTER_VALIDATE_URL) === false || preg_match('#^https?://#i', $address) !== 1)) {
+            return ['refusal' => 'pilot_address_not_web', 'settings' => []];
+        }
+    }
+    foreach (array_intersect(['cpassman_dir', 'path_to_files_folder', 'path_to_upload_folder'], array_keys($settings)) as $field) {
+        if (is_dir($settings[$field]) === false) {
+            return ['refusal' => 'pilot_folder_unknown', 'settings' => []];
+        }
+        if (in_array($field, storageFolderSettingNames(), true) && storageFolderIsInsideWebRoot($settings[$field], TEAMPASS_ROOT . '/public')) {
+            return ['refusal' => 'admin_storage_folder_inside_web_root', 'settings' => []];
+        }
+    }
+    if (isset($settings['nb_items_by_query']) && $settings['nb_items_by_query'] !== 'auto' && (ctype_digit($settings['nb_items_by_query']) === false || (int) $settings['nb_items_by_query'] < 1)) {
+        return ['refusal' => 'pilot_field_refused', 'settings' => []];
+    }
+    if (($settings['restricted_to'] ?? '') === '0') {
+        // Nothing is left to open to the roles
+        $settings['restricted_to_roles'] = '0';
     }
     // An address the sign-in page would silently ignore
     $background = $settings['custom_login_background'] ?? '';

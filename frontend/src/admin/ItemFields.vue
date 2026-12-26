@@ -117,10 +117,12 @@ const drop = async () => {
 }
 
 const add = () => group.value ? edit(newField()) : openSheet(null)
-onMounted(() => {
+const wish = () => {
   if (state.wish?.add) add()
   state.wish = null
-})
+}
+watch(() => state.wish, wish)
+onMounted(wish)
 </script>
 
 <template>

@@ -112,6 +112,52 @@ final class PilotShapeLogicTest extends TestCase
         self::assertNull(pilotRuleSettings('identity', array_values($rules), ['speak' => ['on' => null, 'knobs' => ['zone' => 'Mars/Base']]]));
     }
 
+    public function testEverySettingIsFoundInTheListOfAllOfThem(): void
+    {
+        $rules = array_map(static fn (string $page): array => pilotRules($page, [], self::say(...)), array_combine(array_keys(PILOT_RULES), array_keys(PILOT_RULES)));
+        $fields = [];
+        foreach (array_diff(array_keys(PILOT_FIELDS), ['settings']) as $page) {
+            foreach (array_keys(PILOT_FIELDS[$page]) as $part) {
+                $fields[$page] = array_merge($fields[$page] ?? [], ...array_values(pilotFields($page, (string) $part, [], self::say(...))));
+            }
+        }
+        $held = pilotHeldSettings($rules, $fields, [], static fn (string $setting): string => $setting, self::say(...));
+        $here = array_merge(...array_map('array_keys', array_values(PILOT_FIELDS['settings']['all'])));
+        $elsewhere = array_merge(...array_column($held, 'settings'));
+        self::assertSame([], array_values(array_intersect($here, $elsewhere)), 'changed in two places');
+
+        // The ids of the classic page, its own names for the accounts asleep put aside
+        preg_match_all("/<(?:input|select)[^>]*form-control[^>]* id='([a-z][a-zA-Z0-9_]+)'|class='toggle toggle-modern' id='([a-zA-Z0-9_]+)'/", (string) file_get_contents(__DIR__ . '/../../app/pages/options.php'), $classic);
+        $classic = array_diff(array_filter(array_merge($classic[1], $classic[2])), ['transparent_key_recovery_pbkdf2_iterations', 'network_blacklist_enabled_toggle', 'network_whitelist_enabled_toggle']);
+        self::assertGreaterThan(80, count($classic));
+        self::assertSame([], array_values(array_diff($classic, $here, $elsewhere)), 'found on the classic page only');
+    }
+
+    public function testAHeldSettingReadsAsItsRule(): void
+    {
+        $settings = ['allow_print' => '1', 'roles_allowed_to_print_select' => '["4","9"]'];
+        $say = static fn (string $key, array $marks = []): string => $key === 'pilot_rule_export' ? 'By #printers#' : $key;
+        $read = static fn (array $settings): array => array_column(pilotHeldSettings(['sharing' => pilotRules('sharing', $settings, $say)], [], [4 => 'Finance'], 'strtoupper', $say), null, 'id')['export'];
+        self::assertSame(
+            ['page' => 'sharing', 'id' => 'export', 'text' => 'By Finance, #9', 'value' => 'pilot_settings_on', 'names' => ['ALLOW_PRINT', 'ROLES_ALLOWED_TO_PRINT_SELECT'], 'settings' => ['allow_print', 'roles_allowed_to_print_select']],
+            $read($settings)
+        );
+        self::assertSame('By pilot_seen_by_none', $read([])['text']);
+    }
+
+    public function testASecretIsNeverRead(): void
+    {
+        $secret = ['id' => 'a', 'kind' => 'secret', 'label' => 'A', 'value' => '', 'kept' => true, 'choices' => []];
+        self::assertSame('pilot_settings_kept', pilotHeldSettings([], ['emails' => [$secret]], [], 'strval', self::say(...))[0]['value']);
+    }
+
+    public function testZeroIsANumberWhereItMeansSomething(): void
+    {
+        self::assertSame(['delay_item_edition' => '0'], pilotFieldsAsked('settings', ['delay_item_edition' => '0'])['settings'] ?? null);
+        self::assertNull(pilotFieldsAsked('settings', ['pwd_maximum_length' => '0']));
+        self::assertNull(pilotFieldsAsked('settings', ['transparent_key_recovery_pbkdf2_iterations' => '1000']));
+    }
+
     public function testASizeKeepsItsUnit(): void
     {
         self::assertSame('100', pilotFields('sharing', 'files', ['upload_maxfilesize' => '100mb'], self::say(...))['files'][0]['value']);

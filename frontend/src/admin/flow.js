@@ -328,7 +328,7 @@ export function createPilotFlow (state, config, env) {
   const keepPage = (view, data) => {
     state.pages[view] = data
     // What was applied meanwhile, here or elsewhere, is no longer a draft
-    state.rules[view] = changedRules(data.rules, state.rules[view])
+    state.rules[view] = changedRules(data.rules ?? [], state.rules[view])
     state.fields[view] = changedFields(fieldsOf(data), state.fields[view])
   }
 

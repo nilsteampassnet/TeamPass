@@ -242,6 +242,11 @@ function pilotStoreSetting(string $field, ?string $value): void
             'output' => (string) json_encode(['success' => false, 'error_code' => 'ERR_LAPR_DISABLED', 'message' => 'LAPR_DISABLED']),
         ], 'process_type IN %ls AND is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls)', ['lapr_ssh_test', 'lapr_discover', 'lapr_rotation'], ['', '0']);
     }
+    if (in_array($field, ['cpassman_url', 'cpassman_dir', 'path_to_files_folder', 'path_to_upload_folder'], true)) {
+        // The recovery package holds them (save_option_change, admin.queries.php)
+        require_once __DIR__ . '/recovery_package_state.functions.php';
+        tpRecoveryPackageSettingsChanged([$field => $value] + pilotSettings());
+    }
     if ($field === 'roles_access_resolution') {
         // The cached trees hold the rights resolved with the former rule (save_option_change, admin.queries.php)
         ConfigManager::invalidateCache();
@@ -1270,20 +1275,35 @@ function pilotJournalEntries(Language $lang): array
             $entries[$batch]['changes'][] = ['name' => $say('pilot_change_' . substr($field, 1)), 'from' => '', 'to' => $field === '@api_access' ? (string) count(json_decode((string) $row['old_value'], true) ?: []) : (string) $row['new_value']];
             continue;
         }
-        $name = '';
-        foreach (['pilot_setting_' . $field, $field, 'settings_' . $field] as $key) {
-            $text = trim(strip_tags((string) $lang->get($key)));
-            // A key without a text is given back as it is
-            $name = $name === '' && $text !== $key ? $text : $name;
-        }
         $entries[$batch]['changes'][] = [
-            'name' => $name === '' ? $field : $name,
+            'name' => pilotSettingName($field, $lang),
             'from' => pilotReadableValue($field, (string) $row['old_value'], $roles, $say),
             'to' => pilotReadableValue($field, (string) $row['new_value'], $roles, $say),
         ];
     }
 
     return array_values($entries);
+}
+
+/**
+ * Name of a setting, as an administrator reads it.
+ *
+ * @param string   $field Setting
+ * @param Language $lang  Language
+ *
+ * @return string
+ */
+function pilotSettingName(string $field, Language $lang): string
+{
+    foreach (['pilot_setting_' . $field, $field, 'settings_' . $field] as $key) {
+        $text = trim(strip_tags((string) $lang->get($key)));
+        // A key without a text is given back as it is
+        if ($text !== '' && $text !== $key) {
+            return $text;
+        }
+    }
+
+    return $field;
 }
 
 /**

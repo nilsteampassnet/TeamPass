@@ -24,17 +24,17 @@ export const PAGES = {
   sharing: { topic: 'shape', page: 'uploads', icon: 'i-lucide-send' },
   fields: { topic: 'shape', page: 'fields', icon: 'i-lucide-text-cursor-input' },
   identity: { topic: 'shape', page: 'admin', icon: 'i-lucide-image' },
-  import: { topic: 'shape', page: 'admin', icon: 'i-lucide-file-input' }
+  import: { topic: 'shape', page: 'admin', icon: 'i-lucide-file-input' },
+  settings: { topic: 'shape', page: 'options', icon: 'i-lucide-settings' }
 }
 
 /** Former page => page of the control centre that takes its place. */
-export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import' }
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
 
 /** Former pages still to be redone, by subject. */
 export const FORMER = {
   server: ['utilities.database', 'tools'],
-  proof: ['statistics'],
-  shape: ['options']
+  proof: ['statistics']
 }
 
 /** @param {string} text @returns {string} Without case nor accents, to compare what is typed */

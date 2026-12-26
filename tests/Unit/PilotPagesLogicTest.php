@@ -68,7 +68,7 @@ final class PilotPagesLogicTest extends TestCase
                     foreach ($fields as $setting => $field) {
                         self::assertNotSame('', trim((string) ($texts[$field['label']] ?? '')), $setting);
                         foreach (is_array($field['kind']) ? $field['kind'] : [] as $choice) {
-                            self::assertArrayHasKey('pilot_choice_' . strtolower(str_replace('-', '_', $choice)), $texts);
+                            self::assertArrayHasKey(($field['words'] ?? 'pilot_choice_') . strtolower(str_replace('-', '_', $choice)), $texts);
                         }
                         if ($field['kind'] === 'secret') {
                             self::assertArrayHasKey('pilot_secret_' . $setting, $texts);

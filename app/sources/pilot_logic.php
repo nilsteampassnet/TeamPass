@@ -72,7 +72,7 @@ const PILOT_TOPICS = [
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'logs', 'trash', 'shape', 'sharing', 'fields', 'identity', 'import', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'logs', 'trash', 'shape', 'sharing', 'fields', 'identity', 'import', 'settings', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
@@ -112,6 +112,19 @@ const PILOT_SETTINGS = [
     'custom_login_text', 'custom_logo', 'custom_login_background', 'default_language', 'timezone', 'date_format', 'time_format', 'ui_v2',
     'ui_v2_feedback', 'show_last_items', 'max_latest_items', 'enable_favourites', 'command_palette_enabled', 'notification_center_enabled',
     'micro_learning_enabled', 'show_online_users_list', 'allow_import',
+    'cpassman_url', 'cpassman_dir', 'path_to_upload_folder', 'path_to_files_folder', 'favicon', 'get_tp_info', 'encryptClientServer',
+    'enable_http_request_login', 'secure_display_image', 'pwd_maximum_length', 'restricted_to', 'restricted_to_roles',
+    'security_dashboard_enabled', 'security_dashboard_min_password_length', 'security_dashboard_overshared_threshold',
+    'security_nudges_enabled', 'security_nudges_stale_scan_days', 'duplicate_folder', 'duplicate_item', 'item_duplicate_in_same_folder',
+    'create_item_without_password', 'upload_zero_byte_file', 'enable_payment_cards', 'delay_item_edition', 'enable_user_can_create_folders',
+    'can_create_root_folder', 'manager_edit', 'manager_move_item', 'anyone_can_modify', 'anyone_can_modify_bydefault',
+    'enable_massive_move_delete', 'disable_drag_drop', 'disable_user_edit_profile', 'disable_user_edit_language',
+    'disable_user_edit_timezone', 'disable_user_edit_tree_load_strategy', 'show_only_accessible_folders', 'tree_counters',
+    'show_description', 'show_item_data', 'copy_to_clipboard_small_icons', 'show_new_badge', 'highlight_selected', 'highlight_favorites',
+    'show_corrupted_items_in_list', 'limited_search_default', 'nb_items_by_query', 'enable_kb', 'enable_suggestion',
+    'settings_offline_mode', 'offline_key_level', 'enable_server_password_change', 'websocket_host', 'websocket_port', 'redis_host',
+    'redis_port', 'redis_prefix', 'health_logs_mode', 'health_webserver_log_path', 'health_webserver_access_log_path',
+    'health_php_fpm_log_path', 'health_teampass_log_path',
 ];
 
 /** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
@@ -139,6 +152,15 @@ const PILOT_SWITCHES = [
     'secure_send_allow_attachments', 'upload_all_extensions_file', 'upload_imageresize_options', 'item_extra_fields', 'item_creation_templates',
     'ui_v2', 'ui_v2_feedback', 'show_last_items', 'enable_favourites', 'command_palette_enabled', 'notification_center_enabled',
     'micro_learning_enabled', 'show_online_users_list', 'allow_import',
+    'get_tp_info', 'encryptClientServer', 'enable_http_request_login', 'secure_display_image', 'restricted_to', 'restricted_to_roles',
+    'security_dashboard_enabled', 'security_nudges_enabled', 'duplicate_folder', 'duplicate_item', 'item_duplicate_in_same_folder',
+    'create_item_without_password', 'upload_zero_byte_file', 'enable_payment_cards', 'enable_user_can_create_folders',
+    'can_create_root_folder', 'manager_edit', 'manager_move_item', 'anyone_can_modify', 'anyone_can_modify_bydefault',
+    'enable_massive_move_delete', 'disable_drag_drop', 'disable_user_edit_profile', 'disable_user_edit_language',
+    'disable_user_edit_timezone', 'disable_user_edit_tree_load_strategy', 'show_only_accessible_folders', 'tree_counters',
+    'show_description', 'show_item_data', 'copy_to_clipboard_small_icons', 'show_new_badge', 'highlight_selected', 'highlight_favorites',
+    'show_corrupted_items_in_list', 'limited_search_default', 'enable_kb', 'enable_suggestion', 'settings_offline_mode',
+    'enable_server_password_change',
 ];
 
 /**

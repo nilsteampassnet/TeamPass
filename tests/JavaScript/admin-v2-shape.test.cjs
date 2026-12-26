@@ -64,3 +64,12 @@ test('a folder brings the ones below it, and no other', async () => {
   assert.deepEqual(branchOf(folders, 5), [5])
   assert.deepEqual(branchOf(folders, 9), [])
 })
+
+test('a setting is found by any of its words, whatever the accents', async () => {
+  const { findSettings } = await load()
+  const list = [{ text: 'Durée de la session' }, { text: 'Fuseau horaire timezone' }]
+  assert.deepEqual(findSettings(list, 'SESSION duree'), [list[0]])
+  assert.deepEqual(findSettings(list, ' timez '), [list[1]])
+  assert.equal(findSettings(list, '').length, 2)
+  assert.equal(findSettings(list, 'session horaire').length, 0)
+})
