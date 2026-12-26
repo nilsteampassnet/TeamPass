@@ -193,7 +193,7 @@ foreach ($folders as $folder) {
             $ident .= '-';
         }
         echo '
-                                        <option value="' . $folder->id . '">' . $ident . '&nbsp;' . str_replace('&', '&amp;', $folder->title) . '</option>';
+                                        <option value="' . $folder->id . '">' . $ident . '&nbsp;' . htmlspecialchars($folder->title, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) . '</option>';
     }
 }
                                         ?>
@@ -266,7 +266,7 @@ $rows = DB::query(
                                     ORDER BY title ASC'
 );
 foreach ($rows as $record) {
-    echo '<option value="' . strval($record['id']) . '">' . addslashes(strval($record['title'])) . '</option>';
+    echo '<option value="' . strval($record['id']) . '">' . htmlspecialchars((string) $record['title'], ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) . '</option>';
 }
                                         ?>
                                     </select>
