@@ -1495,6 +1495,8 @@ class DatabaseInstaller
             `increment_id` int(12) NOT NULL AUTO_INCREMENT,
             `id_category` int(12) NOT NULL,
             `id_folder` int(12) NOT NULL,
+            `inherit_subfolders` tinyint(1) NOT NULL DEFAULT 0,
+            KEY `idx_category_inheritance` (`inherit_subfolders`, `id_folder`, `id_category`),
             PRIMARY KEY (`increment_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;'
         );

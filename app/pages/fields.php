@@ -214,6 +214,15 @@ foreach ($folders as $folder) {
                                             data-children="<?php echo htmlspecialchars(json_encode($sharedChildren, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>"></output>
                                     </div>
                                 </div>
+                                <fieldset class="form-group" aria-describedby="category-inheritance-help">
+                                    <legend class="col-form-label font-weight-bold"><?php
+                                        echo htmlspecialchars($lang->get('fields_inherit_subfolders'), ENT_QUOTES, 'UTF-8');
+                                    ?></legend>
+                                    <small class="form-text text-muted mb-2" id="category-inheritance-help"><?php
+                                        echo htmlspecialchars($lang->get('fields_inherit_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                    ?></small>
+                                    <div id="category-inheritance" class="overflow-auto" style="max-height: 14rem"></div>
+                                </fieldset>
                                 <div class="form-group">
                                     <label><?php echo $lang->get('position'); ?></label>
                                     <select class="form-control form-item-control select2" style="width:100%;" id="form-category-list"></select>

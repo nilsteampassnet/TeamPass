@@ -128,6 +128,32 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
 
 
+    function selectedInheritanceFolders() {
+        return $('#category-inheritance input:checked').map(function() {
+            return this.value;
+        }).get();
+    }
+
+    // Keep an independent checkbox per selected folder, including equal names in different branches.
+    function renderInheritanceFolders(enabled) {
+        const checked = new Set(enabled.map(String));
+        const list = document.createDocumentFragment();
+        for (const option of document.getElementById('form-category-folders').selectedOptions) {
+            const id = 'category-inherit-' + Number(option.value);
+            const control = $('<div>', { class: 'custom-control custom-checkbox' });
+            $('<input>', { type: 'checkbox', id, class: 'custom-control-input', value: option.value })
+                .prop('checked', checked.has(option.value)).appendTo(control);
+            $('<label>', { for: id, class: 'custom-control-label text-break' })
+                .text(option.textContent.replace(/^-*\u00a0/, '') + ' (#' + Number(option.value) + ')').appendTo(control);
+            list.appendChild(control[0]);
+        }
+        document.getElementById('category-inheritance').replaceChildren(list);
+    }
+
+    $('#form-category-folders').on('change', function() {
+        renderInheritanceFolders(selectedInheritanceFolders());
+    });
+
     /**
      * NEW FIELD
      */
@@ -281,6 +307,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                     'categoryId': $('#form-category-label').data('id'),
                 },
                 actionToPerform = '';
+
+            data.inheritFolders = selectedInheritanceFolders();
 
             if (editionOngoing === true) {
                 actionToPerform = 'edit_category';
@@ -474,6 +502,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 .data('id', categoryId);
             $('#form-category-list').val(categoryOrder).change();
             $('#form-category-folders').val(categoryFolders).change();
+            renderInheritanceFolders(row.data('inheritFolders') || []);
 
             // Show
             $('#table-fields').addClass('hidden');
@@ -791,8 +820,11 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                                         '<i class="far fa-folder mr-1"></i>' + htmlEncode(folder.title) + '</span>';
                                 });
 
-                                // Prepare html
-                                html += '<tr class="table-primary category" data-category="' + categoryId + '" data-order="' + val.order + '" data-position="' + positionCategory + '">' +
+                                // Keep numeric rule IDs on the category itself, independent of the table order.
+                                const inheritFolders = val.folders.filter(folder => folder.inherit === true)
+                                    .map(folder => Number(folder.id));
+                                html += '<tr class="table-primary category" data-category="' + categoryId + '" data-order="' + val.order +
+                                    '" data-position="' + positionCategory + '" data-inherit-folders="' + JSON.stringify(inheritFolders) + '">' +
                                     '<td class="text-left" width="80px">' +
                                     '<i class="far fa-edit pointer action-category mr-1" data-action="edit"></i>' +
                                     '<i class="far fa-trash-alt pointer action-category" data-action="delete"></i>' +

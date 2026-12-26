@@ -237,6 +237,19 @@ if ($res === false) {
     exit();
 }
 
+// Existing category links remain local to their folder until an administrator opts in.
+if (addColumnIfNotExist($pre . 'categories_folders', 'inherit_subfolders', 'TINYINT(1) NOT NULL DEFAULT 0') === false
+    || checkIndexExist(
+        $pre . 'categories_folders',
+        'idx_category_inheritance',
+        'ADD INDEX `idx_category_inheritance` (`inherit_subfolders`, `id_folder`, `id_category`)'
+    ) === false
+) {
+    echo json_encode([['finish' => '1', 'msg' => '', 'error' => (new Language())->get('fields_inheritance_upgrade_error')]]);
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

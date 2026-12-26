@@ -93,6 +93,11 @@ function saveFieldCategory(array $input, bool $edit): string
     }
     $id = $edit ? fieldCategoryId($input['categoryId'] ?? null) : 0;
     $selected = fieldCategoryFolderIds($input['folders'] ?? null);
+    // Missing means a pre-upgrade form. Never clear rules it could not display.
+    $inherit = array_key_exists('inheritFolders', $input) ? fieldCategoryFolderIds($input['inheritFolders']) : null;
+    if ($inherit !== null && array_diff_key($inherit, $selected) !== []) {
+        throw new InvalidArgumentException('A rule requires an explicit folder link');
+    }
 
     DB::startTransaction();
     try {
@@ -159,6 +164,22 @@ function saveFieldCategory(array $input, bool $edit): string
                 static fn (int $folder): array => ['id_category' => $id, 'id_folder' => $folder],
                 $batch
             ));
+        }
+
+        // Change only the selected roots. Materialized links are ordinary assignments.
+        if ($inherit !== null) {
+            foreach ([0 => array_diff_key($selected, $inherit), 1 => $inherit] as $enabled => $folders) {
+                foreach (array_chunk($folders, 500) as $batch) {
+                    DB::update(
+                        prefixTable('categories_folders'),
+                        ['inherit_subfolders' => $enabled],
+                        'id_category = %i AND id_folder IN %li AND inherit_subfolders <> %i',
+                        $id,
+                        $batch,
+                        $enabled
+                    );
+                }
+            }
         }
 
         // An empty list means ALL folders to the legacy refresh helper.

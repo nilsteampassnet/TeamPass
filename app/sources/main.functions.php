@@ -8853,9 +8853,10 @@ function isValueSetEmpty($value, $boolean = true) : bool
  */
 function defineComplexity() : void
 {
-    // Load user's language
-    $session = SessionManager::getSession();
-    $lang = new Language($session->get('user-language') ?? 'english');
+    // REST folder creation can populate the cache without starting a browser session.
+    $lang = new Language(session_status() === PHP_SESSION_ACTIVE
+        ? SessionManager::getSession()->get('user-language') ?? 'english'
+        : 'english');
     
     if (defined('TP_PW_COMPLEXITY') === false) {
         define(

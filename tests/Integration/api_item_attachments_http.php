@@ -278,7 +278,7 @@ function attachmentTables(): array
             nb_items_in_folder INT DEFAULT 0, nb_subfolders INT DEFAULT 0, nb_items_in_subfolders INT DEFAULT 0',
         'categories' => 'id INT PRIMARY KEY, parent_id INT, title TEXT, level INT, type TEXT, masked INT, `order` INT,
             encrypted_data INT, role_visibility TEXT, is_mandatory INT',
-        'categories_folders' => 'id_category INT, id_folder INT',
+        'categories_folders' => 'id_category INT, id_folder INT, inherit_subfolders TINYINT(1) NOT NULL DEFAULT 0',
         'users_roles' => 'user_id INT, role_id INT, source VARCHAR(8) DEFAULT "manual"',
         'users_groups' => 'user_id INT, group_id INT',
         'users_groups_forbidden' => 'user_id INT, group_id INT',

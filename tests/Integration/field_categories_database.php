@@ -73,6 +73,38 @@ foreach ([
 ] as $table => $columns) {
     DB::query('CREATE TEMPORARY TABLE ' . prefixTable($table) . ' (' . $columns . ') ENGINE=InnoDB');
 }
+// Upgrade an existing association, then replay after opt-in. Use the actual upgrade block.
+categoryCheck(tpSchemaUpgradeRequired(time(), '1798122107', (int) UPGRADE_MIN_DATE),
+    'An installation on the 3.2.5.2 schema must be prompted to upgrade');
+categoryCheck(!tpSchemaUpgradeRequired(time(), (string) UPGRADE_MIN_DATE, (int) UPGRADE_MIN_DATE),
+    'The upgraded schema must not trigger a second upgrade');
+require_once $root . '/public/install/tp.functions.php';
+require_once $root . '/app/sources/field_category_inheritance.php';
+$db_link = DB::get();
+$pre = DB_PREFIX;
+$table = prefixTable('categories_folders');
+DB::query("INSERT INTO $table (id_category,id_folder) VALUES (42,43)");
+$upgrade = (string) file_get_contents($root . '/public/install/upgrade_run_3.2.5.php');
+$start = strpos($upgrade, "if (addColumnIfNotExist(\$pre . 'categories_folders'");
+$end = strpos($upgrade, "\n}", $start);
+$step = substr($upgrade, $start, $end + 2 - $start);
+eval($step);
+categoryCheck((int) DB::queryFirstField("SELECT inherit_subfolders FROM $table") === 0, 'Legacy link must be off');
+DB::query("UPDATE $table SET inherit_subfolders = 1");
+eval($step);
+categoryCheck((int) DB::queryFirstField("SELECT inherit_subfolders FROM $table") === 1
+    && count(DB::query("SHOW INDEX FROM $table WHERE Key_name = 'idx_category_inheritance'")) === 3,
+    'Replay changed the rule or index');
+DB::query("DROP TEMPORARY TABLE $table");
+
+// Execute the fresh installer definition as a temporary table on this connection.
+$installer = (string) file_get_contents($root . '/public/install/install-steps/run.step5.php');
+$start = strpos($installer, "categories_folders` (");
+$end = strpos($installer, "ENGINE=InnoDB", $start);
+DB::query('CREATE TEMPORARY TABLE `' . $pre . substr($installer, $start, $end - $start) . 'ENGINE=InnoDB');
+categoryCheck(count(DB::query("SHOW INDEX FROM $table WHERE Key_name = 'idx_category_inheritance'")) === 3,
+    'Missing fresh-install index');
+
 DB::query('INSERT INTO ' . prefixTable('nested_tree') . ' (id, parent_id, personal_folder)
     VALUES (1,0,0), (2,1,0), (3,2,0), (4,0,0), (5,4,0), (6,1,1), (7,6,0), (8,0,0)');
 DB::query('INSERT INTO ' . prefixTable('misc') . " VALUES ('complex','2','38')");
@@ -154,4 +186,61 @@ try {
 categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
     && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
     'Existing values and keys must stay unchanged');
+
+// A rule can cross a pre-existing, unassigned intermediate folder.
+$roots = ['folders' => [1, 4], 'inheritFolders' => [1]];
+saveFieldCategory($roots + $edit, true);
+categoryCheck(categoryFolders(1) === [1, 4, 99], 'Enabling a rule changed existing descendants');
+try {
+    saveFieldCategory(['inheritFolders' => [3]] + $roots + $edit, true);
+    throw new RuntimeException('Unexpected root accepted');
+} catch (InvalidArgumentException $expected) {
+    categoryCheck(categoryFolders(1) === [1, 4, 99], 'Invalid rule changed links');
+}
+$batch = new FieldCategoryInheritance();
+$create = static function (int $id, int $parent, array $copied = []) use (&$batch): void {
+    DB::query('INSERT INTO ' . prefixTable('nested_tree') . ' (id, parent_id) VALUES (%i, %i)', $id, $parent);
+    $batch->assign($parent, $id, $copied);
+};
+$create(21, 3);
+$create(22, 21);
+$create(23, 4);
+$create(31, 7);
+categoryCheck(categoryFolders(1) === [1, 4, 21, 22, 99] && isset(categoryCache(22)['categories'][11]),
+    'Future descendants must inherit only under the checked root');
+saveFieldCategory(['folders' => [1, 4, 21], 'inheritFolders' => [1, 21], 'originalFolders' => [1, 4]] + $edit, true);
+$batch = new FieldCategoryInheritance();
+$create(24, 22, [1, 1]);
+categoryCheck(categoryFolders(1) === [1, 4, 21, 22, 24, 99], 'Copy plus two ancestors must produce one link');
+categoryCheck(array_map('intval', DB::queryFirstColumn(
+    "SELECT id_folder FROM $table WHERE inherit_subfolders = 1 ORDER BY id_folder"
+)) === [1, 21], 'Propagated or copied links became rules');
+
+// Simulate the parent change performed by the folder editor before a new request.
+DB::update(prefixTable('nested_tree'), ['parent_id' => 4], 'id = 2');
+DB::update(prefixTable('nested_tree'), ['parent_id' => 1], 'id = 5');
+$batch = new FieldCategoryInheritance();
+$create(25, 3);
+$create(26, 5);
+$create(27, 21);
+categoryCheck(categoryFolders(1) === [1, 4, 21, 22, 24, 26, 27, 99], 'Move changed old links or lost a local rule');
+
+saveFieldCategory(['folders' => [1, 4], 'inheritFolders' => [], 'originalFolders' => [1, 4, 21]] + $edit, true);
+$batch = new FieldCategoryInheritance();
+$create(28, 26);
+$create(29, 21);
+categoryCheck(categoryFolders(1) === [1, 4, 22, 24, 26, 27, 99], 'Disabling or unlinking removed independent links');
+saveFieldCategory(['label' => 'Second', 'folders' => [4], 'inheritFolders' => [4]], false);
+$second = (int) DB::queryFirstField('SELECT id FROM ' . prefixTable('categories') . ' WHERE title = %s', 'Second');
+$batch = new FieldCategoryInheritance();
+$copy = $batch->copySources([4, 7, 26]);
+ksort($copy);
+sort($copy[4]);
+categoryCheck($copy === [4 => [1, $second], 26 => [1]], 'Copy only shared assignments');
+$create(30, 4, $copy[4]);
+categoryCheck(categoryFolders($second) === [4, 30] && in_array(30, categoryFolders(1), true),
+    'Copy must combine the source links with the new destination rules');
+categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
+    && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
+    'Moves and inheritance must not change values or keys');
 echo "Field category assignments passed.\n";

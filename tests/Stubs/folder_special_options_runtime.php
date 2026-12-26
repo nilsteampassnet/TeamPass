@@ -13,12 +13,13 @@ class DB
     public static array $rows = [];
     public static array $queryResults = [];
     public static array $writes = [];
+    public static array $refreshed = [];
     private static int $rowCount = 0;
 
     /** Reset the SQL boundary between cases. */
     public static function reset(): void
     {
-        self::$rows = self::$queryResults = self::$writes = [];
+        self::$rows = self::$queryResults = self::$writes = self::$refreshed = [];
         self::$rowCount = 0;
     }
 
@@ -90,6 +91,8 @@ class TestSession
 function prefixTable(string $table): string { return 'test_' . $table; }
 /** Cache invalidation is outside the isolated SQL boundary. */
 function invalidateCacheForFolderUsers(int $id): void {}
+/** Collect the folder IDs refreshed by the production inheritance path. */
+function handleFoldersCategories(array $ids): void { DB::$refreshed = array_merge(DB::$refreshed, $ids); }
 /** Administrative audit is outside these persistence-focused tests. */
 function logEvents(...$args): void {}
 
@@ -126,7 +129,13 @@ function productionSource(string $path): string
     return str_replace("\r\n", "\n", file_get_contents(__DIR__ . '/../../' . $path));
 }
 
-foreach (['app/sources/folders.class.php', 'app/api/Model/ItemModel.php', 'app/api/Model/FolderModel.php'] as $path) {
+foreach ([
+    'app/sources/field_category_tree.php',
+    'app/sources/field_category_inheritance.php',
+    'app/sources/folders.class.php',
+    'app/api/Model/ItemModel.php',
+    'app/api/Model/FolderModel.php',
+] as $path) {
     $classSource = str_replace('__DIR__', var_export(dirname(__DIR__ . '/../../' . $path), true), productionSource($path));
     evaluateSource(preg_replace('/^<\?php\s*(?:declare\(strict_types=1\);)?/', '', $classSource));
 }

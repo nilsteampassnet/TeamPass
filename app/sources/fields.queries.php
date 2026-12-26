@@ -142,7 +142,7 @@ if (null !== $post_type) {
                 $arrayRoles = array();
 
                 $rowsF = DB::query(
-                    'SELECT t.title AS title, c.id_folder as id_folder
+                    'SELECT t.title AS title, c.id_folder as id_folder, c.inherit_subfolders
                     FROM '.prefixTable('categories_folders').' AS c
                     INNER JOIN '.prefixTable('nested_tree').' AS t ON (c.id_folder = t.id)
                     WHERE c.id_category = %i AND t.personal_folder = 0',
@@ -157,6 +157,7 @@ if (null !== $post_type) {
                         array(
                             'title' => html_entity_decode((string) $recordF['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                             'id' => $recordF['id_folder'],
+                            'inherit' => (int) $recordF['inherit_subfolders'] === 1,
                         )
                     );
                     /*
