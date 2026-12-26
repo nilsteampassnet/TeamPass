@@ -12,6 +12,8 @@ declare(strict_types=1);
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
+
 /** Custom field definitions use the same labels in the table and the edit controls. */
 final class CustomFieldLabelTest extends TestCase
 {
@@ -59,6 +61,52 @@ final class CustomFieldLabelTest extends TestCase
         self::assertCount(4, $storedTitles);
         foreach ($storedTitles as $expression) {
             self::assertSame($text, eval('return ' . $expression . ';'));
+        }
+    }
+
+    /** The new form and detail view share plain text, including literal entity names. */
+    #[DataProvider('labels')]
+    public function testItemFieldDefinitions(string $stored, string $text): void
+    {
+        $fields = uiV2ItemFields([[
+            'id' => 3,
+            'title' => addslashes($stored),
+            'fields' => [['id' => 7, 'title' => addslashes($stored), 'regex' => '^\\d+$']],
+        ]]);
+        self::assertSame($text, $fields[7]['title']);
+        self::assertSame($text, $fields[7]['category']);
+        self::assertSame('^\\d+$', $fields[7]['regex']);
+    }
+
+    /** Render the classic form and card from the same role-filtered session data. */
+    #[DataProvider('labels')]
+    public function testClassicFormAndCard(string $stored, string $text): void
+    {
+        $page = (string) file_get_contents(__DIR__ . '/../../app/pages/items.php');
+        $field = ['title' => addslashes($stored), 'is_mandatory' => '0', 'regex' => ''];
+        $session = new \Symfony\Component\HttpFoundation\ParameterBag([
+            'system-item_fields' => [[
+                'id' => 3,
+                'title' => addslashes($stored),
+                'fields' => [
+                    ['id' => 7, 'type' => 'text'] + $field,
+                    ['id' => 8, 'type' => 'textarea'] + $field,
+                ],
+            ]],
+        ]);
+        $lang = new \Symfony\Component\HttpFoundation\ParameterBag();
+        $SETTINGS = [];
+        foreach (['form-item-field', 'card-item-fields'] as $container) {
+            self::assertSame(1, preg_match('~id="' . $container . '"[^>]*>\s*<\?php(.*?)\?>~s', $page, $match), $container);
+            ob_start();
+            try {
+                eval($match[1]);
+                $html = (string) ob_get_contents();
+            } finally {
+                ob_end_clean();
+            }
+            $visible = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            self::assertSame(3, substr_count($visible, $text), $container);
         }
     }
 }

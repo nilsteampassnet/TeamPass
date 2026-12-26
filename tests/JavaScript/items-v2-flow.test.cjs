@@ -459,6 +459,20 @@ test('a dropped item leaves the list, and the user stays in the folder', async (
   assert.equal(page.requests.filter(request => request.url.endsWith('tree.php')).at(-1).force_refresh, 1)
 })
 
+test('the item view uses the same plain field labels as the form without a second decode', async () => {
+  const definition = { title: 'Clé "R&D" &lt;texte&gt;', category: "Équipe O'Brien <SI> &amp;", categoryId: 2 }
+  const page = await createPage({
+    config: { fields: { 5: definition } },
+    answers: { show_details_item: request => details(request.sent.id, { fields: [{ id: 5, value: 'A&amp;B' }] }) }
+  })
+  await page.flow.start(START)
+  await page.flow.openItem(10, 1)
+  const [field] = page.state.item.fields
+  assert.equal(field.title, definition.title)
+  assert.equal(field.category, definition.category)
+  assert.equal(field.value, 'A&amp;B')
+})
+
 test('the category chosen as the template is known, and the history is readable', async () => {
   const page = await createPage({
     config: { fields: { 5: { title: 'Port', category: 'Net', categoryId: 2 } } },
