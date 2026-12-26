@@ -24,6 +24,15 @@ class ReadOnlyAccountFolderAuthorizationTest extends TestCase
         return substr($source, $start, $end - $start);
     }
 
+    /** The items page needs the same folder management right as the folders page. */
+    public function testTheItemsPageChecksTheFolderManagementRight(): void
+    {
+        $handler = self::handler('items.queries.php', 'update_folder');
+        $check = strpos($handler, 'folderListUserCanManageSharedFolders(');
+        self::assertIsInt($check);
+        self::assertLessThan((int) strpos($handler, 'DB::update('), $check);
+    }
+
     /**
      * @dataProvider handlerProvider
      */
