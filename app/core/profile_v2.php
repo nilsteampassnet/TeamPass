@@ -60,6 +60,7 @@ if ($profileV2Access->checkSession() === false || $profileV2Access->userAccessPa
 }
 
 require_once TEAMPASS_APP . '/sources/device_pairing.functions.php';
+require_once TEAMPASS_APP . '/sources/profile_activity.php';
 // The page holds the API key of the user
 header('Cache-Control: no-store');
 date_default_timezone_set($SETTINGS['timezone'] ?? 'UTC');
@@ -216,29 +217,7 @@ foreach (DB::query(
     $profileV2Counters[$profileV2Row['action']] = (int) $profileV2Row['total'];
 }
 
-// `qui` also stores IP addresses: compared as an integer, '10.0.0.5' would match user 10
-$profileV2Timeline = [];
-foreach (DB::query(
-    'SELECT label AS action, date, NULL AS item
-    FROM ' . prefixTable('log_system') . '
-    WHERE qui = %s
-    UNION
-    SELECT l.action, l.date, i.label
-    FROM ' . prefixTable('log_items') . ' AS l
-    INNER JOIN ' . prefixTable('items') . ' AS i ON (l.id_item = i.id)
-    WHERE l.id_user = %i AND l.action = %s
-    ORDER BY date DESC
-    LIMIT 40',
-    (string) $profileV2UserId,
-    $profileV2UserId,
-    'at_access'
-) as $profileV2Row) {
-    $profileV2Timeline[] = [
-        'date' => date($profileV2DateFormat . ' ' . $profileV2TimeFormat, (int) $profileV2Row['date']),
-        'text' => $profileV2Decode($lang->get((string) preg_replace('/^at_/', '', (string) $profileV2Row['action']))),
-        'item' => $profileV2Decode($profileV2Row['item']),
-    ];
-}
+$profileV2Timeline = profileActivityTimeline($profileV2UserId, $lang, $SETTINGS);
 
 $profileV2Timezone = (string) $session->get('user-timezone');
 $profileV2Timezones = timezone_list();

@@ -96,8 +96,7 @@ final class NewProfilePageTest extends TestCase
         }
         // It holds the API key
         self::assertStringContainsString("header('Cache-Control: no-store');", $page);
-        // Compared as an integer, an IP address would match the id of a user
-        self::assertStringContainsString("WHERE qui = %s", $page);
+        self::assertStringContainsString('profileActivityTimeline($profileV2UserId, $lang, $SETTINGS)', $page);
     }
 
     public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
