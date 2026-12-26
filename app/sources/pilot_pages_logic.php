@@ -212,6 +212,24 @@ const PILOT_RULES = [
             'audit' => ['setting' => 'lapr_audit_retention_days', 'values' => ['0', '90', '365', '730'], 'default' => '365', 'unit' => 'days', 'none' => 'forever'],
         ]],
     ],
+    'reviews' => [
+        'review' => ['icon' => 'clipboard-check', 'switch' => 'access_reviews_enabled'],
+    ],
+    'reports' => [
+        'reports' => ['icon' => 'file-check', 'switch' => 'compliance_reports_enabled'],
+        'rhythm' => ['icon' => 'calendar-clock', 'switch' => 'rotation_tracking_enabled'],
+        'labels' => ['icon' => 'layers', 'switch' => 'data_classification_enabled'],
+    ],
+    'logs' => [
+        'log' => ['icon' => 'eye', 'switch' => 'log_accessed'],
+        'syslog' => ['icon' => 'scroll-text', 'switch' => 'syslog_enable', 'filled' => ['syslog_host']],
+        'byhand' => ['icon' => 'history', 'switch' => 'insert_manual_entry_item_history'],
+        'sends' => ['icon' => 'send', 'knobs' => [
+            'sends' => ['setting' => 'secure_send_audit_retention_days', 'values' => ['0', '90', '365', '730'], 'default' => '0', 'unit' => 'days', 'none' => 'forever'],
+        ]],
+    ],
+    // Nothing to settle there
+    'trash' => [],
 ];
 
 /**
@@ -278,6 +296,14 @@ const PILOT_FIELDS = [
                 'lapr_allowlist' => ['kind' => 'text', 'label' => 'pilot_field_hosts_allowed'],
                 'lapr_alert_email_recipient' => ['kind' => 'text', 'label' => 'pilot_field_alert'],
                 'lapr_ssh_connect_timeout' => ['kind' => 'number', 'label' => 'lapr_ssh_connect_timeout_setting'],
+            ],
+        ],
+    ],
+    'logs' => [
+        'syslog' => [
+            'syslog' => [
+                'syslog_host' => ['kind' => 'text', 'label' => 'syslog_host'],
+                'syslog_port' => ['kind' => 'number', 'label' => 'syslog_port'],
             ],
         ],
     ],

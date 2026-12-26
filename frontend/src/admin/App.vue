@@ -16,7 +16,10 @@ import Directories from './Directories.vue'
 import Emails from './Emails.vue'
 import Health from './Health.vue'
 import Linux from './Linux.vue'
+import Logs from './Logs.vue'
 import Palette from './Palette.vue'
+import Reports from './Reports.vue'
+import Reviews from './Reviews.vue'
 import Rights from './Rights.vue'
 import Secrets from './Secrets.vue'
 import SideMenu from './SideMenu.vue'
@@ -24,6 +27,7 @@ import SignIn from './SignIn.vue'
 import Tasks from './Tasks.vue'
 import Today from './Today.vue'
 import Topic from './Topic.vue'
+import Trash from './Trash.vue'
 import { TOPICS, fill, nameOf } from './flow.js'
 import { PAGES, REPLACED } from './pages.js'
 
@@ -38,7 +42,7 @@ const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
 
-const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api, health: Health, tasks: Tasks, backups: Backups, emails: Emails, linux: Linux }
+const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api, health: Health, tasks: Tasks, backups: Backups, emails: Emails, linux: Linux, reviews: Reviews, reports: Reports, logs: Logs, trash: Trash }
 const about = computed(() => PAGES[state.view] || TOPICS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
 const main = ref(null)
 watch(() => state.view, () => main.value?.scrollTo(0, 0))
@@ -124,7 +128,8 @@ const acts = [
   { label: t.pilot_run_one, icon: 'i-lucide-list-checks', onSelect: () => open('tasks', {}, { run: true }) },
   { label: t.pilot_backup_now, icon: 'i-lucide-archive', onSelect: () => open('backups', {}, { run: true }) },
   { label: t.pilot_mail_test, icon: 'i-lucide-send', onSelect: () => open('emails', {}, { test: true }) },
-  { label: t.pilot_text_write, icon: 'i-lucide-mail-open', onSelect: () => open('emails', {}, { texts: true }) }
+  { label: t.pilot_text_write, icon: 'i-lucide-mail-open', onSelect: () => open('emails', {}, { texts: true }) },
+  { label: t.pilot_review_start, icon: 'i-lucide-clipboard-check', onSelect: () => open('reviews', {}, { start: true }) }
 ]
 const groups = computed(() => [
   { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...TOPICS, ...Object.entries(PAGES).map(([id, { icon }]) => ({ id, icon })), { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },

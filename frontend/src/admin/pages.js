@@ -16,16 +16,20 @@ export const PAGES = {
   tasks: { topic: 'server', page: 'tasks', icon: 'i-lucide-list-checks' },
   backups: { topic: 'server', page: 'backups', icon: 'i-lucide-archive' },
   emails: { topic: 'server', page: 'emails', icon: 'i-lucide-mail' },
-  linux: { topic: 'server', page: 'admin_lapr', icon: 'i-lucide-server-cog' }
+  linux: { topic: 'server', page: 'admin_lapr', icon: 'i-lucide-server-cog' },
+  reviews: { topic: 'proof', page: 'reviews', icon: 'i-lucide-clipboard-check' },
+  reports: { topic: 'proof', page: 'reports', icon: 'i-lucide-file-chart-column' },
+  logs: { topic: 'proof', page: 'utilities.logs', icon: 'i-lucide-scroll-text' },
+  trash: { topic: 'proof', page: 'utilities.deletion', icon: 'i-lucide-trash-2' }
 }
 
 /** Former page => page of the control centre that takes its place. */
-export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux' }
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', 'utilities.logs': 'logs', 'utilities.deletion': 'trash' }
 
 /** Former pages still to be redone, by subject. */
 export const FORMER = {
   server: ['utilities.database', 'tools'],
-  proof: ['reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion'],
+  proof: ['statistics'],
   rules: ['options', 'uploads', 'fields', 'import']
 }
 

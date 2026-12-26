@@ -279,6 +279,16 @@ switch ((string) $request->request->get('type', '')) {
         $more['walk'] = pilotTryLdap($text('login'), $text('password'), $SETTINGS, $lang);
         break;
 
+    case 'pilot_log':
+        $asked = pilotLogAsked($data, time());
+        if (($data['write'] ?? false) !== true) {
+            $more['log'] = pilotLog($asked, $SETTINGS, $lang);
+            break;
+        }
+        $more['file'] = pilotLogFile($asked, $SETTINGS, $lang);
+        logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
+        break;
+
     default:
         $refuse('error_not_allowed_to');
 }
@@ -289,12 +299,13 @@ $pages = [
     'accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage', 'directories' => 'pilotDirectoriesPage', 'signin' => 'pilotSigninPage',
     'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
     'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
+    'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
 ];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try'], true) === false) {
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try', 'pilot_log'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

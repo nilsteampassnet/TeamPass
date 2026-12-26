@@ -506,9 +506,9 @@ export function createPilotFlow (state, config, env) {
     /** Reads the page again, for what the background tasks do meanwhile. */
     refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view) : undefined,
     /** Reads something from a handler of the former pages, without touching the page. @returns {Promise<object|null>} */
-    read: async (type, data, url) => {
+    read: async (type, data, url, fields = {}) => {
       try {
-        return await client.ask(type, data, {}, url)
+        return await client.ask(type, data, fields, url)
       } catch (error) {
         client.report(error)
         return null
@@ -528,6 +528,17 @@ export function createPilotFlow (state, config, env) {
         state.busy = ''
       }
     },
+    /** Events of the last days. @param {{from: string, to: string, kind: string, term: string, most: number, write: boolean}} asked @returns {Promise<object|null>} */
+    readLog: async asked => {
+      try {
+        return await client.ask('pilot_log', asked)
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Turns a rule on, without waiting for the bar at the bottom. */
+    turnOn: (view, id) => run('pilot_sentences', { view, rules: { [id]: { on: true, knobs: {} } } }),
     markLeaver: id => run('pilot_leaver', { id }),
     paint: async cells => {
       const answer = await run('pilot_rights', { cells })

@@ -71,7 +71,7 @@ const PILOT_TOPICS = [
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'logs', 'trash', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
@@ -102,6 +102,8 @@ const PILOT_SETTINGS = [
     'emails_templates_enabled', 'lapr_enabled', 'lapr_scheduler_enabled', 'lapr_scheduler_interval_minutes', 'lapr_max_retries',
     'lapr_endpoint_checks_enabled', 'lapr_endpoint_check_interval_minutes', 'lapr_allowlist_enabled', 'lapr_allowlist', 'lapr_alert_email_enabled',
     'lapr_alert_email_recipient', 'lapr_ssh_connect_timeout', 'lapr_audit_retention_days',
+    'access_reviews_enabled', 'compliance_reports_enabled', 'rotation_tracking_enabled', 'data_classification_enabled', 'log_accessed',
+    'syslog_enable', 'syslog_host', 'syslog_port', 'insert_manual_entry_item_history', 'secure_send_audit_retention_days',
 ];
 
 /** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
@@ -123,7 +125,8 @@ const PILOT_SWITCHES = [
     'api_require_https', 'websocket_enabled', 'enable_tasks_log', 'bck_scheduled_enabled', 'bck_scheduled_include_documents',
     'bck_scheduled_email_report_enabled', 'bck_externalized_run_after_scheduled', 'enable_email_notification_on_user_pw_change',
     'enable_email_notification_on_item_shown', 'emails_templates_enabled', 'lapr_enabled', 'lapr_scheduler_enabled', 'lapr_endpoint_checks_enabled',
-    'lapr_allowlist_enabled', 'lapr_alert_email_enabled',
+    'lapr_allowlist_enabled', 'lapr_alert_email_enabled', 'access_reviews_enabled', 'compliance_reports_enabled', 'rotation_tracking_enabled',
+    'data_classification_enabled', 'log_accessed', 'syslog_enable', 'insert_manual_entry_item_history',
 ];
 
 /**
@@ -786,7 +789,7 @@ function pilotDecisions(array $SETTINGS, array $facts, array $faders, callable $
         ], ['kind' => 'server', 'organ' => 'live', 'page' => 'options', 'minutes' => 5]);
     }
     if ((int) ($SETTINGS['syslog_enable'] ?? 0) !== 1) {
-        $add('syslog', 'scroll-text', 'primary', [], ['kind' => 'server', 'organ' => 'syslog', 'page' => 'options', 'minutes' => 5]);
+        $add('syslog', 'scroll-text', 'primary', [], ['kind' => 'server', 'organ' => 'syslog', 'page' => 'utilities.logs', 'minutes' => 5]);
     }
 
     // ---- people

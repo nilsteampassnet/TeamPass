@@ -182,7 +182,7 @@ function pilotOrgans(array $facts, array $pages, callable $say): array
     if (in_array($server['redis'], ['ready', 'on', 'down'], true)) {
         $add('redis', 'zap', 'options', $say('pilot_redis_' . $server['redis'] . '_value'), [$row('address', $server['redisAddress'])], ['ready' => 'free', 'on' => 'on', 'down' => 'down'][$server['redis']]);
     }
-    $add('syslog', 'scroll-text', 'options', $say($server['syslog'] ? 'pilot_syslog_on_value' : 'pilot_syslog_off_value'), [$row('logged', $facts['covered'])], $server['syslog'] ? 'on' : 'free');
+    $add('syslog', 'scroll-text', 'utilities.logs', $say($server['syslog'] ? 'pilot_syslog_on_value' : 'pilot_syslog_off_value'), [$row('logged', $facts['covered'])], $server['syslog'] ? 'on' : 'free');
 
     // What stops with each part. The database holds everything.
     $hits = [
