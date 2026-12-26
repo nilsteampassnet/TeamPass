@@ -143,6 +143,9 @@ Deleting a folder moves the complete subtree and its items to **Utilities → Re
 bin**. It can be restored from there until it is permanently removed from the recycle
 bin. Restoring a protected folder also restores its deletion-protection flag.
 
+The deletion is refused as a whole when the subtree contains a subfolder that you cannot access
+or that is read-only for you. Administrators are not concerned by this check.
+
 Administrators see the whole recycle bin. Managers and HR managers only see, restore and
 permanently delete what they could see in the vault:
 

@@ -1149,6 +1149,19 @@ if (null !== $post_type) {
                 break;
             }
             
+            // Read the current rights: the deletion covers subfolders, which may have been created
+            // or closed to the caller since the page was loaded.
+            if (refreshUserFolderPermissionScope($SETTINGS) === false) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('error_not_allowed_to'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             // Deny deletion if any of the target folders is read-only for this user (per-folder role restriction)
             $userReadOnlyFolders = $session->get('user-read_only_folders') ?? [];
             if (!empty($userReadOnlyFolders)) {
@@ -1217,11 +1230,20 @@ if (null !== $post_type) {
                 }
             }
 
+            // An administrator manages every folder. For anyone else, each subfolder is checked too.
+            $deletableFolders = array_diff(
+                array_map('intval', (array) $session->get('user-accessible_folders')),
+                array_map('intval', (array) $session->get('user-read_only_folders'))
+            );
+            $isAdmin = (int) $session->get('user-admin') === 1;
+
             require_once 'folders.class.php';
             $folderManager = new FolderManager($lang);
             $deletionResult = $folderManager->deleteFolders(
                 array_map('intval', $post_folders),
                 [
+                    'can_delete_folder' => static fn (int $folderId): bool => $isAdmin
+                        || in_array($folderId, $deletableFolders, true),
                     'user_id' => (int) $session->get('user-id'),
                     'user_login' => (string) ($session->get('user-login') ?? ''),
                     'exclude_user_id' => (int) $session->get('user-id'),
