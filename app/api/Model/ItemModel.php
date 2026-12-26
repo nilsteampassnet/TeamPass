@@ -1500,10 +1500,13 @@ class ItemModel
      * the child categories (parent_id IN those categories). Used to restrict writes/reads to
      * the fields that legitimately belong to the item's folder.
      *
+     * Fields limited to roles the user does not hold are left out.
+     *
      * @param int $folderId
+     * @param int $userId User writing the fields
      * @return int[] List of field (category) IDs
      */
-    private function getFolderFieldIds(int $folderId): array
+    private function getFolderFieldIds(int $folderId, int $userId): array
     {
         $catRows = DB::query(
             'SELECT id_category FROM ' . prefixTable('categories_folders') . ' WHERE id_folder = %i',
@@ -1519,7 +1522,10 @@ class ItemModel
             $arrCatList
         );
 
-        return array_map('intval', array_column($fieldRows, 'id'));
+        return array_values(array_intersect(
+            array_map('intval', array_column($fieldRows, 'id')),
+            customFieldsVisibleIds(implode(';', getUserRoles($userId)))
+        ));
     }
 
 
@@ -1666,7 +1672,7 @@ class ItemModel
         }
 
         // Security: only store fields that legitimately belong to the item's folder
-        $allowedFieldIds = $this->getFolderFieldIds($folderId);
+        $allowedFieldIds = $this->getFolderFieldIds($folderId, $userId);
         if (empty($allowedFieldIds) === true) {
             return $fieldsForTasks;
         }
@@ -1765,12 +1771,12 @@ class ItemModel
             return;
         }
 
-        $allowedFieldIds = $this->getFolderFieldIds($folderId);
+        $userId = (int) $userData['id'];
+        $allowedFieldIds = $this->getFolderFieldIds($folderId, $userId);
         if (empty($allowedFieldIds) === true) {
             return;
         }
 
-        $userId = (int) $userData['id'];
         $username = (string) ($userData['username'] ?? '');
         $personal = (int) $this->getFolderSettings($folderId)['personal_folder'];
 
