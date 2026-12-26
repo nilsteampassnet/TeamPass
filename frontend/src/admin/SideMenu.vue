@@ -1,7 +1,9 @@
 <script setup>
 // The menu says how each subject is before it is opened: its worst indicator, and what waits.
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { pageAddress } from '../frame/panorama.js'
 import { STATES, TOPICS, fill, figureOf, nameOf, worstOf } from './flow.js'
+import { FORMER, PAGES } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -28,19 +30,29 @@ const lines = computed(() => [
   ...TOPICS.map(({ id, icon }) => ({ id, icon, count: flow.waiting(id).length, ...about(id) })),
   { id: 'rules', icon: 'i-lucide-sliders-vertical', line: t.pilot_topic_rules_about, count: flow.waiting('rules').length }
 ])
+// Under the subject opened, its pages. The former ones leave the control centre: their sign says so
+const subject = computed(() => PAGES[state.view]?.topic ?? state.view)
+const labels = computed(() => Object.fromEntries(props.config.pages.flatMap(({ pages }) => pages.map(({ page, label }) => [page, label]))))
+const inside = id => [
+  ...Object.entries(PAGES).filter(([, { topic }]) => topic === id).map(([view, { icon }]) => ({ id: view, icon, name: nameOf(t, view), draft: isDraft(view) })),
+  ...(id === subject.value ? FORMER[id] ?? [] : []).map(page => ({ id: page, icon: 'i-lucide-arrow-up-right', name: labels.value[page], href: pageAddress(page) }))
+]
+const isDraft = view => Object.keys(state.rules[view]).length > 0 || (view === 'rights' && Object.keys(state.painted).length > 0)
 // On a narrow page the menu scrolls sideways: the line chosen stays in sight
 const list = ref(null)
-watch(() => state.view, async () => {
+const follow = async () => {
   await nextTick()
   list.value.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' })
-})
+}
+watch(() => state.view, follow)
+onMounted(follow)
 const told = count => fill(count === 1 ? t.pilot_menu_count_one : t.pilot_menu_count_many, { n: count })
 </script>
 
 <template>
-  <nav :aria-label="t.pilot_menu" class="max-lg:-mx-4 max-lg:sm:-mx-6 max-lg:px-4 max-lg:sm:px-6 max-lg:pb-1 max-lg:mb-4 max-lg:overflow-x-auto lg:sticky lg:top-0">
+  <nav :aria-label="t.pilot_menu" class="max-lg:-mx-4 max-lg:sm:-mx-6 max-lg:px-4 max-lg:sm:px-6 max-lg:pb-1 max-lg:mb-4 max-lg:overflow-x-auto lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5rem)] lg:overflow-y-auto">
     <ul ref="list" class="flex lg:flex-col gap-1.5 lg:gap-1 max-lg:w-max">
-      <li v-for="entry in lines" :key="entry.id" :class="entry.id === 'rules' && 'lg:mt-3 lg:pt-3 lg:border-t border-default'">
+      <li v-for="entry in lines" :key="entry.id" class="max-lg:flex max-lg:gap-1.5" :class="entry.id === 'rules' && 'lg:mt-3 lg:pt-3 lg:border-t border-default'">
         <button :id="'menu-' + entry.id" type="button" class="w-full flex items-center gap-3 rounded-xl px-3 min-h-12 lg:min-h-15 lg:py-1.5 text-start cursor-pointer" :class="state.view === entry.id ? 'bg-primary text-inverted' : 'max-lg:bg-default hover:bg-elevated'" :aria-current="state.view === entry.id ? 'page' : undefined" @click="flow.go(entry.id)">
           <UIcon :name="entry.icon" class="size-6 shrink-0" :class="state.view !== entry.id && 'text-primary'" />
           <span class="flex-1 min-w-0">
@@ -49,6 +61,13 @@ const told = count => fill(count === 1 ? t.pilot_menu_count_one : t.pilot_menu_c
           </span>
           <span v-if="entry.count" class="min-w-6 px-1.5 rounded-full text-sm font-bold leading-6 text-center" :class="state.view === entry.id ? 'bg-default text-primary' : 'bg-(--tint) text-primary'"><span aria-hidden="true">{{ entry.count }}</span><span class="sr-only">{{ told(entry.count) }}</span></span>
         </button>
+        <ul v-if="inside(entry.id).length" :id="'inside-' + entry.id" class="flex lg:flex-col gap-1.5 lg:gap-0.5 lg:mt-0.5 lg:ms-6 lg:ps-3 lg:border-s border-default">
+          <li v-for="page in inside(entry.id)" :key="page.id" :class="page.href && 'max-lg:hidden'">
+            <component :is="page.href ? 'a' : 'button'" :id="'menu-' + page.id" :type="page.href ? undefined : 'button'" :href="page.href" class="w-full flex items-center gap-2.5 rounded-lg px-3 min-h-12 lg:min-h-10 text-start whitespace-nowrap cursor-pointer" :class="state.view === page.id ? 'bg-primary text-inverted font-semibold' : page.href ? 'text-muted hover:bg-elevated' : 'max-lg:bg-default text-highlighted hover:bg-elevated'" :aria-current="state.view === page.id ? 'page' : undefined" @click="page.href || flow.go(page.id)">
+              <UIcon :name="page.icon" class="size-5 shrink-0" :class="state.view !== page.id && !page.href && 'text-primary'" /><span class="flex-1 truncate">{{ page.name }}</span><span v-if="page.draft" class="size-2.5 rounded-full bg-warning ring-2 ring-(--ui-bg)" role="img" :aria-label="t.pilot_draft_waits" :title="t.pilot_draft_waits" />
+            </component>
+          </li>
+        </ul>
       </li>
     </ul>
   </nav>

@@ -6,13 +6,16 @@ import LoadingBones from '../frame/LoadingBones.vue'
 import { isCommand } from '../frame/keys.js'
 import { commandText } from '../frame/pagesKeys.js'
 import { pageAddress } from '../frame/panorama.js'
+import Accounts from './Accounts.vue'
 import Bench from './Bench.vue'
 import Detail from './Detail.vue'
 import Palette from './Palette.vue'
+import Rights from './Rights.vue'
 import SideMenu from './SideMenu.vue'
 import Today from './Today.vue'
 import Topic from './Topic.vue'
 import { TOPICS, fill, nameOf } from './flow.js'
+import { PAGES } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -25,15 +28,29 @@ const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
 
-const VIEWS = { today: Today, rules: Bench }
-const about = computed(() => TOPICS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
+const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights }
+const about = computed(() => PAGES[state.view] || TOPICS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
 const main = ref(null)
 watch(() => state.view, () => main.value?.scrollTo(0, 0))
 
+// ---- each page that settles something keeps its own address, to be kept or sent
+const address = view => pageAddress(PAGES[view]?.page ?? 'admin')
+const given = config.view || 'today'
+watch(() => state.view, (view, before) => {
+  if (address(view) !== address(before)) window.history.pushState({ view }, '', address(view))
+})
+const onPop = event => {
+  const view = event.state?.view ?? given
+  if (view !== state.view) flow.go(view)
+}
+// What is painted or written in a sentence is lost with the page
+const isDraft = () => Object.keys(state.painted).length > 0 || Object.values(state.rules).some(rules => Object.keys(rules).length > 0)
+const onLeave = event => { if (isDraft()) event.preventDefault() }
+
 // ---- what is done can be undone, from here or from the journal
-const done = (title, batch) => toast.add({
+const done = (title, batch, description = batch ? t.pilot_done : '') => toast.add({
   title,
-  description: t.pilot_done,
+  description,
   icon: 'i-lucide-check',
   actions: batch ? [{ label: t.pilot_undo, color: 'neutral', variant: 'outline', onClick: () => flow.undo(batch) }] : []
 })
@@ -75,31 +92,56 @@ const PAGE_ICONS = {
   tasks: 'i-lucide-list-checks', backups: 'i-lucide-archive', 'utilities.database': 'i-lucide-database', import: 'i-lucide-file-input', 'utilities.deletion': 'i-lucide-trash-2', admin_lapr: 'i-lucide-server-cog',
   statistics: 'i-lucide-chart-no-axes-column', 'utilities.logs': 'i-lucide-scroll-text', 'utilities.health': 'i-lucide-heart-pulse', tools: 'i-lucide-wrench'
 }
-const open = (view, more = {}) => {
+const open = (view, more = {}, wish = null) => {
   palette.value = false
-  flow.go(view)
+  pages.value = false
+  flow.go(view, wish)
   Object.assign(state, more)
 }
+// Page of the control centre that takes the place of a former one
+const viewOf = page => ({ users: 'accounts', roles: 'rights', folders: 'rights' })[page]
+const leaveTo = (event, page) => {
+  if (!viewOf(page) || event.ctrlKey || event.metaKey || event.shiftKey) return
+  event.preventDefault()
+  open(viewOf(page))
+}
+const acts = [
+  { label: t.pilot_add_person, icon: 'i-lucide-user-plus', onSelect: () => open('accounts', {}, { add: true }) },
+  { label: t.pilot_add_folder, icon: 'i-lucide-folder-plus', onSelect: () => open('rights', {}, { create: 'folder' }) },
+  { label: t.pilot_add_role, icon: 'i-lucide-id-card', onSelect: () => open('rights', {}, { create: 'role' }) }
+]
 const groups = computed(() => [
-  { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...TOPICS, { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },
+  { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...TOPICS, ...Object.entries(PAGES).map(([id, { icon }]) => ({ id, icon })), { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },
+  { id: 'acts', label: t.pilot_acts, items: acts },
+  // The people already read are found by their name
+  { id: 'people', label: t.pilot_topic_accounts, items: (state.pages.accounts?.people ?? []).map(person => ({ label: person.name, suffix: person.login, icon: 'i-lucide-user', onSelect: () => open('accounts', {}, { person: person.id }) })) },
   { id: 'decisions', label: t.pilot_decisions, items: flow.waiting().map(({ id, title, icon }) => ({ label: title, icon, onSelect: () => open('today', { open: id }) })) },
   { id: 'gauges', label: t.pilot_dial, items: (state.page?.gauges ?? []).map(({ id, name, icon, topic }) => ({ label: name, icon, onSelect: () => open(topic, { gauge: id }) })) },
-  ...config.pages.map(group => ({ id: group.label, label: group.label, items: group.pages.map(({ page, label }) => ({ label, icon: PAGE_ICONS[page], onSelect: () => window.location.assign(pageAddress(page)) })) }))
+  ...config.pages.map(group => ({ id: group.label, label: group.label, items: group.pages.map(({ page, label }) => ({ label, icon: PAGE_ICONS[page], onSelect: () => viewOf(page) ? open(viewOf(page)) : window.location.assign(pageAddress(page)) })) }))
 ])
 const onKey = event => {
+  // Ctrl+F reaches the search of the page, when it has one
+  const search = document.getElementById('page-search')
+  if (!event.defaultPrevented && search && isCommand(event, 'f', navigator.platform) && document.querySelector('[role=dialog]') === null) {
+    event.preventDefault()
+    search.focus()
+    search.select()
+    return
+  }
   if (event.defaultPrevented || !isCommand(event, 'k', navigator.platform)) return
   event.preventDefault()
   if (palette.value) palette.value = false
   else if (state.page && document.querySelector('[role=dialog]') === null) palette.value = true
 }
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+const listeners = { keydown: onKey, popstate: onPop, beforeunload: onLeave }
+onMounted(() => Object.entries(listeners).forEach(([name, listener]) => window.addEventListener(name, listener)))
+onBeforeUnmount(() => Object.entries(listeners).forEach(([name, listener]) => window.removeEventListener(name, listener)))
 </script>
 
 <template>
   <UApp :toaster="{ position: 'bottom-center' }">
     <div class="h-dvh flex flex-col overflow-hidden bg-muted text-default">
-      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" page="admin" :title="t.pilot_title">
+      <AppBar :config="config" :session-left="state.sessionLeft" :extend-session="flow.extendSession" :page="PAGES[state.view]?.page ?? 'admin'" :title="t.pilot_title">
         <template #tools>
           <UButton id="open-admin-pages" icon="i-lucide-layout-grid" variant="ghost" color="neutral" class="size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="t.pilot_pages" :title="t.pilot_pages" @click="pages = true" />
           <UButton id="open-palette" icon="i-lucide-text-search" variant="ghost" color="neutral" class="max-sm:hidden size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="t.pilot_go_to" :title="`${t.pilot_go_to} (${commandText('K')})`" :disabled="!state.page" @click="palette = true" />
@@ -123,7 +165,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 <span class="flex-1" />
                 <UButton id="pin" color="neutral" variant="ghost" size="lg" :icon="state.page.start === state.view ? 'i-lucide-pin' : 'i-lucide-pin-off'" :aria-pressed="state.page.start === state.view" :loading="state.busy === 'pilot_start'" @click="flow.pin()">{{ state.page.start === state.view ? t.pilot_start_is : t.pilot_start_here }}</UButton>
               </div>
-              <component :is="VIEWS[state.view] ?? Topic" :key="state.view" :config="config" :state="state" :flow="flow" :settle="settle" :send="send" />
+              <LoadingBones v-if="PAGES[state.view] && !state.pages[state.view]" shape="posture" :label="t.loading" />
+              <component :is="VIEWS[state.view]" v-else-if="PAGES[state.view]" :key="state.view" :config="config" :state="state" :flow="flow" :done="done" />
+              <component :is="VIEWS[state.view] ?? Topic" v-else :key="state.view" :config="config" :state="state" :flow="flow" :settle="settle" :send="send" />
             </div>
           </div>
         </div>
@@ -137,7 +181,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           <div v-for="group in config.pages" :key="group.label">
             <h3 class="text-sm font-medium text-muted px-3">{{ group.label }}</h3>
             <ul class="mt-1 grid grid-cols-2 gap-1">
-              <li v-for="entry in group.pages" :key="entry.page"><a :href="pageAddress(entry.page)" class="flex items-center gap-3 min-h-11 px-3 py-1.5 rounded-lg text-highlighted hover:bg-elevated"><UIcon :name="PAGE_ICONS[entry.page]" class="size-5 shrink-0 text-primary" />{{ entry.label }}</a></li>
+              <li v-for="entry in group.pages" :key="entry.page"><a :href="pageAddress(entry.page)" class="flex items-center gap-3 min-h-11 px-3 py-1.5 rounded-lg text-highlighted hover:bg-elevated" @click="leaveTo($event, entry.page)"><UIcon :name="PAGE_ICONS[entry.page]" class="size-5 shrink-0 text-primary" />{{ entry.label }}</a></li>
             </ul>
           </div>
         </nav>

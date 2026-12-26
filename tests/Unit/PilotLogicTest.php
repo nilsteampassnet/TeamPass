@@ -7,6 +7,7 @@ namespace TeampassTests\Unit;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../app/sources/pilot_logic.php';
+require_once __DIR__ . '/../../app/sources/pilot_pages_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_views_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_gauges_logic.php';
 
@@ -69,7 +70,7 @@ final class PilotLogicTest extends TestCase
         self::assertSame('pause', PILOT_ORDER[0]);
         self::assertSame('security', pilotTopicOf('links'));
         self::assertSame('rules', pilotTopicOf('watch'));
-        self::assertEqualsCanonicalizing(PILOT_STARTS, array_merge(array_keys(PILOT_TOPICS), ['today', 'rules']));
+        self::assertEqualsCanonicalizing(PILOT_STARTS, array_merge(array_keys(PILOT_TOPICS), array_keys(PILOT_RULES), ['today', 'rules']));
     }
 
     /**

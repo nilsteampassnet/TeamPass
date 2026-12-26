@@ -205,7 +205,7 @@ For these three pages too, the accounts that keep the classic passwords page kee
 
 ### Control centre of the administrators
 
-The control centre replaces the dashboard the administrators arrive on. It opens every page of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
+The control centre replaces the dashboard the administrators arrive on. **Accounts** and **Rights and folders** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
 
 | Menu | What it holds |
 |------|---------------|
@@ -243,6 +243,16 @@ The control centre replaces the dashboard the administrators arrive on. It opens
 - Some decisions come from the state of the instance: maintenance mode, tasks that no longer run, missing backup, modified files, address insisting on the login page, locked accounts.
 - Others come from the use of the last 30 days: lifetime of the Secure Send links, time a password stays on screen, export, API, sleeping accounts, second factor. Nothing is deduced from a few events, nor from logs shorter than 14 days.
 - Others come from the server: number of tasks in parallel, Redis, AES-256-GCM encryption, WebSocket, syslog.
+
+**Accounts**, in **People**, lists who comes in and with which roles. A person can hold several roles, everywhere a role is chosen.
+
+- The sheet of a person shows the roles, the state of the account and what the roles open. It unlocks, disables, puts in the trash or restores the account. Several people can be changed at once.
+- **Prepare a departure** closes the account and, when the leaver rule is on, marks the shared passwords the person knew as to be changed.
+- The login, the address, the keys, the personal folder and the deletion for good stay on the former page, one click away.
+
+**Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. Copying and deleting a role or a folder, and the links with the groups of the directory, stay on the former pages.
+
+Both pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 
