@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ * Copyright (c) 2009-2026 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\TestCase;
+use TeampassClasses\Language\Language;
+
+require_once __DIR__ . '/../../app/vendor/sergeytsalkov/meekrodb/db.class.php';
+require_once __DIR__ . '/../../app/sources/profile_activity.php';
+
+final class ProfileActivityTest extends TestCase
+{
+    /** Render a synthetic system row without a session or an installation. */
+    private function entry(string $type, string $label, string $detail = '', string $language = 'french'): array
+    {
+        return profileActivityEntry([
+            'event_time' => 1700000000, 'is_item' => 0, 'type' => $type, 'label' => $label, 'field_1' => $detail,
+        ], [], new Language($language), 'U');
+    }
+
+    public function testOnlyConnectionsHaveAChannelAndPasskeysDoNotExposeCredentialIds(): void
+    {
+        $web = $this->entry('user_connection', 'connection');
+        self::assertSame(['date' => '1700000000', 'text' => 'Connexion (Web)', 'item' => ''], $web);
+        self::assertSame('Déconnexion (Web)', $this->entry('user_connection', 'disconnect')['text']);
+        self::assertSame('Connexion par clé d’accès (Web)', $this->entry('user_connection', 'connection', 'tp_auth=passkey:19')['text']);
+        self::assertSame($web, $this->entry('user_connection', 'connection', 'tp_auth=passkey:abc'));
+        self::assertSame('Connexion (API)', $this->entry('user_connection', 'user_connection', 'api | tp_src=api')['text']);
+        self::assertSame('Connexion (API)', $this->entry('user_connection', 'connection', 'api')['text']);
+        self::assertSame('Connection (API)', $this->entry('api', 'user_connection', '', 'english')['text']);
+        self::assertSame('Session API révoquée', $this->entry('user_mngt', 'at_api_session_revoked', '42')['text']);
+        self::assertSame('Code MFA envoyé par email', $this->entry('user_connection', 'at_2fa_google_code_send_by_email', 'tp_src=api')['text']);
+    }
+
+    public function testKnownEventsUseCompleteKeysAndDoNotIncludeLogPayloads(): void
+    {
+        foreach ([
+            'at_user_email_changed:old@example.invalid' => 'Adresse e-mail de l’utilisateur modifiée',
+            'at_user_pwd_changed' => 'Mot de passe de l’utilisateur modifié',
+            'at_user_webauthn_added' => 'Clé d’accès de connexion ajoutée',
+            'at_device_pairing_completed' => 'Association d’un appareil terminée',
+            'at_extension_token_generated' => 'Jeton de l’extension de navigateur généré',
+            'at_user_oauth2_roles_synced' => 'Rôles synchronisés avec les groupes OAuth2',
+        ] as $label => $expected) {
+            self::assertSame($expected, $this->entry('user_mngt', $label, 'private detail')['text']);
+        }
+        self::assertSame('Private key automatically re-encrypted', $this->entry('user_connection', 'auto_reencryption_success', '', 'english')['text']);
+        self::assertSame('Échec du contrôle d’intégrité de la clé privée', $this->entry('security_alert', 'key_integrity_check_failed')['text']);
+        self::assertSame('Réparation des clés de partage terminée', $this->entry('admin_action', 'restore_missing_sharekeys: details')['text']);
+        self::assertSame('Modèle d’e-mail réinitialisé', $this->entry('admin_action', 'at_email_template_reset:send_pw:en')['text']);
+        self::assertSame('Autre activité du compte', $this->entry('admin_action', 'at_unknown:private detail')['text']);
+        self::assertSame('Autre activité du compte', $this->entry('error', '<error>', 'private detail')['text']);
+        self::assertSame('Other account activity', $this->entry('user_mngt', 'at_unknown', '', 'english')['text']);
+    }
+
+    public function testAccessRequestsOnlyShowTitlesResolvedForTheCurrentReader(): void
+    {
+        $row = ['is_item' => 1, 'item_id' => 7, 'event_time' => 1700000000, 'type' => null, 'label' => null, 'field_1' => null];
+        $lang = new Language('french');
+        $entry = profileActivityEntry($row, [7 => 'R&amp;D O&#039;Brien &quot;&lt;app&gt;&quot;'], $lang, 'U');
+        self::assertSame('Demande d’accès', $entry['text']);
+        self::assertSame('R&D O\'Brien "<app>"', $entry['item']);
+        self::assertSame('', profileActivityEntry($row, [8 => 'Other'], $lang, 'U')['item']);
+        self::assertSame([], profileActivityTimeline(0, $lang, []));
+    }
+
+    #[RequiresPhpExtension('sqlite3')]
+    public function testJournalScopeTieBreaksAndLimitWithRealPlaceholders(): void
+    {
+        $db = new SQLite3(':memory:');
+        $db->enableExceptions(true);
+        $parser = new class extends MeekroDB {
+            /** Use the real MeekroDB parser with SQLite string quoting. */
+            public function escape($value)
+            {
+                return "'" . SQLite3::escapeString((string) $value) . "'";
+            }
+        };
+        $db->exec("CREATE TABLE sys (id INTEGER PRIMARY KEY, date TEXT, type TEXT, label TEXT, field_1 TEXT, qui TEXT);
+            CREATE TABLE actions (increment_id INTEGER PRIMARY KEY, date TEXT, action TEXT, id_user INTEGER, id_item INTEGER);
+            CREATE TABLE entries (id INTEGER PRIMARY KEY);
+            INSERT INTO sys VALUES
+                (1, '999999999', 'user_connection', 'connection', '', '42'),
+                (2, '1700000000', 'user_mngt', 'at_api_session_revoked', '1', '42'),
+                (3, '1700000000', 'user_mngt', 'at_api_session_revoked', '2', '42'),
+                (4, '1700000001', 'user_connection', 'connection', '', '43'),
+                (5, '1700000002', 'failed_auth', 'bad', '', '42'),
+                (6, '1700000003', 'error', 'error', '', '42.0.0.1');
+            INSERT INTO entries VALUES (7);
+            INSERT INTO actions VALUES
+                (1, '1700000000', 'at_access', 42, 7),
+                (2, '1700000004', 'at_access', 43, 7),
+                (3, '1700000005', 'at_shown', 42, 7),
+                (4, '1700000006', 'at_access', 42, 8)");
+        [$sql, $args] = profileActivityQuery(42, ['log_system' => 'sys', 'log_items' => 'actions', 'items' => 'entries']);
+        $query = $parser->parse($sql, ...$args);
+        self::assertStringContainsString("qui = '42'", $query);
+        $result = $db->query($query);
+        $ids = [];
+        while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
+            $ids[] = [$row['is_item'], $row['event_id']];
+        }
+        self::assertSame([[1, 1], [0, 3], [0, 2], [0, 1]], $ids);
+        for ($i = 1; $i <= 41; ++$i) {
+            $db->exec("INSERT INTO sys (date, type, label, qui) VALUES ('1800000000', 'user_connection', 'connection', '42')");
+        }
+        $summary = $db->querySingle("SELECT COUNT(*), MAX(event_id), MIN(event_id) FROM ($query)", true);
+        self::assertSame([40, 47, 8], array_values($summary));
+        $db->close();
+    }
+}

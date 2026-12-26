@@ -38,6 +38,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
 require_once __DIR__ . '/../sources/device_pairing.functions.php';
+require_once __DIR__ . '/../sources/profile_activity.php';
 
 // init
 loadClasses('DB');
@@ -665,32 +666,18 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
                             </div>
                             <ul class="list-group list-group-flush">
                                 <?php
-                                // qui also stores IP addresses: compared as an integer, '10.0.0.5'
-                                // would match user 10, so it is compared as text.
-                                $rows = DB::query(
-                                    'SELECT label AS labelAction, date, null
-                                            FROM ' . prefixTable('log_system') . '
-                                            WHERE qui = %s
-                                            UNION
-                                            SELECT l.action, l.date, i.label AS itemLabel
-                                            FROM ' . prefixTable('log_items') . ' AS l
-                                            INNER JOIN ' . prefixTable('items') . ' AS i ON (l.id_item = i.id)
-                                            WHERE l.id_user = %i AND l.action IN ("at_access")
-                                            ORDER BY date DESC
-                                            LIMIT 0, 40',
-                                    (string) $session->get('user-id'),
-                                    $session->get('user-id')
-                                );
-                                foreach ($rows as $record) {
-                                    if (substr($record['labelAction'], 0, 3) === 'at_') {
-                                        $text = $lang->get(substr($record['labelAction'], 3));
-                                    } else {
-                                        $text = $lang->get($record['labelAction']);
+                                $timeline = profileActivityTimeline((int) $session->get('user-id'), $lang, $SETTINGS);
+                                foreach ($timeline as $entry) {
+                                    echo '<li class="list-group-item">' . htmlspecialchars(
+                                        $entry['date'] . ' - ' . $entry['text'],
+                                        ENT_QUOTES | ENT_SUBSTITUTE,
+                                        'UTF-8'
+                                    );
+                                    if ($entry['item'] !== '') {
+                                        echo ' <span class="font-weight-light">'
+                                            . htmlspecialchars($entry['item'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</span>';
                                     }
-                                    if (empty($record['NULL']) === false) {
-                                        $text .= ' ' . $lang->get('for') . ' <span class="font-weight-light">' . addslashes($record['NULL']) . '</span>';
-                                    }
-                                    echo '<li class="list-group-item">' . date($SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'], intval($record['date'])) . ' - ' . $text . '</li>';
+                                    echo '</li>';
                                 }
                                 ?>
                             </ul>
