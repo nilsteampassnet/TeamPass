@@ -91,6 +91,19 @@ const PILOT_SWITCHES = [
 ];
 
 /**
+ * Type of a setting in the misc table. What the background tasks schedule by themselves is not stored with the
+ * other settings (background_tasks___handler.php), and stays unknown to ConfigManager.
+ *
+ * @param string $field Setting
+ *
+ * @return string 'settings' or 'admin'
+ */
+function pilotSettingType(string $field): string
+{
+    return str_starts_with($field, 'inactive_users_mgmt_') ? 'settings' : 'admin';
+}
+
+/**
  * Subject a decision stands in.
  *
  * @param string $decision Id of the decision

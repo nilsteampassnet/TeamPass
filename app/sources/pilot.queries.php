@@ -32,7 +32,6 @@ declare(strict_types=1);
  */
 
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
-use TeampassClasses\ConfigManager\ConfigManager;
 use TeampassClasses\Language\Language;
 use TeampassClasses\PerformChecks\PerformChecks;
 use TeampassClasses\SessionManager\SessionManager;
@@ -44,8 +43,7 @@ loadClasses('DB');
 $session = SessionManager::getSession();
 $request = SymfonyRequest::createFromGlobals();
 $lang = new Language($session->get('user-language') ?? 'english');
-$configManager = new ConfigManager();
-$SETTINGS = $configManager->getAllSettings();
+$SETTINGS = pilotSettings();
 
 $checkUserAccess = new PerformChecks(
     dataSanitizer(
@@ -223,7 +221,7 @@ switch ((string) $request->request->get('type', '')) {
         $refuse('error_not_allowed_to');
 }
 
-$SETTINGS = (new ConfigManager())->getAllSettings();
+$SETTINGS = pilotSettings();
 // The page of a subject comes with the answer: what was just changed is already in it
 $pages = ['accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage'];
 if (isset($pages[$text('view')])) {

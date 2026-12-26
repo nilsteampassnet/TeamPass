@@ -191,9 +191,26 @@ function pilotJournal(string $batch, int $userId, string $source, string $subjec
  */
 function pilotStoredSetting(string $field): ?string
 {
-    $row = DB::queryFirstRow('SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s', 'admin', $field);
+    $row = DB::queryFirstRow('SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s', pilotSettingType($field), $field);
 
     return $row === null ? null : (string) $row['valeur'];
+}
+
+/**
+ * Settings of TeamPass, with the ones of the background tasks as these read them.
+ *
+ * @return array<string, mixed>
+ */
+function pilotSettings(): array
+{
+    $settings = (new ConfigManager())->getAllSettings();
+    // The installer also stores some of them with the others, where nothing reads them
+    $settings = array_filter($settings, static fn (int|string $field): bool => pilotSettingType((string) $field) === 'admin', ARRAY_FILTER_USE_KEY);
+    foreach (DB::query('SELECT intitule, valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule IN %ls', 'settings', PILOT_SETTINGS) as $row) {
+        $settings[(string) $row['intitule']] = (string) $row['valeur'];
+    }
+
+    return $settings;
 }
 
 /**
@@ -208,15 +225,15 @@ function pilotStoreSetting(string $field, ?string $value): void
         throw new InvalidArgumentException('Setting out of reach of the control centre: ' . $field);
     }
     if ($value === null) {
-        DB::delete(prefixTable('misc'), 'type = %s AND intitule = %s', 'admin', $field);
+        DB::delete(prefixTable('misc'), 'type = %s AND intitule = %s', pilotSettingType($field), $field);
     } elseif (pilotStoredSetting($field) === null) {
-        DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $field, 'valeur' => $value, 'created_at' => time()]);
+        DB::insert(prefixTable('misc'), ['type' => pilotSettingType($field), 'intitule' => $field, 'valeur' => $value, 'created_at' => time()]);
     } else {
-        DB::update(prefixTable('misc'), ['valeur' => $value, 'updated_at' => time()], 'type = %s AND intitule = %s', 'admin', $field);
+        DB::update(prefixTable('misc'), ['valeur' => $value, 'updated_at' => time()], 'type = %s AND intitule = %s', pilotSettingType($field), $field);
     }
     if (str_starts_with($field, 'inactive_users_mgmt_') === true) {
         // The scheduler computes its next run again
-        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'admin', 'inactive_users_mgmt_next_run_at');
+        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'settings', 'inactive_users_mgmt_next_run_at');
     }
     if ($field === 'roles_access_resolution') {
         // The cached trees hold the rights resolved with the former rule (save_option_change, admin.queries.php)
@@ -357,7 +374,7 @@ function pilotUse(int $now): array
  */
 function pilotItemsToImprove(int $now): array
 {
-    $SETTINGS = (new ConfigManager())->getAllSettings();
+    $SETTINGS = pilotSettings();
     $days = renewalApplicablePeriodSql($SETTINGS);
     $changed = renewalBaseDateSql();
     $personal = getPersonalFolderIdsWithDescendants();

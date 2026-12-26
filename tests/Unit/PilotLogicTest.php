@@ -278,4 +278,16 @@ final class PilotLogicTest extends TestCase
         self::assertSame('pilot_empty', $read('timezone', ''));
         self::assertSame(60, mb_strlen($read('timezone', str_repeat('a', 200))));
     }
+
+    public function testTheAccountsThatSleepAreSetWhereTheBackgroundTasksReadThem(): void
+    {
+        self::assertSame(['settings', 'admin'], [pilotSettingType('inactive_users_mgmt_enabled'), pilotSettingType('pw_life_duration')]);
+        $handler = (string) file_get_contents(__DIR__ . '/../../app/scripts/background_tasks___handler.php');
+        self::assertStringContainsString("getSettingValue('inactive_users_mgmt_enabled', '0')", $handler);
+        self::assertStringContainsString("string \$type = 'settings')", $handler);
+        foreach (['pilotStoredSetting', 'pilotStoreSetting'] as $function) {
+            $source = (string) file_get_contents(__DIR__ . '/../../app/sources/pilot.functions.php');
+            self::assertStringContainsString('pilotSettingType($field)', substr($source, (int) strpos($source, 'function ' . $function), 1500));
+        }
+    }
 }
