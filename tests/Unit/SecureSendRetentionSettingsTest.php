@@ -34,6 +34,7 @@ final class DB
 {
     public static array $writes = [];
     public static array $queries = [];
+    public static array $journal = [];
     public static bool $existing = false;
 
     /** Record lookup predicates without booting a configured vault. */
@@ -80,6 +81,12 @@ final class SessionManager
 /** Use a non-default prefix without installation secrets. */
 function prefixTable(string $table): string { return 'retention_settings_' . $table; }
 
+/** Observe what the journal of the settings receives. */
+function pilotJournal(string $batch, int $userId, string $source, string $subject, string $field, ?string $old, ?string $new): void
+{
+    DB::$journal[] = [$source, $field, $old, $new];
+}
+
 /** Execute the production setting handler, not a copy of its validation decisions. */
 class SecureSendRetentionSettingsTest extends TestCase
 {
@@ -117,7 +124,7 @@ class SecureSendRetentionSettingsTest extends TestCase
         if ($encrypted) {
             $post_data = Encryption::encrypt($post_data, 'session');
         }
-        DB::$queries = DB::$writes = [];
+        DB::$queries = DB::$writes = DB::$journal = [];
         ConfigManager::$invalidations = 0;
         ob_start();
         try {
@@ -139,6 +146,7 @@ class SecureSendRetentionSettingsTest extends TestCase
                     self::assertSame((string) (int) $value, DB::$writes[0][1]['valeur']);
                     self::assertSame('retention_settings_misc', DB::$writes[0][0]);
                     self::assertSame(1, ConfigManager::$invalidations);
+                    self::assertSame([['settings', 'secure_send_audit_retention_days', null, (string) (int) $value]], DB::$journal);
                 }
             }
         }
@@ -151,6 +159,7 @@ class SecureSendRetentionSettingsTest extends TestCase
                 self::assertTrue($this->request($value, $encrypted)['error']);
                 self::assertSame([], DB::$queries);
                 self::assertSame([], DB::$writes);
+                self::assertSame([], DB::$journal);
                 self::assertSame(0, ConfigManager::$invalidations);
             }
             self::assertTrue($this->request('30', $encrypted, 'wrong-key')['error']);

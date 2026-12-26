@@ -88,6 +88,7 @@ General behaviour and defaults.
 | **New renewal page** | Serves the renewal page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New export page** | Serves the export page of the new interface. Default: off. See [New interface](new-interface.md) |
 | **New import page** | Serves the import page of the new interface. Default: off. See [New interface](new-interface.md) |
+| **New administrator home** | Serves the control centre of the administrators. Default: off. See [New interface](new-interface.md#control-centre-of-the-administrators) |
 
 ---
 

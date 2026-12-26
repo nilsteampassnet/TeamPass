@@ -1,0 +1,60 @@
+@import "../shared/main.css";
+
+@source "./";
+@source "../frame";
+
+/* Status colours used as text: at least 4.5:1 on a white page */
+:root {
+  --ui-warning: var(--color-amber-700);
+  --ui-success: var(--color-green-700);
+  --ui-error: var(--color-red-700);
+  --tint: color-mix(in oklab, var(--ui-primary) 9%, var(--ui-bg));
+}
+
+.dark {
+  --ui-warning: var(--color-amber-400);
+  --ui-success: var(--color-green-400);
+  --ui-error: var(--color-red-400);
+  --tint: color-mix(in oklab, var(--ui-primary) 18%, var(--ui-bg));
+}
+
+/* Words of the briefing that open what they say */
+.word {
+  color: var(--ui-text-highlighted);
+  font-weight: 650;
+  text-decoration: underline 2px color-mix(in oklab, var(--ui-primary) 45%, transparent);
+  text-underline-offset: 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.word:hover, .word[aria-pressed=true] { background: color-mix(in oklab, var(--ui-primary) 14%, transparent); }
+
+/* A decision leaves, the next one comes up */
+.deck-leave-active { pointer-events: none; transition: transform .28s ease-in, opacity .28s; }
+.deck-enter-active { transition: transform .28s ease-out, opacity .28s; }
+.deck-leave-to { transform: translateX(60px) rotate(2deg); opacity: 0; }
+.deck-enter-from { transform: translateY(16px) scale(.98); opacity: 0; }
+
+/* Dial of the indicators */
+.petal { cursor: pointer; outline: none; }
+.petal .back { fill: var(--ui-bg-accented); }
+.petal .seat { fill: var(--ui-bg); stroke-width: 2; }
+.petal .name { fill: var(--ui-text-highlighted); font-size: 18px; font-weight: 550; }
+.petal:hover .back, .petal:focus-visible .back { fill: color-mix(in oklab, var(--ui-primary) 30%, var(--ui-bg)); }
+.petal:focus-visible .seat { stroke-width: 5; }
+
+/* Links of the map */
+.flow { fill: none; stroke: var(--ui-primary); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 22; animation: flow 1.6s linear infinite; }
+.flow.back { animation-direction: reverse; }
+@keyframes flow { to { stroke-dashoffset: -22; } }
+.wire { fill: none; stroke: var(--ui-border-accented); stroke-width: 2; }
+.wire.free { stroke-dasharray: 5 7; }
+.wire.hit { stroke: var(--ui-warning); }
+.wire.cut { stroke: var(--ui-error); stroke-dasharray: 3 9; }
+.pulse::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 0 var(--ui-primary); animation: pulse 3s ease-out infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ui-primary) 45%, transparent); } 70%, 100% { box-shadow: 0 0 0 26px transparent; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .flow, .pulse::before { animation: none; }
+  .deck-leave-active, .deck-enter-active { transition: none; }
+}

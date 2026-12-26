@@ -1,0 +1,192 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Teampass - a collaborative passwords manager.
+ * ---
+ * This file is part of the TeamPass project.
+ *
+ * TeamPass is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * TeamPass is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Certain components of this file may be under different licenses. For
+ * details, see the `licenses` directory or individual file headers.
+ * ---
+ * Requests of the control centre of the administrators (app/core/admin_v2.php).
+ *
+ * @file      pilot.queries.php
+ * @author    Nils Laumaillé (nils@teampass.net)
+ * @copyright 2009-2026 Teampass.net
+ * @license   GPL-3.0
+ * @see       https://www.teampass.net
+ */
+
+use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
+use TeampassClasses\ConfigManager\ConfigManager;
+use TeampassClasses\Language\Language;
+use TeampassClasses\PerformChecks\PerformChecks;
+use TeampassClasses\SessionManager\SessionManager;
+
+require_once 'main.functions.php';
+require_once __DIR__ . '/pilot.functions.php';
+
+loadClasses('DB');
+$session = SessionManager::getSession();
+$request = SymfonyRequest::createFromGlobals();
+$lang = new Language($session->get('user-language') ?? 'english');
+$configManager = new ConfigManager();
+$SETTINGS = $configManager->getAllSettings();
+
+$checkUserAccess = new PerformChecks(
+    dataSanitizer(
+        ['type' => htmlspecialchars((string) $request->request->get('type', ''))],
+        ['type' => 'trim|escape'],
+    ),
+    [
+        'user_id' => returnIfSet($session->get('user-id'), null),
+        'user_key' => returnIfSet($session->get('key'), null),
+    ]
+);
+echo $checkUserAccess->caseHandler();
+if ($checkUserAccess->userAccessPage('admin') === false
+    || $checkUserAccess->checkSession() === false
+    || (int) $session->get('user-admin') !== 1
+) {
+    $session->set('system-error_code', ERR_NOT_ALLOWED);
+    include TEAMPASS_ROOT . '/public/error.php';
+    exit;
+}
+
+date_default_timezone_set($SETTINGS['timezone'] ?? 'UTC');
+header('Content-type: text/html; charset=utf-8');
+header('Cache-Control: no-cache, no-store, must-revalidate');
+
+$refuse = static function (string $key) use ($lang): never {
+    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get($key)], 'encode');
+    exit;
+};
+if (hash_equals((string) $session->get('key'), (string) $request->request->get('key', '')) === false) {
+    $refuse('key_is_not_correct');
+}
+if (pilotIsInstalled() === false) {
+    $refuse('pilot_not_installed');
+}
+
+$data = (string) $request->request->get('data', '');
+$data = $data === '' ? [] : prepareExchangedData($data, 'decode');
+$data = is_array($data) === true ? $data : [];
+$text = static fn (string $name): string => is_string($data[$name] ?? null) === true ? $data[$name] : '';
+$userId = (int) $session->get('user-id');
+$userLogin = (string) $session->get('user-login');
+$withNames = ($data['names'] ?? false) === true;
+$batch = null;
+
+// Who does what is personal data: reading the names leaves a trace, whatever is asked with them
+if ($withNames === true && (int) $session->get('pilot-names') !== 1) {
+    logEvents($SETTINGS, 'admin_action', 'pilot_names_shown', (string) $userId, $userLogin);
+}
+$session->set('pilot-names', (int) $withNames);
+
+switch ((string) $request->request->get('type', '')) {
+    case 'pilot_get':
+        break;
+
+    case 'pilot_start':
+        if (in_array($text('view'), PILOT_STARTS, true) === false) {
+            $refuse('error_not_allowed_to');
+        }
+        pilotRemember($userId, 'start', ['id' => $text('view')]);
+        break;
+
+    case 'pilot_later':
+        if (preg_match('/^[a-z]{1,20}$/', $text('id')) !== 1) {
+            $refuse('error_not_allowed_to');
+        }
+        $later = array_filter(pilotRemembered($userId, 'later'), static fn (mixed $until): bool => (int) $until > time());
+        $later[$text('id')] = time() + PILOT_LATER_DAYS * 86400;
+        pilotRemember($userId, 'later', $later);
+        break;
+
+    case 'pilot_later_forget':
+        pilotRemember($userId, 'later', []);
+        break;
+
+    case 'pilot_settle':
+        $facts = pilotFacts($SETTINGS, $lang);
+        $faders = pilotFaders($SETTINGS, $facts, pilotSay($lang));
+        // What was shown may have been settled by somebody else, or by the last hour
+        $decision = pilotDecisions($SETTINGS, $facts, $faders, pilotSay($lang))[$text('id')] ?? null;
+        if ($decision === null) {
+            $refuse('pilot_settled_meanwhile');
+        }
+        if (isset($decision['fader'])) {
+            $steps = pilotChosenSteps($faders, [$decision['fader'] => $decision['step']]) ?? [];
+            // The step shown is the one written, never another one deduced meanwhile
+            if ($steps === [] || $text('step') !== $decision['step']) {
+                $refuse('pilot_settled_meanwhile');
+            }
+            $batch = pilotApplySteps($steps, $facts, $userId, (string) $decision['id']);
+        } elseif (isset($decision['do']) && ($decision['do'] !== 'block' || (int) ($SETTINGS['network_blacklist_enabled'] ?? 0) === 1)) {
+            if ($text('title') !== $decision['title']) {
+                $refuse('pilot_settled_meanwhile');
+            }
+            $batch = pilotAct((string) $decision['do'], $SETTINGS, $facts, $userId, $userLogin, $lang);
+        }
+        if ($batch === null) {
+            $refuse('error_not_allowed_to');
+        }
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('id'));
+        break;
+
+    case 'pilot_bench':
+        $facts = pilotFacts($SETTINGS, $lang);
+        $steps = pilotChosenSteps(pilotFaders($SETTINGS, $facts, pilotSay($lang)), $data['chosen'] ?? null);
+        if ($steps === null || $steps === []) {
+            $refuse('pilot_settled_meanwhile');
+        }
+        if ($text('how') === 'watch') {
+            pilotRemember(0, 'watch', [
+                'at' => time(), 'until' => time() + PILOT_LATER_DAYS * 86400,
+                'chosen' => array_map(static fn (array $step): string => (string) $step['id'], $steps),
+            ]);
+            logEvents($SETTINGS, 'admin_action', 'pilot_watched', (string) $userId, $userLogin, implode(', ', array_keys($steps)));
+            break;
+        }
+        $batch = pilotApplySteps($steps, $facts, $userId, 'bench');
+        pilotRemember(0, 'watch', []);
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, implode(', ', array_keys($steps)));
+        break;
+
+    case 'pilot_watch_stop':
+        pilotRemember(0, 'watch', []);
+        break;
+
+    case 'pilot_undo':
+        if (preg_match('/^[0-9a-f]{32}$/', $text('batch')) !== 1) {
+            $refuse('error_not_allowed_to');
+        }
+        $refusal = pilotUndo($text('batch'), $userId);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        logEvents($SETTINGS, 'admin_action', 'pilot_undone', (string) $userId, $userLogin);
+        break;
+
+    default:
+        $refuse('error_not_allowed_to');
+}
+
+echo (string) prepareExchangedData(
+    ['error' => false, 'batch' => $batch, 'page' => pilotPage((new ConfigManager())->getAllSettings(), $lang, $userId, $withNames)],
+    'encode'
+);

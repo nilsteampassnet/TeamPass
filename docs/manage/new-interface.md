@@ -18,6 +18,7 @@ The settings are in **Settings → Options → System settings & maintenance**, 
 | Renewal page | **New renewal page** |
 | Export page | **New export page** |
 | Import page | **New import page** |
+| Home of the administrators | **New administrator home** |
 
 **Ask for opinions on the new pages**, in the same block, is on by default. It has an effect only on the new pages: see [Giving an opinion](#giving-an-opinion).
 
@@ -108,7 +109,7 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - **Send a secret**, above the folders, sends a note, a password or a file by Secure Send without creating an item, when the administrator allows the notes.
 - **Payment cards**, above the folders too, opens the cards of the user, under the same conditions as on the classic page: HTTPS, personal folder and registered passkey. The recovery code and the cards are the same on both pages. The vault locks after two minutes, or as soon as the panel is closed.
 - When the browser extension is installed but not set up, the page offers to do it once per browser session, or does it by itself on the managed computers, as the classic pages do.
-- Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
+- Administrators have their own [control centre](#control-centre-of-the-administrators). An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 
 Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
 
@@ -206,13 +207,62 @@ The new [import](../features/import.md) page accepts the same files as the class
 
 For these three pages too, the accounts that keep the classic passwords page keep the classic page, and the going back works as for the passwords page.
 
+### Control centre of the administrators
+
+**New administrator home** replaces the dashboard the administrators arrive on. It opens every page of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
+
+| Menu | What it holds |
+|------|---------------|
+| **Today** | A few sentences on the day, every decision waiting, the most urgent first, and the dial of the 16 indicators |
+| **People** | Accounts used, locked, asleep, and new accounts ready |
+| **Security** | Second factor, refused sign-ins, weak passwords, forgotten secret links |
+| **Server** | Last backup, wait of a task, free space, failed tasks, and the map of the instance |
+| **Compliance** | Accesses reviewed, expired passwords, roles able to export, logs kept |
+| **Rules on trial** | Other rules replayed on the last 30 days, before they are applied |
+
+**Open here from now on**, at the top of each page, makes it your opening page. It is kept for each administrator.
+
+**The indicators** have a goal each, and a colour: green when it is reached, orange when it can be improved, red when it needs somebody. On the dial, a full petal is a goal reached. Opening an indicator shows its last 30 days, what it counts, and the decision about it.
+
+| Indicator | Goal |
+|-----------|------|
+| Accounts used in the last 30 days | At least 80% of the accounts |
+| Locked accounts, sleeping accounts (90 days), forgotten secret links (not opened after 2 days), failed tasks, expired passwords | None |
+| New accounts ready | All those created in the last 7 days have their keys |
+| Second factor | 100% of the accounts |
+| Refused sign-ins | Fewer than 20 a day |
+| Weak passwords | At most 5% of the shared items |
+| Last backup | 24 hours at most |
+| Wait of a task | 90 seconds at most |
+| Free space | At least 20 GB |
+| Accesses reviewed | A complete review every year |
+| Roles able to export | Only the ones that use it |
+| Logs kept | 365 days, or since the installation |
+
+- The past of some indicators is read in the logs. For the others (locked and sleeping accounts, second factor, weak and expired passwords, free space), the background tasks keep one figure a day while **New administrator home** is on: their curve starts on that day.
+- No password is opened to count the weak ones: the strength recorded with each item is used.
+
+**The decisions** come one at a time. Each one tells what it rests on, what would change, and does it in one click, or leads to the page where it is done. A decision put off comes back after 7 days.
+
+- Some decisions come from the state of the instance: maintenance mode, tasks that no longer run, missing backup, modified files, address insisting on the login page, locked accounts.
+- Others come from the use of the last 30 days: lifetime of the Secure Send links, time a password stays on screen, export, API, sleeping accounts, second factor. Nothing is deduced from a few events, nor from logs shorter than 14 days.
+- Others come from the server: number of tasks in parallel, Redis, AES-256-GCM encryption, WebSocket, syslog.
+
+**The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
+
+**Rules on trial** tells how many people other rules would have stopped, and who would have noticed nothing. The rules can also be observed for 7 days without being imposed. The people are anonymous. Their names are shown on request, and asking for them is written in the logs.
+
+**Journal of the settings** keeps each change made here or in **Settings → Options**, with the value it replaced and who made it. Those made from the control centre can be undone, as long as the setting has not changed since. The passwords, secrets and keys are never written in it.
+
+The control centre needs two tables that come with the upgrade of the database: until then, the classic dashboard is served. The maintenance operations of the classic dashboard are still launched from it: `index.php?page=admin&ui=classic`, or **Open the classic page** in the account menu.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, `index.php?page=dashboard&ui=classic` for the security posture page, `index.php?page=utilities.renewal&ui=classic` for the renewal page, `index.php?page=export&ui=classic` for the export page, and `index.php?page=import&ui=classic` for the import page.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, `index.php?page=dashboard&ui=classic` for the security posture page, `index.php?page=utilities.renewal&ui=classic` for the renewal page, `index.php?page=export&ui=classic` for the export page, `index.php?page=import&ui=classic` for the import page, and `index.php?page=admin&ui=classic` for the home of the administrators.
 - **For everyone, from the interface**, turn the setting off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 

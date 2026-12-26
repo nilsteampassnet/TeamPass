@@ -1,0 +1,435 @@
+// Data and decisions of the control centre: indicators, decisions, map of the instance, replay of the last days.
+// Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
+
+import { createClient, sessionLeft } from '../shared/client.js'
+
+const HANDLER = 'sources/pilot.queries.php'
+const DAY = 86400
+/** Days without a sign-in from which an account sleeps. */
+const AWAY = 90
+
+/** Subjects of the menu, in the order of the quarters of the dial. */
+export const TOPICS = [
+  { id: 'people', icon: 'i-lucide-users' },
+  { id: 'security', icon: 'i-lucide-shield-check' },
+  { id: 'server', icon: 'i-lucide-server' },
+  { id: 'proof', icon: 'i-lucide-clipboard-check' }
+]
+/** How an indicator is, the worst last. */
+export const STATES = {
+  good: { icon: 'i-lucide-check', text: 'text-success', dot: 'bg-success', stroke: 'var(--ui-success)' },
+  watch: { icon: 'i-lucide-arrow-up-right', text: 'text-warning', dot: 'bg-warning', stroke: 'var(--ui-warning)' },
+  act: { icon: 'i-lucide-triangle-alert', text: 'text-error', dot: 'bg-error', stroke: 'var(--ui-error)' }
+}
+/** Effects of a rule on somebody, the worst first. */
+export const KINDS = ['lost', 'step', 'eased', 'off']
+/** Above this number of accounts, only the ones a rule touches are drawn. */
+export const CROWD = 200
+
+/**
+ * @param {string} text Text holding marks such as #n#
+ * @param {object} values Value of each mark
+ * @returns {string}
+ */
+export const fill = (text, values) => Object.entries(values).reduce((filled, [name, value]) => filled.replaceAll(`#${name}#`, () => String(value)), text)
+
+/**
+ * @param {object} texts Texts of the page
+ * @param {string} view Page of the control centre
+ * @returns {string}
+ */
+export const nameOf = (texts, view) => texts['pilot_topic_' + view]
+
+// ---- indicators
+
+/**
+ * @param {number|null} value Figure of an indicator
+ * @returns {string} As it is read, a dash when there is nothing to count
+ */
+export const figureOf = value => value === null ? '–' : value.toLocaleString(globalThis.document?.documentElement.lang || undefined)
+
+/**
+ * @param {Array<object>} gauges Indicators
+ * @returns {object} The furthest from its goal
+ */
+export const worstOf = gauges => {
+  const states = Object.keys(STATES)
+  return [...gauges].sort((one, other) => states.indexOf(other.state) - states.indexOf(one.state) || one.fill - other.fill)[0]
+}
+
+/**
+ * @param {Array<number|null>|null} past Last days, the oldest first
+ * @returns {string} 'up', 'down' or 'flat'
+ */
+export function moveOf (past) {
+  const known = (past ?? []).filter(value => value !== null)
+  const move = known.length > 1 ? Math.round(known.at(-1) - known[0]) : 0
+  return move > 0 ? 'up' : move < 0 ? 'down' : 'flat'
+}
+
+/**
+ * Line of the last days. A single day is not a past: nothing is drawn.
+ *
+ * @param {object} gauge Indicator
+ * @param {number} width Size of the drawing
+ * @param {number} height Size of the drawing
+ * @returns {{line: string, goal: string, x: Function, y: Function}|null}
+ */
+export function curve ({ past, line }, width, height) {
+  const known = (past ?? []).filter(value => value !== null)
+  if (known.length < 2) return null
+  const low = Math.min(line, ...known)
+  const span = Math.max(line, ...known) - low || 1
+  const x = index => (4 + index / (past.length - 1) * (width - 8)).toFixed(1)
+  const y = value => (height - 5 - (value - low) / span * (height - 10)).toFixed(1)
+  const path = past.map((value, index) => value === null ? '' : `${(past[index - 1] ?? null) === null ? 'M' : 'L'}${x(index)} ${y(value)}`).join('')
+  return { line: path, goal: y(line), x, y }
+}
+
+const polar = (radius, angle) => [radius * Math.sin(angle), -radius * Math.cos(angle)]
+const wedge = (from, to, start, end) => {
+  const [a, b, c, d] = [polar(from, start), polar(to, start), polar(to, end), polar(from, end)].map(point => point.map(value => value.toFixed(1)).join(' '))
+  return `M${a}L${b}A${to} ${to} 0 0 1 ${c}L${d}A${from} ${from} 0 0 0 ${a}Z`
+}
+
+/**
+ * Petals of the dial, a quarter for each subject, clockwise from the top.
+ *
+ * @param {Array<object>} gauges Indicators
+ * @returns {Array<object>} Each indicator with its shapes and the place of its icon
+ */
+export function petals (gauges) {
+  const [near, far, seat] = [74, 212, 236]
+  return TOPICS.flatMap(({ id }, quarter) => {
+    const list = gauges.filter(({ topic }) => topic === id)
+    const size = (Math.PI / 2 - 0.1) / list.length
+    return list.map((entry, index) => {
+      const start = quarter * Math.PI / 2 + 0.05 + index * size + 0.014
+      const end = start + size - 0.028
+      return { ...entry, back: wedge(near, far, start, end), front: wedge(near, near + (far - near) * entry.fill, start, end), at: polar(seat, (start + end) / 2) }
+    })
+  })
+}
+
+// ---- map of the instance
+
+// Neighbours on the map share a trade, whatever this server has
+const ROUND = ['people', 'directory', 'api', 'redis', 'base', 'crypto', 'syslog', 'cores', 'tasks', 'backup', 'mail', 'linux', 'live']
+
+/**
+ * @param {Array<object>} organs Parts of the instance
+ * @param {boolean} small The map is as narrow as a phone
+ * @returns {Object<string, [number, number]>} Place of each part, in percent
+ */
+export function places (organs, small) {
+  const round = ROUND.filter(id => organs.some(organ => organ.id === id))
+  const start = -145 * Math.PI / 180
+  return Object.fromEntries(round.map((id, index) => {
+    const angle = start + index * 2 * Math.PI / round.length
+    // One in two is nearer: the names have room, and it looks alive
+    const near = !small && index % 2 === 1 ? 0.8 : 1
+    return [id, [50 + Math.cos(angle) * (small ? 35 : 40) * near, 48 + Math.sin(angle) * 40 * near]]
+  }))
+}
+
+/**
+ * @param {[number, number]} place Place of a part
+ * @returns {string} Path from the middle, slightly bent so that it reads as a vessel and not as a diagram
+ */
+export const wire = ([x, y]) => `M50 48 Q${(50 + x) / 2 + (y - 48) * 0.13} ${(48 + y) / 2 - (x - 50) * 0.13} ${x} ${y}`
+
+// ---- test bench
+
+/**
+ * @param {object} bench Rules and use, from the server
+ * @returns {Object<string, string>} Notch in place of each rule that can be moved
+ */
+export const inPlace = bench => Object.fromEntries(bench.faders.filter(({ locked }) => !locked).map(({ key, now }) => [key, now]))
+
+const stepOf = (bench, key, levels) => bench.faders.find(fader => fader.key === key)?.steps.find(({ id }) => id === levels[key])
+
+// Same rules as pilotFactorIsAsked() and pilotDisplaysNeeded(), pilot_logic.php
+const isAsked = (person, step) => person.admin ? step.admins : person.mfa && (step.roles.length === 0 || step.roles.some(role => person.roles.includes(role)))
+const displays = (times, seconds, longer) => Math.max(1, Math.ceil(times * seconds / Math.max(1, longer)))
+const isClosed = (person, days) => days > 0 && !person.admin && person.away > days
+const canPrint = (person, step) => !person.admin && step.roles.some(role => person.roles.includes(role))
+
+/**
+ * What the last days would have been with other rules. An effect without a date holds from the first day.
+ *
+ * @param {object} bench Rules and use, from the server
+ * @param {number} now Seconds
+ * @param {Object<string, string>} from Notches in place
+ * @param {Object<string, string>} to Notches tried
+ * @param {number} since Only what happened from then on, in seconds
+ * @returns {Array<{person: number, at: number, kind: string, key: string, what: string, value: number}>}
+ */
+export function replay (bench, now, from, to, since = 0) {
+  const events = []
+  const add = (key, kind, what, person, value = 0, at = 0) => {
+    if (at === 0 || at >= since) events.push({ key, kind, what, person, value, at })
+  }
+  const moved = key => from[key] !== undefined && to[key] !== undefined && from[key] !== to[key] && [stepOf(bench, key, from), stepOf(bench, key, to)]
+
+  const factor = moved('factor')
+  const away = moved('away')
+  const api = moved('api')
+  const print = moved('print')
+  bench.people.forEach((person, index) => {
+    if (factor && !person.factor) {
+      const [before, after] = factor.map(step => isAsked(person, step))
+      if (after && !before) add('factor', 'step', 'factor', index)
+      if (before && !after) add('factor', 'eased', 'factor', index)
+    }
+    if (away && isClosed(person, away[1].value) && !isClosed(person, away[0].value)) add('away', 'off', 'away', index, person.away)
+    if (api && person.apiAllowed) {
+      if (to.api === 'off') add('api', person.api ? 'lost' : 'off', 'api', index)
+      else if (to.api === 'used' && !person.api) add('api', 'off', 'api', index)
+    }
+    if (print && canPrint(person, print[0]) && !canPrint(person, print[1])) add('print', person.prints > 0 ? 'lost' : 'off', 'print', index, person.prints)
+  })
+
+  const links = moved('links')
+  if (links) {
+    const [before, after] = links.map(({ value }) => value * 24)
+    for (const { person, at, hours } of bench.links) {
+      if (hours === null) continue
+      const read = at + hours * 3600
+      if (hours > after && hours <= before) add('links', 'lost', 'links', person, hours, read)
+      if (hours > before && hours <= after) add('links', 'eased', 'links', person, hours, read)
+    }
+  }
+  const shown = moved('shown')
+  if (shown) {
+    const [before, after] = shown.map(({ value }) => value)
+    for (const { person, at, times } of bench.shown) {
+      // How long somebody needed is unknown when once was enough: only that it lasts less is certain
+      if (after < before) add('shown', 'step', 'shown', person, 1, at)
+      else if (displays(times, before, after) < times) add('shown', 'eased', 'shown', person, times - displays(times, before, after), at)
+    }
+  }
+  return events.sort((one, other) => one.at - other.at)
+}
+
+/**
+ * @param {number} at Seconds, 0 for the first day
+ * @param {number} now Seconds
+ * @param {number} days Days replayed
+ * @returns {number} Day of the replay, from 1
+ */
+export const dayOf = (at, now, days) => at === 0 ? 1 : Math.min(days, Math.max(1, days - Math.floor((now - at) / DAY)))
+
+/**
+ * Worst effect on each person.
+ *
+ * @param {Array<object>} events From replay()
+ * @returns {Map<number, string>} Person to one of KINDS
+ */
+export function kindsByPerson (events) {
+  const kinds = new Map()
+  for (const { person, kind } of events) {
+    if (!kinds.has(person) || KINDS.indexOf(kind) < KINDS.indexOf(kinds.get(person))) kinds.set(person, kind)
+  }
+  return kinds
+}
+
+/**
+ * What stays open without being needed. A door nobody can open is not listed.
+ *
+ * @param {object} bench Rules and use, from the server
+ * @param {number} now Seconds
+ * @param {Object<string, string>} levels Notches
+ * @returns {Array<{id: string, value: number}>}
+ */
+export function openDoors (bench, now, levels) {
+  const step = key => stepOf(bench, key, levels)
+  const count = test => bench.people.filter(test).length
+  const days = step('away')?.value ?? 0
+  const factor = step('factor')
+  const doors = [{ id: 'factor', value: count(person => !person.factor && !(factor && isAsked(person, factor)) && !isClosed(person, days)) }]
+  const links = step('links')
+  if (links) doors.push({ id: 'links', value: bench.links.filter(({ at, hours, closed }) => hours === null && !closed && now - at < links.value * DAY).length })
+  doors.push({ id: 'away', value: count(person => !person.admin && person.away > AWAY && !isClosed(person, days)) })
+  if (step('api')) doors.push({ id: 'api', value: ['used', 'off'].includes(levels.api) ? 0 : count(person => person.apiAllowed && !person.api) })
+  const print = step('print')
+  if (print) doors.push({ id: 'print', value: count(person => canPrint(person, print)) })
+  return doors
+}
+
+/**
+ * People by role. Somebody who holds several roles stands with the first one only.
+ *
+ * @param {object} bench Rules and use, from the server
+ * @returns {Array<{role: number|string, people: Array<number>}>} `role`: its id, 'admin' or 'none'
+ */
+export function groups (bench) {
+  const known = new Map([['admin', []], ...Object.keys(bench.roles).map(id => [Number(id), []]), ['none', []]])
+  bench.people.forEach(({ admin, roles }, index) => known.get(admin ? 'admin' : roles[0] ?? 'none').push(index))
+  return [...known].filter(([, people]) => people.length > 0).map(([role, people]) => ({ role, people })).sort((one, other) => other.people.length - one.people.length)
+}
+
+// ---- page
+
+/**
+ * @param {object} config Data written by app/core/admin_v2.php
+ * @returns {object} State of the page, to make reactive
+ */
+export function createPilotState (config) {
+  return {
+    // Everything the page shows, null until the first answer
+    page: null,
+    problem: '',
+    // Name of the action in progress
+    busy: '',
+    // Page of the control centre: 'today', a subject, or 'rules'
+    view: 'today',
+    // Indicator opened
+    gauge: '',
+    // Decision on top of the pile, chosen by the administrator
+    open: '',
+    draft: {},
+    // The bench replays an observation from this moment, in seconds
+    since: 0,
+    named: false,
+    // Newer version of TeamPass, null when there is none
+    release: null,
+    sessionLeft: sessionLeft(config)
+  }
+}
+
+/**
+ * @param {object} state Reactive state, from createPilotState()
+ * @param {object} config Data written by app/core/admin_v2.php
+ * @param {object} env Access to the browser and to the server
+ * @returns {object} Actions of the page
+ */
+export function createPilotFlow (state, config, env) {
+  const { texts } = config
+  const client = createClient(state, config, env, HANDLER)
+
+  /** @param {string} topic Only the decisions of this subject */
+  const waiting = topic => (state.page?.decisions ?? []).filter(decision => topic === undefined || decision.topic === topic)
+
+  const go = view => {
+    state.view = view
+    state.open = ''
+    state.gauge = ''
+  }
+
+  const show = page => {
+    const first = state.page === null
+    state.page = page
+    state.named = page.bench.named
+    if (first) state.view = page.start
+    // A notch may have gone with what was settled
+    const now = inPlace(page.bench)
+    state.draft = Object.fromEntries(Object.entries(now).map(([key, id]) => {
+      const kept = page.bench.faders.find(fader => fader.key === key).steps.some(step => step.id === state.draft[key])
+      return [key, first || !kept ? id : state.draft[key]]
+    }))
+    if (!page.bench.watch) state.since = 0
+  }
+
+  const run = async (type, data = {}) => {
+    if (state.busy !== '') return null
+    state.busy = type
+    try {
+      const answer = await client.ask(type, { names: state.named, ...data })
+      show(answer.page)
+      return answer
+    } catch (error) {
+      if (state.page === null) {
+        if (!client.isOver(error)) state.problem = error.message
+      } else {
+        client.report(error)
+      }
+      return null
+    } finally {
+      state.busy = ''
+    }
+  }
+
+  const load = async () => {
+    state.problem = ''
+    await run('pilot_get')
+  }
+
+  // The server asks GitHub, twice a day at most
+  const askRelease = async () => {
+    try {
+      const answer = await client.ask('get_teampass_latest_release', null, {}, 'sources/admin.queries.php')
+      if (answer.has_update === true && /^https:\/\/github\.com\//.test(answer.release_url)) {
+        state.release = { version: answer.latest_version, url: answer.release_url }
+      }
+    } catch (error) {
+      // A server without access to the Internet knows nothing newer
+    }
+  }
+
+  /** Puts the bench on some notches, the others where they are. */
+  const prepare = (chosen, since = 0) => {
+    state.draft = { ...inPlace(state.page.bench) }
+    for (const [key, id] of Object.entries(chosen)) {
+      if (state.page.bench.faders.find(fader => fader.key === key)?.steps.some(step => step.id === id)) state.draft[key] = id
+    }
+    state.since = since
+    go('rules')
+  }
+
+  const undo = async batch => {
+    if (await run('pilot_undo', { batch })) {
+      state.draft = inPlace(state.page.bench)
+      env.notify('success', texts.pilot_undone_done)
+    }
+  }
+
+  return {
+    start: async () => {
+      await load()
+      if (state.page !== null) await askRelease()
+    },
+    load,
+    waiting,
+    go,
+    prepare,
+    undo,
+
+    /** Settles a decision. @returns {Promise<string>} Batch to undo it, '' when nothing was done */
+    settle: async ({ id, fader, step, title }) => {
+      const { open } = state
+      const answer = await run('pilot_settle', { id, title, step: step ?? '' })
+      if (!answer) return ''
+      // Another decision may have been opened meanwhile
+      if (state.open === open) state.open = ''
+      if (fader) state.draft[fader] = inPlace(state.page.bench)[fader]
+      return answer.batch
+    },
+    later: async ({ id }) => {
+      const { open } = state
+      const done = await run('pilot_later', { id }) !== null
+      if (done && state.open === open) state.open = ''
+      return done
+    },
+    recall: () => run('pilot_later_forget'),
+    /** Opens the control centre on this page from now on. */
+    pin: () => run('pilot_start', { view: state.view }),
+    moved: () => {
+      const now = inPlace(state.page.bench)
+      return Object.keys(now).filter(key => state.draft[key] !== now[key])
+    },
+    /** @param {string} how 'apply' or 'watch' */
+    send: async how => {
+      const answer = await run('pilot_bench', { how, chosen: { ...state.draft } })
+      if (!answer) return null
+      state.draft = inPlace(state.page.bench)
+      state.since = 0
+      return answer
+    },
+    stopWatch: async () => {
+      if (await run('pilot_watch_stop')) state.since = 0
+    },
+    showNames: () => run('pilot_get', { names: !state.named }),
+    extendSession: client.extendSession,
+    tick: client.tick
+  }
+}

@@ -1,0 +1,210 @@
+<?php
+
+declare(strict_types=1);
+
+namespace TeampassTests\Unit;
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
+require_once __DIR__ . '/../../app/sources/install_security_logic.php';
+require_once __DIR__ . '/../../app/sources/pilot_logic.php';
+
+/**
+ * Control centre of the administrators: when it is served, what guards it, and the texts it uses.
+ */
+final class NewAdminPageTest extends TestCase
+{
+    private const ROOT = __DIR__ . '/../..';
+    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot_gauges_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php'];
+
+    private static function source(string $path): string
+    {
+        return (string) file_get_contents(self::ROOT . '/' . $path);
+    }
+
+    private static function sources(string ...$patterns): string
+    {
+        $files = [];
+        foreach ($patterns as $pattern) {
+            $files = array_merge($files, glob(self::ROOT . '/frontend/src/' . $pattern) ?: []);
+        }
+        // The set-up of the browser extension is not offered here
+        $files = array_filter($files, static fn (string $file): bool => basename($file) !== 'extension.js');
+        return implode("\n", array_map('file_get_contents', $files));
+    }
+
+    private static function server(): string
+    {
+        return implode("\n", array_map(self::source(...), self::SERVER));
+    }
+
+    public function testThePageIsOffByDefaultAndIndependentOfTheOthers(): void
+    {
+        $dist = self::ROOT . '/public/dist';
+        self::assertTrue(uiV2PageIsEnabled('admin', ['ui_v2_admin' => '1'], false, false, $dist));
+        self::assertFalse(uiV2PageIsEnabled('admin', ['ui_v2_items' => '1', 'ui_v2_profile' => '1'], false, false, $dist));
+
+        self::assertStringContainsString("array('admin', 'ui_v2_admin', '0'),", self::source('public/install/install-steps/run.step5.php'));
+        self::assertStringContainsString("('admin', 'ui_v2_admin', '0')", self::source('public/install/upgrade_run_3.2.5.php'));
+        self::assertStringContainsString("id='ui_v2_admin'", self::source('app/pages/options.php'));
+    }
+
+    public function testTheTablesComeWithTheInstallationAndTheUpgrade(): void
+    {
+        // A restored backup is complete when it holds a table for each of these steps: they have its name
+        foreach (['settings_journal', 'pilot_state'] as $table) {
+            self::assertStringContainsString("action: '" . $table . "'", self::source('public/install/install-steps/install.js'));
+            self::assertStringContainsString('private function ' . $table . '()', self::source('public/install/install-steps/run.step5.php'));
+            self::assertContains($table, installAllowedActions('step5'));
+        }
+        foreach (['public/install/install-steps/run.step5.php', 'public/install/upgrade_run_3.2.5.php'] as $script) {
+            self::assertStringContainsString('pilotSchemaSql(', self::source($script));
+        }
+        self::assertStringContainsString("require_once TEAMPASS_ROOT . '/app/sources/pilot.queries.php'", str_replace('"', "'", self::source('public/sources/pilot.queries.php')));
+    }
+
+    /**
+     * The page is served before any output of index.php, to administrators only, and the classic page
+     * stays until the tables exist.
+     */
+    public function testIndexDecidesAndThePageChecksTheAccess(): void
+    {
+        $index = self::source('public/index.php');
+        $hook = (int) strpos($index, "'/core/admin_v2.php'");
+        self::assertGreaterThan(0, $hook);
+        self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
+        self::assertStringContainsString('&& pilotIsInstalled() === true', $index);
+
+        foreach (['app/core/admin_v2.php', 'app/sources/pilot.queries.php'] as $file) {
+            $guard = self::source($file);
+            self::assertStringContainsString("userAccessPage('admin') === false", $guard, $file);
+            self::assertStringContainsString('checkSession() === false', $guard, $file);
+            self::assertStringContainsString("(int) \$session->get('user-admin') !== 1", $guard, $file);
+        }
+        foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
+            self::assertStringContainsString($flag, self::source('app/core/admin_v2.php'));
+        }
+        $handler = self::source('app/sources/pilot.queries.php');
+        self::assertLessThan(strpos($handler, 'switch ('), strpos($handler, "hash_equals((string) \$session->get('key')"));
+        self::assertLessThan(strpos($handler, 'switch ('), strpos($handler, "'pilot_names_shown'"));
+    }
+
+    /**
+     * MySQL refuses an unsigned subtraction with a negative result: a task can start before its own creation
+     * time, by a second or two.
+     */
+    public function testNoUnsignedValueIsSubtracted(): void
+    {
+        self::assertDoesNotMatchRegularExpression('/AS UNSIGNED\)\s*-/', self::source('app/sources/pilot.functions.php'));
+    }
+
+    public function testNoSecretIsWrittenInTheJournal(): void
+    {
+        $functions = self::source('app/sources/pilot.functions.php');
+        self::assertStringContainsString('array_merge(tpSecretSettingNames(), PILOT_KEPT_OUT)', $functions);
+        preg_match('/const PILOT_KEPT_OUT = \[(.+?)\];/', $functions, $kept);
+        foreach (['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey', 'oauth2_client_token'] as $secret) {
+            self::assertStringContainsString("'" . $secret . "'", $kept[1] ?? '');
+            self::assertNotContains($secret, PILOT_SETTINGS);
+        }
+        self::assertStringContainsString("in_array(\$field, PILOT_SETTINGS, true) === false", $functions);
+    }
+
+    public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
+    {
+        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::sources('admin/*', 'frame/*', 'shared/*'), $used);
+        $used = array_unique($used[1]);
+        self::assertGreaterThan(20, count($used));
+        preg_match('/foreach \(\[(.+?)\] as \$adminV2Key\)/s', self::source('app/core/admin_v2.php'), $list);
+        preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
+        // The keys the page completes with an id
+        foreach (['topic' => PILOT_STARTS, 'state' => ['good', 'watch', 'act'], 'way' => ['better', 'worse', 'flat'], 'kept' => ['log', 'daily', 'now']] as $stem => $ids) {
+            array_push($used, ...array_map(static fn (string $id): string => 'pilot_' . $stem . '_' . $id, $ids));
+        }
+        self::assertSame([], array_values(array_diff($used, $passed[1])), 'used by the page but not passed to it');
+
+        // The keys written whole by the server: a stem ends with _ or is completed by pilotCount()
+        preg_match_all("/'(pilot_[a-z0-9_]*[a-z0-9])'(?! \.)/", self::server(), $server);
+        $keys = array_unique(array_merge($passed[1], $server[1], ['settings_ui_v2_admin', 'settings_ui_v2_admin_tip']));
+        foreach (['english', 'french'] as $language) {
+            $texts = include self::ROOT . '/app/includes/language/' . $language . '.php';
+            $has = static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) !== '';
+            $missing = array_filter($keys, static fn (string $key): bool => $has($key) === false && ($has($key . '_one') && $has($key . '_many')) === false);
+            // Types of requests and names of log entries, not texts
+            $missing = array_diff($missing, ['pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state']);
+            self::assertSame([], array_values($missing), $language);
+        }
+    }
+
+    /**
+     * The texts whose key is made from an id: every decision, part of the instance and detail has its own.
+     */
+    public function testEveryDecisionAndEveryPartHasItsTexts(): void
+    {
+        preg_match_all("/\\\$add\('([a-z]+)'/", self::source('app/sources/pilot_logic.php'), $decisions);
+        preg_match_all("/\\\$add\('([a-z]+)'/", self::source('app/sources/pilot_views_logic.php'), $organs);
+        preg_match_all("/(?<!_)\\\$row\('([a-zA-Z]+)'|\\\$detail\('([a-z]+)'/", self::source('app/sources/pilot_views_logic.php'), $rows);
+        self::assertGreaterThan(15, count($decisions[1]));
+        self::assertGreaterThan(8, count($organs[1]));
+        preg_match_all("/\\\$add\('([a-z]+)'/", self::source('app/sources/pilot_gauges_logic.php'), $gauges);
+        self::assertCount(16, array_unique($gauges[1]));
+        self::assertEqualsCanonicalizing(PILOT_ORDER, array_merge(array_unique($decisions[1]), ['watch']));
+        foreach (['english', 'french'] as $language) {
+            $texts = include self::ROOT . '/app/includes/language/' . $language . '.php';
+            $keys = [];
+            foreach (array_unique($decisions[1]) as $id) {
+                array_push($keys, 'pilot_' . $id . '_source', 'pilot_brief_' . $id);
+            }
+            foreach (array_unique($gauges[1]) as $id) {
+                array_push($keys, 'pilot_gauge_' . $id, 'pilot_gauge_' . $id . '_short', 'pilot_gauge_' . $id . '_goal', 'pilot_gauge_' . $id . '_what');
+            }
+            foreach (array_unique($organs[1]) as $id) {
+                array_push($keys, 'pilot_organ_' . $id, 'pilot_fall_' . $id, 'pilot_hold_' . $id);
+            }
+            foreach (array_unique(array_filter($rows[1])) as $id) {
+                $keys[] = 'pilot_row_' . $id;
+            }
+            foreach (array_unique(array_filter($rows[2])) as $id) {
+                $keys[] = 'pilot_detail_' . $id;
+            }
+            self::assertSame([], array_values(array_filter($keys, static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) === '')), $language);
+        }
+    }
+
+    public function testTheSameMarksAreInBothLanguages(): void
+    {
+        $english = include self::ROOT . '/app/includes/language/english.php';
+        $french = include self::ROOT . '/app/includes/language/french.php';
+        $marks = static function (string $text): array {
+            preg_match_all('/#[a-z]+#|\]\(!?[a-z]+\)/', $text, $found);
+            $found = array_unique($found[0]);
+            sort($found);
+            return $found;
+        };
+        foreach ($english as $key => $text) {
+            if (str_starts_with((string) $key, 'pilot_')) {
+                self::assertSame($marks((string) $text), $marks((string) ($french[$key] ?? '')), (string) $key);
+            }
+        }
+    }
+
+    public function testTheBuildIsSelfContainedAndNoMarkupIsInjected(): void
+    {
+        $sources = self::sources('admin/*', 'frame/*', 'shared/*');
+        $script = self::source('public/dist/admin.js');
+        preg_match_all('/\bi-lucide-([a-z0-9-]+)/', $sources, $icons);
+        self::assertGreaterThan(5, count(array_unique($icons[1])));
+        foreach (array_unique($icons[1]) as $icon) {
+            self::assertTrue(str_contains($script, '"' . $icon . '":{"width"'), $icon . ' is not in the build');
+        }
+        // The icons chosen by the server are not in these sources by themselves: icons.js lists them
+        preg_match_all("/\\\$add\('[a-z]+', '([a-z-]+)'/", self::server(), $named);
+        self::assertGreaterThan(15, count($named[1]));
+        self::assertSame([], array_values(array_diff(array_unique($named[1]), $icons[1])), 'missing from frontend/src/admin/icons.js');
+
+        self::assertSame(0, preg_match('/\bimport\s*\(\s*["\'`]|\bfrom\s*["\'`]\.\//', $script), 'admin.js loads a chunk');
+        self::assertDoesNotMatchRegularExpression('/url\(\s*["\']?(?:https?:)?\/\/|@import/i', self::source('public/dist/admin.css'));
+        self::assertDoesNotMatchRegularExpression('/v-html|innerHTML|insertAdjacentHTML/', $sources);
+    }
+}
