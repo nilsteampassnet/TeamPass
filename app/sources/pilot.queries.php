@@ -289,6 +289,30 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
         break;
 
+    case 'pilot_shape':
+        $id = (int) ($data['id'] ?? 0);
+        $refusal = match ($text('do')) {
+            'group' => pilotWriteGroup($id, $text('name'), pilotIds($data['folders'] ?? null), $userLogin),
+            'field' => pilotWriteField($data, $userLogin),
+            'order' => pilotOrderFields($id, pilotIds($data['ids'] ?? null), $userLogin),
+            'drop' => pilotDropField($id, $userId, $userLogin),
+            default => 'error_not_allowed_to',
+        };
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, 'fields');
+        break;
+
+    case 'pilot_image':
+        $done = pilotKeepImage($text('kind'), $text('image'));
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $more['name'] = $done['name'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $done['name']);
+        break;
+
     default:
         $refuse('error_not_allowed_to');
 }
@@ -300,12 +324,13 @@ $pages = [
     'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
     'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
     'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
+    'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage',
 ];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try', 'pilot_log'], true) === false) {
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

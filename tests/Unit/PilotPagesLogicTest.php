@@ -51,7 +51,7 @@ final class PilotPagesLogicTest extends TestCase
                     preg_match_all('/#([a-z]+)#/', $texts['pilot_rule_' . $id] ?? '', $marks);
                     self::assertEqualsCanonicalizing(array_keys($rule['knobs'] ?? []), $marks[1], $language . ' ' . $id);
                     foreach ($rule['knobs'] ?? [] as $name => $knob) {
-                        foreach (isset($knob['unit']) ? [] : $knob['values'] as $value) {
+                        foreach (isset($knob['unit']) || isset($knob['moment']) ? [] : $knob['values'] as $value) {
                             self::assertArrayHasKey('pilot_rule_' . $name . '_' . $value, $texts);
                         }
                         if (isset($knob['unit'])) {

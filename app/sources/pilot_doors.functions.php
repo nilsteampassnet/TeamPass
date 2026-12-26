@@ -452,6 +452,11 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
     if (($fields['settings']['lapr_alert_email_recipient'] ?? '') !== '' && filter_var($fields['settings']['lapr_alert_email_recipient'], FILTER_VALIDATE_EMAIL) === false) {
         return ['refusal' => 'pilot_field_refused', 'batch' => null];
     }
+    $shape = pilotShapeFields($fields['settings'], $SETTINGS);
+    if ($shape['refusal'] !== '') {
+        return ['refusal' => $shape['refusal'], 'batch' => null];
+    }
+    $fields['settings'] = $shape['settings'];
     $secrets = [];
     foreach ($fields['secrets'] as $field => $value) {
         $sealed = cryption($value, '', 'encrypt', $SETTINGS);

@@ -30,10 +30,10 @@ const changed = computed(() => changedRules(state.pages[props.view].rules, state
 const turn = ({ id, value }, on) => { state.rules[props.view][id] = { ...value, on } }
 const set = ({ id, value }, name, choice) => { state.rules[props.view][id] = { ...value, knobs: { ...value.knobs, [name]: choice } } }
 const word = (rule, knob) => rule.knobs[knob]?.roles
-  ? rolesOf(rule.value.knobs[knob]).map(id => state.pages[props.view].roles.find(role => role.id === id)?.name ?? '#' + id).join(', ') || t.pilot_all_roles
+  ? rolesOf(rule.value.knobs[knob]).map(id => state.pages[props.view].roles.find(role => role.id === id)?.name ?? '#' + id).join(', ') || (rule.knobs[knob].nobody ? t.pilot_seen_by_none : t.pilot_all_roles)
   : rule.knobs[knob]?.choices.find(({ id }) => id === rule.value.knobs[knob])?.name ?? ''
 const read = rule => rule.parts.map(({ text, knob }) => text ?? word(rule, knob)).join('')
-// Several roles can be chosen: none of them means everybody
+// Several roles can be chosen: none of them means everybody, or nobody
 const turnRole = (rule, knob, role, on) => {
   const held = rolesOf(rule.value.knobs[knob]).filter(id => id !== role)
   set(rule, knob, (on ? [...held, role] : held).sort((one, other) => one - other).join(','))
@@ -60,7 +60,7 @@ const apply = async () => {
                   <button :id="`${rule.id}-${part.knob}`" type="button" class="knob text-start leading-6" :class="rule.value.knobs[part.knob] !== rule.now.knobs[part.knob] && 'new'" :disabled="!rule.active">{{ word(rule, part.knob) }}</button>
                   <template #content>
                     <ul :id="`${rule.id}-${part.knob}-list`" class="p-3 w-80 max-h-80 overflow-y-auto">
-                      <li><UCheckbox :id="`${rule.id}-${part.knob}-all`" :model-value="rule.value.knobs[part.knob] === ''" size="xl" class="py-2" :label="t.pilot_every_role" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="set(rule, part.knob, '')" /></li>
+                      <li v-if="!rule.knobs[part.knob].nobody"><UCheckbox :id="`${rule.id}-${part.knob}-all`" :model-value="rule.value.knobs[part.knob] === ''" size="xl" class="py-2" :label="t.pilot_every_role" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="set(rule, part.knob, '')" /></li>
                       <li v-for="role in state.pages[view].roles" :key="role.id"><UCheckbox :id="`${rule.id}-${part.knob}-${role.id}`" :model-value="rolesOf(rule.value.knobs[part.knob]).includes(role.id)" size="xl" class="py-2" :label="role.name" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="on => turnRole(rule, part.knob, role.id, on === true)" /></li>
                     </ul>
                   </template>

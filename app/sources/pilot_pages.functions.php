@@ -38,6 +38,7 @@ require_once __DIR__ . '/pilot_pages_logic.php';
 require_once __DIR__ . '/pilot_doors.functions.php';
 require_once __DIR__ . '/pilot_server.functions.php';
 require_once __DIR__ . '/pilot_proof.functions.php';
+require_once __DIR__ . '/pilot_shape.functions.php';
 require_once __DIR__ . '/role_access_logic.php';
 require_once __DIR__ . '/leaver.functions.php';
 
@@ -605,7 +606,7 @@ function pilotReadableList(array $row, array $roles, callable $say): array
  */
 function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTINGS, Language $lang): array
 {
-    $settings = pilotRuleSettings($page, pilotRules($page, $SETTINGS, pilotSay($lang)), $asked);
+    $settings = pilotRuleSettings($page, pilotRules($page, pilotWithLists($page, $SETTINGS), pilotSay($lang)), $asked);
     if ($settings === null || $settings === []) {
         return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];
     }

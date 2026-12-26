@@ -16,6 +16,8 @@ export const TOPICS = [
   { id: 'server', icon: 'i-lucide-server' },
   { id: 'proof', icon: 'i-lucide-clipboard-check' }
 ]
+/** Subjects of the menu. The last one is a matter of taste: it has no indicator. */
+export const SUBJECTS = [...TOPICS, { id: 'shape', icon: 'i-lucide-palette' }]
 /** How an indicator is, the worst last. */
 export const STATES = {
   good: { icon: 'i-lucide-check', text: 'text-success', dot: 'bg-success', stroke: 'var(--ui-success)' },
@@ -367,7 +369,7 @@ export function createPilotFlow (state, config, env) {
     try {
       const { view } = state
       const answer = await client.ask(type, { names: state.named, ...(isPage(view) ? { view } : {}), ...data })
-      show(answer.page)
+      if (answer.page) show(answer.page)
       if (answer.view) keepPage(data.view ?? view, answer.view)
       return answer
     } catch (error) {
@@ -539,6 +541,10 @@ export function createPilotFlow (state, config, env) {
     },
     /** Turns a rule on, without waiting for the bar at the bottom. */
     turnOn: (view, id) => run('pilot_sentences', { view, rules: { [id]: { on: true, knobs: {} } } }),
+    /** Changes the fields of the items: a group, a field, their order. @param {{do: string}} change */
+    shape: change => run('pilot_shape', change),
+    /** Keeps an image of the organisation. @param {string} kind 'logo' or 'background' @param {string} image Content, in base 64 */
+    keepImage: (kind, image) => run('pilot_image', { kind, image }),
     markLeaver: id => run('pilot_leaver', { id }),
     paint: async cells => {
       const answer = await run('pilot_rights', { cells })

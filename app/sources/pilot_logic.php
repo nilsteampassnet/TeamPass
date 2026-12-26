@@ -65,13 +65,14 @@ const PILOT_TOPICS = [
     'security' => ['decisions' => ['ip', 'files', 'factor', 'method', 'links', 'shown', 'api'], 'pages' => ['options', '2fa', 'api', 'utilities.logs']],
     'server' => [
         'decisions' => ['pause', 'cron', 'backup', 'chores', 'tasks', 'redis', 'crypto', 'live'],
-        'pages' => ['utilities.health', 'tasks', 'backups', 'emails', 'uploads', 'tools'],
+        'pages' => ['utilities.health', 'tasks', 'backups', 'emails', 'tools'],
     ],
     'proof' => ['decisions' => ['review', 'print', 'syslog'], 'pages' => ['reviews', 'reports', 'utilities.logs', 'utilities.deletion']],
+    'shape' => ['decisions' => [], 'pages' => ['uploads', 'fields', 'import', 'options']],
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'logs', 'trash', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'logs', 'trash', 'shape', 'sharing', 'fields', 'identity', 'import', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
@@ -104,6 +105,13 @@ const PILOT_SETTINGS = [
     'lapr_alert_email_recipient', 'lapr_ssh_connect_timeout', 'lapr_audit_retention_days',
     'access_reviews_enabled', 'compliance_reports_enabled', 'rotation_tracking_enabled', 'data_classification_enabled', 'log_accessed',
     'syslog_enable', 'syslog_host', 'syslog_port', 'insert_manual_entry_item_history', 'secure_send_audit_retention_days',
+    'otv_is_enabled', 'secure_send_max_views', 'secure_send_allow_notes', 'secure_send_require_passphrase', 'secure_send_show_sender_name',
+    'secure_send_allow_email', 'secure_send_allow_attachments', 'otv_subdomain', 'upload_all_extensions_file', 'upload_imageresize_options',
+    'upload_maxfilesize', 'upload_docext', 'upload_imagesext', 'upload_pkgext', 'upload_otherext', 'upload_imageresize_width',
+    'upload_imageresize_height', 'upload_imageresize_quality', 'item_extra_fields', 'item_creation_templates', 'public_entity_name',
+    'custom_login_text', 'custom_logo', 'custom_login_background', 'default_language', 'timezone', 'date_format', 'time_format', 'ui_v2',
+    'ui_v2_feedback', 'show_last_items', 'max_latest_items', 'enable_favourites', 'command_palette_enabled', 'notification_center_enabled',
+    'micro_learning_enabled', 'show_online_users_list', 'allow_import',
 ];
 
 /** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
@@ -127,6 +135,10 @@ const PILOT_SWITCHES = [
     'enable_email_notification_on_item_shown', 'emails_templates_enabled', 'lapr_enabled', 'lapr_scheduler_enabled', 'lapr_endpoint_checks_enabled',
     'lapr_allowlist_enabled', 'lapr_alert_email_enabled', 'access_reviews_enabled', 'compliance_reports_enabled', 'rotation_tracking_enabled',
     'data_classification_enabled', 'log_accessed', 'syslog_enable', 'insert_manual_entry_item_history',
+    'otv_is_enabled', 'secure_send_allow_notes', 'secure_send_require_passphrase', 'secure_send_show_sender_name', 'secure_send_allow_email',
+    'secure_send_allow_attachments', 'upload_all_extensions_file', 'upload_imageresize_options', 'item_extra_fields', 'item_creation_templates',
+    'ui_v2', 'ui_v2_feedback', 'show_last_items', 'enable_favourites', 'command_palette_enabled', 'notification_center_enabled',
+    'micro_learning_enabled', 'show_online_users_list', 'allow_import',
 ];
 
 /**
@@ -321,7 +333,7 @@ function pilotFaders(array $SETTINGS, array $facts, callable $say): array
 
     // ---- secret links
     $faders['links'] = $isOn('otv_is_enabled') === false
-        ? $locked('pilot_locked_links', 'options')
+        ? $locked('pilot_locked_links', 'uploads')
         : pilotNumberSteps(
             [7, 3, 2, 1],
             max(1, (int) ($SETTINGS['otv_expiration_period'] ?? 7)),

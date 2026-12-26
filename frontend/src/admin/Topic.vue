@@ -25,7 +25,10 @@ const reached = computed(() => fill(t.pilot_goals_reached, { n: gauges.value.fil
 </script>
 
 <template>
-  <div class="grid gap-6">
+  <ul v-if="!gauges.length" id="topic-pages" class="grid grid-cols-1 @xl:grid-cols-2 gap-4">
+    <li v-for="{ id, icon } in own" :key="id"><button :id="'open-' + id" type="button" class="w-full h-full min-h-28 flex items-start gap-4 rounded-2xl border border-default bg-default p-5 text-start cursor-pointer hover:border-primary" @click="flow.go(id)"><UIcon :name="icon" class="size-8 text-primary shrink-0" /><span><b class="block text-lg text-highlighted">{{ nameOf(t, id) }}</b><span class="text-muted">{{ t[`pilot_topic_${id}_about`] }}</span></span></button></li>
+  </ul>
+  <div v-else class="grid gap-6">
     <div id="gauges" class="grid grid-cols-1 @lg:grid-cols-2 @5xl:grid-cols-4 gap-3 @max-lg:order-2">
       <Tile v-for="entry in gauges" :key="entry.id" :texts="t" :gauge="entry" @open="id => { state.gauge = id }" />
     </div>

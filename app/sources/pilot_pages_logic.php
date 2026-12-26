@@ -54,7 +54,9 @@ const PILOT_ACCOUNT_STATES = ['open', 'off', 'trash'];
  * Rules of each page. `at`: step of the page the rule stands in. `switch`: setting that turns the rule on.
  * `knobs`: settings changed inside the sentence, with the values offered and the one in use when nothing is
  * stored; a knob with a `unit` holds a number, and `none` is what 0 means; the value of a knob of `roles` is
- * a list of roles, the one of a knob of `time` an hour of the day, and `per` is what one unit weighs once stored.
+ * a list of roles (an empty one means nobody with `nobody`, everybody without it), the one of a knob of `time`
+ * an hour of the day, the one of a knob of `moment` a format, read as an example, and `per` is what one unit
+ * weighs once stored. The values of a knob of `list` come with the settings, given by the page.
  * `needs`: settings without which the rule does nothing; one of them is enough in `any`, and
  * `filled` lists the ones that only have to be filled in. A need starting with @ is a fact given by the page.
  */
@@ -230,11 +232,54 @@ const PILOT_RULES = [
     ],
     // Nothing to settle there
     'trash' => [],
+    'sharing' => [
+        'share' => ['icon' => 'send', 'switch' => 'otv_is_enabled', 'knobs' => [
+            'days' => ['setting' => 'otv_expiration_period', 'values' => ['1', '2', '3', '7', '14', '30'], 'default' => '7', 'unit' => 'days'],
+            'views' => ['setting' => 'secure_send_max_views', 'values' => ['1', '3', '5', '10'], 'default' => '5', 'unit' => 'times'],
+        ]],
+        'note' => ['icon' => 'pencil-line', 'switch' => 'secure_send_allow_notes', 'needs' => ['otv_is_enabled']],
+        'phrase' => ['icon' => 'asterisk', 'switch' => 'secure_send_require_passphrase', 'needs' => ['otv_is_enabled']],
+        'sender' => ['icon' => 'user-check', 'switch' => 'secure_send_show_sender_name', 'needs' => ['otv_is_enabled']],
+        'invite' => ['icon' => 'mail', 'switch' => 'secure_send_allow_email', 'needs' => ['otv_is_enabled']],
+        'joined' => ['icon' => 'paperclip', 'switch' => 'secure_send_allow_attachments', 'needs' => ['otv_is_enabled']],
+        'export' => ['icon' => 'printer', 'switch' => 'allow_print', 'knobs' => [
+            'printers' => ['setting' => 'roles_allowed_to_print_select', 'values' => [], 'default' => '', 'roles' => true, 'nobody' => true],
+        ]],
+        'anyfile' => ['icon' => 'file-check', 'switch' => 'upload_all_extensions_file'],
+        'shrink' => ['icon' => 'image', 'switch' => 'upload_imageresize_options'],
+    ],
+    'fields' => [
+        'extra' => ['icon' => 'layers', 'switch' => 'item_extra_fields'],
+        'template' => ['icon' => 'file-check', 'switch' => 'item_creation_templates', 'needs' => ['item_extra_fields']],
+    ],
+    'identity' => [
+        'speak' => ['icon' => 'languages', 'knobs' => [
+            'language' => ['setting' => 'default_language', 'values' => [], 'default' => 'english', 'list' => '@languages'],
+            'zone' => ['setting' => 'timezone', 'values' => [], 'default' => 'UTC', 'list' => '@zones'],
+        ]],
+        'dates' => ['icon' => 'calendar-clock', 'knobs' => [
+            'date' => ['setting' => 'date_format', 'values' => ['d/m/Y', 'm/d/Y', 'd-M-Y', 'd/m/y', 'm/d/y', 'd-M-y', 'd-m-y', 'Y-m-d'], 'default' => 'd/m/Y', 'moment' => true],
+            'hour' => ['setting' => 'time_format', 'values' => ['H:i:s', 'H:i:s a', 'g:i:s a', 'G:i:s'], 'default' => 'H:i:s', 'moment' => true],
+        ]],
+        'design' => ['icon' => 'sparkles', 'switch' => 'ui_v2'],
+        'opinion' => ['icon' => 'message-circle', 'switch' => 'ui_v2_feedback', 'needs' => ['ui_v2']],
+        'quick' => ['icon' => 'history', 'switch' => 'show_last_items', 'knobs' => [
+            'latest' => ['setting' => 'max_latest_items', 'values' => ['5', '10', '20', '30'], 'default' => '10', 'unit' => 'items'],
+        ]],
+        'favourite' => ['icon' => 'star', 'switch' => 'enable_favourites'],
+        'palette' => ['icon' => 'text-search', 'switch' => 'command_palette_enabled'],
+        'bell' => ['icon' => 'bell', 'switch' => 'notification_center_enabled'],
+        'tips' => ['icon' => 'lightbulb', 'switch' => 'micro_learning_enabled'],
+        'online' => ['icon' => 'users', 'switch' => 'show_online_users_list'],
+    ],
+    'import' => [
+        'bring' => ['icon' => 'file-input', 'switch' => 'allow_import'],
+    ],
 ];
 
 /**
  * What is written by hand on a page, by step: setting => {kind, label}. `kind` is 'text', 'number', 'secret',
- * 'switch' or the list of the values offered. A secret is never sent to the browser nor written in the journal.
+ * 'switch' or the list of the values offered. A number stops at `most`, and is stored with its `suffix`. A secret is never sent to the browser nor written in the journal.
  */
 const PILOT_FIELDS = [
     'directories' => [
@@ -307,6 +352,33 @@ const PILOT_FIELDS = [
             ],
         ],
     ],
+    'sharing' => [
+        'files' => [
+            'link' => [
+                'otv_subdomain' => ['kind' => 'text', 'label' => 'pilot_field_share_address'],
+            ],
+            'files' => [
+                'upload_maxfilesize' => ['kind' => 'number', 'label' => 'pilot_field_file_size', 'suffix' => 'mb'],
+                'upload_docext' => ['kind' => 'text', 'label' => 'pilot_field_docs'],
+                'upload_imagesext' => ['kind' => 'text', 'label' => 'pilot_field_images'],
+                'upload_pkgext' => ['kind' => 'text', 'label' => 'pilot_field_archives'],
+                'upload_otherext' => ['kind' => 'text', 'label' => 'pilot_field_others'],
+                'upload_imageresize_width' => ['kind' => 'number', 'label' => 'pilot_field_width'],
+                'upload_imageresize_height' => ['kind' => 'number', 'label' => 'pilot_field_height'],
+                'upload_imageresize_quality' => ['kind' => 'number', 'label' => 'pilot_field_quality', 'most' => 100],
+            ],
+        ],
+    ],
+    'identity' => [
+        'brand' => [
+            'brand' => [
+                'public_entity_name' => ['kind' => 'text', 'label' => 'pilot_field_entity'],
+                'custom_login_text' => ['kind' => 'text', 'label' => 'pilot_field_welcome'],
+                'custom_logo' => ['kind' => 'text', 'label' => 'pilot_field_logo'],
+                'custom_login_background' => ['kind' => 'text', 'label' => 'pilot_field_background'],
+            ],
+        ],
+    ],
 ];
 
 /**
@@ -335,6 +407,10 @@ function pilotRuleWord(string $name, array $knob, string $value, callable $say):
 {
     if (isset($knob['time'])) {
         return $value;
+    }
+    if (isset($knob['moment'])) {
+        // The end of the year: no doubt between the day and the month
+        return date($value, (int) mktime(17, 5, 9, 12, 31));
     }
     if (isset($knob['unit']) === false) {
         return $say('pilot_rule_' . $name . '_' . $value);
@@ -387,10 +463,15 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
         foreach ($rule['knobs'] ?? [] as $name => $knob) {
             $stored = trim((string) ($SETTINGS[$knob['setting']] ?? ''));
             if (isset($knob['roles'])) {
-                $knobs[$name] = ['value' => implode(',', pilotRoleList($stored)), 'choices' => [], 'roles' => true];
+                $knobs[$name] = ['value' => implode(',', pilotRoleList($stored)), 'choices' => [], 'roles' => true, 'nobody' => $knob['nobody'] ?? false];
                 continue;
             }
             $value = $stored === '' ? $knob['default'] : $stored;
+            if (isset($knob['list'])) {
+                $names = (array) ($SETTINGS[$knob['list']] ?? []) + [$value => $value];
+                $knobs[$name] = ['value' => $value, 'choices' => array_map(static fn (string $id, string $word): array => ['id' => $id, 'name' => $word], array_map('strval', array_keys($names)), $names)];
+                continue;
+            }
             $values = $knob['values'];
             if (isset($knob['unit'])) {
                 // A number set elsewhere stays offered as it is
@@ -426,7 +507,7 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
  * A field as the browser shows it.
  *
  * @param string                                               $setting Setting
- * @param array{kind: string|array<int, string>, label: string} $field   Kind and label
+ * @param array{kind: string|array<int, string>, label: string, suffix?: string, most?: int} $field Kind and label
  * @param string                                               $stored  Value stored
  * @param callable(string, array<string, string|int>=): string $say     Text of a language key
  *
@@ -435,6 +516,9 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
 function pilotField(string $setting, array $field, string $stored, callable $say): array
 {
     $value = html_entity_decode($stored, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    if (isset($field['suffix'])) {
+        $value = (string) (int) $value;
+    }
 
     return [
         'id' => $setting,
@@ -503,13 +587,13 @@ function pilotFieldsAsked(string $page, mixed $asked): ?array
         $isFine = match (true) {
             is_array($kind) => in_array($value, $kind, true),
             $kind === 'switch' => in_array($value, ['0', '1'], true),
-            $kind === 'number' => ctype_digit($value) && (int) $value > 0 && (int) $value < 65536,
+            $kind === 'number' => ctype_digit($value) && (int) $value > 0 && (int) $value <= ($known[$setting]['most'] ?? 65535),
             default => preg_match('/[\x00-\x1F\x7F]/', $value) !== 1,
         };
         if ($isFine === false) {
             return null;
         }
-        $sorted['settings'][$setting] = $value;
+        $sorted['settings'][$setting] = $value . ($known[$setting]['suffix'] ?? '');
     }
 
     return $sorted;

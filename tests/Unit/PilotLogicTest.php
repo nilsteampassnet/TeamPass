@@ -91,7 +91,7 @@ final class PilotLogicTest extends TestCase
     {
         $gauges = self::gauges();
         self::assertCount(16, $gauges);
-        self::assertSame(array_fill_keys(array_keys(PILOT_TOPICS), 4), array_count_values(array_column($gauges, 'topic')));
+        self::assertSame(array_fill_keys(array_diff(array_keys(PILOT_TOPICS), ['shape']), 4), array_count_values(array_column($gauges, 'topic')));
         unset($gauges['export']);
         self::assertSame(['good'], array_values(array_unique(array_column($gauges, 'state'))));
 

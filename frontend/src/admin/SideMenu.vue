@@ -2,7 +2,7 @@
 // The menu says how each subject is before it is opened: its worst indicator, and what waits.
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { pageAddress } from '../frame/panorama.js'
-import { STATES, TOPICS, fill, figureOf, nameOf, worstOf } from './flow.js'
+import { STATES, SUBJECTS, fill, figureOf, nameOf, worstOf } from './flow.js'
 import { FORMER, PAGES } from './pages.js'
 
 const props = defineProps({
@@ -20,6 +20,7 @@ const today = computed(() => {
 })
 const about = id => {
   const gauges = state.page.gauges.filter(({ topic }) => topic === id)
+  if (!gauges.length) return { line: t[`pilot_topic_${id}_about`] }
   const worst = worstOf(gauges)
   if (worst.state === 'good') return { state: 'good', line: t.pilot_menu_good }
   const value = worst.value === null ? worst.trend : `${figureOf(worst.value)} ${worst.of !== null ? '/ ' + figureOf(worst.of) : worst.unit}`
@@ -27,7 +28,7 @@ const about = id => {
 }
 const lines = computed(() => [
   { id: 'today', icon: 'i-lucide-sun', line: today.value, count: flow.waiting().length },
-  ...TOPICS.map(({ id, icon }) => ({ id, icon, count: flow.waiting(id).length, ...about(id) })),
+  ...SUBJECTS.map(({ id, icon }) => ({ id, icon, count: flow.waiting(id).length, ...about(id) })),
   { id: 'rules', icon: 'i-lucide-sliders-vertical', line: t.pilot_topic_rules_about, count: flow.waiting('rules').length }
 ])
 // Under the subject opened, its pages. The former ones leave the control centre: their sign says so

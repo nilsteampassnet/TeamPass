@@ -397,7 +397,7 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
 
 // New interface: the search, favourites, knowledge base, security posture (dashboard), renewal, export and
 // import pages.
-if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty($session->get('user-id')) === false && ((int) $session_user_admin !== 1 || $get['page'] === 'import')) {
     $uiV2UserPage = $get['page'] === 'utilities.renewal' ? 'renewal' : $get['page'];
     if (uiV2PageIsEnabled($uiV2UserPage, $uiV2IsOffered, __DIR__ . '/dist') === true
         && uiV2AccountIsSettled(
@@ -420,7 +420,7 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
 
 // New interface: the control centre of the administrators, whatever the setting.
 $uiV2AdminLink = false;
-if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders', 'ldap', 'oauth', '2fa', 'api', 'utilities.health', 'tasks', 'backups', 'emails', 'emails_templates', 'admin_lapr', 'reviews', 'reports', 'utilities.logs', 'utilities.deletion'], true) === true) {
+if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders', 'ldap', 'oauth', '2fa', 'api', 'utilities.health', 'tasks', 'backups', 'emails', 'emails_templates', 'admin_lapr', 'reviews', 'reports', 'utilities.logs', 'utilities.deletion', 'uploads', 'fields'], true) === true) {
     require_once TEAMPASS_APP . '/sources/pilot.functions.php';
     // The classic page stays the only one until the database is upgraded
     if (uiV2PageIsEnabled('admin', $uiV2IsOffered, __DIR__ . '/dist') === true
@@ -432,10 +432,10 @@ if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false
                 'users' => 'accounts', 'roles' => 'rights', 'folders' => 'rights', 'ldap' => 'directories', 'oauth' => 'directories',
                 '2fa' => 'signin', 'api' => 'api', 'utilities.health' => 'health', 'tasks' => 'tasks', 'backups' => 'backups',
                 'emails' => 'emails', 'emails_templates' => 'emails', 'admin_lapr' => 'linux',
-                'reviews' => 'reviews', 'reports' => 'reports', 'utilities.logs' => 'logs', 'utilities.deletion' => 'trash',
+                'reviews' => 'reviews', 'reports' => 'reports', 'utilities.logs' => 'logs', 'utilities.deletion' => 'trash', 'uploads' => 'sharing', 'fields' => 'fields',
             ][$get['page']] ?? '';
             // The pages without a former one
-            if ($get['page'] === 'admin' && in_array($_GET['view'] ?? '', ['blocks', 'secrets'], true) === true) {
+            if ($get['page'] === 'admin' && in_array($_GET['view'] ?? '', ['blocks', 'secrets', 'identity', 'import'], true) === true) {
                 $adminV2View = $_GET['view'];
             }
             include TEAMPASS_APP . '/core/admin_v2.php';

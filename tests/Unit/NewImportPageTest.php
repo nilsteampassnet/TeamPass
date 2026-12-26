@@ -49,13 +49,13 @@ final class NewImportPageTest extends TestCase
         self::assertGreaterThan(0, $hook);
         self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
         self::assertStringContainsString(
-            "if (in_array(\$get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)",
+            "if (in_array(\$get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty(\$session->get('user-id')) === false && ((int) \$session_user_admin !== 1 || \$get['page'] === 'import'))",
             $index
         );
 
         $page = self::source('app/core/import_v2.php');
         self::assertMatchesRegularExpression("/checkSession\(\) === false\s*\|\| \\\$\w+->userAccessPage\('import'\) === false/", $page);
-        self::assertStringContainsString("(int) (\$SETTINGS['allow_import'] ?? 0) !== 1", $page);
+        self::assertStringContainsString("((int) (\$SETTINGS['allow_import'] ?? 0) !== 1 && (int) \$session->get('user-admin') !== 1)", $page);
         foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
             self::assertStringContainsString($flag, $page);
         }
