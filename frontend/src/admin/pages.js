@@ -1,0 +1,226 @@
+// Decisions of the pages that settle something: rules written as sentences, accounts, rights on the folders.
+// Nothing here touches the DOM nor the server, so the tests run in Node.
+
+import { fill } from './flow.js'
+
+/** Pages that bring their own data, with the address each one takes and its icon. */
+export const PAGES = {
+  accounts: { topic: 'people', page: 'users', icon: 'i-lucide-users' },
+  rights: { topic: 'people', page: 'roles', icon: 'i-lucide-grid-3x3' }
+}
+
+/** Former pages still to be redone, by subject. Those of PAGES are not among them. */
+export const FORMER = {
+  people: ['ldap', 'oauth'],
+  security: ['2fa', 'api'],
+  server: ['tasks', 'backups', 'emails', 'emails_templates', 'utilities.database', 'utilities.health', 'admin_lapr', 'tools'],
+  proof: ['reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion'],
+  rules: ['options', 'uploads', 'fields', 'import']
+}
+
+/** @param {string} text @returns {string} Without case nor accents, to compare what is typed */
+export const plain = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * @param {object} texts Texts of the page
+ * @param {string} key Key without its end: the texts hold <key>_one and <key>_many
+ * @param {number} n How many
+ * @param {object} more Other values of the text
+ * @returns {string}
+ */
+export const count = (texts, key, n, more = {}) => fill(texts[`${key}_${n === 1 ? 'one' : 'many'}`], { n, ...more })
+
+// ---- rules
+
+/**
+ * @param {string} text Sentence holding the names of its knobs, such as #days#
+ * @returns {Array<{text: string}|{knob: string}>}
+ */
+export const sentence = text => text.split(/(#[a-z]+#)/).filter(Boolean).map(part => /^#[a-z]+#$/.test(part) ? { knob: part.slice(1, -1) } : { text: part })
+
+/**
+ * @param {object} rule Rule from the server
+ * @returns {{on: boolean|null, knobs: Object<string, string>}} What is applied
+ */
+export const applied = rule => ({ on: rule.on, knobs: Object.fromEntries(Object.entries(rule.knobs).map(([name, { value }]) => [name, value])) })
+
+const same = (one, other) => one.on === other.on && Object.keys(one.knobs).every(name => one.knobs[name] === other.knobs[name])
+
+/**
+ * @param {Array<object>} rules Rules from the server
+ * @param {Object<string, object>} draft Rules touched
+ * @returns {Object<string, object>} Only the ones that differ from what is applied
+ */
+export const changedRules = (rules, draft) => Object.fromEntries(rules.filter(rule => draft[rule.id] && !same(draft[rule.id], applied(rule))).map(({ id }) => [id, draft[id]]))
+
+// ---- accounts
+
+/** Days without a sign-in from which an account sleeps. */
+const AWAY = 90
+
+/** Lists of the accounts, each one with its test. */
+export const ACCOUNT_TESTS = {
+  all: person => person.state === 'open',
+  locked: person => person.locked,
+  asleep: person => person.state === 'open' && person.away > AWAY,
+  factor: person => person.state === 'open' && !person.factor,
+  norole: person => person.state === 'open' && !person.admin && person.roles.length === 0,
+  off: person => person.state === 'off',
+  trash: person => person.state === 'trash'
+}
+
+/**
+ * @param {object} person Account
+ * @param {boolean} hasFactor A second factor can be asked on this server
+ * @returns {Array<{id: string, color: string}>} What is worth a word about it, the most urgent first
+ */
+export function accountSigns (person, hasFactor) {
+  if (person.state !== 'open') return [{ id: person.state, color: 'neutral' }]
+  return [
+    person.locked && { id: 'locked', color: 'error' },
+    ACCOUNT_TESTS.asleep(person) && { id: 'asleep', color: 'warning' },
+    ACCOUNT_TESTS.norole(person) && { id: 'norole', color: 'warning' },
+    hasFactor && !person.factor && { id: 'factor', color: 'warning' }
+  ].filter(Boolean)
+}
+
+/**
+ * @param {Array<object>} people Accounts
+ * @param {{test: string, role: number, term: string}} wanted List, role (0: any) and words looked for
+ * @param {Object<number, string>} roles Names of the roles
+ * @returns {Array<object>} The locked ones first, then by name
+ */
+export function findAccounts (people, { test, role, term }, roles) {
+  const words = plain(term).split(/\s+/).filter(Boolean)
+  return people.filter(person => {
+    if (!ACCOUNT_TESTS[test](person) || (role && !person.roles.includes(role))) return false
+    const text = plain([person.name, person.login, person.mail, ...person.roles.map(id => roles[id])].join(' '))
+    return words.every(word => text.includes(word))
+  }).sort((one, other) => other.locked - one.locked || one.name.localeCompare(other.name))
+}
+
+/**
+ * Roles of several people at once.
+ *
+ * @param {Array<object>} people Accounts chosen
+ * @param {number} role Role
+ * @returns {'all'|'some'|'none'} How many of them hold it by hand
+ */
+export function heldBy (people, role) {
+  const held = people.filter(({ given }) => given.includes(role)).length
+  return held === 0 ? 'none' : held === people.length ? 'all' : 'some'
+}
+
+/**
+ * @param {string} first First name
+ * @param {string} last Last name
+ * @returns {string} Login proposed: first.last, without accents nor spaces
+ */
+export const proposeLogin = (first, last) => [first, last].map(part => plain(part).replace(/[^a-z0-9-]+/g, '')).filter(Boolean).join('.')
+
+// ---- rights on the folders
+
+/** Rights of a role on a folder, from the narrowest to the widest. */
+export const RIGHTS = [
+  { id: '', key: 'none', icon: 'i-lucide-eraser', rank: 0, look: 'bg-transparent text-muted' },
+  { id: 'R', key: 'r', icon: 'i-lucide-eye', rank: 1, look: 'bg-primary/15 text-highlighted' },
+  { id: 'NDNE', key: 'ndne', icon: 'i-lucide-file-plus', rank: 2, look: 'bg-primary/30 text-highlighted' },
+  { id: 'NE', key: 'ne', icon: 'i-lucide-file-x', rank: 3, look: 'bg-primary/45 text-highlighted' },
+  { id: 'ND', key: 'nd', icon: 'i-lucide-pencil', rank: 3, look: 'bg-primary/60 text-highlighted' },
+  { id: 'W', key: 'w', icon: 'i-lucide-check-check', rank: 4, look: 'bg-primary text-inverted' }
+]
+const RANK = Object.fromEntries(RIGHTS.map(({ id, rank }) => [id, rank]))
+
+/**
+ * Right of somebody who holds several roles. Same rule as roleAccessResolveTypes(), role_access_logic.php:
+ * it depends on the set of the rights, never on their order.
+ *
+ * @param {Array<string>} types Rights the roles give, '' for none
+ * @param {string} mode 'restrictive' or 'permissive'
+ * @returns {string} '' when no role opens the folder
+ */
+export function resolve (types, mode) {
+  const present = new Set(types.filter(Boolean))
+  if (present.has('ND') && present.has('NE')) {
+    present.delete('ND')
+    present.delete('NE')
+    present.add('NDNE')
+  }
+  const order = mode === 'permissive' ? ['W', 'ND', 'NE', 'NDNE', 'R'] : ['R', 'NDNE', 'ND', 'NE', 'W']
+  return order.find(type => present.has(type)) ?? ''
+}
+
+/**
+ * What somebody can do in a folder, all roles together.
+ *
+ * @param {object} person {roles, direct, denied, readOnly}
+ * @param {number} folder Folder
+ * @param {Function} right (role, folder) => right
+ * @param {string} mode 'restrictive' or 'permissive'
+ * @returns {string}
+ */
+export function rightOf (person, folder, right, mode) {
+  if (person.denied.includes(folder)) return ''
+  const type = person.direct.includes(folder) ? 'W' : resolve(person.roles.map(role => right(role, folder)), mode)
+  return type !== '' && person.readOnly ? 'R' : type
+}
+
+/**
+ * Who gains and who loses something. Somebody may do both, on two folders.
+ *
+ * @param {Array<object>} people People
+ * @param {Iterable<number>} folders Folders touched
+ * @param {{right: Function, mode: string}} before Rights in place
+ * @param {{right: Function, mode: string}} after Rights tried
+ * @returns {{gain: Array<object>, lose: Array<object>}}
+ */
+export function effect (people, folders, before, after) {
+  const touched = [...folders]
+  const gain = []
+  const lose = []
+  for (const person of people) {
+    const moves = touched.map(folder => {
+      const [from, to] = [before, after].map(({ right, mode }) => rightOf(person, folder, right, mode))
+      // Adding without editing and editing without deleting are not one above the other
+      return from === to ? 0 : RANK[to] - RANK[from] || -1
+    })
+    if (moves.some(move => move > 0)) gain.push(person)
+    if (moves.some(move => move < 0)) lose.push(person)
+  }
+  return { gain, lose }
+}
+
+/**
+ * @param {Array<object>} folders Folders in the order of the tree, with their depth
+ * @param {number} id Folder
+ * @returns {Array<object>} The folders inside it
+ */
+export function inside (folders, id) {
+  const start = folders.findIndex(folder => folder.id === id)
+  const end = folders.findIndex((folder, index) => index > start && folder.depth <= folders[start].depth)
+  return folders.slice(start + 1, end < 0 ? folders.length : end)
+}
+
+/**
+ * Folders shown. A search shows what it finds with the folders that hold it.
+ *
+ * @param {Array<object>} folders Folders in the order of the tree
+ * @param {Set<number>} opened Folders unfolded
+ * @param {string} term Words looked for
+ * @returns {Array<object>}
+ */
+export function visibleFolders (folders, opened, term) {
+  const known = new Map(folders.map(folder => [folder.id, folder]))
+  const above = folder => {
+    const list = []
+    for (let up = known.get(folder.parent); up; up = known.get(up.parent)) list.push(up.id)
+    return list
+  }
+  const words = plain(term).trim()
+  if (words === '') return folders.filter(folder => above(folder).every(id => opened.has(id)))
+  const kept = new Set()
+  for (const folder of folders) {
+    if (plain(folder.name).includes(words)) [folder.id, ...above(folder)].forEach(id => kept.add(id))
+  }
+  return folders.filter(({ id }) => kept.has(id))
+}

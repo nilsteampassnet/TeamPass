@@ -2,6 +2,7 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient, sessionLeft } from '../shared/client.js'
+import { PAGES, changedRules } from './pages.js'
 
 const HANDLER = 'sources/pilot.queries.php'
 const DAY = 86400
@@ -281,13 +282,20 @@ export function createPilotState (config) {
     problem: '',
     // Name of the action in progress
     busy: '',
-    // Page of the control centre: 'today', a subject, or 'rules'
-    view: 'today',
+    // Page of the control centre: 'today', a subject, one of PAGES, or 'rules'
+    view: config.view || 'today',
     // Indicator opened
     gauge: '',
     // Decision on top of the pile, chosen by the administrator
     open: '',
     draft: {},
+    // Data of the pages that settle something, null until they are opened
+    pages: Object.fromEntries(Object.keys(PAGES).map(id => [id, null])),
+    // Rules touched on each of them, and rights painted: kept while another page is open
+    rules: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
+    painted: {},
+    // What a page opens on: { filter, person, add, leave }
+    wish: null,
     // The bench replays an observation from this moment, in seconds
     since: 0,
     named: false,
@@ -310,17 +318,36 @@ export function createPilotFlow (state, config, env) {
   /** @param {string} topic Only the decisions of this subject */
   const waiting = topic => (state.page?.decisions ?? []).filter(decision => topic === undefined || decision.topic === topic)
 
-  const go = view => {
+  const isPage = view => PAGES[view] !== undefined
+
+  const keepPage = (view, data) => {
+    state.pages[view] = data
+    // What was applied meanwhile, here or elsewhere, is no longer a draft
+    state.rules[view] = changedRules(data.rules, state.rules[view])
+  }
+
+  // Opened again, a page shows what it had until the server answers
+  const openPage = async view => {
+    try {
+      keepPage(view, (await client.ask('pilot_view', { view })).view)
+    } catch (error) {
+      client.report(error)
+    }
+  }
+
+  const go = (view, wish = null) => {
     state.view = view
     state.open = ''
     state.gauge = ''
+    state.wish = wish
+    return isPage(view) ? openPage(view) : undefined
   }
 
   const show = page => {
     const first = state.page === null
     state.page = page
     state.named = page.bench.named
-    if (first) state.view = page.start
+    if (first && !config.view) state.view = page.start
     // A notch may have gone with what was settled
     const now = inPlace(page.bench)
     state.draft = Object.fromEntries(Object.entries(now).map(([key, id]) => {
@@ -334,8 +361,10 @@ export function createPilotFlow (state, config, env) {
     if (state.busy !== '') return null
     state.busy = type
     try {
-      const answer = await client.ask(type, { names: state.named, ...data })
+      const { view } = state
+      const answer = await client.ask(type, { names: state.named, ...(isPage(view) ? { view } : {}), ...data })
       show(answer.page)
+      if (answer.view) keepPage(data.view ?? view, answer.view)
       return answer
     } catch (error) {
       if (state.page === null) {
@@ -352,6 +381,8 @@ export function createPilotFlow (state, config, env) {
   const load = async () => {
     state.problem = ''
     await run('pilot_get')
+    // The page the control centre opens on was not known yet
+    if (state.page !== null && isPage(state.view) && state.pages[state.view] === null) await openPage(state.view)
   }
 
   // The server asks GitHub, twice a day at most
@@ -427,6 +458,45 @@ export function createPilotFlow (state, config, env) {
     },
     stopWatch: async () => {
       if (await run('pilot_watch_stop')) state.since = 0
+    },
+    // ---- pages that settle something
+
+    /** @param {number} id Account @returns {Promise<object|null>} What it opens and knows */
+    readAccount: async id => {
+      try {
+        return (await client.ask('pilot_account', { id })).sheet
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** @param {Array<number>} ids Accounts @param {string} act What to do @param {object} more Details of it */
+    changeAccounts: (ids, act, more = {}) => run('pilot_accounts', { ids, do: act, ...more }),
+    markLeaver: id => run('pilot_leaver', { id }),
+    paint: async cells => {
+      const answer = await run('pilot_rights', { cells })
+      if (answer) state.painted = {}
+      return answer
+    },
+    applyRules: async view => {
+      const answer = await run('pilot_sentences', { view, rules: changedRules(state.pages[view].rules, state.rules[view]) })
+      if (answer) state.rules[view] = {}
+      return answer
+    },
+    /** Asks a handler of the former pages, then shows the page as it became. @returns {Promise<object|null>} */
+    askFormer: async (type, data, fields, url) => {
+      if (state.busy !== '') return null
+      state.busy = type
+      try {
+        const answer = await client.ask(type, data, fields, url)
+        if (isPage(state.view)) await openPage(state.view)
+        return answer
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
     },
     showNames: () => run('pilot_get', { names: !state.named }),
     extendSession: client.extendSession,

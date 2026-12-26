@@ -36,6 +36,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_logic.php';
+require_once __DIR__ . '/pilot_pages.functions.php';
 require_once __DIR__ . '/pilot_views_logic.php';
 require_once __DIR__ . '/pilot_gauges_logic.php';
 require_once __DIR__ . '/secret_settings_logic.php';
@@ -190,9 +191,26 @@ function pilotJournal(string $batch, int $userId, string $source, string $subjec
  */
 function pilotStoredSetting(string $field): ?string
 {
-    $row = DB::queryFirstRow('SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s', 'admin', $field);
+    $row = DB::queryFirstRow('SELECT valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s', pilotSettingType($field), $field);
 
     return $row === null ? null : (string) $row['valeur'];
+}
+
+/**
+ * Settings of TeamPass, with the ones of the background tasks as these read them.
+ *
+ * @return array<string, mixed>
+ */
+function pilotSettings(): array
+{
+    $settings = (new ConfigManager())->getAllSettings();
+    // The installer also stores some of them with the others, where nothing reads them
+    $settings = array_filter($settings, static fn (int|string $field): bool => pilotSettingType((string) $field) === 'admin', ARRAY_FILTER_USE_KEY);
+    foreach (DB::query('SELECT intitule, valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule IN %ls', 'settings', PILOT_SETTINGS) as $row) {
+        $settings[(string) $row['intitule']] = (string) $row['valeur'];
+    }
+
+    return $settings;
 }
 
 /**
@@ -207,15 +225,20 @@ function pilotStoreSetting(string $field, ?string $value): void
         throw new InvalidArgumentException('Setting out of reach of the control centre: ' . $field);
     }
     if ($value === null) {
-        DB::delete(prefixTable('misc'), 'type = %s AND intitule = %s', 'admin', $field);
+        DB::delete(prefixTable('misc'), 'type = %s AND intitule = %s', pilotSettingType($field), $field);
     } elseif (pilotStoredSetting($field) === null) {
-        DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $field, 'valeur' => $value, 'created_at' => time()]);
+        DB::insert(prefixTable('misc'), ['type' => pilotSettingType($field), 'intitule' => $field, 'valeur' => $value, 'created_at' => time()]);
     } else {
-        DB::update(prefixTable('misc'), ['valeur' => $value, 'updated_at' => time()], 'type = %s AND intitule = %s', 'admin', $field);
+        DB::update(prefixTable('misc'), ['valeur' => $value, 'updated_at' => time()], 'type = %s AND intitule = %s', pilotSettingType($field), $field);
     }
     if (str_starts_with($field, 'inactive_users_mgmt_') === true) {
         // The scheduler computes its next run again
-        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'admin', 'inactive_users_mgmt_next_run_at');
+        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'settings', 'inactive_users_mgmt_next_run_at');
+    }
+    if ($field === 'roles_access_resolution') {
+        // The cached trees hold the rights resolved with the former rule (save_option_change, admin.queries.php)
+        ConfigManager::invalidateCache();
+        invalidateCacheForFolderUsers(0, DB::queryFirstColumn('SELECT user_id FROM ' . prefixTable('cache_tree')));
     }
 }
 
@@ -351,7 +374,7 @@ function pilotUse(int $now): array
  */
 function pilotItemsToImprove(int $now): array
 {
-    $SETTINGS = (new ConfigManager())->getAllSettings();
+    $SETTINGS = pilotSettings();
     $days = renewalApplicablePeriodSql($SETTINGS);
     $changed = renewalBaseDateSql();
     $personal = getPersonalFolderIdsWithDescendants();
@@ -751,7 +774,7 @@ function pilotRedisState(array $SETTINGS): string
  *
  * @return array<int, array<string, mixed>>
  */
-function pilotPeople(array $SETTINGS, array $use, array $roles, int $now): array
+function pilotPeople(array $SETTINGS, array $use, array $roles, int $now, bool $closed = false): array
 {
     require_once __DIR__ . '/webauthn_login_logic.php';
     $held = [];
@@ -767,10 +790,10 @@ function pilotPeople(array $SETTINGS, array $use, array $roles, int $now): array
 
     $people = [];
     foreach (DB::query(
-        'SELECT id, name, lastname, login, admin, mfa_enabled, last_connexion, created_at, auth_type,
+        'SELECT id, name, lastname, login, email, admin, gestionnaire, can_manage_all_users, read_only, disabled, deleted_at, mfa_enabled, last_connexion, created_at, auth_type,
             (COALESCE(ga, "") <> "" AND otp_provided = 1) AS has_otp, COALESCE(yubico_user_id, "") <> "" AS has_yubico
         FROM ' . prefixTable('users') . '
-        WHERE disabled = 0 AND deleted_at IS NULL AND id NOT IN %li
+        WHERE id NOT IN %li' . ($closed ? '' : ' AND disabled = 0 AND deleted_at IS NULL') . '
         ORDER BY id',
         teampassGetSystemAccountIds()
     ) as $row) {
@@ -793,6 +816,16 @@ function pilotPeople(array $SETTINGS, array $use, array $roles, int $now): array
             'apiAllowed' => in_array($id, $allowed, true) && (int) $row['admin'] !== 1,
             'prints' => $use['prints'][$id] ?? 0,
         ];
+        if ($closed) {
+            $people[$id]['login'] = pilotLoginBeforeTrash((string) $row['login']);
+            $people[$id] += [
+                'mail' => html_entity_decode((string) $row['email'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                'state' => $row['deleted_at'] !== null ? 'trash' : ((int) $row['disabled'] === 1 ? 'off' : 'open'),
+                'manager' => (int) $row['gestionnaire'] === 1 || (int) $row['can_manage_all_users'] === 1,
+                'readOnly' => (int) $row['read_only'] === 1,
+                'came' => (int) $row['last_connexion'] > 0 || isset($use['api'][$id]),
+            ];
+        }
     }
 
     return $people;
@@ -1113,7 +1146,7 @@ function pilotAct(string $action, array $SETTINGS, array $facts, int $userId, st
  *
  * @return string '' when done, otherwise the language key of the refusal
  */
-function pilotUndo(string $batch, int $userId): string
+function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): string
 {
     DB::startTransaction();
     try {
@@ -1124,6 +1157,10 @@ function pilotUndo(string $batch, int $userId): string
                 $refusal = 'pilot_undo_never';
             } elseif ($row['field'][0] !== '@' && pilotStoredSetting((string) $row['field']) !== $row['new_value']) {
                 $refusal = 'pilot_undo_changed';
+            } elseif (in_array($row['field'], PILOT_LISTS, true) === true) {
+                $written = (array) json_decode((string) $row['new_value'], true);
+                // Same pairs, whatever their order
+                $refusal = pilotReadList((string) $row['field'], array_map('strval', array_keys($written))) == $written ? $refusal : 'pilot_undo_changed';
             }
         }
         if ($refusal !== '') {
@@ -1131,7 +1168,13 @@ function pilotUndo(string $batch, int $userId): string
             return $refusal;
         }
         foreach ($rows as $row) {
-            if ($row['field'] === '@api_access') {
+            if (in_array($row['field'], PILOT_LISTS, true) === true) {
+                $refusal = pilotWriteList((string) $row['field'], (array) json_decode((string) $row['old_value'], true), $userId, $login, $SETTINGS);
+                if ($refusal !== '') {
+                    DB::rollback();
+                    return $refusal;
+                }
+            } elseif ($row['field'] === '@api_access') {
                 $ids = array_map('intval', json_decode((string) $row['old_value'], true) ?: [0]);
                 DB::update(prefixTable('api'), ['enabled' => 1], 'type = %s AND user_id IN %li', 'user', $ids);
             } elseif ($row['field'] === '@blacklist') {
@@ -1187,6 +1230,10 @@ function pilotJournalEntries(Language $lang): array
             'changes' => [],
         ];
         $entries[$batch]['canUndo'] = $entries[$batch]['canUndo'] && pilotCanUndo($field);
+        if (in_array($field, PILOT_LISTS, true) === true) {
+            $entries[$batch]['changes'][] = pilotReadableList($row, $roles, $say);
+            continue;
+        }
         if ($field[0] === '@') {
             $entries[$batch]['changes'][] = ['name' => $say('pilot_change_' . substr($field, 1)), 'from' => '', 'to' => $field === '@api_access' ? (string) count(json_decode((string) $row['old_value'], true) ?: []) : (string) $row['new_value']];
             continue;
@@ -1216,7 +1263,7 @@ function pilotJournalEntries(Language $lang): array
  */
 function pilotCanUndo(string $field): bool
 {
-    return in_array($field, PILOT_SETTINGS, true) || in_array($field, ['@api_access', '@blacklist'], true);
+    return in_array($field, PILOT_SETTINGS, true) || in_array($field, array_merge(['@api_access', '@blacklist'], PILOT_LISTS), true);
 }
 
 /**

@@ -7,6 +7,7 @@ namespace TeampassTests\Unit;
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../app/sources/pilot_logic.php';
+require_once __DIR__ . '/../../app/sources/pilot_pages_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_views_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_gauges_logic.php';
 
@@ -69,7 +70,7 @@ final class PilotLogicTest extends TestCase
         self::assertSame('pause', PILOT_ORDER[0]);
         self::assertSame('security', pilotTopicOf('links'));
         self::assertSame('rules', pilotTopicOf('watch'));
-        self::assertEqualsCanonicalizing(PILOT_STARTS, array_merge(array_keys(PILOT_TOPICS), ['today', 'rules']));
+        self::assertEqualsCanonicalizing(PILOT_STARTS, array_merge(array_keys(PILOT_TOPICS), array_keys(PILOT_RULES), ['today', 'rules']));
     }
 
     /**
@@ -276,5 +277,17 @@ final class PilotLogicTest extends TestCase
         self::assertSame('1', $read('otv_expiration_period', '1'));
         self::assertSame('pilot_empty', $read('timezone', ''));
         self::assertSame(60, mb_strlen($read('timezone', str_repeat('a', 200))));
+    }
+
+    public function testTheAccountsThatSleepAreSetWhereTheBackgroundTasksReadThem(): void
+    {
+        self::assertSame(['settings', 'admin'], [pilotSettingType('inactive_users_mgmt_enabled'), pilotSettingType('pw_life_duration')]);
+        $handler = (string) file_get_contents(__DIR__ . '/../../app/scripts/background_tasks___handler.php');
+        self::assertStringContainsString("getSettingValue('inactive_users_mgmt_enabled', '0')", $handler);
+        self::assertStringContainsString("string \$type = 'settings')", $handler);
+        foreach (['pilotStoredSetting', 'pilotStoreSetting'] as $function) {
+            $source = (string) file_get_contents(__DIR__ . '/../../app/sources/pilot.functions.php');
+            self::assertStringContainsString('pilotSettingType($field)', substr($source, (int) strpos($source, 'function ' . $function), 1500));
+        }
     }
 }

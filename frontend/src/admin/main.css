@@ -58,3 +58,20 @@
   .flow, .pulse::before { animation: none; }
   .deck-leave-active, .deck-enter-active { transition: none; }
 }
+
+/* Place of a sentence that can be changed */
+.knob {
+  field-sizing: content;
+  max-width: 100%;
+  font-weight: 650;
+  color: var(--ui-primary);
+  background: color-mix(in oklab, var(--ui-primary) 9%, transparent);
+  border-bottom: 2px solid color-mix(in oklab, var(--ui-primary) 55%, transparent);
+  border-radius: 6px 6px 0 0;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.knob:hover { background: color-mix(in oklab, var(--ui-primary) 18%, transparent); }
+.knob:disabled { color: var(--ui-text-muted); background: none; border-color: var(--ui-border-accented); cursor: not-allowed; }
+.knob.new { background: var(--ui-primary); color: var(--ui-bg); }
+.knob option { background: var(--ui-bg); color: var(--ui-text-highlighted); }

@@ -4,7 +4,8 @@ import { computed } from 'vue'
 import Decision from './Decision.vue'
 import Living from './Living.vue'
 import Tile from './Tile.vue'
-import { fill } from './flow.js'
+import { fill, nameOf } from './flow.js'
+import { PAGES } from './pages.js'
 import { pageAddress } from '../frame/panorama.js'
 
 const props = defineProps({
@@ -13,11 +14,13 @@ const props = defineProps({
   flow: { type: Object, required: true },
   settle: { type: Function, required: true }
 })
-const { state } = props
+const { state, flow } = props
 const t = props.config.texts
 
 const gauges = computed(() => state.page.gauges.filter(({ topic }) => topic === state.view))
-const pages = computed(() => state.page.topics.find(({ id }) => id === state.view).pages)
+// The pages redone open here, the others where they were
+const own = computed(() => Object.entries(PAGES).filter(([, { topic }]) => topic === state.view).map(([id, { icon }]) => ({ id, icon })))
+const pages = computed(() => state.page.topics.find(({ id }) => id === state.view).pages.filter(({ page }) => !own.value.length || !['users', 'roles', 'folders'].includes(page)))
 const reached = computed(() => fill(t.pilot_goals_reached, { n: gauges.value.filter(entry => entry.state === 'good').length, all: gauges.value.length }))
 </script>
 
@@ -31,6 +34,7 @@ const reached = computed(() => fill(t.pilot_goals_reached, { n: gauges.value.fil
       <section class="rounded-2xl border border-default bg-default p-5 @max-lg:order-3">
         <h2 class="font-semibold text-highlighted">{{ t.pilot_details_title }}</h2>
         <ul id="topic-pages" class="mt-2 grid grid-cols-2 gap-1">
+          <li v-for="{ id, icon } in own" :key="id"><button :id="'open-' + id" type="button" class="w-full flex items-center gap-2 min-h-11 -mx-2 px-2 rounded-lg text-start font-medium text-highlighted cursor-pointer hover:bg-elevated" @click="flow.go(id)"><UIcon :name="icon" class="size-5 text-primary shrink-0" />{{ nameOf(t, id) }}</button></li>
           <li v-for="entry in pages" :key="entry.page"><a :href="pageAddress(entry.page)" class="flex items-center gap-2 min-h-11 -mx-2 px-2 rounded-lg text-highlighted hover:bg-elevated"><UIcon name="i-lucide-arrow-up-right" class="size-5 text-primary shrink-0" />{{ entry.label }}</a></li>
         </ul>
         <p class="mt-3 pt-3 border-t border-default text-sm text-muted">{{ reached }}</p>

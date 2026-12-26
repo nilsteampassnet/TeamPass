@@ -71,12 +71,14 @@ const PILOT_TOPICS = [
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'security', 'server', 'proof', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'security', 'server', 'proof', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
     'admin_2fa_required', 'mfa_for_roles', 'otv_expiration_period', 'password_overview_delay',
     'inactive_users_mgmt_enabled', 'inactive_users_mgmt_inactivity_days', 'inactive_users_mgmt_action',
+    'inactive_users_mgmt_grace_days', 'leaver_risk_enabled', 'leaver_risk_auto_flag',
+    'roles_access_resolution', 'subfolder_rights_as_parent', 'enable_pf_feature',
     'api', 'api_enabled_for_new_users', 'allow_print', 'roles_allowed_to_print_select',
     'max_parallel_tasks', 'redis_session_enabled', 'aes_v2_write_enabled', 'maintenance_mode',
 ];
@@ -85,7 +87,21 @@ const PILOT_SETTINGS = [
 const PILOT_SWITCHES = [
     'admin_2fa_required', 'inactive_users_mgmt_enabled', 'api', 'api_enabled_for_new_users', 'allow_print',
     'redis_session_enabled', 'aes_v2_write_enabled', 'maintenance_mode',
+    'leaver_risk_enabled', 'leaver_risk_auto_flag', 'subfolder_rights_as_parent', 'enable_pf_feature',
 ];
+
+/**
+ * Type of a setting in the misc table. What the background tasks schedule by themselves is not stored with the
+ * other settings (background_tasks___handler.php), and stays unknown to ConfigManager.
+ *
+ * @param string $field Setting
+ *
+ * @return string 'settings' or 'admin'
+ */
+function pilotSettingType(string $field): string
+{
+    return str_starts_with($field, 'inactive_users_mgmt_') ? 'settings' : 'admin';
+}
 
 /**
  * Subject a decision stands in.
@@ -856,6 +872,9 @@ function pilotReadableValue(string $field, string $value, array $roles, callable
     }
     if (in_array($field, PILOT_SWITCHES, true) === true) {
         return $say($value === '1' ? 'yes' : 'no');
+    }
+    if ($field === 'roles_access_resolution') {
+        return $say('pilot_rule_winner_' . ($value === 'permissive' ? 'permissive' : 'restrictive'));
     }
 
     return mb_strimwidth(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 0, 60, '…');

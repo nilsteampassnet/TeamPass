@@ -32,7 +32,6 @@ declare(strict_types=1);
  */
 
 use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
-use TeampassClasses\ConfigManager\ConfigManager;
 use TeampassClasses\Language\Language;
 use TeampassClasses\PerformChecks\PerformChecks;
 use TeampassClasses\SessionManager\SessionManager;
@@ -44,8 +43,7 @@ loadClasses('DB');
 $session = SessionManager::getSession();
 $request = SymfonyRequest::createFromGlobals();
 $lang = new Language($session->get('user-language') ?? 'english');
-$configManager = new ConfigManager();
-$SETTINGS = $configManager->getAllSettings();
+$SETTINGS = pilotSettings();
 
 $checkUserAccess = new PerformChecks(
     dataSanitizer(
@@ -90,6 +88,7 @@ $userId = (int) $session->get('user-id');
 $userLogin = (string) $session->get('user-login');
 $withNames = ($data['names'] ?? false) === true;
 $batch = null;
+$more = [];
 
 // Who does what is personal data: reading the names leaves a trace, whatever is asked with them
 if ($withNames === true && (int) $session->get('pilot-names') !== 1) {
@@ -175,18 +174,61 @@ switch ((string) $request->request->get('type', '')) {
         if (preg_match('/^[0-9a-f]{32}$/', $text('batch')) !== 1) {
             $refuse('error_not_allowed_to');
         }
-        $refusal = pilotUndo($text('batch'), $userId);
+        $refusal = pilotUndo($text('batch'), $userId, $userLogin, $SETTINGS);
         if ($refusal !== '') {
             $refuse($refusal);
         }
         logEvents($SETTINGS, 'admin_action', 'pilot_undone', (string) $userId, $userLogin);
         break;
 
+    case 'pilot_view':
+        break;
+
+    case 'pilot_account':
+        $more['sheet'] = pilotAccountSheet((int) ($data['id'] ?? 0), $SETTINGS);
+        break;
+
+    case 'pilot_accounts':
+        $done = pilotChangeAccounts(pilotIds($data['ids'] ?? null), $text('do'), $data, $userId, $userLogin, $SETTINGS);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        $more['marked'] = $done['marked'];
+        break;
+
+    case 'pilot_leaver':
+        $more['marked'] = pilotLeaverMarked((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
+        break;
+
+    case 'pilot_rights':
+        $done = pilotChangeRights($data['cells'] ?? null, $userId, $userLogin, $SETTINGS);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        break;
+
+    case 'pilot_sentences':
+        $batch = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang);
+        if ($batch === null) {
+            $refuse('pilot_settled_meanwhile');
+        }
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
+        break;
+
     default:
         $refuse('error_not_allowed_to');
 }
 
-echo (string) prepareExchangedData(
-    ['error' => false, 'batch' => $batch, 'page' => pilotPage((new ConfigManager())->getAllSettings(), $lang, $userId, $withNames)],
-    'encode'
-);
+$SETTINGS = pilotSettings();
+// The page of a subject comes with the answer: what was just changed is already in it
+$pages = ['accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage'];
+if (isset($pages[$text('view')])) {
+    $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
+}
+// A page only opened, or a sheet, changes nothing to the rest
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account'], true) === false) {
+    $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
+}
+echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');
