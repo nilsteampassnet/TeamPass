@@ -1,7 +1,6 @@
 <script setup>
 // The instance as a living thing: what works, what sleeps in the server, what would fall with what.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import ProfilePicker from './ProfilePicker.vue'
 import { fill, places, wire } from './flow.js'
 import { pageAddress } from '../frame/panorama.js'
 
@@ -52,13 +51,10 @@ const secrets = computed(() => state.page.items.toLocaleString(document.document
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
-    <ProfilePicker :t="t" :state="state" :flow="flow" />
-    <h1 id="map-told" class="text-2xl font-bold text-highlighted" aria-live="polite">{{ headline }}</h1>
-  </div>
+  <h2 id="map-told" class="text-2xl font-bold text-highlighted" aria-live="polite">{{ headline }}</h2>
 
-  <div class="mt-5 grid lg:grid-cols-[minmax(0,1fr)_22rem] gap-5 items-stretch">
-    <section ref="board" :aria-label="t.pilot_view_map" class="relative h-[660px] rounded-2xl border border-default bg-default overflow-hidden">
+  <div class="mt-5 grid @4xl:grid-cols-[minmax(0,1fr)_22rem] gap-5 items-stretch">
+    <section ref="board" :aria-label="t.pilot_map" class="relative h-[660px] rounded-2xl border border-default bg-default overflow-hidden">
       <svg class="absolute inset-0 size-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <g v-for="entry in organs" :key="entry.id">
           <path class="wire" :class="wireClass(entry)" :d="wire(spots[entry.id])" vector-effect="non-scaling-stroke" />
@@ -84,7 +80,7 @@ const secrets = computed(() => state.page.items.toLocaleString(document.document
     <aside class="rounded-2xl border border-default bg-default p-5 flex flex-col gap-4">
       <div class="flex items-center gap-3">
         <span class="grid place-items-center size-12 rounded-full bg-(--tint) text-primary shrink-0"><UIcon :name="organ.icon" class="size-6" /></span>
-        <div class="min-w-0"><h2 id="organ-name" class="text-xl font-bold text-highlighted leading-tight">{{ organ.name }}</h2><p class="text-muted">{{ organ.value }}</p></div>
+        <div class="min-w-0"><h3 id="organ-name" class="text-xl font-bold text-highlighted leading-tight">{{ organ.name }}</h3><p class="text-muted">{{ organ.value }}</p></div>
       </div>
       <dl class="divide-y divide-default">
         <div v-for="row in organ.rows" :key="row[0]" class="flex justify-between gap-4 py-2"><dt class="text-muted">{{ row[0] }}</dt><dd class="font-semibold text-highlighted text-end">{{ row[1] }}</dd></div>

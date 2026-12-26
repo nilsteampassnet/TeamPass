@@ -35,6 +35,14 @@
 .deck-leave-to { transform: translateX(60px) rotate(2deg); opacity: 0; }
 .deck-enter-from { transform: translateY(16px) scale(.98); opacity: 0; }
 
+/* Dial of the indicators */
+.petal { cursor: pointer; outline: none; }
+.petal .back { fill: var(--ui-bg-accented); }
+.petal .seat { fill: var(--ui-bg); stroke-width: 2; }
+.petal .name { fill: var(--ui-text-highlighted); font-size: 18px; font-weight: 550; }
+.petal:hover .back, .petal:focus-visible .back { fill: color-mix(in oklab, var(--ui-primary) 30%, var(--ui-bg)); }
+.petal:focus-visible .seat { stroke-width: 5; }
+
 /* Links of the map */
 .flow { fill: none; stroke: var(--ui-primary); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 0 22; animation: flow 1.6s linear infinite; }
 .flow.back { animation-direction: reverse; }

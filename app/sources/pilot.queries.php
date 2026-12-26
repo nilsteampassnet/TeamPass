@@ -101,13 +101,11 @@ switch ((string) $request->request->get('type', '')) {
     case 'pilot_get':
         break;
 
-    case 'pilot_profile':
-        $profile = $text('profile');
-        if ($profile !== '' && isset(PILOT_PROFILES[$profile]) === false) {
+    case 'pilot_start':
+        if (in_array($text('view'), PILOT_STARTS, true) === false) {
             $refuse('error_not_allowed_to');
         }
-        // Empty: deduced again from the pages opened
-        pilotRemember($userId, 'profile', $profile === '' ? [] : ['id' => $profile]);
+        pilotRemember($userId, 'start', ['id' => $text('view')]);
         break;
 
     case 'pilot_later':

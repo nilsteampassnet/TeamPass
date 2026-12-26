@@ -1,4 +1,4 @@
-// Data and decisions of the control centre: briefing, map of the instance, replay of the last days.
+// Data and decisions of the control centre: indicators, decisions, map of the instance, replay of the last days.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient, sessionLeft } from '../shared/client.js'
@@ -8,7 +8,19 @@ const DAY = 86400
 /** Days without a sign-in from which an account sleeps. */
 const AWAY = 90
 
-export const VIEWS = ['brief', 'map', 'bench']
+/** Subjects of the menu, in the order of the quarters of the dial. */
+export const TOPICS = [
+  { id: 'people', icon: 'i-lucide-users' },
+  { id: 'security', icon: 'i-lucide-shield-check' },
+  { id: 'server', icon: 'i-lucide-server' },
+  { id: 'proof', icon: 'i-lucide-clipboard-check' }
+]
+/** How an indicator is, the worst last. */
+export const STATES = {
+  good: { icon: 'i-lucide-check', text: 'text-success', dot: 'bg-success', stroke: 'var(--ui-success)' },
+  watch: { icon: 'i-lucide-arrow-up-right', text: 'text-warning', dot: 'bg-warning', stroke: 'var(--ui-warning)' },
+  act: { icon: 'i-lucide-triangle-alert', text: 'text-error', dot: 'bg-error', stroke: 'var(--ui-error)' }
+}
 /** Effects of a rule on somebody, the worst first. */
 export const KINDS = ['lost', 'step', 'eased', 'off']
 /** Above this number of accounts, only the ones a rule touches are drawn. */
@@ -20,6 +32,84 @@ export const CROWD = 200
  * @returns {string}
  */
 export const fill = (text, values) => Object.entries(values).reduce((filled, [name, value]) => filled.replaceAll(`#${name}#`, () => String(value)), text)
+
+/**
+ * @param {object} texts Texts of the page
+ * @param {string} view Page of the control centre
+ * @returns {string}
+ */
+export const nameOf = (texts, view) => texts['pilot_topic_' + view]
+
+// ---- indicators
+
+/**
+ * @param {number|null} value Figure of an indicator
+ * @returns {string} As it is read, a dash when there is nothing to count
+ */
+export const figureOf = value => value === null ? '–' : value.toLocaleString(globalThis.document?.documentElement.lang || undefined)
+
+/**
+ * @param {Array<object>} gauges Indicators
+ * @returns {object} The furthest from its goal
+ */
+export const worstOf = gauges => {
+  const states = Object.keys(STATES)
+  return [...gauges].sort((one, other) => states.indexOf(other.state) - states.indexOf(one.state) || one.fill - other.fill)[0]
+}
+
+/**
+ * @param {Array<number|null>|null} past Last days, the oldest first
+ * @returns {string} 'up', 'down' or 'flat'
+ */
+export function moveOf (past) {
+  const known = (past ?? []).filter(value => value !== null)
+  const move = known.length > 1 ? Math.round(known.at(-1) - known[0]) : 0
+  return move > 0 ? 'up' : move < 0 ? 'down' : 'flat'
+}
+
+/**
+ * Line of the last days. A single day is not a past: nothing is drawn.
+ *
+ * @param {object} gauge Indicator
+ * @param {number} width Size of the drawing
+ * @param {number} height Size of the drawing
+ * @returns {{line: string, goal: string, x: Function, y: Function}|null}
+ */
+export function curve ({ past, line }, width, height) {
+  const known = (past ?? []).filter(value => value !== null)
+  if (known.length < 2) return null
+  const low = Math.min(line, ...known)
+  const span = Math.max(line, ...known) - low || 1
+  const x = index => (4 + index / (past.length - 1) * (width - 8)).toFixed(1)
+  const y = value => (height - 5 - (value - low) / span * (height - 10)).toFixed(1)
+  const path = past.map((value, index) => value === null ? '' : `${(past[index - 1] ?? null) === null ? 'M' : 'L'}${x(index)} ${y(value)}`).join('')
+  return { line: path, goal: y(line), x, y }
+}
+
+const polar = (radius, angle) => [radius * Math.sin(angle), -radius * Math.cos(angle)]
+const wedge = (from, to, start, end) => {
+  const [a, b, c, d] = [polar(from, start), polar(to, start), polar(to, end), polar(from, end)].map(point => point.map(value => value.toFixed(1)).join(' '))
+  return `M${a}L${b}A${to} ${to} 0 0 1 ${c}L${d}A${from} ${from} 0 0 0 ${a}Z`
+}
+
+/**
+ * Petals of the dial, a quarter for each subject, clockwise from the top.
+ *
+ * @param {Array<object>} gauges Indicators
+ * @returns {Array<object>} Each indicator with its shapes and the place of its icon
+ */
+export function petals (gauges) {
+  const [near, far, seat] = [74, 212, 236]
+  return TOPICS.flatMap(({ id }, quarter) => {
+    const list = gauges.filter(({ topic }) => topic === id)
+    const size = (Math.PI / 2 - 0.1) / list.length
+    return list.map((entry, index) => {
+      const start = quarter * Math.PI / 2 + 0.05 + index * size + 0.014
+      const end = start + size - 0.028
+      return { ...entry, back: wedge(near, far, start, end), front: wedge(near, near + (far - near) * entry.fill, start, end), at: polar(seat, (start + end) / 2) }
+    })
+  })
+}
 
 // ---- map of the instance
 
@@ -191,7 +281,10 @@ export function createPilotState (config) {
     problem: '',
     // Name of the action in progress
     busy: '',
-    view: '',
+    // Page of the control centre: 'today', a subject, or 'rules'
+    view: 'today',
+    // Indicator opened
+    gauge: '',
     // Decision on top of the pile, chosen by the administrator
     open: '',
     draft: {},
@@ -214,19 +307,20 @@ export function createPilotFlow (state, config, env) {
   const { texts } = config
   const client = createClient(state, config, env, HANDLER)
 
-  const profile = () => state.page.profile || state.page.guessed
-  const waiting = () => {
-    if (state.page === null) return []
-    const byId = Object.fromEntries(state.page.decisions.map(decision => [decision.id, decision]))
-    const { order } = state.page.profiles[profile()]
-    return order.map(id => byId[id])
+  /** @param {string} topic Only the decisions of this subject */
+  const waiting = topic => (state.page?.decisions ?? []).filter(decision => topic === undefined || decision.topic === topic)
+
+  const go = view => {
+    state.view = view
+    state.open = ''
+    state.gauge = ''
   }
 
   const show = page => {
     const first = state.page === null
     state.page = page
     state.named = page.bench.named
-    if (first) state.view = page.profiles[profile()].view
+    if (first) state.view = page.start
     // A notch may have gone with what was settled
     const now = inPlace(page.bench)
     state.draft = Object.fromEntries(Object.entries(now).map(([key, id]) => {
@@ -279,7 +373,7 @@ export function createPilotFlow (state, config, env) {
       if (state.page.bench.faders.find(fader => fader.key === key)?.steps.some(step => step.id === id)) state.draft[key] = id
     }
     state.since = since
-    state.view = 'bench'
+    go('rules')
   }
 
   const undo = async batch => {
@@ -296,7 +390,7 @@ export function createPilotFlow (state, config, env) {
     },
     load,
     waiting,
-    profile,
+    go,
     prepare,
     undo,
 
@@ -317,11 +411,8 @@ export function createPilotFlow (state, config, env) {
       return done
     },
     recall: () => run('pilot_later_forget'),
-    setProfile: async id => {
-      if (!await run('pilot_profile', { profile: id })) return
-      state.open = ''
-      state.view = state.page.profiles[profile()].view
-    },
+    /** Opens the control centre on this page from now on. */
+    pin: () => run('pilot_start', { view: state.view }),
     moved: () => {
       const now = inPlace(state.page.bench)
       return Object.keys(now).filter(key => state.draft[key] !== now[key])

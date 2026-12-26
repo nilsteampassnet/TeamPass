@@ -424,29 +424,25 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
 
 // New interface: the control centre of the administrators. Off by default (setting ui_v2_admin).
 $uiV2AdminLink = false;
-if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && (int) ($SETTINGS['ui_v2_admin'] ?? 0) === 1) {
+if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && (int) ($SETTINGS['ui_v2_admin'] ?? 0) === 1 && $get['page'] === 'admin') {
     require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
     require_once TEAMPASS_APP . '/sources/pilot.functions.php';
-    if ($get['page'] === 'admin') {
-        $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
-        if ($requestedInterface !== '') {
-            $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
-            header('Location: index.php?page=admin');
+    $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
+    if ($requestedInterface !== '') {
+        $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
+        header('Location: index.php?page=admin');
+        exit;
+    }
+    // The classic page stays the only one until the database is upgraded
+    if (uiV2PageIsEnabled('admin', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
+        && (int) $session->get('user-validite_pw') === 1
+        && pilotIsInstalled() === true
+    ) {
+        if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
+            include TEAMPASS_APP . '/core/admin_v2.php';
             exit;
         }
-        // The classic page stays the only one until the database is upgraded
-        if (uiV2PageIsEnabled('admin', $SETTINGS, false, uiV2IsForcedClassic(), __DIR__ . '/dist') === true
-            && (int) $session->get('user-validite_pw') === 1
-            && pilotIsInstalled() === true
-        ) {
-            if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
-                include TEAMPASS_APP . '/core/admin_v2.php';
-                exit;
-            }
-            $uiV2AdminLink = true;
-        }
-    } elseif (empty($get['page']) === false) {
-        pilotCountVisit((int) $session->get('user-id'), (string) $get['page']);
+        $uiV2AdminLink = true;
     }
 }
 

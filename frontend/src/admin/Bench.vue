@@ -1,7 +1,6 @@
 <script setup>
 // Rules are tried on the last days of the instance before anyone feels them.
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import ProfilePicker from './ProfilePicker.vue'
 import { CROWD, KINDS, dayOf, fill, groups, inPlace, kindsByPerson, openDoors, replay } from './flow.js'
 import { pageAddress } from '../frame/panorama.js'
 
@@ -123,8 +122,7 @@ const watchText = computed(() => {
 
 <template>
   <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
-    <ProfilePicker :t="t" :state="state" :flow="flow" />
-    <h1 class="text-2xl font-bold text-highlighted">{{ t.pilot_bench_title }}</h1>
+    <h2 class="text-2xl font-bold text-highlighted">{{ t.pilot_bench_title }}</h2>
     <span class="flex-1" />
     <div class="flex flex-wrap gap-2">
       <UButton id="load-now" size="lg" color="neutral" :variant="same(levels) ? 'solid' : 'outline'" @click="load(levels)">{{ t.pilot_load_now }}</UButton>
@@ -140,7 +138,7 @@ const watchText = computed(() => {
     <UButton id="watch-stop" size="lg" color="neutral" variant="ghost" :loading="state.busy === 'pilot_watch_stop'" @click="flow.stopWatch()">{{ t.pilot_watch_stop }}</UButton>
   </div>
 
-  <section :aria-label="t.pilot_rules" class="mt-5 rounded-2xl border border-default bg-default grid grid-cols-1 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 overflow-hidden">
+  <section :aria-label="t.pilot_rules" class="mt-5 rounded-2xl border border-default bg-default grid grid-cols-1 @sm:grid-cols-2 @2xl:grid-cols-3 @6xl:grid-cols-6 overflow-hidden">
     <fieldset v-for="fader in bench.faders" :key="fader.key" class="min-w-0 p-4 -me-px -mb-px border-e border-b border-default" :class="moved.includes(fader.key) && 'bg-(--tint)'">
       <legend class="sr-only">{{ FADERS[fader.key].name }}</legend>
       <p class="flex items-start gap-2 font-semibold text-highlighted leading-tight min-h-11" aria-hidden="true"><UIcon :name="FADERS[fader.key].icon" class="size-5 shrink-0 text-primary" />{{ FADERS[fader.key].name }}</p>
@@ -163,7 +161,7 @@ const watchText = computed(() => {
     </fieldset>
   </section>
 
-  <div class="mt-5 grid lg:grid-cols-[minmax(0,1fr)_25rem] gap-5 items-start">
+  <div class="mt-5 grid @4xl:grid-cols-[minmax(0,1fr)_23rem] gap-5 items-start">
     <section class="rounded-2xl border border-default bg-default p-5">
       <div class="flex items-center gap-3">
         <UButton id="replay" :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'" size="xl" class="rounded-full" :aria-label="playing ? t.pilot_replay_pause : t.pilot_replay" :title="playing ? t.pilot_replay_pause : t.pilot_replay" @click="play" />
@@ -171,7 +169,7 @@ const watchText = computed(() => {
         <span class="min-w-20 text-end font-semibold text-highlighted">{{ fill(t.pilot_day, { n: day, all: days }) }}</span>
       </div>
       <p v-if="many" class="mt-4 text-muted">{{ fill(t.pilot_crowd_many, { n: bench.people.length }) }}</p>
-      <div id="crowd" class="mt-5 grid sm:grid-cols-2 gap-x-6 gap-y-4">
+      <div id="crowd" class="mt-5 grid @2xl:grid-cols-2 gap-x-6 gap-y-4">
         <div v-for="role in crowd" :key="role.name">
           <h2 class="text-sm font-medium text-muted">{{ role.name }}</h2>
           <div class="mt-1.5 flex flex-wrap gap-1.5">
@@ -193,7 +191,7 @@ const watchText = computed(() => {
       </div>
     </section>
 
-    <aside class="rounded-2xl border border-default bg-default p-5 space-y-5 lg:sticky lg:top-0">
+    <aside class="rounded-2xl border border-default bg-default p-5 space-y-5 @4xl:sticky @4xl:top-0">
       <h2 id="verdict" class="text-xl font-bold text-highlighted leading-snug" aria-live="polite">{{ verdict }}</h2>
       <ul v-if="moved.length" class="space-y-2">
         <li v-for="entry in totals.filter(({ value }) => value)" :key="entry.kind" class="flex items-center gap-3"><span class="grid place-items-center min-w-10 h-10 shrink-0 rounded-full font-bold" :class="LOOKS[entry.kind].dot">{{ entry.value }}</span>{{ entry.value > 1 ? LOOKS[entry.kind].many : LOOKS[entry.kind].one }}</li>

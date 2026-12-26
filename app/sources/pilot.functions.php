@@ -23,7 +23,7 @@ declare(strict_types=1);
  * details, see the `licenses` directory or individual file headers.
  * ---
  * Data and actions of the control centre of the administrators (app/core/admin_v2.php). The rules are in
- * pilot_logic.php.
+ * pilot_logic.php, the indicators in pilot_gauges_logic.php.
  *
  * @file      pilot.functions.php
  * @author    Nils Laumaillé (nils@teampass.net)
@@ -37,6 +37,7 @@ use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_logic.php';
 require_once __DIR__ . '/pilot_views_logic.php';
+require_once __DIR__ . '/pilot_gauges_logic.php';
 require_once __DIR__ . '/secret_settings_logic.php';
 require_once __DIR__ . '/server_info.functions.php';
 
@@ -149,30 +150,6 @@ function pilotRemember(int $userId, string $name, array $value): void
 }
 
 /**
- * Counts a page opened by an administrator: this is how the kind of administrator is deduced. Only the
- * number of visits is kept, halved now and then so that habits can change.
- *
- * @param int    $userId Administrator
- * @param string $page   Page
- */
-function pilotCountVisit(int $userId, string $page): void
-{
-    if (in_array($page, array_merge(...array_map('array_keys', array_values(PILOT_PAGES))), true) === false) {
-        return;
-    }
-    try {
-        $visits = array_map('intval', pilotRemembered($userId, 'visits'));
-        $visits[$page] = ($visits[$page] ?? 0) + 1;
-        if (array_sum($visits) > 200) {
-            $visits = array_filter(array_map(static fn (int $number): int => intdiv($number, 2), $visits));
-        }
-        pilotRemember($userId, 'visits', $visits);
-    } catch (Throwable) {
-        // The page asked for matters more than this count
-    }
-}
-
-/**
  * Writes in the journal what a setting held. Never a secret, and never at the price of the change itself.
  *
  * @param string      $batch   Changes made together
@@ -271,13 +248,14 @@ function pilotSay(Language $lang): callable
 function pilotUse(int $now): array
 {
     $kept = pilotRemembered(0, 'use');
-    if ((int) ($kept['at'] ?? 0) > $now - PILOT_USE_LIFETIME && (int) ($kept['at'] ?? 0) <= $now) {
+    if (isset($kept['past']) && (int) ($kept['at'] ?? 0) > $now - PILOT_USE_LIFETIME && (int) ($kept['at'] ?? 0) <= $now) {
         return $kept;
     }
     $from = $now - PILOT_DAYS * 86400;
     $use = ['at' => $now, 'api' => [], 'prints' => [], 'opened' => []];
 
     $first = (int) DB::queryFirstField('SELECT MIN(CAST(date AS UNSIGNED)) FROM ' . prefixTable('log_system') . ' WHERE CAST(date AS UNSIGNED) > 0');
+    $use['first'] = $first;
     $use['covered'] = $first === 0 ? 0 : min(PILOT_DAYS, (int) ceil(($now - $first) / 86400));
 
     foreach (DB::query(
@@ -357,9 +335,135 @@ function pilotUse(int $now): array
         '%tp_src=api%',
         PILOT_MOST_SHOWN
     )));
+    $use += pilotItemsToImprove($now) + ['past' => pilotPastOfTheLogs($now)];
     pilotRemember(0, 'use', $use);
 
     return $use;
+}
+
+/**
+ * Shared items whose password is weak, or past its renewal date. Same counts as the compliance report
+ * (report_posture_summary, reports.queries.php): no password is opened.
+ *
+ * @param int $now Current time
+ *
+ * @return array{shared: int, weak: int, expired: int}
+ */
+function pilotItemsToImprove(int $now): array
+{
+    $SETTINGS = (new ConfigManager())->getAllSettings();
+    $days = renewalApplicablePeriodSql($SETTINGS);
+    $changed = renewalBaseDateSql();
+    $personal = getPersonalFolderIdsWithDescendants();
+    $row = DB::queryFirstRow(
+        'SELECT COUNT(*) AS shared,
+            SUM(' . securityPasswordHealthSql()['weak'] . ') AS weak,
+            SUM(CASE WHEN ' . $days . ' > 0 AND ' . $changed . ' > 0 AND (' . $changed . ' + ' . $days . ' * 86400) <= %i THEN 1 ELSE 0 END) AS expired
+        FROM ' . prefixTable('items') . ' AS i
+        INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON n.id = i.id_tree
+        LEFT JOIN (
+            SELECT id_item, MAX(CAST(date AS UNSIGNED)) AS last_relevant_date
+            FROM ' . prefixTable('log_items') . '
+            WHERE action = %s OR (action = %s AND raison LIKE %s)
+            GROUP BY id_item
+        ) AS l ON l.id_item = i.id
+        WHERE i.inactif = 0 AND i.deleted_at IS NULL AND i.perso = 0 AND n.personal_folder = 0 AND n.id NOT IN %li',
+        $now,
+        'at_creation',
+        'at_modification',
+        'at_pw%',
+        $personal === [] ? [0] : $personal
+    ) ?? [];
+
+    return ['shared' => (int) ($row['shared'] ?? 0), 'weak' => (int) ($row['weak'] ?? 0), 'expired' => (int) ($row['expired'] ?? 0)];
+}
+
+/**
+ * What the logs say of some indicators for each of the last days, the oldest first. A day is 24 hours
+ * counted back from now; null when the logs do not reach it.
+ *
+ * @param int $now Current time
+ *
+ * @return array<string, array<int, float|int|null>>
+ */
+function pilotPastOfTheLogs(int $now): array
+{
+    $from = $now - PILOT_DAYS * 86400;
+    $past = array_fill_keys(['active', 'refused', 'links', 'backup', 'wait', 'failed'], array_fill(0, PILOT_DAYS, null));
+    $first = (int) DB::queryFirstField('SELECT MIN(CAST(date AS UNSIGNED)) FROM ' . prefixTable('log_system') . ' WHERE CAST(date AS UNSIGNED) > 0') ?: $now;
+    $firstTask = (int) DB::queryFirstField('SELECT MIN(CAST(created_at AS UNSIGNED)) FROM ' . prefixTable('background_tasks') . ' WHERE CAST(created_at AS UNSIGNED) > 0') ?: $now;
+
+    $refused = array_column(DB::query(
+        'SELECT FLOOR((%i - CAST(date AS SIGNED)) / 86400) AS ago, COUNT(*) AS times FROM ' . prefixTable('log_system') . '
+        WHERE type = %s AND CAST(date AS UNSIGNED) > %i AND CAST(date AS UNSIGNED) <= %i GROUP BY ago',
+        $now,
+        'failed_auth',
+        $from,
+        $now
+    ), 'times', 'ago');
+    // One line for each account, whatever its number of sign-ins: a bit for each day
+    $signed = array_map('intval', DB::queryFirstColumn(
+        'SELECT BIT_OR(1 << FLOOR((%i - CAST(date AS SIGNED)) / 86400)) AS days FROM ' . prefixTable('log_system') . '
+        WHERE type = %s AND label NOT LIKE %s AND CAST(date AS UNSIGNED) > %i AND CAST(date AS UNSIGNED) <= %i GROUP BY qui',
+        $now,
+        'user_connection',
+        '%disconnect%',
+        $now - 2 * PILOT_DAYS * 86400,
+        $now
+    ));
+    $tasks = array_column(DB::query(
+        'SELECT FLOOR((%i - CAST(created_at AS SIGNED)) / 86400) AS ago,
+            AVG(CASE WHEN next_attempt_at = 0 AND CAST(started_at AS UNSIGNED) > 0 THEN GREATEST(0, CAST(started_at AS SIGNED) - CAST(created_at AS SIGNED)) END) AS wait
+        FROM ' . prefixTable('background_tasks') . '
+        WHERE CAST(created_at AS UNSIGNED) > %i AND CAST(created_at AS UNSIGNED) <= %i GROUP BY ago',
+        $now,
+        $from,
+        $now
+    ), 'wait', 'ago');
+    $failed = array_column(DB::query(
+        'SELECT FLOOR((%i - CAST(finished_at AS SIGNED)) / 86400) AS ago, COUNT(*) AS times FROM ' . prefixTable('background_tasks') . '
+        WHERE status = %s AND CAST(finished_at AS UNSIGNED) > %i AND CAST(finished_at AS UNSIGNED) <= %i GROUP BY ago',
+        $now,
+        'failed',
+        $from,
+        $now
+    ), 'times', 'ago');
+    $backups = array_map('intval', DB::queryFirstColumn(
+        'SELECT CAST(finished_at AS UNSIGNED) AS at FROM ' . prefixTable('background_tasks') . '
+        WHERE process_type = %s AND status = %s AND CAST(finished_at AS UNSIGNED) > 0 ORDER BY at',
+        'database_backup',
+        'completed'
+    ));
+    $links = DB::query(
+        'SELECT created_at AS created, MAX(expires_at) AS expires, MIN(CASE WHEN event <> %s THEN occurred_at END) AS ended
+        FROM ' . prefixTable('secure_send_audit') . '
+        WHERE expires_at > %i
+        GROUP BY send_id, originator, created_at',
+        'created',
+        $from
+    );
+
+    for ($day = 0; $day < PILOT_DAYS; ++$day) {
+        $ago = PILOT_DAYS - 1 - $day;
+        $end = $now - $ago * 86400;
+        if ($first < $end) {
+            $past['refused'][$day] = (int) ($refused[$ago] ?? 0);
+            $past['links'][$day] = count(array_filter($links, static fn (array $link): bool => (int) $link['created'] <= $end - PILOT_UNREAD_DAYS * 86400
+                && (int) $link['expires'] > $end && ($link['ended'] === null || (int) $link['ended'] > $end)));
+        }
+        if ($first <= $end - PILOT_DAYS * 86400) {
+            $month = ((1 << PILOT_DAYS) - 1) << $ago;
+            $past['active'][$day] = count(array_filter($signed, static fn (int $days): bool => ($days & $month) !== 0));
+        }
+        if ($firstTask < $end) {
+            $past['failed'][$day] = (int) ($failed[$ago] ?? 0);
+            $past['wait'][$day] = isset($tasks[$ago]) ? (int) round((float) $tasks[$ago]) : null;
+        }
+        $before = array_filter($backups, static fn (int $at): bool => $at <= $end);
+        $past['backup'][$day] = $before === [] ? null : intdiv($end - max($before), 3600);
+    }
+
+    return $past;
 }
 
 /**
@@ -587,7 +691,7 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
         'load' => $load === false ? '–' : $number((float) $load[0], 2),
         'memory' => $bytes((float) $memory['total_mb']),
         'disk' => $disk === null ? '–' : $bytes((float) $disk['free_gb'] * 1024),
-        'fpm' => PHP_SAPI === 'fpm-fcgi',
+        'freeGb' => $disk === null || (float) $disk['total_gb'] <= 0 ? null : (float) $disk['free_gb'],
         'base' => (stripos($version, 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') . (preg_match('/^\d+\.\d+/', $version, $short) === 1 ? $short[0] : ''),
         'latency' => $number($latency, 1) . ' ms',
         'size' => $bytes($size / 1048576),
@@ -638,24 +742,18 @@ function pilotRedisState(array $SETTINGS): string
 }
 
 /**
- * Everything the rules rest on.
+ * Accounts that can sign in, with what they use.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
+ * @param array<string, mixed> $use      From pilotUse()
+ * @param array<int, string>   $roles    Title of each role
+ * @param int                  $now      Current time
  *
- * @return array<string, mixed>
+ * @return array<int, array<string, mixed>>
  */
-function pilotFacts(array $SETTINGS, Language $lang): array
+function pilotPeople(array $SETTINGS, array $use, array $roles, int $now): array
 {
     require_once __DIR__ . '/webauthn_login_logic.php';
-    require_once __DIR__ . '/admin_notices.functions.php';
-    $now = time();
-    $use = pilotUse($now);
-
-    $roles = [];
-    foreach (DB::query('SELECT id, title FROM ' . prefixTable('roles_title') . ' ORDER BY title') as $row) {
-        $roles[(int) $row['id']] = html_entity_decode((string) $row['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-    }
     $held = [];
     foreach (DB::query('SELECT DISTINCT user_id, role_id FROM ' . prefixTable('users_roles')) as $row) {
         if (isset($roles[(int) $row['role_id']])) {
@@ -697,6 +795,163 @@ function pilotFacts(array $SETTINGS, Language $lang): array
         ];
     }
 
+    return $people;
+}
+
+/**
+ * Accounts closed after too many failed sign-ins.
+ *
+ * @param array<int, array<string, mixed>> $people From pilotPeople()
+ *
+ * @return array<int, array{login: string, name: string}>
+ */
+function pilotLocked(array $people): array
+{
+    $locked = [];
+    foreach (DB::queryFirstColumn('SELECT DISTINCT value FROM ' . prefixTable('auth_failures') . ' WHERE source = %s AND unlock_at > NOW()', 'login') as $login) {
+        foreach ($people as $person) {
+            if (strcasecmp($person['login'], (string) $login) === 0) {
+                $locked[] = ['login' => (string) $login, 'name' => $person['name']];
+            }
+        }
+    }
+
+    return $locked;
+}
+
+/**
+ * Figures the logs do not keep: one line a day is written for them, see pilotKeepDay().
+ *
+ * @param array<int, array<string, mixed>> $people From pilotPeople()
+ * @param int                              $locked Accounts closed after too many failed sign-ins
+ * @param array<string, mixed>             $use    From pilotUse()
+ * @param float|null                       $freeGb Free space of the disk of TeamPass
+ *
+ * @return array<string, int|null>
+ */
+function pilotDailyFigures(array $people, int $locked, array $use, ?float $freeGb): array
+{
+    return [
+        'locked' => $locked,
+        'asleep' => count(pilotSleeping(['people' => $people], PILOT_AWAY_DAYS)),
+        'factor' => $people === [] ? 0 : (int) floor(count(array_filter($people, static fn (array $person): bool => $person['factor'])) / count($people) * 100),
+        'weak' => (int) ($use['weak'] ?? 0),
+        'expired' => (int) ($use['expired'] ?? 0),
+        'disk' => $freeGb === null ? null : (int) floor($freeGb),
+    ];
+}
+
+/**
+ * Keeps the figures of the day, once a day.
+ *
+ * @param array<string, int|null> $figures From pilotDailyFigures()
+ * @param int                     $now     Current time
+ */
+function pilotKeepDay(array $figures, int $now): void
+{
+    $days = pilotRemembered(0, 'days');
+    $today = date('Y-m-d', $now);
+    if (isset($days[$today]) === true) {
+        return;
+    }
+    $days[$today] = $figures;
+    ksort($days);
+    pilotRemember(0, 'days', array_slice($days, -PILOT_DAYS, null, true));
+}
+
+/**
+ * Keeps the figures of the day without anybody opening the control centre: run by the background tasks.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ */
+function pilotWatchTheDay(array $SETTINGS): void
+{
+    $now = time();
+    if ((int) ($SETTINGS['ui_v2_admin'] ?? 0) !== 1 || pilotIsInstalled() === false || isset(pilotRemembered(0, 'days')[date('Y-m-d', $now)])) {
+        return;
+    }
+    $use = pilotUse($now);
+    $people = pilotPeople($SETTINGS, $use, [], $now);
+    $disk = tpGetDiskInfo([TEAMPASS_ROOT])[0] ?? null;
+    pilotKeepDay(pilotDailyFigures($people, count(pilotLocked($people)), $use, $disk === null || (float) $disk['total_gb'] <= 0 ? null : (float) $disk['free_gb']), $now);
+}
+
+/**
+ * Indicators: today's figures, then what each of the last days was, the oldest first.
+ *
+ * @param array<string, mixed>             $SETTINGS TeamPass settings
+ * @param array<string, mixed>             $use      From pilotUse()
+ * @param array<int, array<string, mixed>> $people   From pilotPeople()
+ * @param int                              $locked   Accounts closed after too many failed sign-ins
+ * @param array<string, mixed>             $server   From pilotServer()
+ * @param int                              $now      Current time
+ *
+ * @return array{figures: array<string, mixed>, past: array<string, array<int, float|int|null>>}
+ */
+function pilotFigures(array $SETTINGS, array $use, array $people, int $locked, array $server, int $now): array
+{
+    $daily = pilotDailyFigures($people, $locked, $use, $server['freeGb']);
+    pilotKeepDay($daily, $now);
+
+    $past = $use['past'];
+    $days = pilotRemembered(0, 'days');
+    foreach (array_keys($daily) as $id) {
+        for ($day = 0; $day < PILOT_DAYS; ++$day) {
+            $past[$id][$day] = $days[date('Y-m-d', $now - (PILOT_DAYS - 1 - $day) * 86400)][$id] ?? null;
+        }
+    }
+    $new = DB::queryFirstRow(
+        'SELECT COUNT(*) AS created, SUM(CASE WHEN is_ready_for_usage = 1 THEN 1 ELSE 0 END) AS ready FROM ' . prefixTable('users') . '
+        WHERE disabled = 0 AND deleted_at IS NULL AND CAST(created_at AS UNSIGNED) >= %i AND id NOT IN %li',
+        $now - 7 * 86400,
+        teampassGetSystemAccountIds()
+    ) ?? [];
+    $reviewed = (int) ($SETTINGS['access_reviews_enabled'] ?? 0) !== 1 ? null : (int) DB::queryFirstField('SELECT MAX(closed_at) FROM ' . prefixTable('access_reviews') . ' WHERE closed_at IS NOT NULL');
+    $born = (int) DB::queryFirstField('SELECT MIN(CAST(created_at AS UNSIGNED)) FROM ' . prefixTable('users') . ' WHERE CAST(created_at AS UNSIGNED) > 0');
+    $days = static fn (int $from): int => $from > 0 ? max(0, intdiv($now - $from, 86400)) : 0;
+
+    return [
+        'figures' => $daily + [
+            'shared' => (int) $use['shared'],
+            'active' => count(array_filter($people, static fn (array $person): bool => $person['away'] < PILOT_DAYS)),
+            'created' => (int) ($new['created'] ?? 0),
+            'ready' => (int) ($new['ready'] ?? 0),
+            'links' => (int) DB::queryFirstField(
+                'SELECT COUNT(*) FROM ' . prefixTable('otv') . ' WHERE views = 0 AND CAST(timestamp AS UNSIGNED) <= %i AND CAST(time_limit AS UNSIGNED) > %i',
+                $now - PILOT_UNREAD_DAYS * 86400,
+                $now
+            ),
+            'backup' => $server['backupAt'] > 0 ? max(0, intdiv($now - $server['backupAt'], 3600)) : null,
+            // Days since the last review was closed, null without any, false when the reviews are not used
+            'reviewed' => $reviewed === null ? false : ($reviewed > 0 ? $days($reviewed) : null),
+            'logged' => $days((int) $use['first']),
+            'loggedFrom' => (int) $use['first'] > 0 ? date($SETTINGS['date_format'] ?? 'd/m/Y', (int) $use['first']) : '',
+            'born' => max($days($born), $days((int) $use['first'])),
+        ],
+        'past' => $past,
+    ];
+}
+
+/**
+ * Everything the rules rest on.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotFacts(array $SETTINGS, Language $lang): array
+{
+    require_once __DIR__ . '/admin_notices.functions.php';
+    $now = time();
+    $use = pilotUse($now);
+
+    $roles = [];
+    foreach (DB::query('SELECT id, title FROM ' . prefixTable('roles_title') . ' ORDER BY title') as $row) {
+        $roles[(int) $row['id']] = html_entity_decode((string) $row['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+    $people = pilotPeople($SETTINGS, $use, $roles, $now);
+
     // The roles whose members opened the most passwords
     $opened = [];
     foreach ($people as $id => $person) {
@@ -706,14 +961,8 @@ function pilotFacts(array $SETTINGS, Language $lang): array
     }
     arsort($opened);
 
-    $locked = [];
-    foreach (DB::queryFirstColumn('SELECT DISTINCT value FROM ' . prefixTable('auth_failures') . ' WHERE source = %s AND unlock_at > NOW()', 'login') as $login) {
-        foreach ($people as $person) {
-            if (strcasecmp($person['login'], (string) $login) === 0) {
-                $locked[] = ['login' => (string) $login, 'name' => $person['name']];
-            }
-        }
-    }
+    $locked = pilotLocked($people);
+    $server = pilotServer($SETTINGS, $lang, $now);
 
     $review = (int) ($SETTINGS['access_reviews_enabled'] ?? 0) !== 1 ? null : DB::queryFirstRow(
         'SELECT r.label, COUNT(i.id) AS total, SUM(CASE WHEN i.decision = %s THEN 1 ELSE 0 END) AS pending
@@ -750,9 +999,9 @@ function pilotFacts(array $SETTINGS, Language $lang): array
             static fn (array $notice): string => html_entity_decode(strip_tags((string) $notice['title']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
             adminNoticesCollectMaintenance($SETTINGS, $lang)
         )),
-        'server' => pilotServer($SETTINGS, $lang, $now),
+        'server' => $server,
         'items' => (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('items') . ' WHERE inactif = 0 AND deleted_at IS NULL'),
-    ] + pilotLastDay($now, pilotSay($lang));
+    ] + pilotFigures($SETTINGS, $use, $people, count($locked), $server, $now) + pilotLastDay($now, pilotSay($lang));
 }
 
 /**
@@ -1024,21 +1273,20 @@ function pilotPage(array $SETTINGS, Language $lang, int $userId, bool $withNames
     $later = array_filter(pilotRemembered($userId, 'later'), static fn (mixed $until): bool => (int) $until > $facts['now']);
     $waiting = array_diff_key($decisions, $later);
     $details = pilotDetails($facts, $say);
-    $profiles = [];
-    foreach (PILOT_PROFILES as $id => $profile) {
-        $order = array_values(array_unique(array_merge(
-            array_intersect($profile['order'], array_keys($waiting)),
-            array_keys($waiting)
-        )));
-        $profiles[$id] = ['view' => $profile['view'], 'order' => $order, 'text' => pilotBriefing($id, $facts, $order, array_keys($details), $say)];
+    foreach ($waiting as $id => $decision) {
+        $waiting[$id]['topic'] = pilotTopicOf((string) $id);
     }
+    $waiting = array_replace(array_intersect_key(array_flip(PILOT_ORDER), $waiting), $waiting);
 
     $pages = pilotPages($lang);
     $titles = [];
     foreach ($pages as $group) {
         $titles += array_column($group['pages'], 'label', 'page');
     }
-    $kept = pilotRemembered($userId, 'profile');
+    $topics = [];
+    foreach (PILOT_TOPICS as $id => $topic) {
+        $topics[] = ['id' => $id, 'pages' => array_map(static fn (string $page): array => ['page' => $page, 'label' => $titles[$page] ?? $page], array_map('strval', $topic['pages']))];
+    }
 
     // People are numbers for the browser, unless their names were asked for
     $numbers = array_flip(array_keys($facts['people']));
@@ -1054,9 +1302,10 @@ function pilotPage(array $SETTINGS, Language $lang, int $userId, bool $withNames
     return [
         'now' => $facts['now'],
         'covered' => $facts['covered'],
-        'profile' => (string) ($kept['id'] ?? ''),
-        'guessed' => pilotGuessProfile(array_map('intval', pilotRemembered($userId, 'visits'))),
-        'profiles' => $profiles,
+        'start' => (string) (pilotRemembered($userId, 'start')['id'] ?? 'today'),
+        'text' => pilotBriefing($facts, array_keys($waiting), array_keys($details), $say),
+        'topics' => $topics,
+        'gauges' => pilotGauges($SETTINGS, $facts, array_keys($waiting), $titles, $say),
         'decisions' => array_values($waiting),
         'later' => count(array_intersect_key($decisions, $later)),
         'details' => $details,

@@ -34,15 +34,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/pilot_logic.php';
 
-/** Sentences each kind of administrator reads first. The decisions waiting come after them. */
-const PILOT_BRIEF = [
-    'solo' => ['signins', 'backup'],
-    'system' => ['load', 'backup', 'queue'],
-    'security' => ['signins', 'bare'],
-    'support' => ['people', 'signins'],
-    'audit' => ['logs', 'backup'],
-];
-
 /**
  * Pieces of a sentence. The language file marks what can be opened: "[words](name)" opens the detail
  * `name`, "[words](!name)" the decision `name`. A mark that leads nowhere is plain text.
@@ -80,27 +71,12 @@ function pilotPieces(string $sentence, array $details, array $decisions): array
 function pilotDetails(array $facts, callable $say): array
 {
     $server = $facts['server'];
-    $people = $facts['people'];
     $row = static fn (string $key, string|int $value): array => [$say('pilot_row_' . $key), $value];
     $detail = static fn (string $key, array $rows): array => ['title' => $say('pilot_detail_' . $key), 'rows' => $rows];
 
     return [
         'signins' => $detail('signins', [$row('web', $facts['signed'] - $facts['signedApi']), $row('api', $facts['signedApi']), $row('refused', $facts['refused'])]),
         'backup' => $detail('backup', [$row('last', $server['backupAt'] === 0 ? $say('pilot_step_never') : $server['backupDate'])]),
-        'load' => $detail('load', [
-            $row('cores', $server['cores']), $row('load', $server['load']), $row('memory', $server['memory']), $row('disk', $server['disk']),
-            $row('fpm', $say($server['fpm'] ? 'yes' : 'no')),
-        ]),
-        'queue' => $detail('queue', [$row('ran', pilotCronText($server['cronAge'], $say)), $row('waiting', $server['queue']), $row('failed', $server['failed'])]),
-        'bare' => $detail('bare', [
-            $row('with', count(array_filter($people, static fn (array $person): bool => $person['factor']))),
-            $row('without', count(array_filter($people, static fn (array $person): bool => $person['factor'] === false))),
-        ]),
-        'people' => $detail('people', [
-            $row('online', $server['online']), $row('admins', count(array_filter($people, static fn (array $person): bool => $person['admin']))),
-            $row('away', count(pilotSleeping($facts, PILOT_AWAY_DAYS))), $row('locked', count($facts['locked'])),
-        ]),
-        'logs' => $detail('logs', [$row('days', $facts['covered']), $row('syslog', $say($server['syslog'] ? 'yes' : 'no'))]),
     ];
 }
 
@@ -118,32 +94,22 @@ function pilotCronText(?int $age, callable $say): string
 }
 
 /**
- * Briefing of a kind of administrator: how things are, then what waits.
+ * Briefing: how the day is, then what waits.
  *
- * @param string                                               $profile   Key of PILOT_PROFILES
  * @param array<string, mixed>                                 $facts     What pilotFacts() read
- * @param array<int, string>                                   $decisions Ids of the decisions waiting, in the order of this profile
+ * @param array<int, string>                                   $decisions Ids of the decisions waiting, the most urgent first
  * @param array<int, string>                                   $details   Details that exist
  * @param callable(string, array<string, string|int>=): string $say       Text of a language key
  *
  * @return array<int, array<string, string>>
  */
-function pilotBriefing(string $profile, array $facts, array $decisions, array $details, callable $say): array
+function pilotBriefing(array $facts, array $decisions, array $details, callable $say): array
 {
-    $server = $facts['server'];
-    $sentences = [];
-    foreach (PILOT_BRIEF[$profile] as $name) {
-        $sentences[] = match ($name) {
-            'signins' => pilotCount($facts['signed'], 'pilot_brief_signins', $say, ['refused' => $facts['refused'] === 0 ? $say('pilot_brief_no_refusal') : pilotCount($facts['refused'], 'pilot_brief_refusals', $say)]),
-            // An old backup is a decision
-            'backup' => in_array('backup', $decisions, true) ? '' : $say('pilot_brief_backup_done', ['when' => $server['backupDate']]),
-            'load' => $say('pilot_brief_load', ['n' => $server['cores'], 'load' => $server['load']]),
-            'queue' => in_array('cron', $decisions, true) ? '' : ($server['queue'] === 0 ? $say('pilot_brief_queue_empty') : pilotCount($server['queue'], 'pilot_brief_queue', $say)),
-            'bare' => pilotCount(count(array_filter($facts['people'], static fn (array $person): bool => $person['factor'] === false)), 'pilot_brief_bare', $say, ['all' => count($facts['people'])]),
-            'people' => pilotCount(count($facts['people']), 'pilot_brief_people', $say),
-            'logs' => pilotCount($facts['covered'], 'pilot_brief_logs', $say),
-        };
-    }
+    $sentences = [
+        pilotCount($facts['signed'], 'pilot_brief_signins', $say, ['refused' => $facts['refused'] === 0 ? $say('pilot_brief_no_refusal') : pilotCount($facts['refused'], 'pilot_brief_refusals', $say)]),
+        // An old backup is a decision, and a missing one has no date
+        in_array('backup', $decisions, true) || $facts['server']['backupDate'] === '' ? '' : $say('pilot_brief_backup_done', ['when' => $facts['server']['backupDate']]),
+    ];
     foreach (array_slice($decisions, 0, 3) as $id) {
         $sentences[] = $say('pilot_brief_' . $id);
     }

@@ -16,7 +16,7 @@ require_once __DIR__ . '/../../app/sources/pilot_logic.php';
 final class NewAdminPageTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../..';
-    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php'];
+    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot_gauges_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php'];
 
     private static function source(string $path): string
     {
@@ -118,6 +118,10 @@ final class NewAdminPageTest extends TestCase
         self::assertGreaterThan(20, count($used));
         preg_match('/foreach \(\[(.+?)\] as \$adminV2Key\)/s', self::source('app/core/admin_v2.php'), $list);
         preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
+        // The keys the page completes with an id
+        foreach (['topic' => PILOT_STARTS, 'state' => ['good', 'watch', 'act'], 'way' => ['better', 'worse', 'flat'], 'kept' => ['log', 'daily', 'now']] as $stem => $ids) {
+            array_push($used, ...array_map(static fn (string $id): string => 'pilot_' . $stem . '_' . $id, $ids));
+        }
         self::assertSame([], array_values(array_diff($used, $passed[1])), 'used by the page but not passed to it');
 
         // The keys written whole by the server: a stem ends with _ or is completed by pilotCount()
@@ -128,7 +132,7 @@ final class NewAdminPageTest extends TestCase
             $has = static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) !== '';
             $missing = array_filter($keys, static fn (string $key): bool => $has($key) === false && ($has($key . '_one') && $has($key . '_many')) === false);
             // Types of requests and names of log entries, not texts
-            $missing = array_diff($missing, ['pilot_get', 'pilot_profile', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state']);
+            $missing = array_diff($missing, ['pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state']);
             self::assertSame([], array_values($missing), $language);
         }
     }
@@ -143,13 +147,17 @@ final class NewAdminPageTest extends TestCase
         preg_match_all("/(?<!_)\\\$row\('([a-zA-Z]+)'|\\\$detail\('([a-z]+)'/", self::source('app/sources/pilot_views_logic.php'), $rows);
         self::assertGreaterThan(15, count($decisions[1]));
         self::assertGreaterThan(8, count($organs[1]));
-        $ordered = array_unique(array_merge(...array_column(PILOT_PROFILES, 'order')));
-        self::assertSame([], array_values(array_diff($ordered, $decisions[1], ['watch'])), 'ordered but never made');
+        preg_match_all("/\\\$add\('([a-z]+)'/", self::source('app/sources/pilot_gauges_logic.php'), $gauges);
+        self::assertCount(16, array_unique($gauges[1]));
+        self::assertEqualsCanonicalizing(PILOT_ORDER, array_merge(array_unique($decisions[1]), ['watch']));
         foreach (['english', 'french'] as $language) {
             $texts = include self::ROOT . '/app/includes/language/' . $language . '.php';
             $keys = [];
             foreach (array_unique($decisions[1]) as $id) {
                 array_push($keys, 'pilot_' . $id . '_source', 'pilot_brief_' . $id);
+            }
+            foreach (array_unique($gauges[1]) as $id) {
+                array_push($keys, 'pilot_gauge_' . $id, 'pilot_gauge_' . $id . '_short', 'pilot_gauge_' . $id . '_goal', 'pilot_gauge_' . $id . '_what');
             }
             foreach (array_unique($organs[1]) as $id) {
                 array_push($keys, 'pilot_organ_' . $id, 'pilot_fall_' . $id, 'pilot_hold_' . $id);

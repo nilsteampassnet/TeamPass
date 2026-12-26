@@ -23,7 +23,7 @@ declare(strict_types=1);
  * details, see the `licenses` directory or individual file headers.
  * ---
  * Rules of the control centre of the administrators (app/core/admin_v2.php): what the use of the last
- * days suggests, the notches of the test bench, the kind of administrator. DB-free and session-free, so
+ * days suggests, the notches of the test bench, the subjects of the menu. DB-free and session-free, so
  * it can be unit-tested in isolation (tests/Unit/PilotLogicTest.php).
  *
  * @file      pilot_logic.php
@@ -50,40 +50,28 @@ const PILOT_LATER_DAYS = 7;
 /** Days without a sign-in from which an account sleeps. */
 const PILOT_AWAY_DAYS = 90;
 
-/**
- * Kinds of administrators: the view they start on, and the decisions they see first. A way to display the
- * page, never a right.
- */
-const PILOT_PROFILES = [
-    'solo' => [
-        'view' => 'brief',
-        'order' => ['pause', 'watch', 'cron', 'backup', 'ip', 'files', 'links', 'tasks', 'shown', 'away', 'method', 'factor', 'redis', 'api', 'print', 'crypto'],
-        'pages' => [],
-    ],
-    'system' => [
-        'view' => 'map',
-        'order' => ['pause', 'cron', 'backup', 'files', 'chores', 'tasks', 'redis', 'crypto', 'live', 'syslog', 'ip'],
-        'pages' => ['utilities.health', 'tasks', 'backups', 'tools', 'uploads', 'emails', 'statistics'],
-    ],
-    'security' => [
-        'view' => 'bench',
-        'order' => ['pause', 'watch', 'files', 'method', 'factor', 'ip', 'links', 'api', 'print', 'shown', 'away', 'crypto', 'syslog'],
-        'pages' => ['options', '2fa', 'ldap', 'oauth', 'api', 'utilities.logs'],
-    ],
-    'support' => [
-        'view' => 'brief',
-        'order' => ['pause', 'unlock', 'leaver', 'shown', 'away', 'method', 'factor'],
-        'pages' => ['users', 'roles', 'folders', 'utilities.deletion'],
-    ],
-    'audit' => [
-        'view' => 'brief',
-        'order' => ['pause', 'review', 'leaver', 'print', 'away', 'links', 'syslog'],
-        'pages' => ['reports', 'reviews'],
-    ],
+/** Decisions, the most urgent first: this order is the same on every page. */
+const PILOT_ORDER = [
+    'pause', 'cron', 'backup', 'unlock', 'ip', 'files', 'watch', 'chores', 'leaver', 'review', 'factor', 'method', 'away',
+    'links', 'shown', 'api', 'print', 'tasks', 'redis', 'crypto', 'live', 'syslog',
 ];
 
-/** Visits needed before the kind of administrator is deduced. */
-const PILOT_MIN_VISITS = 12;
+/**
+ * Subjects of the menu: the decisions each one holds, and the pages of the administration where its details
+ * are set. A decision stands in one subject only; the end of an observation stands with the rules.
+ */
+const PILOT_TOPICS = [
+    'people' => ['decisions' => ['unlock', 'leaver', 'away'], 'pages' => ['users', 'roles', 'folders', 'ldap', 'oauth']],
+    'security' => ['decisions' => ['ip', 'files', 'factor', 'method', 'links', 'shown', 'api'], 'pages' => ['options', '2fa', 'api', 'utilities.logs']],
+    'server' => [
+        'decisions' => ['pause', 'cron', 'backup', 'chores', 'tasks', 'redis', 'crypto', 'live'],
+        'pages' => ['utilities.health', 'tasks', 'backups', 'emails', 'uploads', 'tools'],
+    ],
+    'proof' => ['decisions' => ['review', 'print', 'syslog'], 'pages' => ['reviews', 'reports', 'utilities.logs', 'utilities.deletion']],
+];
+
+/** Pages of the control centre an administrator can start on. */
+const PILOT_STARTS = ['today', 'people', 'security', 'server', 'proof', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
@@ -100,29 +88,21 @@ const PILOT_SWITCHES = [
 ];
 
 /**
- * Kind of administrator deduced from the pages opened.
+ * Subject a decision stands in.
  *
- * @param array<string, int> $visits Page => number of visits
+ * @param string $decision Id of the decision
  *
- * @return string Key of PILOT_PROFILES
+ * @return string Key of PILOT_TOPICS, 'rules' for the end of an observation
  */
-function pilotGuessProfile(array $visits): string
+function pilotTopicOf(string $decision): string
 {
-    $total = array_sum($visits);
-    if ($total < PILOT_MIN_VISITS) {
-        return 'solo';
-    }
-    $best = 'solo';
-    $most = 0;
-    foreach (PILOT_PROFILES as $profile => ['pages' => $pages]) {
-        $seen = array_sum(array_intersect_key($visits, array_flip($pages)));
-        if ($seen > $most) {
-            [$best, $most] = [$profile, $seen];
+    foreach (PILOT_TOPICS as $topic => ['decisions' => $decisions]) {
+        if (in_array($decision, $decisions, true) === true) {
+            return $topic;
         }
     }
 
-    // Someone who opens a bit of everything does everything
-    return $most * 2 >= $total ? $best : 'solo';
+    return 'rules';
 }
 
 /**

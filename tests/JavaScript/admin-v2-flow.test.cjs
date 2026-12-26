@@ -88,10 +88,9 @@ test('everybody stands in one group, the parts of the map never overlap', async 
 })
 
 const createPageData = change => ({
-  profile: '',
-  guessed: 'solo',
-  profiles: { solo: { view: 'brief', order: ['links', 'away'] }, system: { view: 'map', order: ['away', 'links'] } },
-  decisions: [{ id: 'away', title: 'Close' }, { id: 'links', title: 'Shorten', fader: 'links', step: '3' }],
+  start: 'today',
+  gauges: [],
+  decisions: [{ id: 'away', topic: 'people', title: 'Close' }, { id: 'links', topic: 'security', title: 'Shorten', fader: 'links', step: '3' }],
   bench: createBench(),
   ...change
 })
@@ -119,12 +118,52 @@ async function createPage (answer) {
   return page
 }
 
-test('the page starts on the view of the administrator, the decisions in its order', async () => {
-  const page = await createPage(type => type === 'pilot_get' ? { error: false, page: createPageData({ profile: 'system' }) } : { error: true })
-  assert.equal(page.state.view, 'map')
+test('the page starts where the administrator pinned it, each subject with its decisions', async () => {
+  let start = 'server'
+  const page = await createPage((type, data) => {
+    if (type === 'pilot_start') start = data.view
+    return type.startsWith('pilot_') ? { error: false, page: createPageData({ start }) } : { error: true }
+  })
+  assert.equal(page.state.view, 'server')
   assert.deepEqual(page.flow.waiting().map(({ id }) => id), ['away', 'links'])
+  assert.deepEqual(page.flow.waiting('security').map(({ id }) => id), ['links'])
+  assert.deepEqual(page.flow.waiting('proof'), [])
   assert.deepEqual(page.flow.moved(), [])
   assert.equal(page.state.release, null)
+  Object.assign(page.state, { open: 'links', gauge: 'links' })
+  page.flow.go('people')
+  assert.deepEqual([page.state.view, page.state.open, page.state.gauge], ['people', '', ''])
+  await page.flow.pin()
+  assert.deepEqual([page.sent.at(-1)[1].view, page.state.page.start, page.state.view], ['people', 'people', 'people'])
+})
+
+const gauge = change => ({ topic: 'people', state: 'good', fill: 1, line: 0, past: null, ...change })
+
+test('the dial holds every indicator, a quarter for each subject', async () => {
+  const { TOPICS, petals } = await load()
+  const gauges = TOPICS.flatMap(({ id }) => [1, 2, 3, 4].map(rank => gauge({ id: id + rank, topic: id })))
+  const leaves = petals(gauges.toReversed())
+  assert.equal(leaves.length, 16)
+  // Clockwise from the top: right, right, left, left
+  assert.deepEqual(leaves.map(({ at }) => at[0] > 0), Array.from({ length: 16 }, (_, index) => index < 8))
+  assert.equal(leaves[0].front, leaves[0].back)
+  assert.notEqual(petals([gauge({ fill: 0.5 })])[0].front, petals([gauge({ fill: 0.5 })])[0].back)
+})
+
+test('the menu shows the indicator the furthest from its goal', async () => {
+  const { worstOf } = await load()
+  assert.equal(worstOf([gauge({ id: 'a' }), gauge({ id: 'b', state: 'watch', fill: 0.2 }), gauge({ id: 'c', state: 'act', fill: 0.9 })]).id, 'c')
+  assert.equal(worstOf([gauge({ id: 'a', state: 'watch', fill: 0.8 }), gauge({ id: 'b', state: 'watch', fill: 0.2 })]).id, 'b')
+})
+
+test('a day nobody recorded leaves a gap in the line', async () => {
+  const { curve, moveOf } = await load()
+  assert.equal(curve(gauge({ past: null }), 120, 40), null)
+  assert.equal(curve(gauge({ past: [null, null, 3] }), 120, 40), null)
+  assert.equal(curve(gauge({ past: [1, 2, null, 4, 3] }), 120, 40).line.match(/M/g).length, 2)
+  // Always the same value, on its goal: no division by zero
+  assert.doesNotMatch(curve(gauge({ past: [0, 0] }), 120, 40).line, /NaN|Infinity/)
+  assert.deepEqual([moveOf([null, 3, 5]), moveOf([5, 1]), moveOf([2, 9, 2]), moveOf(null)], ['up', 'down', 'flat', 'flat'])
 })
 
 test('a decision is settled with what was shown, and a refusal keeps it', async () => {
@@ -147,7 +186,7 @@ test('a decision is settled with what was shown, and a refusal keeps it', async 
 test('a try moves the bench only, until it is sent', async () => {
   const page = await createPage(() => ({ error: false, batch: 'B2', page: createPageData() }))
   page.flow.prepare({ links: '3', shown: 'unknown' })
-  assert.equal(page.state.view, 'bench')
+  assert.equal(page.state.view, 'rules')
   assert.deepEqual(page.flow.moved(), ['links'])
   await page.flow.send('watch')
   assert.deepEqual([page.sent.at(-1)[0], page.sent.at(-1)[1].how, page.sent.at(-1)[1].chosen.links], ['pilot_bench', 'watch', '3'])

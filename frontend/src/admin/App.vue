@@ -7,10 +7,12 @@ import { isCommand } from '../frame/keys.js'
 import { commandText } from '../frame/pagesKeys.js'
 import { pageAddress } from '../frame/panorama.js'
 import Bench from './Bench.vue'
-import Brief from './Brief.vue'
-import Living from './Living.vue'
+import Detail from './Detail.vue'
 import Palette from './Palette.vue'
-import { fill } from './flow.js'
+import SideMenu from './SideMenu.vue'
+import Today from './Today.vue'
+import Topic from './Topic.vue'
+import { TOPICS, fill, nameOf } from './flow.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -23,12 +25,8 @@ const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
 
-const VIEWS = [
-  { id: 'brief', label: t.pilot_view_brief, icon: 'i-lucide-coffee', component: Brief },
-  { id: 'map', label: t.pilot_view_map, icon: 'i-lucide-waypoints', component: Living },
-  { id: 'bench', label: t.pilot_view_bench, icon: 'i-lucide-sliders-vertical', component: Bench }
-]
-const view = computed(() => VIEWS.find(({ id }) => id === state.view)?.component)
+const VIEWS = { today: Today, rules: Bench }
+const about = computed(() => TOPICS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
 const main = ref(null)
 watch(() => state.view, () => main.value?.scrollTo(0, 0))
 
@@ -54,6 +52,13 @@ const send = async how => {
   }
 }
 
+// ---- an indicator opened
+const gauge = computed(() => state.page?.gauges.find(({ id }) => id === state.gauge))
+const isOpened = computed({
+  get: () => gauge.value !== undefined,
+  set: value => { if (!value) state.gauge = '' }
+})
+
 // ---- journal of the settings
 const journal = ref(false)
 const entries = computed(() => state.page?.journal ?? [])
@@ -70,13 +75,15 @@ const PAGE_ICONS = {
   tasks: 'i-lucide-list-checks', backups: 'i-lucide-archive', 'utilities.database': 'i-lucide-database', import: 'i-lucide-file-input', 'utilities.deletion': 'i-lucide-trash-2', admin_lapr: 'i-lucide-server-cog',
   statistics: 'i-lucide-chart-no-axes-column', 'utilities.logs': 'i-lucide-scroll-text', 'utilities.health': 'i-lucide-heart-pulse', tools: 'i-lucide-wrench'
 }
-const open = view => {
-  state.view = view
+const open = (view, more = {}) => {
   palette.value = false
+  flow.go(view)
+  Object.assign(state, more)
 }
 const groups = computed(() => [
-  { id: 'views', label: t.pilot_views, items: VIEWS.map(({ id, label, icon }) => ({ label, icon, onSelect: () => open(id) })) },
-  { id: 'decisions', label: t.pilot_decisions, items: flow.waiting().map(({ id, title, icon }) => ({ label: title, icon, onSelect: () => { state.open = id; open('brief') } })) },
+  { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...TOPICS, { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },
+  { id: 'decisions', label: t.pilot_decisions, items: flow.waiting().map(({ id, title, icon }) => ({ label: title, icon, onSelect: () => open('today', { open: id }) })) },
+  { id: 'gauges', label: t.pilot_dial, items: (state.page?.gauges ?? []).map(({ id, name, icon, topic }) => ({ label: name, icon, onSelect: () => open(topic, { gauge: id }) })) },
   ...config.pages.map(group => ({ id: group.label, label: group.label, items: group.pages.map(({ page, label }) => ({ label, icon: PAGE_ICONS[page], onSelect: () => window.location.assign(pageAddress(page)) })) }))
 ])
 const onKey = event => {
@@ -100,22 +107,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </template>
       </AppBar>
 
-      <nav :aria-label="t.pilot_views" class="shrink-0 bg-default border-b border-default">
-        <div class="max-w-7xl mx-auto sm:px-6 flex">
-          <button v-for="entry in VIEWS" :id="'view-' + entry.id" :key="entry.id" type="button" class="max-sm:flex-1 flex items-center justify-center gap-2 min-h-12 px-2 sm:px-5 border-b-3 whitespace-nowrap cursor-pointer" :class="state.view === entry.id ? 'border-primary text-primary font-semibold' : 'border-transparent hover:bg-elevated'" :disabled="!state.page" :aria-current="state.view === entry.id ? 'page' : undefined" @click="state.view = entry.id">
-            <UIcon :name="entry.icon" class="size-5 shrink-0 max-sm:hidden" />{{ entry.label }}
-          </button>
-        </div>
-      </nav>
-
       <main ref="main" class="flex-1 min-h-0 overflow-y-auto">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+        <div class="max-w-[100rem] mx-auto px-4 sm:px-6 py-5 sm:py-7">
           <div v-if="state.problem" class="px-8 py-14 text-center">
             <p id="problem" class="text-error mb-3">{{ state.problem }}</p>
             <UButton size="lg" color="neutral" variant="outline" @click="flow.load()">{{ t.vault_try_again }}</UButton>
           </div>
           <LoadingBones v-else-if="!state.page" shape="posture" :label="t.loading" />
-          <component :is="view" v-else :key="state.view" :config="config" :state="state" :flow="flow" :settle="settle" :send="send" />
+          <div v-else class="lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)] gap-7 items-start">
+            <SideMenu :config="config" :state="state" :flow="flow" />
+            <div class="min-w-0 @container">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mb-5">
+                <h1 id="view-title" class="text-3xl font-bold text-highlighted">{{ nameOf(t, state.view) }}</h1>
+                <span v-if="about" class="text-muted">{{ about }}</span>
+                <span class="flex-1" />
+                <UButton id="pin" color="neutral" variant="ghost" size="lg" :icon="state.page.start === state.view ? 'i-lucide-pin' : 'i-lucide-pin-off'" :aria-pressed="state.page.start === state.view" :loading="state.busy === 'pilot_start'" @click="flow.pin()">{{ state.page.start === state.view ? t.pilot_start_is : t.pilot_start_here }}</UButton>
+              </div>
+              <component :is="VIEWS[state.view] ?? Topic" :key="state.view" :config="config" :state="state" :flow="flow" :settle="settle" :send="send" />
+            </div>
+          </div>
         </div>
       </main>
     </div>
@@ -132,6 +142,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           </div>
         </nav>
       </template>
+    </USlideover>
+
+    <USlideover v-model:open="isOpened" :description="gauge ? nameOf(t, gauge.topic) : ''" :ui="{ content: 'max-w-lg' }">
+      <template #title><DialogTitle v-if="gauge" :icon="gauge.icon">{{ gauge.name }}</DialogTitle></template>
+      <template #body><Detail v-if="gauge" :config="config" :state="state" :flow="flow" :settle="settle" :gauge="gauge" /></template>
     </USlideover>
 
     <USlideover v-model:open="journal" :description="t.pilot_journal_help" :ui="{ content: 'max-w-lg' }">

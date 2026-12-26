@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../app/sources/pilot_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_views_logic.php';
+require_once __DIR__ . '/../../app/sources/pilot_gauges_logic.php';
 
 /**
  * Rules of the control centre: what is deduced from the use, and what is proposed.
@@ -60,16 +61,88 @@ final class PilotLogicTest extends TestCase
         self::assertSame([], self::decisions(self::facts(['people' => [self::person(['factor' => true, 'prints' => 1, 'roles' => [2, 3, 4]])]]), ['mfa_for_roles' => '[2,3]', 'admin_2fa_required' => '1', 'roles_allowed_to_print_select' => '[2]']));
     }
 
-    public function testTheKindOfAdministratorNeedsEnoughVisits(): void
+    public function testEveryDecisionStandsInOneSubject(): void
     {
-        self::assertSame('solo', pilotGuessProfile([]));
-        self::assertSame('solo', pilotGuessProfile(['tasks' => PILOT_MIN_VISITS - 1]));
-        self::assertSame('system', pilotGuessProfile(['tasks' => 8, 'backups' => 8]));
-        foreach (PILOT_PROFILES as $id => $profile) {
-            self::assertArrayHasKey($id, PILOT_BRIEF);
-            self::assertContains($profile['view'], ['brief', 'map', 'bench']);
-            self::assertSame('pause', $profile['order'][0]);
+        $placed = array_merge(...array_values(array_column(PILOT_TOPICS, 'decisions')));
+        self::assertSame($placed, array_values(array_unique($placed)));
+        self::assertEqualsCanonicalizing(PILOT_ORDER, array_merge($placed, ['watch']));
+        self::assertSame('pause', PILOT_ORDER[0]);
+        self::assertSame('security', pilotTopicOf('links'));
+        self::assertSame('rules', pilotTopicOf('watch'));
+        self::assertEqualsCanonicalizing(PILOT_STARTS, array_merge(array_keys(PILOT_TOPICS), ['today', 'rules']));
+    }
+
+    /**
+     * @return array<string, array<string, mixed>>
+     */
+    private static function gauges(array $figures = [], array $change = [], array $past = [], array $waiting = []): array
+    {
+        $figures += [
+            'locked' => 0, 'asleep' => 0, 'factor' => 100, 'weak' => 0, 'expired' => 0, 'disk' => 50, 'shared' => 200, 'active' => 1, 'created' => 0, 'ready' => 0,
+            'links' => 0, 'backup' => 6, 'reviewed' => 30, 'logged' => 400, 'loggedFrom' => '01/01/2026', 'born' => 900,
+        ];
+        $gauges = pilotGauges(self::SETTINGS, self::facts($change) + ['figures' => $figures, 'past' => $past], $waiting, ['tasks' => 'Tasks'], self::say());
+
+        return array_column($gauges, null, 'id');
+    }
+
+    public function testAnIndicatorIsGreenOnlyWhenItsGoalIsReached(): void
+    {
+        $gauges = self::gauges();
+        self::assertCount(16, $gauges);
+        self::assertSame(array_fill_keys(array_keys(PILOT_TOPICS), 4), array_count_values(array_column($gauges, 'topic')));
+        unset($gauges['export']);
+        self::assertSame(['good'], array_values(array_unique(array_column($gauges, 'state'))));
+
+        $gauges = self::gauges(
+            ['locked' => 1, 'asleep' => 1, 'factor' => 99, 'weak' => 11, 'expired' => 1, 'disk' => 19, 'active' => 0, 'created' => 2, 'ready' => 1, 'links' => 1, 'backup' => 25, 'reviewed' => null, 'logged' => 100],
+            ['refused' => 20],
+            ['wait' => array_fill(0, 30, 91)]
+        );
+        foreach ($gauges as $id => $gauge) {
+            if ($id === 'failed') {
+                continue;
+            }
+            self::assertNotSame('good', $gauge['state'], $id);
+            self::assertLessThan(1, $gauge['fill'], $id);
+            self::assertGreaterThan(0, $gauge['fill'], $id);
         }
+        self::assertSame('act', self::gauges(['backup' => null])['backup']['state']);
+        self::assertSame('act', self::gauges([], ['attacker' => ['ip' => '203.0.113.9', 'tries' => 30, 'logins' => 2]])['refused']['state']);
+    }
+
+    /**
+     * The logs of a new instance are young, and that is nobody's fault.
+     */
+    public function testTheLogsOfANewInstanceAreLongEnough(): void
+    {
+        self::assertSame('good', self::gauges(['logged' => 12, 'born' => 12])['covered']['state']);
+        self::assertSame('watch', self::gauges(['logged' => 12, 'born' => 90])['covered']['state']);
+        self::assertSame('good', self::gauges([], ['covered' => PILOT_MIN_DAYS - 1])['export']['state']);
+    }
+
+    public function testAnIndicatorLeadsToTheDecisionWaitingAboutIt(): void
+    {
+        self::assertSame('', self::gauges()['wait']['decision']);
+        self::assertSame('tasks', self::gauges([], [], [], ['tasks', 'links'])['wait']['decision']);
+        self::assertSame('cron', self::gauges([], [], [], ['tasks', 'cron'])['wait']['decision']);
+        self::assertSame('Tasks', self::gauges()['wait']['pageTitle']);
+        // Nothing to count is not zero
+        self::assertNull(self::gauges()['wait']['value']);
+        self::assertNull(self::gauges()['ready']['value']);
+        self::assertSame(40, self::gauges([], [], ['wait' => array_merge(array_fill(0, 27, 10), [40, null, null])])['wait']['value']);
+    }
+
+    public function testATrendSaysWhetherItGetsBetter(): void
+    {
+        self::assertSame(['trend' => '', 'way' => 'flat'], pilotTrend([null, null, 4], false, self::say()));
+        self::assertSame(['trend' => 'pilot_trend_many 2|−3', 'way' => 'better'], pilotTrend([null, 7, 5, 4], false, self::say()));
+        self::assertSame('worse', pilotTrend([7, 4], true, self::say())['way']);
+        self::assertSame('flat', pilotTrend([4, 9, 4], true, self::say())['way']);
+        self::assertNull(pilotUsual([1, 2, 3, null, null, null, null]));
+        self::assertSame(3, pilotUsual([3, 3, 3, 3, 2, 1, 400]));
+        // Today's figure is the one read now, not the one of the logs
+        self::assertSame(1, self::gauges(['locked' => 1], [], ['locked' => [0, 0, 0]])['locked']['past'][2]);
     }
 
     public function testTheSecondFactorFollowsTheRulesOfTheSignIn(): void
@@ -180,9 +253,7 @@ final class PilotLogicTest extends TestCase
             pilotPieces('See [this](signins), [that](!links) and [more](!gone)', ['signins'], ['links'])
         );
         $facts = self::facts();
-        foreach (array_keys(PILOT_PROFILES) as $profile) {
-            self::assertNotSame([], pilotBriefing($profile, $facts, [], array_keys(pilotDetails($facts, self::say())), self::say()));
-        }
+        self::assertNotSame([], pilotBriefing($facts, [], array_keys(pilotDetails($facts, self::say())), self::say()));
     }
 
     public function testAPartOfTheInstanceTellsWhatFallsWithIt(): void
