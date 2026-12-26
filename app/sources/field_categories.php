@@ -44,6 +44,39 @@ function fieldCategoryFolderIds(mixed $values): array
 }
 
 /**
+ * Walk the shared part of the tree once, even for overlapping selections.
+ * Use parent links on the transaction's connection. NestedTree::getDescendants()
+ * opens a separate connection and falls back to the full tree for an unknown ID.
+ *
+ * @param array<int, int> $selected
+ * @param array<int, int> $removed
+ * @return array<int, int>
+ */
+function fieldCategorySubfolders(array $selected, array $removed): array
+{
+    $children = [];
+    foreach (DB::query(
+        'SELECT id, parent_id FROM ' . prefixTable('nested_tree') . ' WHERE personal_folder = 0'
+    ) as $row) {
+        $children[(int) $row['parent_id']][] = (int) $row['id'];
+    }
+
+    $pending = array_values($selected);
+    while ($pending !== []) {
+        $parent = array_pop($pending);
+        foreach ($children[$parent] ?? [] as $child) {
+            if (!isset($selected[$child])) {
+                $selected[$child] = $child;
+                $pending[] = $child;
+            }
+        }
+    }
+
+    // Deselecting a linked child removes just that link, not its whole subtree.
+    return array_diff_key($selected, $removed);
+}
+
+/**
  * Save an administrator's category definition and its shared folder links atomically.
  * The editor may have been open while other folders were linked or recycled.
  */
@@ -83,7 +116,11 @@ function saveFieldCategory(array $input, bool $edit): string
             ? fieldCategoryFolderIds($input['originalFolders'])
             : $current;
         $removed = array_diff_key($original, $selected);
-        $targets = $selected;
+        $targets = match (array_key_exists('applyToSubfolders', $input) ? $input['applyToSubfolders'] : false) {
+            false => $selected,
+            true => fieldCategorySubfolders($selected, $removed),
+            default => throw new InvalidArgumentException('Invalid subfolder option'),
+        };
         $add = array_diff_key($targets, $current);
         $remove = array_intersect_key($removed, $current);
         $affected = $add + $remove;

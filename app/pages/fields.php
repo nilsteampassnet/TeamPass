@@ -179,8 +179,12 @@ $tree->rebuild();
                                     <select class="form-control form-item-control select2 no-save" multiple="multiple" style="width:100%;" id="form-category-folders">
                                         <?php
                                         $folders = $tree->getDescendants();
+$sharedChildren = [];
 foreach ($folders as $folder) {
     if ((int) $folder->personal_folder === 0) {
+        if (isset($folders[$folder->parent_id]) && (int) $folders[$folder->parent_id]->personal_folder === 0) {
+            $sharedChildren[(int) $folder->parent_id][] = (int) $folder->id;
+        }
         $ident = '';
         for ($x = 1; $x < $folder->nlevel; ++$x) {
             $ident .= '-';
@@ -191,6 +195,18 @@ foreach ($folders as $folder) {
 }
                                         ?>
                                     </select>
+                                    <div class="custom-control custom-checkbox mt-2">
+                                        <input type="checkbox" class="custom-control-input" id="category-subfolders"
+                                            aria-describedby="category-subfolders-help">
+                                        <label class="custom-control-label" for="category-subfolders"><?php
+                                            echo htmlspecialchars($lang->get('fields_apply_subfolders'), ENT_QUOTES, 'UTF-8');
+                                        ?></label>
+                                        <small class="form-text text-muted" id="category-subfolders-help"><?php
+                                            echo htmlspecialchars($lang->get('fields_apply_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                        ?></small>
+                                        <output id="category-subfolders-count" class="small" aria-live="polite"
+                                            data-children="<?php echo htmlspecialchars(json_encode($sharedChildren, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>"></output>
+                                    </div>
                                 </div>
                                 <div class="form-group">
                                     <label><?php echo $lang->get('position'); ?></label>
