@@ -225,6 +225,15 @@ $tree->rebuild();
                                         <output id="category-subfolders-count" for="category-subfolders form-category-folders"
                                             aria-live="polite" data-children="<?php echo htmlspecialchars(json_encode($sharedChildren, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>"></output>
                                     </section>
+                                    <fieldset class="form-group" aria-describedby="category-inheritance-help">
+                                        <legend class="col-form-label font-weight-bold"><?php
+                                            echo htmlspecialchars($lang->get('fields_inherit_subfolders'), ENT_QUOTES, 'UTF-8');
+                                        ?></legend>
+                                        <small class="form-text text-muted mb-2" id="category-inheritance-help"><?php
+                                            echo htmlspecialchars($lang->get('fields_inherit_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                        ?></small>
+                                        <div id="category-inheritance" class="overflow-auto" style="max-height: 14rem"></div>
+                                    </fieldset>
                                 </div>
                             </div>
 
