@@ -126,6 +126,7 @@ if (null !== $post_type) {
 
             // Return plain labels for both the table and the edit controls. Decode only the storage layer.
             $arrCategories = $arrFields = array();
+            $sharedParents = fieldCategorySharedParents();
             $rows = DB::query(
                 'SELECT *
                 FROM '.prefixTable('categories').'
@@ -148,6 +149,9 @@ if (null !== $post_type) {
                     $record['id']
                 );
                 foreach ($rowsF as $recordF) {
+                    if (!isset($sharedParents[$recordF['id_folder']])) {
+                        continue;
+                    }
                     array_push(
                         $arrayFolders,
                         array(
