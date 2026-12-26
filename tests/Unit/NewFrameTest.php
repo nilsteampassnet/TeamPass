@@ -81,13 +81,13 @@ final class NewFrameTest extends TestCase
 
     public function testTheActionsFollowTheSettingsAndTheAccount(): void
     {
-        $settings = ['ui_v2_items' => '1', 'otv_is_enabled' => '1', 'secure_send_allow_notes' => '1'];
+        $settings = ['otv_is_enabled' => '1', 'secure_send_allow_notes' => '1'];
         $offered = static fn (array $frame): array => [$frame['settings']['newItem'], $frame['settings']['sendSecret']];
         self::assertSame([true, true], $offered($this->frame($settings)));
         self::assertSame([false, true], $offered($this->frame($settings, ['read_only' => 1])));
         self::assertSame([true, false], $offered($this->frame(['otv_is_enabled' => '0'] + $settings)));
         // The classic passwords page does not open on an action
-        self::assertSame([false, false], $offered($this->frame(['ui_v2_items' => '0'] + $settings)));
+        self::assertSame([false, false], $offered($this->frame(['ui_v2' => '0'] + $settings)));
 
         // The palette follows the switch of the classic one
         $palette = fn (array $settings, array $user = []): bool => $this->frame($settings, $user)['settings']['palette'];

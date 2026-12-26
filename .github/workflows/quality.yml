@@ -4,7 +4,7 @@ on:
   push:
     branches: [master, develop]
   pull_request:
-    branches: [master, develop]
+    branches: [master, develop, feature/admin-new-interface]
   workflow_dispatch:
 
 permissions:

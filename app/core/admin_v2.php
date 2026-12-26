@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Control centre of the administrators, first page of the new interface for them (setting ui_v2_admin).
+ * Control centre of the administrators, first page of the new interface for them.
  * Included by index.php, which has already checked the setting, the account and the database. This file
  * only passes the account, the pages and the texts to the application built from frontend/ into
  * public/dist/admin.js: what it shows comes from pilot.queries.php.

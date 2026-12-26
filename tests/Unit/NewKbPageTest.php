@@ -31,15 +31,11 @@ final class NewKbPageTest extends TestCase
         return implode("\n", array_map('file_get_contents', $files));
     }
 
-    public function testThePageIsOffByDefaultAndIndependentOfTheOthers(): void
+    public function testThePageFollowsTheOffer(): void
     {
         $dist = self::ROOT . '/public/dist';
-        self::assertTrue(uiV2PageIsEnabled('kb', ['ui_v2_kb' => '1'], false, false, $dist));
-        self::assertFalse(uiV2PageIsEnabled('kb', ['ui_v2_items' => '1', 'ui_v2_favourites' => '1'], false, false, $dist));
-
-        self::assertStringContainsString("array('admin', 'ui_v2_kb', '0'),", self::source('public/install/install-steps/run.step5.php'));
-        self::assertStringContainsString("('admin', 'ui_v2_kb', '0')", self::source('public/install/upgrade_run_3.2.5.php'));
-        self::assertStringContainsString("id='ui_v2_kb'", self::source('app/pages/options.php'));
+        self::assertTrue(uiV2PageIsEnabled('kb', true, $dist));
+        self::assertFalse(uiV2PageIsEnabled('kb', false, $dist));
     }
 
     /**
@@ -62,7 +58,7 @@ final class NewKbPageTest extends TestCase
         self::assertStringContainsString("(int) (\$SETTINGS['enable_kb'] ?? 0) !== 1", $page);
         self::assertStringContainsString("(int) \$session->get('user-admin') === 1", $page);
         // The address of an article survives the change of interface
-        self::assertStringContainsString("'&id=' . \$articleId", $index);
+        self::assertStringContainsString("'id' => \$request->query->getInt('id')", $index);
         foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
             self::assertStringContainsString($flag, $page);
         }
@@ -83,7 +79,7 @@ final class NewKbPageTest extends TestCase
 
         $english = include self::ROOT . '/app/includes/language/english.php';
         $french = include self::ROOT . '/app/includes/language/french.php';
-        foreach (array_merge($passed[1], ['settings_ui_v2_kb', 'settings_ui_v2_kb_tip']) as $key) {
+        foreach (array_merge($passed[1], []) as $key) {
             self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
             self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
         }

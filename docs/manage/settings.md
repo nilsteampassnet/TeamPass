@@ -74,21 +74,11 @@ General behaviour and defaults.
 | **Password maximum length** | Upper bound on password length for items |
 | **Password default length** | Pre-filled length in the password generator. The generator enforces the folder's minimum complexity, so the effective length may be higher than this value |
 
-### New design (beta)
+### New design
 
 | Setting | Description |
 |---------|-------------|
-| **New login page** | Serves the login page of the new interface to everyone. Default: off. See [New interface](new-interface.md) |
-| **New passwords page** | Serves the passwords page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New profile page** | Serves the profile page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New search page** | Serves the search page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New favourites page** | Serves the favourites page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New knowledge base page** | Serves the knowledge base page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New security posture page** | Serves the security posture page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New renewal page** | Serves the renewal page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New export page** | Serves the export page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New import page** | Serves the import page of the new interface. Default: off. See [New interface](new-interface.md) |
-| **New administrator home** | Serves the control centre of the administrators. Default: off. See [New interface](new-interface.md#control-centre-of-the-administrators) |
+| **New design for the users** | Offers the new design to the users and on the login page. Each user can go back to the former one. Default: on. See [New interface](new-interface.md) |
 
 ---
 

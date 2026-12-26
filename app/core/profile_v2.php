@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Profile page of the new interface (setting ui_v2_profile). Included by index.php, which has
+ * Profile page of the new interface. Included by index.php, which has
  * already checked the setting and the account. This file only passes the account, the settings and
  * the texts to the application built from frontend/ into public/dist/profile.js: what the user
  * changes goes through the same handlers as on the classic page.
@@ -334,7 +334,7 @@ $profileV2Data = [
         array_keys($profileV2Timezones),
         array_values($profileV2Timezones)
     ),
-    'newItemsPage' => (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1 && (int) $session->get('user-admin') !== 1,
+    'newItemsPage' => uiV2IsOffered($SETTINGS) && (int) $session->get('user-admin') !== 1,
     'strengthScript' => uiV2AssetUrl('plugins/zxcvbn/zxcvbn.js', $profileV2Public),
     'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $profileV2Texts,

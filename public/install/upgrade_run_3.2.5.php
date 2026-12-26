@@ -146,18 +146,18 @@ mysqli_query(
      VALUES ('admin', 'show_new_badge', '0')"
 );
 
-// The pages of the new interface stay off until an administrator opts in, and ask for opinions once on. A replay preserves that choice.
+// The new interface is offered to everyone, and asks for opinions, until an administrator turns it off. A replay preserves that choice.
 mysqli_query(
     $db_link,
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
-     VALUES ('admin', 'ui_v2_login', '0'), ('admin', 'ui_v2_items', '0'), ('admin', 'ui_v2_profile', '0'),
-            ('admin', 'ui_v2_search', '0'), ('admin', 'ui_v2_favourites', '0'), ('admin', 'ui_v2_kb', '0'),
-            ('admin', 'ui_v2_dashboard', '0'),
-            ('admin', 'ui_v2_renewal', '0'),
-            ('admin', 'ui_v2_export', '0'),
-            ('admin', 'ui_v2_import', '0'),
-            ('admin', 'ui_v2_admin', '0'),
-            ('admin', 'ui_v2_feedback', '1')"
+     VALUES ('admin', 'ui_v2', '1'), ('admin', 'ui_v2_feedback', '1')"
+);
+// It had one setting for each page before
+mysqli_query(
+    $db_link,
+    "DELETE FROM `" . $pre . "misc`
+     WHERE `type` = 'admin' AND `intitule` IN ('ui_v2_login', 'ui_v2_items', 'ui_v2_profile', 'ui_v2_search', 'ui_v2_favourites',
+        'ui_v2_kb', 'ui_v2_dashboard', 'ui_v2_renewal', 'ui_v2_export', 'ui_v2_import', 'ui_v2_admin')"
 );
 ConfigManager::invalidateCache();
 
@@ -250,6 +250,14 @@ ConfigManager::invalidateCache();
 $res = addColumnIfNotExist($pre . 'nested_tree', 'color', "VARCHAR(20) NOT NULL DEFAULT '' AFTER `fa_icon_selected`");
 if ($res === false) {
     echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field color to table nested_tree: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
+// New interface, or the classic one: choice of each account.
+$res = addColumnIfNotExist($pre . 'users', 'new_design', "TINYINT(1) NOT NULL DEFAULT '1'");
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field new_design to table users: ' . addslashes(mysqli_error($db_link)) . '"}]';
     mysqli_close($db_link);
     exit();
 }

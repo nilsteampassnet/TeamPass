@@ -38,19 +38,11 @@ final class NewItemsPageTest extends TestCase
         )));
     }
 
-    public function testThePageIsOffByDefaultAndIndependentOfTheLoginPage(): void
+    public function testThePageFollowsTheOffer(): void
     {
         $dist = self::ROOT . '/public/dist';
-        self::assertTrue(uiV2PageIsEnabled('items', ['ui_v2_items' => '1'], false, false, $dist));
-        self::assertFalse(uiV2PageIsEnabled('items', ['ui_v2_login' => '1'], false, false, $dist));
-        self::assertFalse(uiV2PageIsEnabled('items', ['ui_v2_items' => '1'], false, true, $dist));
-
-        self::assertStringContainsString("array('admin', 'ui_v2_items', '0'),", self::source('public/install/install-steps/run.step5.php'));
-        self::assertMatchesRegularExpression(
-            "/INSERT IGNORE INTO `\" \. \\\$pre \. \"misc`[^;]+'ui_v2_items', '0'\)/",
-            self::source('public/install/upgrade_run_3.2.5.php')
-        );
-        self::assertStringContainsString("id='ui_v2_items'", self::source('app/pages/options.php'));
+        self::assertTrue(uiV2PageIsEnabled('items', true, $dist));
+        self::assertFalse(uiV2PageIsEnabled('items', false, $dist));
     }
 
     public function testAnAccountWithSomethingLeftToDoKeepsTheClassicPage(): void
@@ -244,7 +236,7 @@ final class NewItemsPageTest extends TestCase
 
         $english = include self::ROOT . '/app/includes/language/english.php';
         $french = include self::ROOT . '/app/includes/language/french.php';
-        foreach (array_merge($passed[1], ['settings_ui_v2_items', 'settings_ui_v2_items_tip', 'vault_new_page']) as $key) {
+        foreach (array_merge($passed[1], ['vault_new_page']) as $key) {
             self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
             self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
             preg_match_all('/#[a-z]+#/', (string) $english[$key], $tokens);

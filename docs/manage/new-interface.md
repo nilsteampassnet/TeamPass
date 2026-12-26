@@ -2,23 +2,19 @@
 
 ## Overview
 
-The interface of TeamPass is being replaced one page at a time. Each new page has its own setting, **off by default**, and the classic page stays available next to it.
+TeamPass has a new design. It is the display by default, and the former one stays available next to it.
 
-The settings are in **Settings → Options → System settings & maintenance**, in the **New design (beta)** block.
+| Who | How to choose |
+|-----|---------------|
+| Everyone, on the login page | The button under the form. The browser keeps the choice for a year |
+| A user | **New design**, in the menu of the account, on the new pages and on the former ones |
+| An administrator | The button at the top of the pages, or **New design** in the menu of the account |
 
-| Page | Setting |
-|------|-------------|
-| Login page | **New login page** |
-| Passwords page | **New passwords page** |
-| Profile page | **New profile page** |
-| Search page | **New search page** |
-| Favourites page | **New favourites page** |
-| Knowledge base page | **New knowledge base page** |
-| Security posture page | **New security posture page** |
-| Renewal page | **New renewal page** |
-| Export page | **New export page** |
-| Import page | **New import page** |
-| Home of the administrators | **New administrator home** |
+The choice of a user or of an administrator is kept with the account, and found again on another computer. It also becomes the one of the login page in this browser.
+
+**New design for the users**, in **Settings → Options → System settings & maintenance**, **New design** block, is **on by default**. Turned off, the users and the login page have the former design, and the choice is no longer offered to them. Administrators keep their own choice.
+
+These pages exist in the new design: login, passwords, profile, search, favourites, knowledge base, security posture, renewal, export, import, and the home of the administrators. The others stay the former ones, whatever the choice.
 
 **Ask for opinions on the new pages**, in the same block, is on by default. It has an effect only on the new pages: see [Giving an opinion](#giving-an-opinion).
 
@@ -111,7 +107,7 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - When the browser extension is installed but not set up, the page offers to do it once per browser session, or does it by itself on the managed computers, as the classic pages do.
 - Administrators have their own [control centre](#control-centre-of-the-administrators). An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 
-Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
+Each user can choose with **New design**, in the menu of the account, on both pages. When the new page opens the classic one for a single action, **Use the new page** at its top leads back.
 
 ### Profile page
 
@@ -128,7 +124,7 @@ The new profile page is served to everyone, administrators included. It shows th
 
 Each section is shown under the same conditions as on the classic page, and the same server handlers answer both.
 
-The going back works as for the passwords page: **Open the classic page** in the account menu, and **Use the new page** at the top of the classic page. An account with an action left to do keeps the classic page.
+The going back works as for the passwords page. An account with an action left to do keeps the classic page.
 
 ### Search page
 
@@ -209,7 +205,7 @@ For these three pages too, the accounts that keep the classic passwords page kee
 
 ### Control centre of the administrators
 
-**New administrator home** replaces the dashboard the administrators arrive on. It opens every page of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
+The control centre replaces the dashboard the administrators arrive on. It opens every page of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
 
 | Menu | What it holds |
 |------|---------------|
@@ -239,7 +235,7 @@ For these three pages too, the accounts that keep the classic passwords page kee
 | Roles able to export | Only the ones that use it |
 | Logs kept | 365 days, or since the installation |
 
-- The past of some indicators is read in the logs. For the others (locked and sleeping accounts, second factor, weak and expired passwords, free space), the background tasks keep one figure a day while **New administrator home** is on: their curve starts on that day.
+- The past of some indicators is read in the logs. For the others (locked and sleeping accounts, second factor, weak and expired passwords, free space), the background tasks keep one figure a day once the database is upgraded: their curve starts on that day.
 - No password is opened to count the weak ones: the strength recorded with each item is used.
 
 **The decisions** come one at a time. Each one tells what it rests on, what would change, and does it in one click, or leads to the page where it is done. A decision put off comes back after 7 days.
@@ -254,7 +250,7 @@ For these three pages too, the accounts that keep the classic passwords page kee
 
 **Journal of the settings** keeps each change made here or in **Settings → Options**, with the value it replaced and who made it. Those made from the control centre can be undone, as long as the setting has not changed since. The passwords, secrets and keys are never written in it.
 
-The control centre needs two tables that come with the upgrade of the database: until then, the classic dashboard is served. The maintenance operations of the classic dashboard are still launched from it: `index.php?page=admin&ui=classic`, or **Open the classic page** in the account menu.
+The control centre needs two tables that come with the upgrade of the database: until then, the classic dashboard is served. The maintenance operations of the classic dashboard are still launched from it: **Back to the former design**, at the top of the page.
 
 ---
 
@@ -262,8 +258,8 @@ The control centre needs two tables that come with the upgrade of the database: 
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, `index.php?page=dashboard&ui=classic` for the security posture page, `index.php?page=utilities.renewal&ui=classic` for the renewal page, `index.php?page=export&ui=classic` for the export page, `index.php?page=import&ui=classic` for the import page, and `index.php?page=admin&ui=classic` for the home of the administrators.
-- **For everyone, from the interface**, turn the setting off in **Settings → Options**.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. `index.php?ui=new` brings the new page back. Once signed in, the same parameter works on every page (`index.php?page=items&ui=classic`), and the choice is kept with the account.
+- **For every user, from the interface**, turn **New design for the users** off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 
 ```php

@@ -23,8 +23,9 @@ declare(strict_types=1);
  * details, see the `licenses` directory or individual file headers.
  * ---
  * Decides whether a page is served by the new interface (frontend/, built into public/dist/).
- * The interface is replaced page by page: each page has its own setting, off by default, and the
- * classic page always stays reachable.
+ * One setting (ui_v2, on by default) offers it to the users. Administrators always have it. Everyone
+ * can go back to the classic pages: the choice is kept with the account, and by the browser for the
+ * login page.
  *
  * @file      ui_v2_logic.php
  * @author    Nils Laumaillé (nils@teampass.net)
@@ -73,27 +74,31 @@ function uiV2IsBuilt(string $page, string $distDirectory): bool
 }
 
 /**
- * Tell whether a page must be served by the new interface.
+ * Tell whether the new interface is offered: to the users and on the login page when the setting ui_v2
+ * is on, always to the administrators. The setting is on until an administrator turns it off.
  *
- * @param string               $page          Page name (setting ui_v2_<page>)
- * @param array<string, mixed> $SETTINGS      TeamPass settings
- * @param bool                 $classicAsked  This visitor asked for the classic interface
- * @param bool                 $forcedClassic The instance is held on the classic interface
- * @param string               $distDirectory Absolute path of public/dist
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param bool                 $isAdmin  Administrator signed in
  *
  * @return bool
  */
-function uiV2PageIsEnabled(
-    string $page,
-    array $SETTINGS,
-    bool $classicAsked,
-    bool $forcedClassic,
-    string $distDirectory
-): bool {
-    return (int) ($SETTINGS['ui_v2_' . $page] ?? 0) === 1
-        && $classicAsked === false
-        && $forcedClassic === false
-        && uiV2IsBuilt($page, $distDirectory) === true;
+function uiV2IsOffered(array $SETTINGS, bool $isAdmin = false): bool
+{
+    return $isAdmin === true || (int) ($SETTINGS['ui_v2'] ?? 1) === 1;
+}
+
+/**
+ * Tell whether a page can be served by the new interface.
+ *
+ * @param string $page          Page name, also the name of its built files
+ * @param bool   $isOffered     The new interface is offered to this visitor, see uiV2IsOffered()
+ * @param string $distDirectory Absolute path of public/dist
+ *
+ * @return bool
+ */
+function uiV2PageIsEnabled(string $page, bool $isOffered, string $distDirectory): bool
+{
+    return $isOffered === true && uiV2IsBuilt($page, $distDirectory) === true;
 }
 
 /**

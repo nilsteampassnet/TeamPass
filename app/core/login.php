@@ -132,7 +132,7 @@ $loginBackgroundStyle = $loginBackgroundUrl === ''
     ? ''
     : ' style="background-image: url(\'' . htmlspecialchars($loginBackgroundUrl, ENT_QUOTES, 'UTF-8') . '\');"';
 
-// New interface (setting ui_v2_login, decided by index.php): everything above is shared.
+// New interface (setting ui_v2, decided by index.php): everything above is shared.
 if (($tpUiV2Login ?? false) === true) {
     require TEAMPASS_APP . '/core/login_v2.php';
     return;
@@ -408,5 +408,9 @@ echo '
 
     </div>
     <!-- /.card -->
+    ' . (($tpUiV2LoginOffered ?? false) === true ? '
+    <div class="text-center mt-3">
+        <a id="ui-new-design" class="btn btn-outline-primary btn-sm" href="index.php?ui=new"><i class="fa-solid fa-wand-magic-sparkles mr-2"></i>' . $lang->get('ui_switch_to_new_design') . '</a>
+    </div>' : '') . '
 </div>
 <!-- /.login-box -->';

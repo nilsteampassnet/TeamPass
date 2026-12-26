@@ -1611,16 +1611,12 @@ class BackgroundTasksHandler {
     }
 
     /**
-     * Figures of the day of the control centre of the administrators, which no log keeps. Once a day, and
-     * only when this page is used.
+     * Figures of the day of the control centre of the administrators, which no log keeps. Once a day.
      *
      * @return void
      */
     private function keepPilotFigures(): void
     {
-        if ((int) ($this->settings['ui_v2_admin'] ?? 0) !== 1) {
-            return;
-        }
         try {
             require_once __DIR__ . '/../sources/pilot.functions.php';
             pilotWatchTheDay($this->settings);

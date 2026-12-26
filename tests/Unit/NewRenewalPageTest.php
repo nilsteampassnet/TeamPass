@@ -31,15 +31,11 @@ final class NewRenewalPageTest extends TestCase
         return implode("\n", array_map('file_get_contents', $files));
     }
 
-    public function testThePageIsOffByDefaultAndIndependentOfTheOthers(): void
+    public function testThePageFollowsTheOffer(): void
     {
         $dist = self::ROOT . '/public/dist';
-        self::assertTrue(uiV2PageIsEnabled('renewal', ['ui_v2_renewal' => '1'], false, false, $dist));
-        self::assertFalse(uiV2PageIsEnabled('renewal', ['ui_v2_items' => '1', 'ui_v2_search' => '1'], false, false, $dist));
-
-        self::assertStringContainsString("array('admin', 'ui_v2_renewal', '0'),", self::source('public/install/install-steps/run.step5.php'));
-        self::assertStringContainsString("('admin', 'ui_v2_renewal', '0')", self::source('public/install/upgrade_run_3.2.5.php'));
-        self::assertStringContainsString("id='ui_v2_renewal'", self::source('app/pages/options.php'));
+        self::assertTrue(uiV2PageIsEnabled('renewal', true, $dist));
+        self::assertFalse(uiV2PageIsEnabled('renewal', false, $dist));
     }
 
     /**
@@ -80,7 +76,7 @@ final class NewRenewalPageTest extends TestCase
 
         $english = include self::ROOT . '/app/includes/language/english.php';
         $french = include self::ROOT . '/app/includes/language/french.php';
-        foreach (array_merge($passed[1], ['settings_ui_v2_renewal', 'settings_ui_v2_renewal_tip']) as $key) {
+        foreach (array_merge($passed[1], []) as $key) {
             self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
             self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
         }

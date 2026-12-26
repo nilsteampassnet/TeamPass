@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Renewal page of the new interface (setting ui_v2_renewal). Included by index.php, which has
+ * Renewal page of the new interface. Included by index.php, which has
  * already checked the setting and the account. This file only passes the account, the settings and
  * the texts to the application built from frontend/ into public/dist/renewal.js: the list
  * comes from the same handler as on the classic page.

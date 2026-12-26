@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Knowledge base page of the new interface (setting ui_v2_kb). Included by index.php, which has already
+ * Knowledge base page of the new interface. Included by index.php, which has already
  * checked the setting and the account. This file only passes the account, the settings and the texts to
  * the application built from frontend/ into public/dist/kb.js: the articles and the actions go through
  * the same handler as on the classic page.

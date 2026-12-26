@@ -27,20 +27,24 @@ final class NewLoginPageTest extends TestCase
         return (string) file_get_contents(self::ROOT . '/' . $path);
     }
 
-    public function testThePageIsServedOnlyWhenTheAdministratorTurnedItOn(): void
+    public function testOneSettingOffersTheInterfaceAndItIsOnByDefault(): void
     {
-        self::assertTrue(uiV2PageIsEnabled('login', ['ui_v2_login' => '1'], false, false, self::DIST));
-        foreach ([[], ['ui_v2_login' => '0'], ['ui_v2_login' => ''], ['ui_v2_items' => '1']] as $settings) {
-            self::assertFalse(uiV2PageIsEnabled('login', $settings, false, false, self::DIST));
+        self::assertTrue(uiV2IsOffered([]));
+        self::assertTrue(uiV2IsOffered(['ui_v2' => '1']));
+        foreach (['0', ''] as $off) {
+            self::assertFalse(uiV2IsOffered(['ui_v2' => $off]));
+            // The administrators choose for themselves
+            self::assertTrue(uiV2IsOffered(['ui_v2' => $off], true));
         }
+        // The settings of each page are gone
+        self::assertTrue(uiV2IsOffered(['ui_v2_login' => '0', 'ui_v2_items' => '0']));
     }
 
-    public function testEveryWayBackWinsOverTheSetting(): void
+    public function testAPageIsServedWhenItIsOfferedAndBuilt(): void
     {
-        $settings = ['ui_v2_login' => '1'];
-        self::assertFalse(uiV2PageIsEnabled('login', $settings, true, false, self::DIST));
-        self::assertFalse(uiV2PageIsEnabled('login', $settings, false, true, self::DIST));
-        self::assertFalse(uiV2PageIsEnabled('login', $settings, false, false, self::ROOT . '/missing'));
+        self::assertTrue(uiV2PageIsEnabled('login', true, self::DIST));
+        self::assertFalse(uiV2PageIsEnabled('login', false, self::DIST));
+        self::assertFalse(uiV2PageIsEnabled('login', true, self::ROOT . '/missing'));
     }
 
     public function testOnlyKnownInterfacesCanBeAskedFor(): void
@@ -61,14 +65,30 @@ final class NewLoginPageTest extends TestCase
         self::assertSame('./dist/none.js?v=0', uiV2AssetUrl('dist/none.js', self::ROOT . '/public'));
     }
 
-    public function testThePageIsOffAfterAnInstallationAndAnUpgrade(): void
+    public function testTheInterfaceIsOnAfterAnInstallationAndAnUpgrade(): void
     {
-        self::assertStringContainsString("array('admin', 'ui_v2_login', '0'),", self::source('public/install/install-steps/run.step5.php'));
-        self::assertMatchesRegularExpression(
-            "/INSERT IGNORE INTO `\" \. \\\$pre \. \"misc`[^;]+'ui_v2_login', '0'\)/",
-            self::source('public/install/upgrade_run_3.2.5.php')
-        );
-        self::assertStringContainsString("id='ui_v2_login'", self::source('app/pages/options.php'));
+        $install = self::source('public/install/install-steps/run.step5.php');
+        $upgrade = self::source('public/install/upgrade_run_3.2.5.php');
+        self::assertStringContainsString("array('admin', 'ui_v2', '1'),", $install);
+        self::assertMatchesRegularExpression("/INSERT IGNORE INTO `\" \. \\\$pre \. \"misc`[^;]+'ui_v2', '1'\)/", $upgrade);
+        self::assertDoesNotMatchRegularExpression("/'ui_v2_(?!feedback)\w+', '[01]'/", $install . $upgrade);
+        // The choice of each account
+        self::assertStringContainsString("`new_design` tinyint(1) NOT NULL DEFAULT '1'", $install);
+        self::assertStringContainsString("'new_design', \"TINYINT(1) NOT NULL DEFAULT '1'\"", $upgrade);
+    }
+
+    /** Everyone finds the way to the other design, kept with the account. */
+    public function testTheChoiceIsOfferedAndKept(): void
+    {
+        $index = self::source('public/index.php');
+        self::assertSame(1, substr_count($index, 'uiV2RequestedInterface('));
+        self::assertStringContainsString("['new_design' => \$requestedInterface === 'new' ? 1 : 0]", $index);
+        self::assertStringContainsString('id="ui-new-design"', $index);
+        self::assertStringContainsString('id="ui-switch-design"', $index);
+        self::assertStringContainsString("set('ui-classic', (int) (\$userInfo['new_design'] ?? 1) === 1 ? 0 : 1)", self::source('app/sources/identify.php'));
+        self::assertStringContainsString('index.php?ui=new', self::source('app/core/login.php'));
+        self::assertStringContainsString('index.php?ui=classic', self::source('frontend/src/login/App.vue'));
+        self::assertStringContainsString('ui_new_design', self::source('frontend/src/frame/AppBar.vue'));
     }
 
     /**
@@ -115,7 +135,7 @@ final class NewLoginPageTest extends TestCase
         foreach ($used as $key) {
             self::assertContains($key, $passed[1], $key . ' is used by the page but not passed to it');
         }
-        foreach (array_merge($passed[1], ['settings_ui_v2_login', 'settings_ui_v2_login_tip']) as $key) {
+        foreach (array_merge($passed[1], ['settings_ui_v2', 'settings_ui_v2_tip', 'ui_new_design', 'ui_switch_to_new_design']) as $key) {
             self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
             self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
         }
@@ -180,7 +200,7 @@ final class NewLoginPageTest extends TestCase
         self::assertFalse(tpFileScopeIsRepositoryArtifact('public/dist/login.js'));
     }
 
-    /** The switches of the new pages share one block, in the system settings. */
+    /** The switches of the new interface share one block, in the system settings. */
     public function testTheSwitchesAreGroupedInTheSystemSettings(): void
     {
         $options = self::source('app/pages/options.php');
@@ -191,10 +211,9 @@ final class NewLoginPageTest extends TestCase
         $system = substr($options, $start, $end - $start);
         $block = strstr($system, 'settings_group_new_design');
         self::assertIsString($block);
-        foreach (['login', 'items', 'profile', 'search', 'favourites', 'kb', 'dashboard', 'renewal', 'export', 'import'] as $page) {
-            self::assertSame(1, substr_count($options, "id='ui_v2_{$page}'"));
-            self::assertStringContainsString("id='ui_v2_{$page}'", $block);
-        }
+        self::assertStringContainsString("id='ui_v2'", $block);
+        self::assertStringContainsString("id='ui_v2_feedback'", $block);
+        self::assertSame(2, preg_match_all("/id='ui_v2\w*'(?= data-toggle-on)/", $options));
         foreach (['english', 'french'] as $language) {
             self::assertStringContainsString("'settings_group_new_design' =>", self::source("app/includes/language/{$language}.php"));
         }
