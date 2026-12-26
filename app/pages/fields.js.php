@@ -120,6 +120,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         $('#form-category-folders, #form-category-list').val('').change();
         $('#form-category-label').val('');
         $('#button-save-category').data('edit', false).data('originalFolders', []);
+        $('#category-subfolders').prop('checked', false).trigger('change');
 
         // Show form
         $('#form-category').removeClass('hidden');
@@ -224,6 +225,37 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         $('#form-' + $(this).data('action')).addClass('hidden');
     });
 
+    // Preview only. The server resolves the live tree again on save.
+    function countAdditionalFolders(children, selected, original) {
+        const seen = new Set(selected.map(Number));
+        const existing = new Set(original.map(Number));
+        const pending = Array.from(seen);
+        let count = 0;
+        while (pending.length) {
+            const parent = pending.pop();
+            for (const id of children[parent] || []) {
+                if (!seen.has(id)) {
+                    seen.add(id);
+                    pending.push(id);
+                    if (!existing.has(id)) count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    $('#category-subfolders, #form-category-folders').on('change', function() {
+        const output = $('#category-subfolders-count');
+        if (!$('#category-subfolders').prop('checked')) {
+            output.text('');
+            return;
+        }
+        const count = countAdditionalFolders(output.data('children'), $('#form-category-folders').val() || [],
+            $('#button-save-category').data('originalFolders') || []);
+        const message = <?php echo json_encode($lang->get('fields_additional_folders'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        output.text(message.replace('%s', String(count)));
+    });
+
     // SAVE CATEGORY
     $('#button-save-category').on('click', function() {
         var button = $(this),
@@ -244,6 +276,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                     'folders': $('#form-category-folders').val(),
                     'position': $('#form-category-list').val() || 'top',
                     'originalFolders': button.data('originalFolders'),
+                    'applyToSubfolders': $('#category-subfolders').prop('checked'),
                     'edit': $('#button-save-category').data('edit') === true ? true : false,
                     'categoryId': $('#form-category-label').data('id'),
                 },
@@ -448,6 +481,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
             // Set as edit
             $('#button-save-category').data('edit', true).data('originalFolders', categoryFolders);
+            $('#category-subfolders').prop('checked', false).trigger('change');
 
         } else if (action === 'delete') {
             var categoryId = row.data('category'),

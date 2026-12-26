@@ -33,6 +33,18 @@ A **category** groups related custom fields together and is linked to the folder
    - **Position** — display order relative to other categories.
 4. Click **Save**.
 
+#### Apply to existing subfolders
+
+When creating or editing a category, select one or more folders and check **Apply to existing subfolders**.
+The preview counts additional shared folders at all depths, counting overlapping branches once.
+The server checks the current tree when you save, so changes since you opened the page can affect the count.
+Removing a previously linked folder from the selection excludes that folder from this operation.
+Its children remain eligible. Personal folders are excluded.
+
+The checkbox resets every time. Each resulting link is independent and can be removed later.
+This operation sets no rule for future folders. It changes no item values, keys or permissions.
+On the next edit, users may need to fill in newly visible mandatory fields before saving.
+
 #### Editing or deleting a category
 
 Use the action icons in the categories table. Deleting a category also removes all fields within it and the data stored in those fields on existing items.

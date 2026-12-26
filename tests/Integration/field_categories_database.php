@@ -130,6 +130,27 @@ categoryCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('c
     && (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('categories_folders')) === 4,
     'Category or links survived rollback');
 
+$recursive = ['applyToSubfolders' => true];
+saveFieldCategory($recursive + $edit + ['folders' => [1, 4], 'originalFolders' => [1, 2]], true);
+categoryCheck(categoryFolders(1) === [1, 3, 4, 5, 8, 99], 'Deselect a child, keep eligible grandchildren');
+categoryCheck(categoryCache(2)['categories'] === [] && isset(categoryCache(3)['categories'][11]),
+    'Refresh removed and newly linked folders');
+$overlap = $recursive + $edit + ['folders' => [1, '2', 1, 8, 4]];
+saveFieldCategory($overlap, true);
+saveFieldCategory($overlap, true);
+categoryCheck(categoryFolders(1) === [1, 2, 3, 4, 5, 8, 99], 'Overlapping roots and a leaf, no personal folders');
+DB::query('INSERT INTO ' . prefixTable('nested_tree') . ' (id, parent_id) VALUES (9,3)');
+categoryCheck(!in_array(9, categoryFolders(1), true), 'One-time assignment created a rule');
+saveFieldCategory($recursive + ['label' => 'New', 'folders' => [1, 3]], false);
+$created = (int) DB::queryFirstField('SELECT id FROM ' . prefixTable('categories') . ' WHERE title = %s', 'New');
+categoryCheck(categoryFolders($created) === [1, 2, 3, 9], 'Recursive category creation');
+try {
+    saveFieldCategory(['applyToSubfolders' => 'false'] + $overlap, true);
+    throw new RuntimeException('Unexpected option accepted');
+} catch (InvalidArgumentException $expected) {
+    categoryCheck(!in_array(9, categoryFolders(1), true), 'Invalid option expanded selection');
+}
+
 categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
     && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
     'Existing values and keys must stay unchanged');
