@@ -1,0 +1,361 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Teampass - a collaborative passwords manager.
+ * ---
+ * This file is part of the TeamPass project.
+ *
+ * TeamPass is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * TeamPass is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Certain components of this file may be under different licenses. For
+ * details, see the `licenses` directory or individual file headers.
+ * Pages of the control centre that hold the server: its health, the tasks, the backups, the emails, the Linux
+ * accounts. What is asked once, such as a backup, stays with the handlers of the former pages.
+ *
+ * @file      pilot_server.functions.php
+ * @author    Nils Laumaillé (nils@teampass.net)
+ * @copyright 2009-2026 Teampass.net
+ * @license   GPL-3.0
+ * @see       https://www.teampass.net
+ */
+
+use TeampassClasses\Language\Language;
+use TeampassClasses\SessionManager\SessionManager;
+
+require_once __DIR__ . '/pilot_server_logic.php';
+
+/** Nights shown by the page of the backups. */
+const PILOT_NIGHTS = 30;
+/** Lines of a list of tasks. */
+const PILOT_JOBS_SHOWN = 10;
+
+/**
+ * Tells what forbids to write some settings: the ones that would stop TeamPass when the server cannot follow.
+ *
+ * @param array<string, string> $settings Settings about to be written
+ * @param array<string, mixed>  $SETTINGS TeamPass settings
+ *
+ * @return string Language key, '' when nothing does
+ */
+function pilotServerRefusal(array $settings, array $SETTINGS): string
+{
+    if (($settings['redis_session_enabled'] ?? '') === '1' && in_array(pilotRedisState($SETTINGS), ['ready', 'on'], true) === false) {
+        return 'pilot_rule_redis_idle';
+    }
+    if (($settings['aes_v2_write_enabled'] ?? '') === '1' && in_array('aes-256-gcm', openssl_get_cipher_methods(), true) === false) {
+        return 'pilot_rule_gcm_idle';
+    }
+    if (($settings['maintenance_mode'] ?? '') === '0') {
+        require_once __DIR__ . '/admin_dashboard.functions.php';
+        // A maintenance held by an operation under way is not for this page to end
+        return adminDashboardMaintenanceState()['lock'] === '' ? '' : 'admin_dashboard_maintenance_refused';
+    }
+
+    return '';
+}
+
+/**
+ * What the page of the health shows.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotHealthPage(array $SETTINGS, Language $lang): array
+{
+    $now = time();
+    $say = pilotSay($lang);
+    $server = pilotServer($SETTINGS, $lang, $now);
+    $sealed = getAesV2MigrationStatus();
+    $all = array_sum(array_column($sealed, 'total'));
+    $here = [];
+    foreach (DB::query(
+        'SELECT u.id, u.name, u.lastname, u.login, u.admin, u.last_connexion, MIN(e.timestamp) AS writing
+        FROM ' . prefixTable('users') . ' AS u
+        LEFT JOIN ' . prefixTable('items_edition') . ' AS e ON e.user_id = u.id
+        WHERE u.session_end > %i AND u.disabled = 0 AND u.deleted_at IS NULL AND u.id NOT IN %li
+        GROUP BY u.id, u.name, u.lastname, u.login, u.admin, u.last_connexion
+        ORDER BY u.name, u.lastname',
+        $now,
+        teampassGetSystemAccountIds()
+    ) as $row) {
+        $here[] = [
+            'id' => (int) $row['id'], 'name' => pilotPersonName($row), 'since' => (int) $row['last_connexion'],
+            'writing' => $row['writing'] === null ? '' : pilotDuration($now - (int) $row['writing'], $say),
+            'me' => (int) $row['id'] === (int) SessionManager::getSession()->get('user-id'),
+        ];
+    }
+
+    return [
+        'checks' => pilotHealthChecks([
+            'server' => $server,
+            'files' => teampassGetSystemHealthOverview($SETTINGS, $lang)['file_integrity'],
+            'items' => teampassCorruptedItemsGetSummary(),
+            'sealed' => $all === 0 ? 100 : (int) floor(array_sum(array_column($sealed, 'v2')) / $all * 100),
+            'php' => PHP_VERSION,
+            'version' => TP_VERSION . '.' . TP_VERSION_MINOR,
+        ], $say),
+        // Null when TeamPass is open, otherwise whether it can be opened again
+        'pause' => $server['pause'] === null ? null : $server['pause'] === '',
+        'here' => $here,
+        'rules' => pilotRules('health', $SETTINGS + ['@redis' => (int) in_array($server['redis'], ['ready', 'on'], true), '@gcm' => (int) $server['gcm']], $say),
+    ];
+}
+
+/**
+ * Closes the session of somebody, as disconnect_user does (users.queries.php), and frees what was being edited.
+ *
+ * @param int                  $id       Account
+ * @param int                  $userId   Administrator
+ * @param string               $login    Its login, for the log
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return string Language key of what prevents it, '' once done
+ */
+function pilotDisconnect(int $id, int $userId, string $login, array $SETTINGS): string
+{
+    if ($id === $userId) {
+        return 'pilot_not_yourself';
+    }
+    if (in_array($id, teampassGetSystemAccountIds(), true) || DB::queryFirstField('SELECT id FROM ' . prefixTable('users') . ' WHERE id = %i', $id) === null) {
+        return 'user_not_exists';
+    }
+    DB::update(prefixTable('users'), ['timestamp' => '', 'key_tempo' => '', 'session_end' => ''], 'id = %i', $id);
+    DB::delete(prefixTable('items_edition'), 'user_id = %i', $id);
+    tpInvalidateUserApiSession($id);
+    logEvents($SETTINGS, 'admin_action', 'pilot_disconnected', (string) $userId, $login, 'user_id=' . $id);
+
+    return '';
+}
+
+/**
+ * What the page of the tasks shows.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotTasksPage(array $SETTINGS, Language $lang): array
+{
+    $say = pilotSay($lang);
+    $last = [];
+    foreach (DB::query(
+        'SELECT job, MAX(CAST(finished_at AS UNSIGNED)) AS at FROM ' . prefixTable('background_tasks_logs') . ' WHERE status = %s GROUP BY job',
+        'completed'
+    ) as $row) {
+        $last[(string) $row['job']] = (int) $row['at'];
+    }
+    $last['database_backup'] = max($last['database_backup'] ?? 0, (int) DB::queryFirstField(
+        'SELECT MAX(CAST(finished_at AS UNSIGNED)) FROM ' . prefixTable('background_tasks') . ' WHERE process_type = %s AND status = %s',
+        'database_backup',
+        'completed'
+    ));
+    $plans = [];
+    foreach (pilotPlans($SETTINGS) as $id => $plan) {
+        $plans[] = $plan + [
+            'id' => $id, 'icon' => 'i-lucide-' . PILOT_PLANS[$id]['icon'], 'name' => $say('pilot_task_' . $id), 'what' => $say('pilot_task_' . $id . '_what'),
+            'last' => $last[PILOT_PLANS[$id]['job']] ?? 0, 'former' => PILOT_PLANS[$id]['setting'] ?? '',
+        ];
+    }
+    $line = static fn (array $row, string $state): array => [
+        'id' => (int) $row['increment_id'], 'name' => pilotJobName((string) $row['job'], $say), 'state' => $state,
+        'at' => (int) ($row['finished_at'] ?: $row['created_at']),
+        'time' => $state === 'done' ? pilotDuration(max(0, (int) $row['finished_at'] - (int) $row['started_at']), $say) : '',
+        'why' => $state === 'done' ? '' : mb_strimwidth((string) $row['error_message'], 0, 300, '…'),
+    ];
+    $select = 'SELECT increment_id, process_type AS job, created_at, started_at, finished_at, error_message FROM ' . prefixTable('background_tasks') . ' WHERE ';
+    $done = array_map(static fn (array $row): array => $line($row, 'done'), array_merge(
+        DB::query($select . 'status = %s ORDER BY CAST(finished_at AS UNSIGNED) DESC LIMIT %i', 'completed', PILOT_JOBS_SHOWN),
+        DB::query(
+            'SELECT increment_id, job, created_at, created_at AS started_at, finished_at, %s AS error_message FROM ' . prefixTable('background_tasks_logs') . '
+            WHERE status = %s AND job LIKE %s ORDER BY increment_id DESC LIMIT %i',
+            '',
+            'completed',
+            'do_maintenance%',
+            PILOT_JOBS_SHOWN
+        )
+    ));
+    usort($done, static fn (array $one, array $other): int => $other['at'] <=> $one['at']);
+    $cron = pilotServer($SETTINGS, $lang, time())['cronAge'];
+
+    return [
+        'plans' => $plans,
+        'running' => array_map(static fn (array $row): array => $line($row, 'running'), DB::query($select . 'is_in_progress = 1 ORDER BY increment_id LIMIT %i', PILOT_JOBS_SHOWN)),
+        'waiting' => array_map(static fn (array $row): array => $line($row, 'waiting'), DB::query(
+            $select . 'is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls) ORDER BY increment_id LIMIT %i',
+            ['', '0'],
+            PILOT_JOBS_SHOWN
+        )),
+        'failed' => array_map(static fn (array $row): array => $line($row, 'failed'), DB::query($select . 'status = %s ORDER BY CAST(finished_at AS UNSIGNED) DESC LIMIT %i', 'failed', PILOT_JOBS_SHOWN)),
+        'done' => array_slice($done, 0, PILOT_JOBS_SHOWN),
+        'late' => $cron === null || $cron > 600,
+        'rules' => pilotRules('tasks', $SETTINGS, $say),
+    ];
+}
+
+/**
+ * What the page of the backups shows.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotBackupsPage(array $SETTINGS, Language $lang): array
+{
+    require_once __DIR__ . '/backup.functions.php';
+    require_once __DIR__ . '/recovery_package.functions.php';
+    $say = pilotSay($lang);
+    $now = time();
+    $from = strtotime('today', $now) - (PILOT_NIGHTS - 1) * 86400;
+    $directory = tpBackupResolveScheduledOutputDir((string) ($SETTINGS['bck_scheduled_output_dir'] ?? ''), $SETTINGS);
+    $files = [];
+    foreach ($directory['success'] ? ['sql', tpBackupGetPackageExtension()] : [] as $extension) {
+        foreach (glob(rtrim($directory['path'], '/') . '/scheduled-*.' . $extension) ?: [] as $path) {
+            $at = (int) @filemtime($path);
+            // The last one of each day stands for it
+            $day = date('Y-m-d', $at);
+            if ($at >= $from && $at > ($files[$day]['at'] ?? 0)) {
+                $files[$day] = ['name' => basename($path), 'at' => $at, 'size' => (int) @filesize($path)];
+            }
+        }
+    }
+    $oldest = $files === [] ? $now : min(array_column($files, 'at'));
+    $hours = array_map(static fn (array $row): array => array_map('intval', $row), DB::query(
+        'SELECT FLOOR(CAST(date AS UNSIGNED) / 3600) AS hour,
+            SUM(CASE WHEN action = %s THEN 1 ELSE 0 END) AS created,
+            SUM(CASE WHEN action = %s THEN 1 ELSE 0 END) AS changed
+        FROM ' . prefixTable('log_items') . ' WHERE action IN %ls AND CAST(date AS UNSIGNED) >= %i GROUP BY hour',
+        'at_creation',
+        'at_modification',
+        ['at_creation', 'at_modification'],
+        $oldest - 3600
+    ));
+    $nights = [];
+    for ($back = PILOT_NIGHTS - 1; $back >= 0; --$back) {
+        $day = strtotime('today -' . $back . ' days', $now);
+        $file = $files[date('Y-m-d', $day)] ?? null;
+        $nights[] = ['day' => $day, 'file' => $file === null ? null : $file + pilotLostSince($hours, $file['at'])];
+    }
+    $kit = tpRecoveryPackageGetDisplayInformation($SETTINGS, $lang);
+    $server = pilotServer($SETTINGS, $lang, $now);
+
+    return [
+        'nights' => $nights,
+        'pending' => (int) DB::queryFirstField(
+            'SELECT COUNT(*) FROM ' . prefixTable('background_tasks') . ' WHERE process_type = %s AND is_in_progress IN (0, 1) AND (finished_at IS NULL OR finished_at IN %ls)',
+            'database_backup',
+            ['', '0']
+        ) > 0,
+        'failed' => ($SETTINGS['bck_scheduled_last_status'] ?? '') === 'failed' ? (string) ($SETTINGS['bck_scheduled_last_message'] ?? '') : null,
+        // Null when no other place is set, otherwise whether the last copy arrived
+        'away' => (int) ($SETTINGS['bck_externalized_enabled'] ?? 0) !== 1 ? null : ['fine' => ($SETTINGS['bck_externalized_last_status'] ?? '') !== 'failed', 'why' => (string) ($SETTINGS['bck_externalized_last_message'] ?? '')],
+        'free' => $server['disk'],
+        'kit' => ['made' => $kit['downloaded_at'] > 0, 'fine' => $kit['state'] === 'current', 'line' => trim($kit['download_label'] . ' ' . $kit['status_label'])],
+        'rules' => pilotRules('backups', $SETTINGS, $say),
+    ];
+}
+
+/**
+ * What the page of the emails shows. The texts themselves stay with emails_templates.queries.php.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotEmailsPage(array $SETTINGS, Language $lang): array
+{
+    require_once __DIR__ . '/emails_transport_logic.php';
+    $say = pilotSay($lang);
+    $session = SessionManager::getSession();
+    // What the return from Google left, told once
+    $told = (string) $session->get('email-oauth-result');
+    $session->set('email-oauth-result', null);
+    try {
+        $callback = emailTransportRedirectUri($SETTINGS);
+    } catch (Throwable) {
+        $callback = '';
+    }
+    $mails = ['send_email', 'secure_send_email'];
+    $count = static fn (string $where, mixed ...$values): int => (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('background_tasks') . ' WHERE process_type IN %ls AND ' . $where, $mails, ...$values);
+
+    return [
+        'fields' => pilotMailFields($SETTINGS, $say),
+        'revision' => (string) ($SETTINGS['email_config_revision'] ?? ''),
+        'isSet' => emailTransportIsConfigured($SETTINGS),
+        'callback' => $callback,
+        'told' => in_array($told, ['success', 'error'], true) ? $told : '',
+        'waiting' => $count('is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls)', ['', '0']),
+        'sent' => $count('status = %s AND CAST(finished_at AS UNSIGNED) >= %i', 'completed', time() - 86400),
+        'stuck' => array_map(static fn (array $row): array => [
+            'id' => (int) $row['increment_id'], 'at' => (int) $row['created_at'], 'failed' => $row['status'] === 'failed', 'why' => mb_strimwidth((string) $row['error_message'], 0, 300, '…'),
+        ], DB::query(
+            'SELECT increment_id, created_at, status, error_message FROM ' . prefixTable('background_tasks') . '
+            WHERE process_type IN %ls AND status IN %ls AND error_message IS NOT NULL AND error_message <> %s ORDER BY increment_id DESC LIMIT %i',
+            $mails,
+            ['queued', 'failed'],
+            '',
+            PILOT_JOBS_SHOWN
+        )),
+        'me' => (string) $session->get('user-email'),
+        'rules' => pilotRules('emails', $SETTINGS, $say),
+    ];
+}
+
+/**
+ * What the page of the Linux accounts shows. An administrator settles the module: the people named here work with it.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotLinuxPage(array $SETTINGS, Language $lang): array
+{
+    $say = pilotSay($lang);
+    $at = static fn (mixed $date): int => $date === null ? 0 : (int) strtotime((string) $date);
+
+    return [
+        'on' => (int) ($SETTINGS['lapr_enabled'] ?? 0) === 1,
+        'hosts' => array_map(static fn (array $row): array => [
+            'id' => (int) $row['id'], 'name' => (string) $row['label'], 'address' => (string) $row['hostname'], 'state' => (string) $row['status'],
+            'why' => mb_strimwidth((string) $row['last_error'], 0, 200, '…'), 'accounts' => (int) $row['accounts'], 'failed' => (int) $row['failed'],
+            'next' => $at($row['next_at']), 'checked' => $at($row['last_check_at']),
+        ], DB::query(
+            'SELECT e.id, e.label, e.hostname, e.status, e.last_error, e.last_check_at, COUNT(a.id) AS accounts,
+                SUM(CASE WHEN a.last_rotation_status = %s THEN 1 ELSE 0 END) AS failed,
+                MIN(CASE WHEN a.status = %s THEN a.next_rotation_at END) AS next_at
+            FROM ' . prefixTable('lapr_endpoints') . ' AS e
+            LEFT JOIN ' . prefixTable('lapr_accounts') . ' AS a ON a.endpoint_id = e.id AND a.status <> %s
+            WHERE e.status <> %s
+            GROUP BY e.id, e.label, e.hostname, e.status, e.last_error, e.last_check_at
+            ORDER BY e.label',
+            'failure',
+            'active',
+            'deleted',
+            'deleted'
+        )),
+        'people' => array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'name' => pilotPersonName($row), 'on' => (int) $row['can_manage_lapr'] === 1], DB::query(
+            'SELECT id, name, lastname, login, can_manage_lapr FROM ' . prefixTable('users') . '
+            WHERE admin = 0 AND disabled = 0 AND deleted_at IS NULL AND id NOT IN %li ORDER BY name, lastname',
+            teampassGetSystemAccountIds()
+        )),
+        'fields' => pilotFields('linux', 'linux', $SETTINGS, $say),
+        'rules' => pilotRules('linux', $SETTINGS, $say),
+    ];
+}

@@ -260,9 +260,11 @@ The control centre replaces the dashboard the administrators arrive on. The page
 
 **Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** tells who uses their access and who does not, and closes the unused ones together.
 
+**Server** opens on five pages of its own. **Health** puts each finding beside its repair: damaged passwords, files that differ from the published version, rights, scheduler. It also lists who is connected, and can disconnect them. **Tasks** draws the 24 hours of the server: drag a task to change its hour, or use the arrows of the keyboard. Tasks that start almost together are shown, and **Spread them out** moves them. **Backups** puts the last 30 nights side by side, with what going back to one of them would lose. Going back is a command to run on the server; nothing is restored from the browser. **Emails** follows the way of an email, tries it for real, and changes the text of each email with what is received beside it. **Linux accounts** names the people in charge of the servers, and sets the rules they work by.
+
 These pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone. A password or a secret replaced is only told by its name, and cannot be brought back.
 
-What is set rarely stays on the former pages, one click away: management of the new accounts, keys of Duo, options of the passkeys, licence and deployment of the extension, devices.
+What is set rarely stays on the former pages, one click away: management of the new accounts, keys of Duo, options of the passkeys, licence and deployment of the extension, devices, place of the backups sent elsewhere, repair of missing keys.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

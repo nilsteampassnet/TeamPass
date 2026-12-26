@@ -40,6 +40,13 @@ const PILOT_RIGHTS = ['', 'R', 'NDNE', 'NE', 'ND', 'W'];
 const PILOT_RIGHTS_AT_ONCE = 5000;
 /** Settings of the methods a second factor can be asked with. */
 const PILOT_METHODS = ['google_authentication', 'duo', 'yubico_authentication'];
+/** Hours of the day offered to a task. */
+const PILOT_HOURS = [
+    '00:00', '00:30', '01:00', '01:30', '02:00', '02:30', '03:00', '03:30', '04:00', '04:30', '05:00', '05:30',
+    '06:00', '06:30', '07:00', '07:30', '08:00', '08:30', '09:00', '09:30', '10:00', '10:30', '11:00', '11:30',
+    '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30',
+    '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30', '23:00', '23:30',
+];
 /** What an account can be. */
 const PILOT_ACCOUNT_STATES = ['open', 'off', 'trash'];
 
@@ -47,8 +54,9 @@ const PILOT_ACCOUNT_STATES = ['open', 'off', 'trash'];
  * Rules of each page. `at`: step of the page the rule stands in. `switch`: setting that turns the rule on.
  * `knobs`: settings changed inside the sentence, with the values offered and the one in use when nothing is
  * stored; a knob with a `unit` holds a number, and `none` is what 0 means; the value of a knob of `roles` is
- * a list of roles. `needs`: settings without which the rule does nothing; one of them is enough in `any`, and
- * `filled` lists the ones that only have to be filled in.
+ * a list of roles, the one of a knob of `time` an hour of the day, and `per` is what one unit weighs once stored.
+ * `needs`: settings without which the rule does nothing; one of them is enough in `any`, and
+ * `filled` lists the ones that only have to be filled in. A need starting with @ is a fact given by the page.
  */
 const PILOT_RULES = [
     'accounts' => [
@@ -149,6 +157,61 @@ const PILOT_RULES = [
         ]],
         'safe' => ['icon' => 'lock', 'switch' => 'api_require_https', 'needs' => ['api']],
     ],
+    'health' => [
+        'pause' => ['icon' => 'construction', 'switch' => 'maintenance_mode'],
+        'live' => ['icon' => 'zap', 'switch' => 'websocket_enabled'],
+        'redis' => ['icon' => 'cpu', 'switch' => 'redis_session_enabled', 'needs' => ['@redis']],
+        'gcm' => ['icon' => 'lock-keyhole', 'switch' => 'aes_v2_write_enabled', 'needs' => ['@gcm']],
+    ],
+    'tasks' => [
+        'para' => ['icon' => 'layers', 'knobs' => [
+            'para' => ['setting' => 'max_parallel_tasks', 'values' => ['1', '2', '3', '4', '5'], 'default' => '2', 'unit' => 'tasks'],
+            'stop' => ['setting' => 'task_maximum_run_time', 'values' => ['5', '10', '30', '60'], 'default' => '10', 'unit' => 'minutes', 'per' => 60],
+        ]],
+        'each' => ['icon' => 'calculator', 'knobs' => [
+            'keys' => ['setting' => 'items_ops_job_frequency', 'values' => ['1', '5', '15', '30'], 'default' => '1', 'unit' => 'each'],
+            'count' => ['setting' => 'items_statistics_job_frequency', 'values' => ['5', '15', '30'], 'default' => '5', 'unit' => 'each'],
+        ]],
+        'kept' => ['icon' => 'history', 'knobs' => [
+            'kept' => ['setting' => 'tasks_history_delay', 'values' => ['1', '7', '30', '90'], 'default' => '7', 'unit' => 'days', 'per' => 86400],
+        ]],
+        'trace' => ['icon' => 'scroll-text', 'switch' => 'enable_tasks_log', 'knobs' => [
+            'trace' => ['setting' => 'tasks_log_retention_delay', 'values' => ['7', '30', '90'], 'default' => '30', 'unit' => 'days'],
+        ]],
+    ],
+    'backups' => [
+        'nightly' => ['icon' => 'archive', 'switch' => 'bck_scheduled_enabled', 'knobs' => [
+            'often' => ['setting' => 'bck_scheduled_frequency', 'values' => ['daily', 'weekly', 'monthly'], 'default' => 'daily'],
+            'hour' => ['setting' => 'bck_scheduled_time', 'values' => [], 'default' => '02:00', 'time' => true],
+            'keep' => ['setting' => 'bck_scheduled_retention_days', 'values' => ['7', '30', '90', '365'], 'default' => '30', 'unit' => 'days'],
+        ]],
+        'offsite' => ['icon' => 'cloud-upload', 'switch' => 'bck_externalized_run_after_scheduled', 'needs' => ['bck_externalized_enabled', 'bck_scheduled_enabled']],
+        'papers' => ['icon' => 'file-check', 'switch' => 'bck_scheduled_include_documents', 'needs' => ['bck_scheduled_enabled']],
+        'report' => ['icon' => 'mail', 'switch' => 'bck_scheduled_email_report_enabled', 'needs' => ['bck_scheduled_enabled'], 'knobs' => [
+            'when' => ['setting' => 'bck_scheduled_email_report_only_failures', 'values' => ['0', '1'], 'default' => '0'],
+        ]],
+    ],
+    'emails' => [
+        'tell' => ['icon' => 'log-in', 'switch' => 'enable_send_email_on_user_login'],
+        'changed' => ['icon' => 'key-round', 'switch' => 'enable_email_notification_on_user_pw_change'],
+        'seen' => ['icon' => 'eye', 'switch' => 'enable_email_notification_on_item_shown'],
+        'custom' => ['icon' => 'mail', 'switch' => 'emails_templates_enabled'],
+    ],
+    'linux' => [
+        'lapr' => ['icon' => 'server-cog', 'switch' => 'lapr_enabled'],
+        'rotate' => ['icon' => 'refresh-cw', 'switch' => 'lapr_scheduler_enabled', 'needs' => ['lapr_enabled'], 'knobs' => [
+            'look' => ['setting' => 'lapr_scheduler_interval_minutes', 'values' => ['5', '15', '30', '60'], 'default' => '5', 'unit' => 'each'],
+            'again' => ['setting' => 'lapr_max_retries', 'values' => ['1', '3', '5'], 'default' => '3', 'unit' => 'times'],
+        ]],
+        'checked' => ['icon' => 'plug-zap', 'switch' => 'lapr_endpoint_checks_enabled', 'needs' => ['lapr_enabled'], 'knobs' => [
+            'check' => ['setting' => 'lapr_endpoint_check_interval_minutes', 'values' => ['60', '360', '720', '1440'], 'default' => '1440', 'unit' => 'each'],
+        ]],
+        'range' => ['icon' => 'shield-alert', 'switch' => 'lapr_allowlist_enabled', 'needs' => ['lapr_enabled'], 'filled' => ['lapr_allowlist']],
+        'alert' => ['icon' => 'mail', 'switch' => 'lapr_alert_email_enabled', 'needs' => ['lapr_enabled'], 'filled' => ['lapr_alert_email_recipient']],
+        'audit' => ['icon' => 'scroll-text', 'needs' => ['lapr_enabled'], 'knobs' => [
+            'audit' => ['setting' => 'lapr_audit_retention_days', 'values' => ['0', '90', '365', '730'], 'default' => '365', 'unit' => 'days', 'none' => 'forever'],
+        ]],
+    ],
 ];
 
 /**
@@ -209,6 +272,15 @@ const PILOT_FIELDS = [
             ],
         ],
     ],
+    'linux' => [
+        'linux' => [
+            'linux' => [
+                'lapr_allowlist' => ['kind' => 'text', 'label' => 'pilot_field_hosts_allowed'],
+                'lapr_alert_email_recipient' => ['kind' => 'text', 'label' => 'pilot_field_alert'],
+                'lapr_ssh_connect_timeout' => ['kind' => 'number', 'label' => 'lapr_ssh_connect_timeout_setting'],
+            ],
+        ],
+    ],
 ];
 
 /**
@@ -235,6 +307,9 @@ function pilotRulesOf(string $page): array
  */
 function pilotRuleWord(string $name, array $knob, string $value, callable $say): string
 {
+    if (isset($knob['time'])) {
+        return $value;
+    }
     if (isset($knob['unit']) === false) {
         return $say('pilot_rule_' . $name . '_' . $value);
     }
@@ -243,8 +318,10 @@ function pilotRuleWord(string $name, array $knob, string $value, callable $say):
         return $say('pilot_rule_' . $knob['none']);
     }
 
-    return $knob['unit'] === 'minutes' && $number >= 60 && $number % 60 === 0
-        ? pilotCount(intdiv($number, 60), 'pilot_rule_hours', $say)
+    $inHours = ['minutes' => 'pilot_rule_hours', 'each' => 'pilot_rule_each_hours'][$knob['unit']] ?? '';
+
+    return $inHours !== '' && $number >= 60 && $number % 60 === 0
+        ? pilotCount(intdiv($number, 60), $inHours, $say)
         : pilotCount($number, 'pilot_rule_' . $knob['unit'], $say);
 }
 
@@ -291,9 +368,13 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
             $values = $knob['values'];
             if (isset($knob['unit'])) {
                 // A number set elsewhere stays offered as it is
-                $value = (string) max(0, (int) $value);
+                $value = (string) max(0, $stored === '' ? (int) $value : (int) ceil((int) $value / ($knob['per'] ?? 1)));
                 $values = array_values(array_unique(array_merge($values, [$value])));
                 sort($values, SORT_NUMERIC);
+            } elseif (isset($knob['time'])) {
+                $value = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $value) === 1 ? $value : $knob['default'];
+                $values = array_values(array_unique(array_merge(PILOT_HOURS, [$value])));
+                sort($values);
             }
             $knobs[$name] = [
                 'value' => in_array($value, $values, true) ? $value : $knob['default'],
@@ -316,6 +397,30 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
 }
 
 /**
+ * A field as the browser shows it.
+ *
+ * @param string                                               $setting Setting
+ * @param array{kind: string|array<int, string>, label: string} $field   Kind and label
+ * @param string                                               $stored  Value stored
+ * @param callable(string, array<string, string|int>=): string $say     Text of a language key
+ *
+ * @return array<string, mixed> A secret only says whether it is stored
+ */
+function pilotField(string $setting, array $field, string $stored, callable $say): array
+{
+    $value = html_entity_decode($stored, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+    return [
+        'id' => $setting,
+        'kind' => is_array($field['kind']) ? 'choice' : $field['kind'],
+        'label' => trim(strip_tags($say($field['label']))),
+        'value' => $field['kind'] === 'secret' ? '' : ($field['kind'] === 'text' && $value === '0' ? '' : $value),
+        'kept' => $field['kind'] === 'secret' && in_array($value, ['', '0'], true) === false,
+        'choices' => is_array($field['kind']) ? array_map(static fn (string $choice): array => ['id' => $choice, 'name' => $say('pilot_choice_' . strtolower(str_replace('-', '_', $choice)))], $field['kind']) : [],
+    ];
+}
+
+/**
  * Fields of a page, by step.
  *
  * @param string                                               $page     Key of PILOT_FIELDS
@@ -331,15 +436,7 @@ function pilotFields(string $page, string $part, array $SETTINGS, callable $say)
     foreach (PILOT_FIELDS[$page][$part] ?? [] as $step => $fields) {
         $steps[$step] = [];
         foreach ($fields as $setting => $field) {
-            $value = html_entity_decode((string) ($SETTINGS[$setting] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $steps[$step][] = [
-                'id' => $setting,
-                'kind' => is_array($field['kind']) ? 'choice' : $field['kind'],
-                'label' => trim(strip_tags($say($field['label']))),
-                'value' => $field['kind'] === 'secret' ? '' : ($field['kind'] === 'text' && $value === '0' ? '' : $value),
-                'kept' => $field['kind'] === 'secret' && in_array($value, ['', '0'], true) === false,
-                'choices' => is_array($field['kind']) ? array_map(static fn (string $choice): array => ['id' => $choice, 'name' => $say('pilot_choice_' . strtolower(str_replace('-', '_', $choice)))], $field['kind']) : [],
-            ];
+            $steps[$step][] = pilotField($setting, $field, (string) ($SETTINGS[$setting] ?? ''), $say);
         }
     }
 
@@ -432,7 +529,7 @@ function pilotRuleSettings(string $page, array $rules, mixed $asked): ?array
                 return null;
             }
             if ($value !== $rule['knobs'][$name]['value']) {
-                $settings[$known['knobs'][$name]['setting']] = $value;
+                $settings[$known['knobs'][$name]['setting']] = isset($known['knobs'][$name]['per']) ? (string) ((int) $value * $known['knobs'][$name]['per']) : $value;
             }
         }
     }

@@ -210,13 +210,11 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_sentences':
-        $batch = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang);
-        if ($batch === null) {
-            $refuse('pilot_settled_meanwhile');
+        $done = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
         }
-        if ($batch === '') {
-            $refuse('pilot_shut_out');
-        }
+        $batch = $done['batch'];
         logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
         break;
 
@@ -258,6 +256,22 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, 'directories');
         break;
 
+    case 'pilot_plan':
+        $settings = pilotPlanSettings(pilotPlans($SETTINGS), $data['plans'] ?? null);
+        if ($settings === null || $settings === []) {
+            $refuse('pilot_settled_meanwhile');
+        }
+        $batch = pilotApplySteps(['tasks' => ['id' => 'tasks', 'settings' => $settings]], [], $userId, 'tasks');
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, implode(', ', array_keys($settings)));
+        break;
+
+    case 'pilot_leave':
+        $refusal = pilotDisconnect((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
     case 'pilot_try':
         if ($text('login') === '' || $text('password') === '') {
             $refuse('error_empty_data');
@@ -274,6 +288,7 @@ $SETTINGS = pilotSettings();
 $pages = [
     'accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage', 'directories' => 'pilotDirectoriesPage', 'signin' => 'pilotSigninPage',
     'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
+    'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
 ];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);

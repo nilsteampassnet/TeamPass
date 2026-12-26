@@ -500,6 +500,34 @@ export function createPilotFlow (state, config, env) {
         state.busy = ''
       }
     },
+    /** @param {Object<string, {every: string, at: string, day: number}>} plans Task => when it starts */
+    plan: plans => run('pilot_plan', { plans }),
+    disconnect: id => run('pilot_leave', { id }),
+    /** Reads the page again, for what the background tasks do meanwhile. */
+    refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view) : undefined,
+    /** Reads something from a handler of the former pages, without touching the page. @returns {Promise<object|null>} */
+    read: async (type, data, url) => {
+      try {
+        return await client.ask(type, data, {}, url)
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Sends an email to the administrator. A refusal is the answer looked for. @returns {Promise<object|null>} */
+    tryMail: async () => {
+      if (state.busy !== '') return null
+      state.busy = 'admin_email_test_configuration'
+      try {
+        const { email, debug } = await client.ask(state.busy, null, {}, 'sources/admin.queries.php')
+        return { fine: true, mail: email, why: '', trace: debug ?? '' }
+      } catch (error) {
+        if (!error.answer) client.report(error)
+        return error.answer ? { fine: false, mail: '', why: error.message, trace: error.answer.debug ?? '' } : null
+      } finally {
+        state.busy = ''
+      }
+    },
     markLeaver: id => run('pilot_leaver', { id }),
     paint: async cells => {
       const answer = await run('pilot_rights', { cells })

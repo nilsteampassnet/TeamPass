@@ -206,7 +206,7 @@ function pilotSettings(): array
     $settings = (new ConfigManager())->getAllSettings();
     // The installer also stores some of them with the others, where nothing reads them
     $settings = array_filter($settings, static fn (int|string $field): bool => pilotSettingType((string) $field) === 'admin', ARRAY_FILTER_USE_KEY);
-    foreach (DB::query('SELECT intitule, valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule IN %ls', 'settings', PILOT_SETTINGS) as $row) {
+    foreach (DB::query('SELECT intitule, valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule IN %ls', 'settings', array_merge(PILOT_SETTINGS, PILOT_ONLY_READ)) as $row) {
         $settings[(string) $row['intitule']] = (string) $row['valeur'];
     }
 
@@ -231,9 +231,16 @@ function pilotStoreSetting(string $field, ?string $value): void
     } else {
         DB::update(prefixTable('misc'), ['valeur' => $value, 'updated_at' => time()], 'type = %s AND intitule = %s', pilotSettingType($field), $field);
     }
-    if (str_starts_with($field, 'inactive_users_mgmt_') === true) {
+    if (preg_match('/^(inactive_users_mgmt|bck_scheduled|bck_externalized)_/', $field, $schedule) === 1) {
         // The scheduler computes its next run again
-        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'settings', 'inactive_users_mgmt_next_run_at');
+        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'settings', $schedule[1] . '_next_run_at');
+    }
+    if ($field === 'lapr_enabled' && $value !== '1') {
+        // Nothing waits to run once the module is off, as in save_option_change (admin.queries.php)
+        DB::update(prefixTable('background_tasks'), [
+            'is_in_progress' => -1, 'finished_at' => time(), 'updated_at' => time(), 'status' => 'cancelled',
+            'output' => (string) json_encode(['success' => false, 'error_code' => 'ERR_LAPR_DISABLED', 'message' => 'LAPR_DISABLED']),
+        ], 'process_type IN %ls AND is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls)', ['lapr_ssh_test', 'lapr_discover', 'lapr_rotation'], ['', '0']);
     }
     if ($field === 'roles_access_resolution') {
         // The cached trees hold the rights resolved with the former rule (save_option_change, admin.queries.php)
@@ -705,6 +712,8 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
             : 0,
         'online' => (int) $health['sessions']['count'],
         'keyIsFine' => $health['encryption']['status'] !== 'danger',
+        // What keeps the internal account from opening its own key, '' when it opens
+        'innerKey' => str_starts_with($health['encryption']['reason'], 'tp_key_') ? substr($health['encryption']['reason'], 7) : '',
         'cronAge' => $cron > 0 ? max(0, $now - $cron) : null,
         'backupAt' => $backup,
         'backupDays' => adminDashboardBackupAge($backup, $now)['days'],

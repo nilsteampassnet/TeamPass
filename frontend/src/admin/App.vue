@@ -8,15 +8,20 @@ import { commandText } from '../frame/pagesKeys.js'
 import { pageAddress } from '../frame/panorama.js'
 import Accounts from './Accounts.vue'
 import Api from './Api.vue'
+import Backups from './Backups.vue'
 import Bench from './Bench.vue'
 import Blocks from './Blocks.vue'
 import Detail from './Detail.vue'
 import Directories from './Directories.vue'
+import Emails from './Emails.vue'
+import Health from './Health.vue'
+import Linux from './Linux.vue'
 import Palette from './Palette.vue'
 import Rights from './Rights.vue'
 import Secrets from './Secrets.vue'
 import SideMenu from './SideMenu.vue'
 import SignIn from './SignIn.vue'
+import Tasks from './Tasks.vue'
 import Today from './Today.vue'
 import Topic from './Topic.vue'
 import { TOPICS, fill, nameOf } from './flow.js'
@@ -33,7 +38,7 @@ const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
 
-const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api }
+const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api, health: Health, tasks: Tasks, backups: Backups, emails: Emails, linux: Linux }
 const about = computed(() => PAGES[state.view] || TOPICS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
 const main = ref(null)
 watch(() => state.view, () => main.value?.scrollTo(0, 0))
@@ -108,14 +113,18 @@ const viewOf = page => REPLACED[page]
 const leaveTo = (event, page) => {
   if (!viewOf(page) || event.ctrlKey || event.metaKey || event.shiftKey) return
   event.preventDefault()
-  open(viewOf(page), {}, page === 'oauth' ? { kind: 'oauth' } : null)
+  open(viewOf(page), {}, { oauth: { kind: 'oauth' }, emails_templates: { texts: true } }[page] ?? null)
 }
 const acts = [
   { label: t.pilot_add_person, icon: 'i-lucide-user-plus', onSelect: () => open('accounts', {}, { add: true }) },
   { label: t.pilot_add_folder, icon: 'i-lucide-folder-plus', onSelect: () => open('rights', {}, { create: 'folder' }) },
   { label: t.pilot_add_role, icon: 'i-lucide-id-card', onSelect: () => open('rights', {}, { create: 'role' }) },
   { label: t.pilot_add_address, icon: 'i-lucide-ban', onSelect: () => open('blocks', {}, { add: true }) },
-  { label: t.pilot_try, icon: 'i-lucide-play', onSelect: () => open('directories', {}, { test: true }) }
+  { label: t.pilot_try, icon: 'i-lucide-play', onSelect: () => open('directories', {}, { test: true }) },
+  { label: t.pilot_run_one, icon: 'i-lucide-list-checks', onSelect: () => open('tasks', {}, { run: true }) },
+  { label: t.pilot_backup_now, icon: 'i-lucide-archive', onSelect: () => open('backups', {}, { run: true }) },
+  { label: t.pilot_mail_test, icon: 'i-lucide-send', onSelect: () => open('emails', {}, { test: true }) },
+  { label: t.pilot_text_write, icon: 'i-lucide-mail-open', onSelect: () => open('emails', {}, { texts: true }) }
 ]
 const groups = computed(() => [
   { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...TOPICS, ...Object.entries(PAGES).map(([id, { icon }]) => ({ id, icon })), { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },

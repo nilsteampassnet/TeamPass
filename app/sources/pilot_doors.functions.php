@@ -244,6 +244,14 @@ function pilotReadDoors(string $field, array $keys): array
 
         return $values;
     }
+    if ($field === '@people_lapr') {
+        // An administrator settles this module, and never works with it
+        foreach (DB::query('SELECT id, can_manage_lapr FROM ' . prefixTable('users') . ' WHERE admin = 0 AND deleted_at IS NULL AND id IN %li', array_map('intval', $keys) ?: [0]) as $row) {
+            $values[(string) $row['id']] = (int) $row['can_manage_lapr'];
+        }
+
+        return $values;
+    }
     foreach ($keys as $key) {
         if ($field === '@network') {
             $row = DB::queryFirstRow('SELECT comment, enabled FROM ' . prefixTable('network_acl') . ' WHERE type = %s AND rule_definition = %s', ...pilotNetworkKey($key));
@@ -272,6 +280,8 @@ function pilotWriteDoors(string $field, array $values, int $userId): string
         $key = (string) $key;
         if ($field === '@people_api') {
             DB::update(prefixTable('api'), ['enabled' => (int) $value], 'type = %s AND user_id = %i', 'user', (int) $key);
+        } elseif ($field === '@people_lapr') {
+            DB::update(prefixTable('users'), ['can_manage_lapr' => (int) $value], 'id = %i AND admin = 0', (int) $key);
         } elseif ($field === '@network') {
             [$list, $address] = pilotNetworkKey($key);
             DB::delete(prefixTable('network_acl'), 'type = %s AND rule_definition = %s', $list, $address);
@@ -435,6 +445,12 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
         } catch (InvalidArgumentException $error) {
             return ['refusal' => $error->getMessage(), 'batch' => null];
         }
+    }
+    if (isset($fields['settings']['lapr_allowlist'])) {
+        $fields['settings']['lapr_allowlist'] = implode(', ', preg_split('/[\s,;]+/', $fields['settings']['lapr_allowlist'], -1, PREG_SPLIT_NO_EMPTY) ?: []);
+    }
+    if (($fields['settings']['lapr_alert_email_recipient'] ?? '') !== '' && filter_var($fields['settings']['lapr_alert_email_recipient'], FILTER_VALIDATE_EMAIL) === false) {
+        return ['refusal' => 'pilot_field_refused', 'batch' => null];
     }
     $secrets = [];
     foreach ($fields['secrets'] as $field => $value) {

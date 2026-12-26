@@ -71,7 +71,7 @@ const PILOT_TOPICS = [
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'proof', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
@@ -94,6 +94,20 @@ const PILOT_SETTINGS = [
     'security_nudges_email_enabled', 'security_nudges_email_frequency_days', 'enable_delete_after_consultation',
     'api_new_users_can_create', 'api_new_users_can_update', 'api_new_users_pin_required', 'offline_vault_enabled', 'offline_vault_max_retention_days',
     'device_pairing_enabled', 'api_rate_limit_per_minute', 'api_token_duration', 'api_require_https',
+    'websocket_enabled', 'task_maximum_run_time', 'tasks_history_delay', 'items_ops_job_frequency', 'items_statistics_job_frequency',
+    'enable_tasks_log', 'tasks_log_retention_delay', 'users_personal_folder_task', 'clean_orphan_objects_task', 'purge_temporary_files_task',
+    'reload_cache_table_task', 'bck_scheduled_enabled', 'bck_scheduled_frequency', 'bck_scheduled_time', 'bck_scheduled_dow', 'bck_scheduled_dom',
+    'bck_scheduled_retention_days', 'bck_scheduled_include_documents', 'bck_scheduled_email_report_enabled', 'bck_scheduled_email_report_only_failures',
+    'bck_externalized_run_after_scheduled', 'enable_email_notification_on_user_pw_change', 'enable_email_notification_on_item_shown',
+    'emails_templates_enabled', 'lapr_enabled', 'lapr_scheduler_enabled', 'lapr_scheduler_interval_minutes', 'lapr_max_retries',
+    'lapr_endpoint_checks_enabled', 'lapr_endpoint_check_interval_minutes', 'lapr_allowlist_enabled', 'lapr_allowlist', 'lapr_alert_email_enabled',
+    'lapr_alert_email_recipient', 'lapr_ssh_connect_timeout', 'lapr_audit_retention_days',
+];
+
+/** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
+const PILOT_ONLY_READ = [
+    'bck_externalized_enabled', 'bck_externalized_schedule_enabled', 'bck_scheduled_output_dir', 'bck_scheduled_last_status', 'bck_scheduled_last_message',
+    'bck_externalized_last_status', 'bck_externalized_last_message',
 ];
 
 /** The ones that are turned on or off. */
@@ -106,7 +120,10 @@ const PILOT_SWITCHES = [
     'yubico_authentication', 'enable_sts', 'enable_send_email_on_user_login', 'network_blacklist_enabled', 'network_whitelist_enabled',
     'hibp_enabled', 'activate_expiration', 'security_nudges_email_enabled', 'enable_delete_after_consultation',
     'api_new_users_can_create', 'api_new_users_can_update', 'api_new_users_pin_required', 'offline_vault_enabled', 'device_pairing_enabled',
-    'api_require_https',
+    'api_require_https', 'websocket_enabled', 'enable_tasks_log', 'bck_scheduled_enabled', 'bck_scheduled_include_documents',
+    'bck_scheduled_email_report_enabled', 'bck_externalized_run_after_scheduled', 'enable_email_notification_on_user_pw_change',
+    'enable_email_notification_on_item_shown', 'emails_templates_enabled', 'lapr_enabled', 'lapr_scheduler_enabled', 'lapr_endpoint_checks_enabled',
+    'lapr_allowlist_enabled', 'lapr_alert_email_enabled',
 ];
 
 /**
@@ -119,7 +136,7 @@ const PILOT_SWITCHES = [
  */
 function pilotSettingType(string $field): string
 {
-    return str_starts_with($field, 'inactive_users_mgmt_') ? 'settings' : 'admin';
+    return preg_match('/^(inactive_users_mgmt|bck_scheduled|bck_externalized)_/', $field) === 1 ? 'settings' : 'admin';
 }
 
 /**
@@ -894,6 +911,18 @@ function pilotReadableValue(string $field, string $value, array $roles, callable
     }
     if ($field === 'roles_access_resolution') {
         return $say('pilot_rule_winner_' . ($value === 'permissive' ? 'permissive' : 'restrictive'));
+    }
+    if ($field === 'task_maximum_run_time' || $field === 'tasks_history_delay') {
+        return pilotDuration((int) $value, $say);
+    }
+    if (preg_match('/^(hourly|daily|monthly|[a-z]+day);(\d{2}:\d{2})/', $value, $plan) === 1) {
+        return $say('pilot_plan_' . $plan[1]) . ', ' . $plan[2];
+    }
+    if ($field === 'bck_scheduled_frequency') {
+        return $say('pilot_rule_often_' . $value);
+    }
+    if ($field === 'bck_scheduled_email_report_only_failures') {
+        return $say('pilot_rule_when_' . $value);
     }
 
     return mb_strimwidth(html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8'), 0, 60, '…');

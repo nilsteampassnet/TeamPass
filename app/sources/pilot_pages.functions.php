@@ -36,13 +36,14 @@ use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_pages_logic.php';
 require_once __DIR__ . '/pilot_doors.functions.php';
+require_once __DIR__ . '/pilot_server.functions.php';
 require_once __DIR__ . '/role_access_logic.php';
 require_once __DIR__ . '/leaver.functions.php';
 
 /** Fields of the journal written by these pages: a list of values by account, by role and folder, by address or by group. */
-const PILOT_LISTS = ['@people_roles', '@people_state', '@people_factor', '@people_api', '@rights', '@network', '@ldap_groups'];
+const PILOT_LISTS = ['@people_roles', '@people_state', '@people_factor', '@people_api', '@rights', '@network', '@ldap_groups', '@people_lapr'];
 /** The ones pilot_doors.functions.php reads and writes. */
-const PILOT_DOORS = ['@people_api', '@network', '@ldap_groups'];
+const PILOT_DOORS = ['@people_api', '@people_lapr', '@network', '@ldap_groups'];
 
 /**
  * Roles of the instance.
@@ -418,8 +419,8 @@ function pilotWriteList(string $field, array $values, int $userId, string $login
  * Changes accounts together.
  *
  * @param array<int, int>      $ids      Accounts
- * @param string               $do       'roles', 'factor', 'api', 'unlock', or one of PILOT_ACCOUNT_STATES
- * @param array<string, mixed> $data     `add` and `remove` for the roles, `on` for the second factor and the API, `mark` to mark
+ * @param string               $do       'roles', 'factor', 'api', 'lapr', 'unlock', or one of PILOT_ACCOUNT_STATES
+ * @param array<string, mixed> $data     `add` and `remove` for the roles, `on` for the second factor, the API and the Linux accounts, `mark` to mark
  *                                       the passwords known by the people who leave
  * @param int                  $userId   Administrator
  * @param string               $login    Its login, for the log
@@ -431,7 +432,7 @@ function pilotChangeAccounts(array $ids, string $do, array $data, int $userId, s
 {
     $refuse = static fn (string $key): array => ['refusal' => $key, 'batch' => null, 'marked' => 0];
     $ids = array_values(array_diff($ids, teampassGetSystemAccountIds()));
-    $field = in_array($do, PILOT_ACCOUNT_STATES, true) ? '@people_state' : ['roles' => '@people_roles', 'factor' => '@people_factor', 'api' => '@people_api'][$do] ?? '';
+    $field = in_array($do, PILOT_ACCOUNT_STATES, true) ? '@people_state' : ['roles' => '@people_roles', 'factor' => '@people_factor', 'api' => '@people_api', 'lapr' => '@people_lapr'][$do] ?? '';
     $batch = bin2hex(random_bytes(16));
     if ($do === 'unlock') {
         $logins = $ids === [] ? [] : DB::queryFirstColumn('SELECT login FROM ' . prefixTable('users') . ' WHERE id IN %li', $ids);
@@ -581,7 +582,7 @@ function pilotReadableList(array $row, array $roles, callable $say): array
     $word = static fn (mixed $value): string => match ($field) {
         '@people_roles' => $value === [] ? $say('pilot_no_role') : implode(', ', array_map($title, array_map('intval', (array) $value))),
         '@people_state' => $say('pilot_account_' . $value),
-        '@people_api' => $say((int) $value === 1 ? 'pilot_api_on' : 'pilot_api_off'),
+        '@people_api', '@people_lapr' => $say((int) $value === 1 ? 'pilot_api_on' : 'pilot_api_off'),
         default => $say((int) $value === 1 ? 'pilot_factor_on' : 'pilot_factor_off'),
     };
     // Several people may start from different places: only what they have in common is told
@@ -599,15 +600,19 @@ function pilotReadableList(array $row, array $roles, callable $say): array
  * @param array<string, mixed> $SETTINGS TeamPass settings
  * @param Language             $lang     Language
  *
- * @return string|null Batch in the journal, null when nothing could be written, '' when the administrator would
- *                     be shut out
+ * @return array{refusal: string, batch: string|null}
  */
-function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTINGS, Language $lang): ?string
+function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTINGS, Language $lang): array
 {
     $settings = pilotRuleSettings($page, pilotRules($page, $SETTINGS, pilotSay($lang)), $asked);
     if ($settings === null || $settings === []) {
-        return null;
+        return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];
     }
+    $refusal = pilotServerRefusal($settings, $SETTINGS);
+    if ($refusal !== '') {
+        return ['refusal' => $refusal, 'batch' => null];
+    }
+    $batch = pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page);
 
-    return pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page);
+    return $batch === '' ? ['refusal' => 'pilot_shut_out', 'batch' => null] : ['refusal' => '', 'batch' => $batch];
 }

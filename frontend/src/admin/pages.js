@@ -11,15 +11,20 @@ export const PAGES = {
   signin: { topic: 'security', page: '2fa', icon: 'i-lucide-door-open' },
   blocks: { topic: 'security', page: 'admin', icon: 'i-lucide-ban' },
   secrets: { topic: 'security', page: 'admin', icon: 'i-lucide-key-round' },
-  api: { topic: 'security', page: 'api', icon: 'i-lucide-puzzle' }
+  api: { topic: 'security', page: 'api', icon: 'i-lucide-puzzle' },
+  health: { topic: 'server', page: 'utilities.health', icon: 'i-lucide-heart-pulse' },
+  tasks: { topic: 'server', page: 'tasks', icon: 'i-lucide-list-checks' },
+  backups: { topic: 'server', page: 'backups', icon: 'i-lucide-archive' },
+  emails: { topic: 'server', page: 'emails', icon: 'i-lucide-mail' },
+  linux: { topic: 'server', page: 'admin_lapr', icon: 'i-lucide-server-cog' }
 }
 
 /** Former page => page of the control centre that takes its place. */
-export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api' }
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux' }
 
 /** Former pages still to be redone, by subject. */
 export const FORMER = {
-  server: ['tasks', 'backups', 'emails', 'emails_templates', 'utilities.database', 'utilities.health', 'admin_lapr', 'tools'],
+  server: ['utilities.database', 'tools'],
   proof: ['reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion'],
   rules: ['options', 'uploads', 'fields', 'import']
 }
