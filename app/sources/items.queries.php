@@ -4168,6 +4168,9 @@ switch ($inputData['type']) {
         // Same decision as show_details_item: an item restricted to roles only (empty
         // restricted_to) stays closed to a user holding none of those roles.
         $restrictionActive = getItemRestrictedUsersList((int) $inputData['id'], (int) $session->get('user-id')) === false;
+        // The manager_edit derogation below opens the item card, never its secrets: the TOTP seed
+        // follows the restriction, as the password and the TOTP code do.
+        $canReadOtpSecret = $restrictionActive === false;
         if (((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
             && (int) $SETTINGS['manager_edit'] === 1
         ) {
@@ -4243,13 +4246,15 @@ switch ($inputData['type']) {
                 : ITEM_TOTP_DEFAULT_PERIOD;
             $returnArray['otp_secret_unreadable'] = false;
             if ((string) $dataItem['otp_secret'] !== '') {
-                try {
-                    $decryptedOtp = cryption((string) $dataItem['otp_secret'], '', 'decrypt');
-                    if ($decryptedOtp['error'] === false) {
-                        $returnArray['otp_secret'] = $decryptedOtp['string'];
+                if ($canReadOtpSecret === true) {
+                    try {
+                        $decryptedOtp = cryption((string) $dataItem['otp_secret'], '', 'decrypt');
+                        if ($decryptedOtp['error'] === false) {
+                            $returnArray['otp_secret'] = $decryptedOtp['string'];
+                        }
+                    } catch (Throwable $exception) {
+                        // The rest of the form can still be edited when OTP decryption fails.
                     }
-                } catch (Throwable $exception) {
-                    // The rest of the form can still be edited when OTP decryption fails.
                 }
                 $returnArray['otp_secret_unreadable'] = $returnArray['otp_secret'] === '';
             }
