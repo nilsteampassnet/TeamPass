@@ -9255,99 +9255,74 @@ function loadFoldersListByCache(
  * @param array $folderIds
  * @return void
  */
-function handleFoldersCategories(
-    array $folderIds
-)
+function handleFoldersCategories(array $folderIds): void
 {
-    // Load class DB
-    loadClasses('DB');
-
-    $arr_data = array();
-
-    // force full list of folders
-    if (count($folderIds) === 0) {
+    if ($folderIds === []) {
         $folderIds = DB::queryFirstColumn(
-            'SELECT id
-            FROM ' . prefixTable('nested_tree') . '
-            WHERE personal_folder=%i',
-            0
+            'SELECT id FROM ' . prefixTable('nested_tree') . ' WHERE personal_folder = 0'
         );
     }
 
-    // Get complexity
-    defineComplexity();
-
-    // update
-    foreach ($folderIds as $folder) {
-        // Do we have Categories
-        // get list of associated Categories
-        $arrCatList = array();
-        $rows_tmp = DB::query(
-            'SELECT c.id, c.title, c.level, c.type, c.masked, c.order, c.encrypted_data, c.role_visibility, c.is_mandatory,
-            f.id_category AS category_id
-            FROM ' . prefixTable('categories_folders') . ' AS f
-            INNER JOIN ' . prefixTable('categories') . ' AS c ON (f.id_category = c.parent_id)
-            WHERE id_folder=%i',
-            $folder
+    // Bound the size of result sets and CASE updates even during a full rebuild.
+    if (!defined('TP_PW_COMPLEXITY')) {
+        defineComplexity();
+    }
+    foreach (array_chunk(array_unique($folderIds), 100) as $batch) {
+        $fields = $complexity = $roles = [];
+        $rows = DB::query(
+            'SELECT f.id_folder, c.id, c.title, c.level, c.type, c.masked, c.order, c.encrypted_data,
+                    c.role_visibility, c.is_mandatory, f.id_category AS category_id
+             FROM ' . prefixTable('categories_folders') . ' f
+             INNER JOIN ' . prefixTable('categories') . ' c ON f.id_category = c.parent_id
+             WHERE f.id_folder IN %li',
+            $batch
         );
-        if (DB::count() > 0) {
-            foreach ($rows_tmp as $row) {
-                $arrCatList[$row['id']] = array(
-                    'id' => $row['id'],
-                    'title' => $row['title'],
-                    'level' => $row['level'],
-                    'type' => $row['type'],
-                    'masked' => $row['masked'],
-                    'order' => $row['order'],
-                    'encrypted_data' => $row['encrypted_data'],
-                    'role_visibility' => $row['role_visibility'],
-                    'is_mandatory' => $row['is_mandatory'],
-                    'category_id' => $row['category_id'],
-                );
+        foreach ($rows as $field) {
+            $folder = $field['id_folder'];
+            unset($field['id_folder']);
+            $fields[$folder][$field['id']] = $field;
+        }
+
+        $rows = DB::query(
+            'SELECT intitule, valeur FROM ' . prefixTable('misc') . '
+             WHERE type = %s AND intitule IN %ls',
+            'complex',
+            $batch
+        );
+        foreach ($rows as $row) {
+            if (!empty($row['valeur'])) {
+                $complexity[$row['intitule']] = [
+                    'value' => $row['valeur'],
+                    'text' => TP_PW_COMPLEXITY[$row['valeur']][1] ?? '',
+                ];
             }
         }
-        $arr_data['categories'] = $arrCatList;
 
-        // Now get complexity
-        $valTemp = '';
-        $data = DB::queryFirstRow(
-            'SELECT valeur
-            FROM ' . prefixTable('misc') . '
-            WHERE type = %s AND intitule=%i',
-            'complex',
-            $folder
+        $rows = DB::query(
+            'SELECT DISTINCT v.folder_id, t.title
+             FROM ' . prefixTable('roles_values') . ' v
+             INNER JOIN ' . prefixTable('roles_title') . ' t ON v.role_id = t.id
+             WHERE v.folder_id IN %li ORDER BY v.folder_id, t.title',
+            $batch
         );
-        if (DB::count() > 0 && empty($data['valeur']) === false) {
-            $valTemp = array(
-                'value' => $data['valeur'],
-                'text' => TP_PW_COMPLEXITY[$data['valeur']][1],
-            );
+        foreach ($rows as $row) {
+            $roles[$row['folder_id']][] = $row['title'];
         }
-        $arr_data['complexity'] = $valTemp;
 
-        // Now get Roles
-        $valTemp = '';
-        $rows_tmp = DB::query(
-            'SELECT t.title
-            FROM ' . prefixTable('roles_values') . ' as v
-            INNER JOIN ' . prefixTable('roles_title') . ' as t ON (v.role_id = t.id)
-            WHERE v.folder_id = %i
-            GROUP BY title',
-            $folder
-        );
-        foreach ($rows_tmp as $record) {
-            $valTemp .= (empty($valTemp) === true ? '' : ' - ') . $record['title'];
+        $values = [];
+        foreach ($batch as $folder) {
+            $values[] = $folder;
+            $values[] = json_encode([
+                'categories' => $fields[$folder] ?? [],
+                'complexity' => $complexity[$folder] ?? '',
+                'visibilityRoles' => implode(' - ', $roles[$folder] ?? []),
+            ], JSON_THROW_ON_ERROR);
         }
-        $arr_data['visibilityRoles'] = $valTemp;
-
-        // now save in DB
-        DB::update(
-            prefixTable('nested_tree'),
-            array(
-                'categories' => json_encode($arr_data),
-            ),
-            'id = %i',
-            $folder
+        $values[] = $batch;
+        DB::query(
+            'UPDATE ' . prefixTable('nested_tree') . ' SET categories = CASE id'
+                . str_repeat(' WHEN %i THEN %s', count($batch)) . ' END WHERE id IN %li',
+            ...$values
         );
     }
 }

@@ -119,6 +119,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
         $('#form-category-folders, #form-category-list').val('').change();
         $('#form-category-label').val('');
+        $('#button-save-category').data('edit', false).data('originalFolders', []);
 
         // Show form
         $('#form-category').removeClass('hidden');
@@ -241,7 +242,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             var data = {
                     'label': $('#form-category-label').val(),
                     'folders': $('#form-category-folders').val(),
-                    'position': $('#form-category-list').val(),
+                    'position': $('#form-category-list').val() || 'top',
+                    'originalFolders': button.data('originalFolders'),
                     'edit': $('#button-save-category').data('edit') === true ? true : false,
                     'categoryId': $('#form-category-label').data('id'),
                 },
@@ -290,9 +292,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         // Show
                         $('#table-fields').removeClass('hidden');
                         $('#form-category').addClass('hidden');
+                        button.data('edit', false);
                     }
-
-                    $('#button-save-category').data('edit', false);
                 }
             );
         } else {
@@ -420,7 +421,6 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             var categoryId = row.data('category'),
                 categoryOrder = row.data('order') - 1,
                 categoryText = $(row).find('td:eq(1)').text(),
-                foldersHtml = $(row).find('td:eq(2)').html(),
                 categoryFolders = [];
 
             // This to manage Top and Bottom
@@ -431,7 +431,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             }
 
             // Get folder
-            $(foldersHtml).find('span').each(function(i, element) {
+            row.find('.folder[data-folder]').each(function(i, element) {
                 categoryFolders.push($(element).data('folder'));
             });
 
@@ -447,7 +447,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             $('#form-category').removeClass('hidden');
 
             // Set as edit
-            $('#button-save-category').data('edit', true);
+            $('#button-save-category').data('edit', true).data('originalFolders', categoryFolders);
 
         } else if (action === 'delete') {
             var categoryId = row.data('category'),
