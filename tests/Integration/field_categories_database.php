@@ -74,7 +74,7 @@ foreach ([
     DB::query('CREATE TEMPORARY TABLE ' . prefixTable($table) . ' (' . $columns . ') ENGINE=InnoDB');
 }
 DB::query('INSERT INTO ' . prefixTable('nested_tree') . ' (id, parent_id, personal_folder)
-    VALUES (1,0,0), (2,1,0), (3,2,0), (4,0,0), (5,4,0), (6,1,1), (7,6,1), (8,0,0)');
+    VALUES (1,0,0), (2,1,0), (3,2,0), (4,0,0), (5,4,0), (6,1,1), (7,6,0), (8,0,0)');
 DB::query('INSERT INTO ' . prefixTable('misc') . " VALUES ('complex','2','38')");
 DB::query('INSERT INTO ' . prefixTable('roles_values') . ' VALUES (9,2)');
 DB::query('INSERT INTO ' . prefixTable('roles_title') . " VALUES (9,'Support')");
@@ -102,7 +102,7 @@ categoryCheck((int) $cache['categories'][11]['is_mandatory'] === 1
     'Preserve field metadata, complexity and roles');
 categoryCheck(categoryCache(4)['categories'] === [], 'Clear the removed folder cache');
 
-foreach ([['folders' => [6]], ['folders' => [999]], ['folders' => ['1x']], ['folders' => [true]],
+foreach ([['folders' => [6]], ['folders' => [7]], ['folders' => [999]], ['folders' => ['1x']], ['folders' => [true]],
     ['folders' => [], 'categoryId' => 10], ['folders' => null]] as $invalid) {
     try {
         saveFieldCategory($invalid + $edit, true);

@@ -12,6 +12,8 @@ declare(strict_types=1);
  * @license GPL-3.0
  */
 
+require_once __DIR__ . '/field_category_tree.php';
+
 /** Validate IDs before using MeekroDB's integer placeholders. */
 function fieldCategoryId(mixed $value): int
 {
@@ -48,17 +50,16 @@ function fieldCategoryFolderIds(mixed $values): array
  * Use parent links on the transaction's connection. NestedTree::getDescendants()
  * opens a separate connection and falls back to the full tree for an unknown ID.
  *
+ * @param array<int, int> $parents
  * @param array<int, int> $selected
  * @param array<int, int> $removed
  * @return array<int, int>
  */
-function fieldCategorySubfolders(array $selected, array $removed): array
+function fieldCategorySubfolders(array $parents, array $selected, array $removed): array
 {
     $children = [];
-    foreach (DB::query(
-        'SELECT id, parent_id FROM ' . prefixTable('nested_tree') . ' WHERE personal_folder = 0'
-    ) as $row) {
-        $children[(int) $row['parent_id']][] = (int) $row['id'];
+    foreach ($parents as $id => $parent) {
+        $children[$parent][] = $id;
     }
 
     $pending = array_values($selected);
@@ -105,12 +106,14 @@ function saveFieldCategory(array $input, bool $edit): string
             throw new InvalidArgumentException('Unknown category');
         }
 
-        $current = $edit ? fieldCategoryFolderIds(DB::queryFirstColumn(
-            'SELECT DISTINCT f.id_folder FROM ' . prefixTable('categories_folders') . ' f
-             INNER JOIN ' . prefixTable('nested_tree') . ' t ON t.id = f.id_folder
-             WHERE f.id_category = %i AND t.personal_folder = 0',
+        $parents = fieldCategorySharedParents();
+        if (array_diff_key($selected, $parents) !== []) {
+            throw new InvalidArgumentException('Invalid shared folder');
+        }
+        $current = $edit ? array_intersect_key(fieldCategoryFolderIds(DB::queryFirstColumn(
+            'SELECT id_folder FROM ' . prefixTable('categories_folders') . ' WHERE id_category = %i',
             $id
-        )) : [];
+        )), $parents) : [];
         // Older forms send the complete replacement list without a snapshot.
         $original = $edit && array_key_exists('originalFolders', $input)
             ? fieldCategoryFolderIds($input['originalFolders'])
@@ -118,7 +121,7 @@ function saveFieldCategory(array $input, bool $edit): string
         $removed = array_diff_key($original, $selected);
         $targets = match (array_key_exists('applyToSubfolders', $input) ? $input['applyToSubfolders'] : false) {
             false => $selected,
-            true => fieldCategorySubfolders($selected, $removed),
+            true => fieldCategorySubfolders($parents, $selected, $removed),
             default => throw new InvalidArgumentException('Invalid subfolder option'),
         };
         $add = array_diff_key($targets, $current);
