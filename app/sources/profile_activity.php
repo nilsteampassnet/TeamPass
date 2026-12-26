@@ -41,10 +41,8 @@ function profileActivityQuery(int $userId, array $tables): array
 }
 
 /** Translate a system event without passing journal details or unknown codes to the page. */
-function profileActivityText(string $type, string $label, Language $lang): string
+function profileActivityText(string $type, string $action, Language $lang): string
 {
-    // Some historical labels carry a previous address or template details after a colon.
-    $action = explode(':', $label, 2)[0];
     $key = match ($action) {
         'at_2fa_google_code_send_by_email' => 'mfa_code_send_by_email',
         'auto_reencryption_success' => 'profile_activity_reencrypted',
@@ -81,30 +79,66 @@ function profileActivityText(string $type, string $label, Language $lang): strin
  *
  * @param array<string, mixed> $row Journal row.
  * @param array<int, string> $items Readable item titles, indexed by id.
- * @return array{date: string, text: string, item: string}
+ * @return array{time: string, text: string, item: string, kind: string, channel: string}
  */
-function profileActivityEntry(array $row, array $items, Language $lang, string $format): array
+function profileActivityEntry(array $row, array $items, Language $lang, string $timeFormat): array
 {
     $type = (string) $row['type'];
     $label = (string) $row['label'];
     $detail = (string) $row['field_1'];
     $item = '';
+    $channel = '';
     $legacyApi = $type === 'api' && $label === 'user_connection';
     if ((int) $row['is_item'] === 1) {
+        $kind = 'request';
         $text = storedTextSearchDecode($lang->getShipped('at_access'));
         $item = storedTextSearchDecode($items[(int) $row['item_id']] ?? '');
     } elseif ($legacyApi || ($type === 'user_connection' && in_array($label, ['connection', 'user_connection', 'disconnect'], true))) {
         $api = $legacyApi || logsSystemRowIsApi($type, $label, $detail);
-        $key = $label === 'disconnect' ? 'disconnect' : 'connection';
-        if (!$api && $key === 'connection' && webauthnLoginConnectionPasskeyId($detail) > 0) {
-            $key = 'profile_activity_passkey';
-        }
-        $text = storedTextSearchDecode($lang->getShipped($key) . ' (' . $lang->getShipped($api ? 'api' : 'logs_channel_web') . ')');
+        $channel = $api ? 'api' : 'web';
+        $kind = match (true) {
+            $label === 'disconnect' => 'disconnect',
+            !$api && webauthnLoginConnectionPasskeyId($detail) > 0 => 'passkey',
+            default => 'connection',
+        };
+        $text = storedTextSearchDecode($lang->getShipped($kind === 'passkey' ? 'profile_activity_passkey' : $kind));
     } else {
-        $text = profileActivityText($type, $label, $lang);
+        // Historical labels may include a previous address or template details after a colon.
+        $action = explode(':', $label, 2)[0];
+        $kind = match (true) {
+            str_starts_with($action, 'at_device_') => 'device',
+            str_starts_with($action, 'at_extension_') => 'extension',
+            $type === 'security_alert' => 'alert',
+            $type === 'user_connection', $type === 'user_password',
+                str_starts_with($action, 'at_user_webauthn_'),
+                in_array($action, ['at_api_session_revoked', 'at_user_pwd_changed', 'at_user_initial_pwd_changed'], true) => 'security',
+            default => 'activity',
+        };
+        $text = profileActivityText($type, $action, $lang);
     }
 
-    return ['date' => date($format, (int) $row['event_time']), 'text' => $text, 'item' => $item];
+    return [
+        'time' => date($timeFormat, (int) $row['event_time']),
+        'text' => $text, 'item' => $item, 'kind' => $kind, 'channel' => $channel,
+    ];
+}
+
+/** Group ordered events by calendar day in the same timezone as their displayed times. */
+function profileActivityDays(array $rows, array $items, Language $lang, array $settings): array
+{
+    $days = [];
+    foreach ($rows as $row) {
+        $timestamp = (int) $row['event_time'];
+        $day = date('Y-m-d', $timestamp);
+        $days[$day] ??= [
+            'day' => $day,
+            'date' => date($settings['date_format'] ?? 'd/m/Y', $timestamp),
+            'entries' => [],
+        ];
+        $days[$day]['entries'][] = profileActivityEntry($row, $items, $lang, $settings['time_format'] ?? 'H:i:s');
+    }
+
+    return array_values($days);
 }
 
 /** Load the signed-in user's activity, resolving titles only for requests on this page. */
@@ -130,7 +164,6 @@ function profileActivityTimeline(int $userId, Language $lang, array $settings): 
             $items[(int) $item['id']] = (string) $item['label'];
         }
     }
-    $format = ($settings['date_format'] ?? 'd/m/Y') . ' ' . ($settings['time_format'] ?? 'H:i:s');
 
-    return array_map(static fn (array $row): array => profileActivityEntry($row, $items, $lang, $format), $rows);
+    return profileActivityDays($rows, $items, $lang, $settings);
 }
