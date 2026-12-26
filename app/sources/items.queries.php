@@ -47,6 +47,7 @@ require_once 'find.functions.php';
 require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/folder_list_logic.php';
 require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/folder_overview.functions.php';
 require_once __DIR__ . '/attachment_pending_storage.php';
@@ -4776,6 +4777,22 @@ switch ($inputData['type']) {
             && (int) $session->get('user-read_only') === 1
         ) {
             echo '[{"error" : "' . $lang->get('error_readonly_account') . '"}]';
+            break;
+        }
+
+        // Changing a shared folder requires a folder management right, as in folders.queries.php
+        if (
+            (int) $data['personal_folder'] === 0
+            && folderListUserCanManageSharedFolders(
+                (int) $session->get('user-admin'),
+                (int) $session->get('user-manager'),
+                (int) $session->get('user-can_manage_all_users'),
+                (int) $session->get('user-can_create_root_folder'),
+                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                (int) $session->get('user-read_only')
+            ) === false
+        ) {
+            echo '[{"error" : "' . $lang->get('error_not_allowed_to') . '"}]';
             break;
         }
 
