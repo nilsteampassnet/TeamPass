@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Passwords page of the new interface (setting ui_v2_items). Included by
+ * Passwords page of the new interface. Included by
  * index.php, which has already checked the setting and the account. This file only passes the
  * settings and the texts to the application built from frontend/ into public/dist/items.js: the
  * folders and the items come from the same handlers as on the classic page.

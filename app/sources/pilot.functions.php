@@ -867,7 +867,7 @@ function pilotKeepDay(array $figures, int $now): void
 function pilotWatchTheDay(array $SETTINGS): void
 {
     $now = time();
-    if ((int) ($SETTINGS['ui_v2_admin'] ?? 0) !== 1 || pilotIsInstalled() === false || isset(pilotRemembered(0, 'days')[date('Y-m-d', $now)])) {
+    if (pilotIsInstalled() === false || isset(pilotRemembered(0, 'days')[date('Y-m-d', $now)])) {
         return;
     }
     $use = pilotUse($now);

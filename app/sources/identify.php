@@ -1323,6 +1323,8 @@ function buildUserSession(
         'user-show_subfolders',
         (isset($userInfo['show_subfolders']) === false || empty($userInfo['show_subfolders']) === true) ? 0 : (int) $userInfo['show_subfolders']
     );
+    // New interface unless the account chose the classic one (index.php?ui=)
+    $session->set('ui-classic', (int) ($userInfo['new_design'] ?? 1) === 1 ? 0 : 1);
     $session->set('user-language', $userInfo['user_language']);
     $session->set('user-timezone', $userInfo['usertimezone']);
     $session->set('user-keys_recovery_time', $userInfo['keys_recovery_time']);

@@ -148,6 +148,9 @@ watch(() => state.screen, () => { showPassword.value = false })
                 <UInput id="session_duration" v-model="state.duration" name="session_duration" inputmode="numeric" size="xl" class="w-full" icon="i-lucide-clock" :readonly="locked" />
               </UFormField>
             </div>
+            <div class="border-t border-default pt-4 text-center">
+              <UButton id="former-design" variant="link" color="neutral" icon="i-lucide-undo-2" to="index.php?ui=classic" target="_self" :disabled="locked">{{ t.ui_classic_design }}</UButton>
+            </div>
           </form>
 
           <template v-else-if="isSecondFactor">

@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Export page of the new interface (setting ui_v2_export). Included by index.php, which has
+ * Export page of the new interface. Included by index.php, which has
  * already checked the setting and the account. This file only passes the account, the settings and
  * the texts to the application built from frontend/ into public/dist/export.js: the
  * files are made by the same handler as on the classic page, which checks each folder and item again.

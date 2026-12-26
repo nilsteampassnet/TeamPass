@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Security posture page of the new interface (setting ui_v2_dashboard). Included by index.php, which
+ * Security posture page of the new interface. Included by index.php, which
  * has already checked the setting and the account. This file only passes the account, the settings and
  * the texts to the application built from frontend/ into public/dist/dashboard.js: the score, the list
  * and the scan go through the same handler as on the classic page.
