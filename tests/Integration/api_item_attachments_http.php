@@ -274,7 +274,7 @@ function attachmentTables(): array
             folders TEXT, timestamp INT, invalidated_at INT',
         'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
             renewal_period INT, personal_folder INT DEFAULT 0, deletion_protected INT DEFAULT 0,
-            bloquer_creation INT DEFAULT 0, bloquer_modification INT DEFAULT 0, fa_icon TEXT, fa_icon_selected TEXT, color VARCHAR(20) NOT NULL DEFAULT "", categories TEXT,
+            bloquer_creation INT DEFAULT 0, bloquer_modification INT DEFAULT 0, fa_icon TEXT, fa_icon_selected TEXT, color VARCHAR(20) NOT NULL DEFAULT \'\', categories TEXT,
             nb_items_in_folder INT DEFAULT 0, nb_subfolders INT DEFAULT 0, nb_items_in_subfolders INT DEFAULT 0',
         'categories' => 'id INT PRIMARY KEY, parent_id INT, title TEXT, level INT, type TEXT, masked INT, `order` INT,
             encrypted_data INT, role_visibility TEXT, is_mandatory INT',
