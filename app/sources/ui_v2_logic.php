@@ -119,8 +119,8 @@ function uiV2AccountIsSettled(array $account, bool $passwordIsValid, bool $migra
 }
 
 /**
- * Custom fields the new passwords page can name, by field id. The session holds them already
- * filtered by role, with titles escaped for the JavaScript of the classic page.
+ * Custom fields visible to the user's roles, by field id. Undo the session's addslashes()
+ * and one layer of storage entities so both the form and the detail view receive plain text.
  *
  * @param mixed $categories Session value system-item_fields
  *
@@ -133,8 +133,8 @@ function uiV2ItemFields(mixed $categories): array
     foreach (is_array($categories) === true ? $categories : [] as $category) {
         foreach ($category['fields'] ?? [] as $field) {
             $fields[(int) $field['id']] = [
-                'title' => stripslashes((string) $field['title']),
-                'category' => stripslashes((string) ($category['title'] ?? '')),
+                'title' => html_entity_decode(stripslashes((string) $field['title']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                'category' => html_entity_decode(stripslashes((string) ($category['title'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                 'categoryId' => (int) ($category['id'] ?? 0),
                 'order' => $order++,
                 'type' => (string) ($field['type'] ?? 'text'),

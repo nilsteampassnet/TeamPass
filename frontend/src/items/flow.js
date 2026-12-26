@@ -470,8 +470,8 @@ export function createItemsFlow (state, config, env) {
       }
       return [{
         id: Number(raw.id),
-        title: decode(definition.title),
-        category: decode(definition.category),
+        title: definition.title,
+        category: definition.category,
         categoryId: definition.categoryId,
         value: Number(raw.encrypted) === 1 ? env.fromBase64(raw.value) : String(raw.value ?? ''),
         long: raw.type === 'textarea',
