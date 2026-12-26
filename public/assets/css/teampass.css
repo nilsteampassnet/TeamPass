@@ -775,6 +775,17 @@
     color: #fff;
 }
 
+/* A category can be linked to an entire tree. Keep its folder selection usable on small screens. */
+#form-category-folders + .select2 .select2-selection__rendered {
+    max-height: 14rem;
+    overflow-y: auto;
+}
+#form-category-folders + .select2 .select2-selection__choice {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 /* Long dropdown lists: show more rows at once (issue #5532).
  * Touch screens keep the taller rows, easier to tap. */
 @media (pointer: fine) {
