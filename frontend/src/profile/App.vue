@@ -31,6 +31,21 @@ const ICONS = {
   devices: 'i-lucide-laptop',
   advanced: 'i-lucide-wrench'
 }
+const ACTIVITY_ICONS = {
+  connection: 'i-lucide-log-in',
+  disconnect: 'i-lucide-log-out',
+  passkey: 'i-lucide-fingerprint',
+  request: 'i-lucide-key-round',
+  device: 'i-lucide-smartphone',
+  extension: 'i-lucide-puzzle',
+  security: 'i-lucide-shield',
+  alert: 'i-lucide-triangle-alert',
+  activity: 'i-lucide-info'
+}
+const activityColor = kind => {
+  if (kind === 'connection' || kind === 'passkey') return 'text-success'
+  return kind === 'alert' ? 'text-warning' : 'text-muted'
+}
 const NAMES = {
   overview: t.profile_section_overview,
   security: t.profile_section_security,
@@ -225,13 +240,30 @@ const dialogIcon = computed(() => ({ password: 'i-lucide-lock-keyhole', text: 'i
               <h2 class="font-semibold text-highlighted">{{ t.profile_section_activity }}</h2>
               <p class="text-sm text-muted">{{ t.profile_activity_tip }}</p>
             </template>
-            <ul id="timeline" class="divide-y divide-default">
-              <li v-for="(line, index) in config.timeline" :key="index" class="px-4 sm:px-6 py-3 sm:flex gap-4">
-                <span class="block shrink-0 sm:w-44 text-sm text-muted sm:leading-6">{{ line.date }}</span>
-                <span class="break-words min-w-0">{{ line.text }}<template v-if="line.item"> <strong class="font-medium text-highlighted">{{ line.item }}</strong></template></span>
-              </li>
-              <li v-if="!config.timeline.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.me_none }}</li>
-            </ul>
+            <div id="timeline">
+              <section v-for="group in config.timeline" :key="group.day">
+                <h3 class="flex items-center gap-2 px-4 sm:px-6 py-2.5 bg-muted text-sm font-semibold text-toned">
+                  <UIcon name="i-lucide-calendar" class="size-4 text-muted" aria-hidden="true" />
+                  <time :datetime="group.day">{{ group.date }}</time>
+                </h3>
+                <ul class="divide-y divide-default">
+                  <li v-for="(line, index) in group.entries" :key="index" class="flex items-start gap-3 px-4 sm:px-6 py-3">
+                    <UIcon :name="ACTIVITY_ICONS[line.kind]" class="size-5 shrink-0 mt-0.5" :class="activityColor(line.kind)" aria-hidden="true" />
+                    <div class="flex-1 min-w-0 sm:flex gap-3">
+                      <span class="block shrink-0 min-w-20 text-muted text-sm tabular-nums sm:leading-6">{{ line.time }}</span>
+                      <div class="min-w-0 break-words">
+                        {{ line.text }}
+                        <strong v-if="line.item" class="block font-medium text-highlighted">{{ line.item }}</strong>
+                      </div>
+                    </div>
+                    <UBadge v-if="line.channel" :color="line.channel === 'api' ? 'primary' : 'neutral'" variant="subtle" class="rounded-full">
+                      {{ line.channel === 'api' ? t.api : t.logs_channel_web }}
+                    </UBadge>
+                  </li>
+                </ul>
+              </section>
+              <p v-if="!config.timeline.length" class="px-4 sm:px-6 py-3 text-muted">{{ t.no_recent_activity }}</p>
+            </div>
           </UCard>
         </main>
       </div>
