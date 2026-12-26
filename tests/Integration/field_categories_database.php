@@ -1,0 +1,136 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * TeamPass - a collaborative passwords manager.
+ *
+ * This file is part of TeamPass, distributed under the GNU General Public
+ * License, version 3. See https://www.gnu.org/licenses/gpl-3.0.html.
+ *
+ * @copyright 2009-2026 Teampass.net
+ * @license GPL-3.0
+ */
+
+$root = dirname(__DIR__, 2);
+$database = (string) getenv('TEAMPASS_TEST_DB');
+if (!preg_match('/\Ateampass_test_[a-z0-9_]+\z/', $database) || is_file($root . '/app/config/settings.php')) {
+    throw new RuntimeException('Use a clean checkout and a disposable teampass_test_* database.');
+}
+
+require $root . '/app/vendor/autoload.php';
+define('TEAMPASS_FUNCTIONS_ONLY', true);
+define('DB_PREFIX', 'fields_' . bin2hex(random_bytes(4)) . '_');
+define('TP_PW_COMPLEXITY', [38 => [38, 'Medium']]);
+require $root . '/app/config/include.php';
+require $root . '/app/sources/main.functions.php';
+require $root . '/app/sources/field_categories.php';
+
+DB::$host = getenv('TEAMPASS_TEST_HOST') ?: '127.0.0.1';
+DB::$port = (int) (getenv('TEAMPASS_TEST_PORT') ?: 3306);
+DB::$user = getenv('TEAMPASS_TEST_USER') ?: 'root';
+DB::$password = (string) getenv('TEAMPASS_TEST_PASSWORD');
+DB::$dbName = $database;
+DB::$encoding = 'utf8mb4';
+
+/** Fail even when assertions are disabled. */
+function categoryCheck(bool $ok, string $message): void
+{
+    if (!$ok) {
+        throw new RuntimeException($message);
+    }
+}
+
+/** Keep duplicate rows observable. */
+function categoryFolders(int $category): array
+{
+    return array_map('intval', DB::queryFirstColumn(
+        'SELECT id_folder FROM ' . prefixTable('categories_folders') . ' WHERE id_category = %i ORDER BY id_folder',
+        $category
+    ));
+}
+
+/** Return a decoded folder cache. */
+function categoryCache(int $folder): array
+{
+    return json_decode(DB::queryFirstField(
+        'SELECT categories FROM ' . prefixTable('nested_tree') . ' WHERE id = %i',
+        $folder
+    ), true, 512, JSON_THROW_ON_ERROR);
+}
+
+DB::query("SET SESSION sql_mode = 'STRICT_TRANS_TABLES,ONLY_FULL_GROUP_BY'");
+foreach ([
+    'categories' => 'id INT PRIMARY KEY AUTO_INCREMENT, parent_id INT, level INT, title VARCHAR(255),
+        `order` INT, type TEXT, encrypted_data INT, masked INT, role_visibility TEXT, is_mandatory INT',
+    'categories_folders' => 'increment_id INT PRIMARY KEY AUTO_INCREMENT, id_category INT, id_folder INT',
+    'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, personal_folder INT DEFAULT 0, categories MEDIUMTEXT',
+    'misc' => 'type VARCHAR(20), intitule VARCHAR(20), valeur VARCHAR(20)',
+    'roles_values' => 'role_id INT, folder_id INT',
+    'roles_title' => 'id INT, title TEXT',
+    'categories_items' => 'id INT, field_id INT, data TEXT',
+    'sharekeys_fields' => 'increment_id INT, object_id INT, share_key TEXT',
+] as $table => $columns) {
+    DB::query('CREATE TEMPORARY TABLE ' . prefixTable($table) . ' (' . $columns . ') ENGINE=InnoDB');
+}
+DB::query('INSERT INTO ' . prefixTable('nested_tree') . ' (id, parent_id, personal_folder)
+    VALUES (1,0,0), (2,1,0), (3,2,0), (4,0,0), (5,4,0), (6,1,1), (7,6,1), (8,0,0)');
+DB::query('INSERT INTO ' . prefixTable('misc') . " VALUES ('complex','2','38')");
+DB::query('INSERT INTO ' . prefixTable('roles_values') . ' VALUES (9,2)');
+DB::query('INSERT INTO ' . prefixTable('roles_title') . " VALUES (9,'Support')");
+$label = str_repeat('Équipe ', 12) . 'R&D "O\'Brien" <site>';
+saveFieldCategory(['label' => $label, 'folders' => ['1', 1, 4], 'position' => 'top'], false);
+categoryCheck(categoryFolders(1) === [1, 4], 'Only explicit links on creation');
+categoryCheck(html_entity_decode(DB::queryFirstField(
+    'SELECT title FROM ' . prefixTable('categories') . ' WHERE id = 1'
+), ENT_QUOTES | ENT_HTML5, 'UTF-8') === $label, 'Round-trip category title');
+DB::query('INSERT INTO ' . prefixTable('categories') . ' (id,parent_id,level,title,encrypted_data,role_visibility,is_mandatory)
+    VALUES (10,1,1,"Optional",0,"all",0), (11,1,1,"Required",1,"9",1)');
+DB::query('INSERT INTO ' . prefixTable('categories_items') . ' VALUES (1,10,"plain"), (2,11,"opaque")');
+DB::query('INSERT INTO ' . prefixTable('sharekeys_fields') . ' VALUES (1,2,"placeholder")');
+DB::query('INSERT INTO ' . prefixTable('categories_folders') . ' (id_category,id_folder) VALUES (1,8),(1,99)');
+$edit = ['label' => $label, 'categoryId' => 1, 'position' => 'bottom'];
+$change = $edit + ['folders' => [1, 2], 'originalFolders' => [1, 4]];
+saveFieldCategory($change, true);
+saveFieldCategory($change, true);
+categoryCheck(categoryFolders(1) === [1, 2, 8, 99], 'Keep concurrent and recycled links, honor removals');
+$cache = categoryCache(2);
+categoryCheck((int) $cache['categories'][11]['is_mandatory'] === 1
+    && (int) $cache['categories'][11]['encrypted_data'] === 1 && $cache['categories'][11]['role_visibility'] === '9'
+    && (int) $cache['categories'][10]['is_mandatory'] === 0 && (int) $cache['categories'][10]['encrypted_data'] === 0
+    && $cache['complexity']['text'] === 'Medium' && $cache['visibilityRoles'] === 'Support',
+    'Preserve field metadata, complexity and roles');
+categoryCheck(categoryCache(4)['categories'] === [], 'Clear the removed folder cache');
+
+foreach ([['folders' => [6]], ['folders' => [999]], ['folders' => ['1x']], ['folders' => [true]],
+    ['folders' => [], 'categoryId' => 10], ['folders' => null]] as $invalid) {
+    try {
+        saveFieldCategory($invalid + $edit, true);
+        throw new RuntimeException('Invalid category or folder accepted');
+    } catch (InvalidArgumentException $expected) {
+        categoryCheck(categoryFolders(1) === [1, 2, 8, 99], 'Invalid input changed links');
+    }
+}
+
+// Simulate a failure after writing the category and its links.
+DB::addHook('pre_run', static function (array $statement): void {
+    if (str_starts_with($statement['query'], 'UPDATE ' . prefixTable('nested_tree') . ' SET categories')) {
+        throw new RuntimeException('Cache write failed');
+    }
+});
+try {
+    saveFieldCategory(['label' => 'Rollback', 'folders' => [5]], false);
+    throw new RuntimeException('Expected rollback');
+} catch (RuntimeException $error) {
+    categoryCheck($error->getMessage() === 'Cache write failed', 'Wrong error');
+}
+DB::removeHooks('pre_run');
+categoryCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('categories')) === 3
+    && categoryFolders(1) === [1, 2, 8, 99]
+    && (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('categories_folders')) === 4,
+    'Category or links survived rollback');
+
+categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
+    && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
+    'Existing values and keys must stay unchanged');
+echo "Field category assignments passed.\n";

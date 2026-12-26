@@ -175,19 +175,12 @@ $tree->rebuild();
                                     <input type="text" class="form-control form-item-control" id="form-category-label" data-id="">
                                 </div>
                                 <div class="form-group">
-                                    <label><?php echo $lang->get('folders'); ?></label>
+                                    <label for="form-category-folders"><?php echo $lang->get('folders'); ?></label>
                                     <select class="form-control form-item-control select2 no-save" multiple="multiple" style="width:100%;" id="form-category-folders">
                                         <?php
                                         $folders = $tree->getDescendants();
 foreach ($folders as $folder) {
-    DB::query(
-        'SELECT * FROM ' . prefixTable('nested_tree') . '
-                                        WHERE personal_folder = %i AND id = %i',
-        '0',
-        $folder->id
-    );
-    $counter = DB::count();
-    if ($counter > 0) {
+    if ((int) $folder->personal_folder === 0) {
         $ident = '';
         for ($x = 1; $x < $folder->nlevel; ++$x) {
             $ident .= '-';
