@@ -214,7 +214,55 @@ switch ((string) $request->request->get('type', '')) {
         if ($batch === null) {
             $refuse('pilot_settled_meanwhile');
         }
+        if ($batch === '') {
+            $refuse('pilot_shut_out');
+        }
         logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
+        break;
+
+    case 'pilot_fields':
+        $done = pilotWriteFields($text('view'), $data['fields'] ?? null, $userId, $SETTINGS);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('view'));
+        break;
+
+    case 'pilot_address':
+        $done = pilotChangeAddress($text('list'), $text('ip'), $text('note'), ($data['keep'] ?? false) === true, $userId);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, $text('list') . '; ' . mb_substr($text('ip'), 0, 50));
+        break;
+
+    case 'pilot_free':
+        $refusal = pilotFree($text('source'), $text('value'), $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
+    case 'pilot_group':
+        $role = (int) ($data['role'] ?? 0);
+        if ($text('group') === '' || mb_strlen($text('group')) > 500) {
+            $refuse('error_not_allowed_to');
+        }
+        $done = pilotChangeDoors('@ldap_groups', 'directories', [$text('group') => $role === 0 ? null : ['name' => mb_substr($text('name'), 0, 255), 'role' => $role]], $userId);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
+        logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, 'directories');
+        break;
+
+    case 'pilot_try':
+        if ($text('login') === '' || $text('password') === '') {
+            $refuse('error_empty_data');
+        }
+        $more['walk'] = pilotTryLdap($text('login'), $text('password'), $SETTINGS, $lang);
         break;
 
     default:
@@ -223,12 +271,15 @@ switch ((string) $request->request->get('type', '')) {
 
 $SETTINGS = pilotSettings();
 // The page of a subject comes with the answer: what was just changed is already in it
-$pages = ['accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage'];
+$pages = [
+    'accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage', 'directories' => 'pilotDirectoriesPage', 'signin' => 'pilotSigninPage',
+    'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
+];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account'], true) === false) {
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

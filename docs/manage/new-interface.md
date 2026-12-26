@@ -205,7 +205,7 @@ For these three pages too, the accounts that keep the classic passwords page kee
 
 ### Control centre of the administrators
 
-The control centre replaces the dashboard the administrators arrive on. **Accounts** and **Rights and folders** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
+The control centre replaces the dashboard the administrators arrive on. The pages of **People** and **Security** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
 
 | Menu | What it holds |
 |------|---------------|
@@ -252,7 +252,17 @@ The control centre replaces the dashboard the administrators arrive on. **Accoun
 
 **Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. Copying and deleting a role or a folder, and the links with the groups of the directory, stay on the former pages.
 
-Both pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone.
+**Directories**, in **People**, follows a sign-in through LDAP or OAuth2, step by step: touch a step to see what is set there. **Try a sign-in** makes a real one, and shows the step where it stops. The password typed is not kept. In LDAP, each group of the directory gives one role, and somebody in several groups gets all their roles.
+
+**Sign-in**, in **Security**, shows the front door: where from, password, second factor, session. **See as** tells what a person would live with the rules on the page, even before they are applied.
+
+**Blocks** lists the addresses that insist, the accounts and addresses locked, the block list and the allow list. Blocking an address turns the block list on. Your own address enters the allow list when you turn it on, and a change that would shut you out is refused.
+
+**Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** tells who uses their access and who does not, and closes the unused ones together.
+
+These pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone. A password or a secret replaced is only told by its name, and cannot be brought back.
+
+What is set rarely stays on the former pages, one click away: management of the new accounts, keys of Duo, options of the passkeys, licence and deployment of the extension, devices.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

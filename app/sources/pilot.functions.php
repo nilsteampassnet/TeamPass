@@ -1045,13 +1045,23 @@ function pilotFacts(array $SETTINGS, Language $lang): array
  * @param int                                 $userId  Administrator
  * @param string                              $subject Decision it comes from, 'bench' otherwise
  *
- * @return string Batch in the journal
+ * @return string Batch in the journal, '' when the lists of addresses would shut the administrator out
  */
 function pilotApplySteps(array $steps, array $facts, int $userId, string $subject): string
 {
     $batch = bin2hex(random_bytes(16));
     DB::startTransaction();
     try {
+        // Nobody closes the door behind them: the address in use enters the white list first
+        if (($steps['blocks']['settings']['network_whitelist_enabled'] ?? '') === '1') {
+            $mine = (string) (teampassGetClientIpForSecurity($steps['blocks']['settings'] + pilotNetworkSettings())['detected_ip'] ?? '');
+            $before = pilotReadDoors('@network', ['whitelist:' . $mine]);
+            if ($mine !== '' && ($before['whitelist:' . $mine]['on'] ?? 0) !== 1) {
+                $after = ['whitelist:' . $mine => ['note' => $before['whitelist:' . $mine]['note'] ?? '', 'on' => 1]];
+                pilotWriteDoors('@network', $after, $userId);
+                pilotJournal($batch, $userId, 'pilot', $subject, '@network', (string) json_encode($before), (string) json_encode($after));
+            }
+        }
         foreach ($steps as $rule => $step) {
             foreach ($step['settings'] as $field => $value) {
                 $old = pilotStoredSetting((string) $field);
@@ -1068,6 +1078,11 @@ function pilotApplySteps(array $steps, array $facts, int $userId, string $subjec
                     pilotJournal($batch, $userId, 'pilot', $subject, '@api_access', (string) json_encode($unused), '');
                 }
             }
+        }
+        if (isset($steps['blocks']) && pilotIsShutOut()) {
+            DB::rollback();
+
+            return '';
         }
         DB::commit();
     } catch (Throwable $error) {
@@ -1183,6 +1198,10 @@ function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): 
                 pilotStoreSetting((string) $row['field'], $row['old_value'] === null ? null : (string) $row['old_value']);
             }
         }
+        if (array_filter($rows, static fn (array $row): bool => $row['field'] === '@network' || str_starts_with((string) $row['field'], 'network_')) !== [] && pilotIsShutOut()) {
+            DB::rollback();
+            return 'pilot_shut_out';
+        }
         DB::update(prefixTable('settings_journal'), ['undone_at' => time(), 'undone_by' => $userId], 'batch = %s', $batch);
         DB::commit();
     } catch (Throwable $error) {
@@ -1232,6 +1251,10 @@ function pilotJournalEntries(Language $lang): array
         $entries[$batch]['canUndo'] = $entries[$batch]['canUndo'] && pilotCanUndo($field);
         if (in_array($field, PILOT_LISTS, true) === true) {
             $entries[$batch]['changes'][] = pilotReadableList($row, $roles, $say);
+            continue;
+        }
+        if ($field === '@secret') {
+            $entries[$batch]['changes'][] = ['name' => $say('pilot_change_secret'), 'from' => '', 'to' => $say('pilot_secret_' . $row['new_value'])];
             continue;
         }
         if ($field[0] === '@') {

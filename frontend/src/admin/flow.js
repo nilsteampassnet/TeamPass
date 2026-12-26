@@ -2,7 +2,7 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient, sessionLeft } from '../shared/client.js'
-import { PAGES, changedRules } from './pages.js'
+import { PAGES, changedFields, changedRules, fieldsOf } from './pages.js'
 
 const HANDLER = 'sources/pilot.queries.php'
 const DAY = 86400
@@ -150,7 +150,8 @@ export const inPlace = bench => Object.fromEntries(bench.faders.filter(({ locked
 const stepOf = (bench, key, levels) => bench.faders.find(fader => fader.key === key)?.steps.find(({ id }) => id === levels[key])
 
 // Same rules as pilotFactorIsAsked() and pilotDisplaysNeeded(), pilot_logic.php
-const isAsked = (person, step) => person.admin ? step.admins : person.mfa && (step.roles.length === 0 || step.roles.some(role => person.roles.includes(role)))
+/** @param {object} person Somebody @param {{admins: boolean, roles: Array<number>}} step Whom it is asked to @returns {boolean} */
+export const isAsked = (person, step) => person.admin ? step.admins : person.mfa && (step.roles.length === 0 || step.roles.some(role => person.roles.includes(role)))
 const displays = (times, seconds, longer) => Math.max(1, Math.ceil(times * seconds / Math.max(1, longer)))
 const isClosed = (person, days) => days > 0 && !person.admin && person.away > days
 const canPrint = (person, step) => !person.admin && step.roles.some(role => person.roles.includes(role))
@@ -294,6 +295,8 @@ export function createPilotState (config) {
     // Rules touched on each of them, and rights painted: kept while another page is open
     rules: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
     painted: {},
+    // Fields typed and not saved
+    fields: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
     // What a page opens on: { filter, person, add, leave }
     wish: null,
     // The bench replays an observation from this moment, in seconds
@@ -324,6 +327,7 @@ export function createPilotFlow (state, config, env) {
     state.pages[view] = data
     // What was applied meanwhile, here or elsewhere, is no longer a draft
     state.rules[view] = changedRules(data.rules, state.rules[view])
+    state.fields[view] = changedFields(fieldsOf(data), state.fields[view])
   }
 
   // Opened again, a page shows what it had until the server answers
@@ -472,6 +476,30 @@ export function createPilotFlow (state, config, env) {
     },
     /** @param {Array<number>} ids Accounts @param {string} act What to do @param {object} more Details of it */
     changeAccounts: (ids, act, more = {}) => run('pilot_accounts', { ids, do: act, ...more }),
+    /** @param {string} view Page @param {object} fields Setting => value */
+    writeFields: async (view, fields) => {
+      const answer = await run('pilot_fields', { view, fields })
+      if (answer) state.fields[view] = {}
+      return answer
+    },
+    /** @param {{list: string, ip: string, note: string, keep: boolean}} address Address to put in a list, or to take out */
+    changeAddress: address => run('pilot_address', address),
+    free: ({ source, value }) => run('pilot_free', { source, value }),
+    /** @param {{id: string, name: string}} group Group of the directory @param {number} role Role it gives, 0 for none */
+    linkGroup: ({ id, name }, role) => run('pilot_group', { group: id, name, role }),
+    /** Signs somebody in to the directory, for nothing else than seeing it. @returns {Promise<object|null>} */
+    tryDirectory: async (login, password) => {
+      if (state.busy !== '') return null
+      state.busy = 'pilot_try'
+      try {
+        return (await client.ask('pilot_try', { login, password })).walk
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
+    },
     markLeaver: id => run('pilot_leaver', { id }),
     paint: async cells => {
       const answer = await run('pilot_rights', { cells })

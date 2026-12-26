@@ -5,7 +5,7 @@ import Decision from './Decision.vue'
 import Living from './Living.vue'
 import Tile from './Tile.vue'
 import { fill, nameOf } from './flow.js'
-import { PAGES } from './pages.js'
+import { PAGES, REPLACED } from './pages.js'
 import { pageAddress } from '../frame/panorama.js'
 
 const props = defineProps({
@@ -20,7 +20,7 @@ const t = props.config.texts
 const gauges = computed(() => state.page.gauges.filter(({ topic }) => topic === state.view))
 // The pages redone open here, the others where they were
 const own = computed(() => Object.entries(PAGES).filter(([, { topic }]) => topic === state.view).map(([id, { icon }]) => ({ id, icon })))
-const pages = computed(() => state.page.topics.find(({ id }) => id === state.view).pages.filter(({ page }) => !own.value.length || !['users', 'roles', 'folders'].includes(page)))
+const pages = computed(() => state.page.topics.find(({ id }) => id === state.view).pages.filter(({ page }) => !own.value.length || REPLACED[page] === undefined))
 const reached = computed(() => fill(t.pilot_goals_reached, { n: gauges.value.filter(entry => entry.state === 'good').length, all: gauges.value.length }))
 </script>
 

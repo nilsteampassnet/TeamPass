@@ -7,15 +7,20 @@ import { isCommand } from '../frame/keys.js'
 import { commandText } from '../frame/pagesKeys.js'
 import { pageAddress } from '../frame/panorama.js'
 import Accounts from './Accounts.vue'
+import Api from './Api.vue'
 import Bench from './Bench.vue'
+import Blocks from './Blocks.vue'
 import Detail from './Detail.vue'
+import Directories from './Directories.vue'
 import Palette from './Palette.vue'
 import Rights from './Rights.vue'
+import Secrets from './Secrets.vue'
 import SideMenu from './SideMenu.vue'
+import SignIn from './SignIn.vue'
 import Today from './Today.vue'
 import Topic from './Topic.vue'
 import { TOPICS, fill, nameOf } from './flow.js'
-import { PAGES } from './pages.js'
+import { PAGES, REPLACED } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -28,13 +33,13 @@ const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
 
-const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights }
+const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api }
 const about = computed(() => PAGES[state.view] || TOPICS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
 const main = ref(null)
 watch(() => state.view, () => main.value?.scrollTo(0, 0))
 
 // ---- each page that settles something keeps its own address, to be kept or sent
-const address = view => pageAddress(PAGES[view]?.page ?? 'admin')
+const address = view => pageAddress(PAGES[view]?.page ?? 'admin', PAGES[view]?.page === 'admin' ? { view } : {})
 const given = config.view || 'today'
 watch(() => state.view, (view, before) => {
   if (address(view) !== address(before)) window.history.pushState({ view }, '', address(view))
@@ -44,7 +49,7 @@ const onPop = event => {
   if (view !== state.view) flow.go(view)
 }
 // What is painted or written in a sentence is lost with the page
-const isDraft = () => Object.keys(state.painted).length > 0 || Object.values(state.rules).some(rules => Object.keys(rules).length > 0)
+const isDraft = () => Object.keys(state.painted).length > 0 || [state.rules, state.fields].some(drafts => Object.values(drafts).some(draft => Object.keys(draft).length > 0))
 const onLeave = event => { if (isDraft()) event.preventDefault() }
 
 // ---- what is done can be undone, from here or from the journal
@@ -99,16 +104,18 @@ const open = (view, more = {}, wish = null) => {
   Object.assign(state, more)
 }
 // Page of the control centre that takes the place of a former one
-const viewOf = page => ({ users: 'accounts', roles: 'rights', folders: 'rights' })[page]
+const viewOf = page => REPLACED[page]
 const leaveTo = (event, page) => {
   if (!viewOf(page) || event.ctrlKey || event.metaKey || event.shiftKey) return
   event.preventDefault()
-  open(viewOf(page))
+  open(viewOf(page), {}, page === 'oauth' ? { kind: 'oauth' } : null)
 }
 const acts = [
   { label: t.pilot_add_person, icon: 'i-lucide-user-plus', onSelect: () => open('accounts', {}, { add: true }) },
   { label: t.pilot_add_folder, icon: 'i-lucide-folder-plus', onSelect: () => open('rights', {}, { create: 'folder' }) },
-  { label: t.pilot_add_role, icon: 'i-lucide-id-card', onSelect: () => open('rights', {}, { create: 'role' }) }
+  { label: t.pilot_add_role, icon: 'i-lucide-id-card', onSelect: () => open('rights', {}, { create: 'role' }) },
+  { label: t.pilot_add_address, icon: 'i-lucide-ban', onSelect: () => open('blocks', {}, { add: true }) },
+  { label: t.pilot_try, icon: 'i-lucide-play', onSelect: () => open('directories', {}, { test: true }) }
 ]
 const groups = computed(() => [
   { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...TOPICS, ...Object.entries(PAGES).map(([id, { icon }]) => ({ id, icon })), { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },

@@ -71,7 +71,7 @@ const PILOT_TOPICS = [
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'security', 'server', 'proof', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'proof', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [
@@ -81,6 +81,19 @@ const PILOT_SETTINGS = [
     'roles_access_resolution', 'subfolder_rights_as_parent', 'enable_pf_feature',
     'api', 'api_enabled_for_new_users', 'allow_print', 'roles_allowed_to_print_select',
     'max_parallel_tasks', 'redis_session_enabled', 'aes_v2_write_enabled', 'maintenance_mode',
+    'ldap_mode', 'enable_ad_user_auto_creation', 'enable_ad_users_with_ad_groups', 'ldap_and_local_authentication',
+    'ldap_type', 'ldap_hosts', 'ldap_port', 'ldap_ssl', 'ldap_tls', 'ldap_tls_certificate_check', 'ldap_username', 'ldap_bdn',
+    'ldap_dn_additional_user_dn', 'ldap_user_attribute', 'ldap_user_object_filter', 'ldap_allowed_login_group_dn', 'ldap_allowed_login_group_mode',
+    'oauth2_enabled', 'oauth2_link_existing_accounts', 'oauth2_sync_roles', 'oauth2_client_appname', 'oauth2_client_id', 'oauth2_tenant_id',
+    'oauth2_client_endpoint', 'oauth2_username_claim', 'oauth2_allowed_email_domains', 'oauth_self_register_groups',
+    'pw_life_duration', 'webauthn_login_mode', 'google_authentication', 'ga_reset_by_user', 'duo', 'yubico_authentication',
+    'default_session_expiration_time', 'maximum_session_expiration_time', 'enable_sts', 'enable_send_email_on_user_login',
+    'nb_bad_authentication', 'nb_bad_authentication_by_ip', 'bruteforce_lock_duration', 'network_blacklist_enabled', 'network_whitelist_enabled',
+    'network_security_mode', 'network_security_header', 'network_trusted_proxies',
+    'pwd_default_length', 'clipboard_life_duration', 'hibp_enabled', 'hibp_check_interval_days', 'activate_expiration',
+    'security_nudges_email_enabled', 'security_nudges_email_frequency_days', 'enable_delete_after_consultation',
+    'api_new_users_can_create', 'api_new_users_can_update', 'api_new_users_pin_required', 'offline_vault_enabled', 'offline_vault_max_retention_days',
+    'device_pairing_enabled', 'api_rate_limit_per_minute', 'api_token_duration', 'api_require_https',
 ];
 
 /** The ones that are turned on or off. */
@@ -88,6 +101,12 @@ const PILOT_SWITCHES = [
     'admin_2fa_required', 'inactive_users_mgmt_enabled', 'api', 'api_enabled_for_new_users', 'allow_print',
     'redis_session_enabled', 'aes_v2_write_enabled', 'maintenance_mode',
     'leaver_risk_enabled', 'leaver_risk_auto_flag', 'subfolder_rights_as_parent', 'enable_pf_feature',
+    'ldap_mode', 'enable_ad_user_auto_creation', 'enable_ad_users_with_ad_groups', 'ldap_and_local_authentication', 'ldap_ssl', 'ldap_tls',
+    'oauth2_enabled', 'oauth2_link_existing_accounts', 'oauth2_sync_roles', 'google_authentication', 'ga_reset_by_user', 'duo',
+    'yubico_authentication', 'enable_sts', 'enable_send_email_on_user_login', 'network_blacklist_enabled', 'network_whitelist_enabled',
+    'hibp_enabled', 'activate_expiration', 'security_nudges_email_enabled', 'enable_delete_after_consultation',
+    'api_new_users_can_create', 'api_new_users_can_update', 'api_new_users_pin_required', 'offline_vault_enabled', 'device_pairing_enabled',
+    'api_require_https',
 ];
 
 /**

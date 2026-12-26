@@ -47,15 +47,38 @@ final class PilotPagesLogicTest extends TestCase
             foreach (PILOT_RULES as $rules) {
                 foreach ($rules as $id => $rule) {
                     self::assertNotSame('', $texts['pilot_rule_' . $id . '_help'] ?? '', $id);
-                    self::assertTrue(isset($rule['needs']) === false || isset($texts['pilot_rule_' . $id . '_idle']), $id);
+                    self::assertSame(isset($rule['needs']) || isset($rule['any']) || isset($rule['filled']), isset($texts['pilot_rule_' . $id . '_idle']), $id);
                     preg_match_all('/#([a-z]+)#/', $texts['pilot_rule_' . $id] ?? '', $marks);
                     self::assertEqualsCanonicalizing(array_keys($rule['knobs'] ?? []), $marks[1], $language . ' ' . $id);
                     foreach ($rule['knobs'] ?? [] as $name => $knob) {
-                        foreach (ctype_digit($knob['default']) ? [] : $knob['values'] as $value) {
+                        foreach (isset($knob['unit']) ? [] : $knob['values'] as $value) {
                             self::assertArrayHasKey('pilot_rule_' . $name . '_' . $value, $texts);
+                        }
+                        if (isset($knob['unit'])) {
+                            self::assertArrayHasKey('pilot_rule_' . $knob['unit'] . '_one', $texts);
+                            self::assertArrayHasKey('pilot_rule_' . $knob['unit'] . '_many', $texts);
+                            self::assertSame(in_array('0', $knob['values'], true), isset($knob['none']), $id . ' ' . $name);
+                            self::assertTrue(isset($knob['none']) === false || isset($texts['pilot_rule_' . $knob['none']]), $id . ' ' . $name);
                         }
                     }
                 }
+            }
+            foreach (PILOT_FIELDS as $parts) {
+                foreach (array_merge(...array_map('array_values', array_values($parts))) as $fields) {
+                    foreach ($fields as $setting => $field) {
+                        self::assertNotSame('', trim((string) ($texts[$field['label']] ?? '')), $setting);
+                        foreach (is_array($field['kind']) ? $field['kind'] : [] as $choice) {
+                            self::assertArrayHasKey('pilot_choice_' . strtolower(str_replace('-', '_', $choice)), $texts);
+                        }
+                        if ($field['kind'] === 'secret') {
+                            self::assertArrayHasKey('pilot_secret_' . $setting, $texts);
+                        }
+                    }
+                }
+            }
+            // Each change is told by its name in the journal
+            foreach (PILOT_SETTINGS as $setting) {
+                self::assertTrue(isset($texts['pilot_setting_' . $setting]) || isset($texts[$setting]) || isset($texts['settings_' . $setting]), $setting);
             }
             foreach (PILOT_RIGHTS as $right) {
                 self::assertArrayHasKey('pilot_right_' . (strtolower($right) ?: 'none'), $texts);
@@ -124,5 +147,52 @@ final class PilotPagesLogicTest extends TestCase
         }
         self::assertNull(pilotRightsAsked([], [1], [10]));
         self::assertNull(pilotRightsAsked(array_fill(0, PILOT_RIGHTS_AT_ONCE + 1, $cell), [1], [10]));
+    }
+
+    public function testARuleThatLacksSomethingIsIdle(): void
+    {
+        self::assertNotSame('', self::rules('signin')['asked']['idle']);
+        self::assertSame('', self::rules('signin', ['yubico_authentication' => '1'])['asked']['idle']);
+        $filled = ['ldap_hosts' => 'ldap.example.org', 'ldap_bdn' => 'dc=example', 'ldap_type' => 'OpenLDAP'];
+        self::assertSame('', self::rules('directories', $filled)['ldap']['idle']);
+        // The installer stores 0 where nothing was filled in
+        self::assertNotSame('', self::rules('directories', ['ldap_bdn' => '0'] + $filled)['ldap']['idle']);
+    }
+
+    public function testARuleCanNameSeveralRoles(): void
+    {
+        $rules = pilotRules('signin', ['mfa_for_roles' => '["3","2"]', 'duo' => '1'], self::say());
+        $write = static fn (string $roles): ?array => pilotRuleSettings('signin', $rules, ['asked' => ['on' => null, 'knobs' => ['roles' => $roles]]]);
+        self::assertSame(['mfa_for_roles' => '[2,5]'], array_map(static fn (string $value): string => str_replace('"', '', $value), (array) $write('2,5')));
+        self::assertSame(['mfa_for_roles' => ''], $write(''));
+        self::assertNull($write('2,x'));
+    }
+
+    public function testFieldsAreCheckedByKind(): void
+    {
+        self::assertSame(
+            ['settings' => ['ldap_hosts' => 'ldap.example.org', 'ldap_port' => '636'], 'secrets' => ['ldap_password' => ' s3cret ']],
+            pilotFieldsAsked('directories', ['ldap_hosts' => ' ldap.example.org ', 'ldap_port' => '636', 'ldap_password' => ' s3cret '])
+        );
+        // An empty secret keeps the one stored
+        self::assertSame(['settings' => [], 'secrets' => []], pilotFieldsAsked('directories', ['ldap_password' => '']));
+        foreach ([['ldap_port' => '99999'], ['ldap_ssl' => 'yes'], ['ldap_type' => 'Other'], ['ldap_hosts' => "a\nb"], ['maintenance_mode' => '1'], ['ldap_hosts' => ['a']], [], 'ldap'] as $asked) {
+            self::assertNull(pilotFieldsAsked('directories', $asked));
+        }
+        self::assertNull(pilotFieldsAsked('blocks', ['ldap_port' => '636']));
+    }
+
+    public function testASecretNeverReachesTheBrowser(): void
+    {
+        $fields = pilotFields('directories', 'ldap', ['ldap_password' => 'sealed', 'ldap_username' => '0'], self::say());
+        self::assertSame(['', true], [$fields['bind'][1]['value'], $fields['bind'][1]['kept']]);
+        self::assertSame('', $fields['bind'][0]['value']);
+        self::assertStringNotContainsString('sealed', (string) json_encode($fields));
+    }
+
+    public function testAnAddressAndAStepAreRead(): void
+    {
+        self::assertSame(['blacklist', '10.0.0.0/24'], pilotNetworkKey('blacklist:10.0.0.0/24'));
+        self::assertSame(['door', 'role'], [pilotTestStep('ldap_step_allowed_group'), pilotTestStep('ldap_step_other')]);
     }
 }

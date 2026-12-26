@@ -1,18 +1,24 @@
 // Decisions of the pages that settle something: rules written as sentences, accounts, rights on the folders.
 // Nothing here touches the DOM nor the server, so the tests run in Node.
 
-import { fill } from './flow.js'
+import { fill, isAsked } from './flow.js'
 
-/** Pages that bring their own data, with the address each one takes and its icon. */
+/** Pages that bring their own data, with the address each one takes and its icon. Without a former page, the address names the view. */
 export const PAGES = {
   accounts: { topic: 'people', page: 'users', icon: 'i-lucide-users' },
-  rights: { topic: 'people', page: 'roles', icon: 'i-lucide-grid-3x3' }
+  rights: { topic: 'people', page: 'roles', icon: 'i-lucide-grid-3x3' },
+  directories: { topic: 'people', page: 'ldap', icon: 'i-lucide-book-user' },
+  signin: { topic: 'security', page: '2fa', icon: 'i-lucide-door-open' },
+  blocks: { topic: 'security', page: 'admin', icon: 'i-lucide-ban' },
+  secrets: { topic: 'security', page: 'admin', icon: 'i-lucide-key-round' },
+  api: { topic: 'security', page: 'api', icon: 'i-lucide-puzzle' }
 }
 
-/** Former pages still to be redone, by subject. Those of PAGES are not among them. */
+/** Former page => page of the control centre that takes its place. */
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api' }
+
+/** Former pages still to be redone, by subject. */
 export const FORMER = {
-  people: ['ldap', 'oauth'],
-  security: ['2fa', 'api'],
   server: ['tasks', 'backups', 'emails', 'emails_templates', 'utilities.database', 'utilities.health', 'admin_lapr', 'tools'],
   proof: ['reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion'],
   rules: ['options', 'uploads', 'fields', 'import']
@@ -52,6 +58,79 @@ const same = (one, other) => one.on === other.on && Object.keys(one.knobs).every
  * @returns {Object<string, object>} Only the ones that differ from what is applied
  */
 export const changedRules = (rules, draft) => Object.fromEntries(rules.filter(rule => draft[rule.id] && !same(draft[rule.id], applied(rule))).map(({ id }) => [id, draft[id]]))
+
+/**
+ * @param {Array<object>} rules Rules from the server
+ * @param {Object<string, object>} draft Rules touched
+ * @returns {Object<string, {on: boolean|null, knobs: Object<string, string>, words: Object<string, string>}>} What each rule would be, `words` being the values as they are read
+ */
+export const drafted = (rules, draft) => Object.fromEntries(rules.map(rule => {
+  const value = draft[rule.id] ?? applied(rule)
+  return [rule.id, { ...value, words: Object.fromEntries(Object.entries(rule.knobs).map(([name, { choices }]) => [name, choices.find(({ id }) => id === value.knobs[name])?.name ?? ''])) }]
+}))
+
+/**
+ * @param {string} list Roles held by a rule, separated by commas
+ * @returns {Array<number>} Empty for every role
+ */
+export const rolesOf = list => list.split(',').filter(Boolean).map(Number)
+
+// ---- fields
+
+/**
+ * @param {Array<object>} fields Fields from the server
+ * @param {Object<string, string>} draft Setting => what is typed
+ * @returns {Object<string, string>} Only what differs from what is stored. A secret left empty keeps the one stored
+ */
+export const changedFields = (fields, draft) => Object.fromEntries(fields.filter(({ id, value }) => draft[id] !== undefined && draft[id] !== value).map(({ id }) => [id, draft[id]]))
+
+/**
+ * @param {object} data Data of a page
+ * @returns {Array<object>} All its fields, whatever their step
+ */
+export const fieldsOf = data => {
+  const steps = data?.fields ?? {}
+  return Object.values(steps).flatMap(part => Array.isArray(part) ? part : Object.values(part).flat())
+}
+
+// ---- sign-in
+
+/** Rules of the methods a second factor can be asked with. */
+export const METHODS = ['totp', 'duo', 'yubico']
+
+/**
+ * Who is asked for a second factor with these rules. The set of the roles of somebody counts, not one of them.
+ *
+ * @param {Array<object>} people People
+ * @param {object} rules From drafted()
+ * @returns {Array<object>}
+ */
+export function askedFactor (people, rules) {
+  if (!METHODS.some(id => rules[id].on)) return []
+  const step = { admins: rules.admins.on, roles: rolesOf(rules.asked.knobs.roles) }
+  return people.filter(person => isAsked(person, step))
+}
+
+// ---- addresses
+
+/**
+ * @param {string} text What is typed
+ * @returns {boolean} It is an IPv4 address, or a range of them
+ */
+export function isAddress (text) {
+  const match = text.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/)
+  return match !== null && match.slice(1, 5).every(part => Number(part) < 256) && Number(match[5] ?? 32) <= 32
+}
+
+// ---- API
+
+/** What each group of people does of its access, the first one that fits. */
+export const ACCESS_TESTS = {
+  used: person => person.open && person.used,
+  idle: person => person.open && !person.used,
+  phone: person => person.phone,
+  closed: person => !person.open
+}
 
 // ---- accounts
 
