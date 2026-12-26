@@ -661,26 +661,54 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
                             <div class="card-header">
                                 <h3 class="card-title"><i class="fa-solid fa-clock-rotate-left mr-2"></i><?php echo $lang->get('profile_activity_title'); ?></h3>
                             </div>
-                            <div class="card-body pb-0">
+                            <div class="card-body">
                                 <p class="text-muted mb-0"><?php echo $lang->get('profile_activity_tip'); ?></p>
                             </div>
-                            <ul class="list-group list-group-flush">
-                                <?php
-                                $timeline = profileActivityTimeline((int) $session->get('user-id'), $lang, $SETTINGS);
-                                foreach ($timeline as $entry) {
-                                    echo '<li class="list-group-item">' . htmlspecialchars(
-                                        $entry['date'] . ' - ' . $entry['text'],
-                                        ENT_QUOTES | ENT_SUBSTITUTE,
-                                        'UTF-8'
-                                    );
-                                    if ($entry['item'] !== '') {
-                                        echo ' <span class="font-weight-light">'
-                                            . htmlspecialchars($entry['item'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</span>';
-                                    }
-                                    echo '</li>';
-                                }
-                                ?>
-                            </ul>
+                            <?php
+                            $timeline = profileActivityTimeline((int) $session->get('user-id'), $lang, $SETTINGS);
+                            $activityIcons = [
+                                'connection' => 'fa-right-to-bracket text-success',
+                                'disconnect' => 'fa-right-from-bracket text-muted',
+                                'passkey' => 'fa-fingerprint text-success',
+                                'request' => 'fa-key text-muted',
+                                'device' => 'fa-mobile-screen text-muted',
+                                'extension' => 'fa-puzzle-piece text-muted',
+                                'security' => 'fa-shield-halved text-muted',
+                                'alert' => 'fa-triangle-exclamation text-warning',
+                                'activity' => 'fa-circle-info text-muted',
+                            ];
+                            $activityEscape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                            if ($timeline === []) : ?>
+                                <p class="card-body pt-0 text-muted mb-0"><?php echo $activityEscape($lang->get('no_recent_activity')); ?></p>
+                            <?php endif;
+                            foreach ($timeline as $day) : ?>
+                                <h4 class="card-body mb-0 py-2 text-sm font-weight-bold" style="background-color: rgba(127, 127, 127, .08);">
+                                    <i class="fa-regular fa-calendar mr-2 text-muted" aria-hidden="true"></i>
+                                    <time datetime="<?php echo $activityEscape($day['day']); ?>"><?php echo $activityEscape($day['date']); ?></time>
+                                </h4>
+                                <ul class="list-group list-group-flush">
+                                    <?php foreach ($day['entries'] as $entry) : ?>
+                                        <li class="list-group-item d-flex align-items-start">
+                                            <i class="fa-solid fa-fw mt-1 mr-3 <?php echo $activityIcons[$entry['kind']]; ?>" aria-hidden="true"></i>
+                                            <div class="d-sm-flex flex-grow-1 text-break" style="min-width: 0;">
+                                                <span class="d-block flex-shrink-0 text-muted mr-3" style="min-width: 5rem; font-variant-numeric: tabular-nums;"><?php echo $activityEscape($entry['time']); ?></span>
+                                                <div style="min-width: 0;">
+                                                    <?php echo $activityEscape($entry['text']); ?>
+                                                    <?php if ($entry['item'] !== '') : ?>
+                                                        <strong class="d-block"><?php echo $activityEscape($entry['item']); ?></strong>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                            <?php if ($entry['channel'] !== '') :
+                                                $apiChannel = $entry['channel'] === 'api'; ?>
+                                                <span class="badge badge-pill px-2 ml-2 mt-1 <?php echo $apiChannel ? 'bg-navy' : 'badge-secondary'; ?>">
+                                                    <?php echo $activityEscape($lang->get($apiChannel ? 'api' : 'logs_channel_web')); ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endforeach; ?>
                         </div>
                     </div>
 

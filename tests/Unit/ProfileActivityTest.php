@@ -29,15 +29,50 @@ final class ProfileActivityTest extends TestCase
     public function testOnlyConnectionsHaveAChannelAndPasskeysDoNotExposeCredentialIds(): void
     {
         $web = $this->entry('user_connection', 'connection');
-        self::assertSame(['date' => '1700000000', 'text' => 'Connexion (Web)', 'item' => ''], $web);
-        self::assertSame('Déconnexion (Web)', $this->entry('user_connection', 'disconnect')['text']);
-        self::assertSame('Connexion par clé d’accès (Web)', $this->entry('user_connection', 'connection', 'tp_auth=passkey:19')['text']);
+        self::assertSame(['time' => '1700000000', 'text' => 'Connexion', 'item' => '', 'kind' => 'connection', 'channel' => 'web'], $web);
+        $logout = $this->entry('user_connection', 'disconnect');
+        self::assertSame('Déconnexion', $logout['text']);
+        self::assertSame('web', $logout['channel']);
+        $passkey = $this->entry('user_connection', 'connection', 'tp_auth=passkey:19');
+        self::assertSame('Connexion par clé d’accès', $passkey['text']);
+        self::assertSame('passkey', $passkey['kind']);
+        self::assertSame('web', $passkey['channel']);
         self::assertSame($web, $this->entry('user_connection', 'connection', 'tp_auth=passkey:abc'));
-        self::assertSame('Connexion (API)', $this->entry('user_connection', 'user_connection', 'api | tp_src=api')['text']);
-        self::assertSame('Connexion (API)', $this->entry('user_connection', 'connection', 'api')['text']);
-        self::assertSame('Connection (API)', $this->entry('api', 'user_connection', '', 'english')['text']);
-        self::assertSame('Session API révoquée', $this->entry('user_mngt', 'at_api_session_revoked', '42')['text']);
-        self::assertSame('Code MFA envoyé par email', $this->entry('user_connection', 'at_2fa_google_code_send_by_email', 'tp_src=api')['text']);
+        $api = $this->entry('user_connection', 'user_connection', 'api | tp_src=api');
+        self::assertSame(array_replace($web, ['channel' => 'api']), $api);
+        self::assertSame($api, $this->entry('user_connection', 'connection', 'api'));
+        self::assertSame($api, $this->entry('api', 'user_connection'));
+        self::assertSame('Connection', $this->entry('api', 'user_connection', '', 'english')['text']);
+        $revoked = $this->entry('user_mngt', 'at_api_session_revoked', '42');
+        self::assertSame('Session API révoquée', $revoked['text']);
+        self::assertSame('', $revoked['channel']);
+        $mfa = $this->entry('user_connection', 'at_2fa_google_code_send_by_email', 'tp_src=api');
+        self::assertSame('Code MFA envoyé par email', $mfa['text']);
+        self::assertSame('', $mfa['channel']);
+    }
+
+    public function testDayHeadingsUseLocalMidnightAndKeepTheConfiguredFormats(): void
+    {
+        $zone = date_default_timezone_get();
+        try {
+            date_default_timezone_set('Europe/Paris');
+            $lang = new Language('english');
+            $settings = ['date_format' => 'd.m.Y', 'time_format' => 'H:i'];
+            $midnight = (int) strtotime('2026-03-29 00:00:00');
+            $event = ['is_item' => 0, 'type' => 'user_connection', 'label' => 'connection', 'field_1' => ''];
+            $days = profileActivityDays([
+                ['event_time' => $midnight + 7200] + $event,
+                ['event_time' => $midnight] + $event,
+                ['event_time' => $midnight - 1] + $event,
+            ], [], $lang, $settings);
+            self::assertSame(['2026-03-29', '2026-03-28'], array_column($days, 'day'));
+            self::assertSame(['29.03.2026', '28.03.2026'], array_column($days, 'date'));
+            self::assertSame(['03:00', '00:00'], array_column($days[0]['entries'], 'time'));
+            self::assertSame('23:59', $days[1]['entries'][0]['time']);
+            self::assertSame([], profileActivityDays([], [], $lang, $settings));
+        } finally {
+            date_default_timezone_set($zone);
+        }
     }
 
     public function testKnownEventsUseCompleteKeysAndDoNotIncludeLogPayloads(): void
@@ -53,6 +88,9 @@ final class ProfileActivityTest extends TestCase
             self::assertSame($expected, $this->entry('user_mngt', $label, 'private detail')['text']);
         }
         self::assertSame('Private key automatically re-encrypted', $this->entry('user_connection', 'auto_reencryption_success', '', 'english')['text']);
+        self::assertSame('activity', $this->entry('user_mngt', 'at_user_email_changed:old_pwd_changed@example.invalid')['kind']);
+        self::assertSame('security', $this->entry('user_mngt', 'at_user_initial_pwd_changed')['kind']);
+        self::assertSame('alert', $this->entry('security_alert', 'key_integrity_check_failed')['kind']);
         self::assertSame('Échec du contrôle d’intégrité de la clé privée', $this->entry('security_alert', 'key_integrity_check_failed')['text']);
         self::assertSame('Réparation des clés de partage terminée', $this->entry('admin_action', 'restore_missing_sharekeys: details')['text']);
         self::assertSame('Modèle d’e-mail réinitialisé', $this->entry('admin_action', 'at_email_template_reset:send_pw:en')['text']);
