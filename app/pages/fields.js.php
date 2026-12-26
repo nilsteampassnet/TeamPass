@@ -79,8 +79,19 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
 <script type='text/javascript'>
     //<![CDATA[
+    const fieldsSessionKey = <?php echo json_encode($session->get('key'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 
     loadFieldsList();
+
+    /**
+     * The server encodes each label with FILTER_SANITIZE_FULL_SPECIAL_CHARS, which
+     * preserves existing entities. Protect literal ampersands and send JSON as text
+     * so that names such as "<site>" survive with either transport setting.
+     */
+    function encodeFieldDefinition(data) {
+        const payload = JSON.stringify({ ...data, label: data.label.replaceAll('&', '&amp;') });
+        return prepareExchangedData(payload, 'encode', fieldsSessionKey, '', '', false);
+    }
 
     $('input[type="checkbox"].flat-red').iCheck({
         checkboxClass: 'icheckbox_flat-red',
@@ -94,6 +105,11 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         placeholder: '<?php echo $lang->get('select'); ?>'
     });
 
+    // Select2 appends the single-select search box to the document on open.
+    $('#form-field-category, #form-field-order').on('select2:open', function() {
+        setTimeout(() => document.querySelector('.select2-container--open .select2-dropdown .select2-search__field')?.focus(), 0);
+    });
+
     /**
      * NEW CATEGORY
      */
@@ -103,12 +119,40 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
         $('#form-category-folders, #form-category-list').val('').change();
         $('#form-category-label').val('');
+        $('#button-save-category').data('edit', false).data('originalFolders', []);
+        $('#category-subfolders').prop('checked', false).trigger('change');
 
         // Show form
         $('#form-category').removeClass('hidden');
     });
 
 
+
+    function selectedInheritanceFolders() {
+        return $('#category-inheritance input:checked').map(function() {
+            return this.value;
+        }).get();
+    }
+
+    // Keep an independent checkbox per selected folder, including equal names in different branches.
+    function renderInheritanceFolders(enabled) {
+        const checked = new Set(enabled.map(String));
+        const list = document.createDocumentFragment();
+        for (const option of document.getElementById('form-category-folders').selectedOptions) {
+            const id = 'category-inherit-' + Number(option.value);
+            const control = $('<div>', { class: 'custom-control custom-checkbox' });
+            $('<input>', { type: 'checkbox', id, class: 'custom-control-input', value: option.value })
+                .prop('checked', checked.has(option.value)).appendTo(control);
+            $('<label>', { for: id, class: 'custom-control-label text-break' })
+                .text(option.textContent.replace(/^-*\u00a0/, '') + ' (#' + Number(option.value) + ')').appendTo(control);
+            list.appendChild(control[0]);
+        }
+        document.getElementById('category-inheritance').replaceChildren(list);
+    }
+
+    $('#form-category-folders').on('change', function() {
+        renderInheritanceFolders(selectedInheritanceFolders());
+    });
 
     /**
      * NEW FIELD
@@ -207,6 +251,37 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         $('#form-' + $(this).data('action')).addClass('hidden');
     });
 
+    // Preview only. The server resolves the live tree again on save.
+    function countAdditionalFolders(children, selected, original) {
+        const seen = new Set(selected.map(Number));
+        const existing = new Set(original.map(Number));
+        const pending = Array.from(seen);
+        let count = 0;
+        while (pending.length) {
+            const parent = pending.pop();
+            for (const id of children[parent] || []) {
+                if (!seen.has(id)) {
+                    seen.add(id);
+                    pending.push(id);
+                    if (!existing.has(id)) count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    $('#category-subfolders, #form-category-folders').on('change', function() {
+        const output = $('#category-subfolders-count');
+        if (!$('#category-subfolders').prop('checked')) {
+            output.text('');
+            return;
+        }
+        const count = countAdditionalFolders(output.data('children'), $('#form-category-folders').val() || [],
+            $('#button-save-category').data('originalFolders') || []);
+        const message = <?php echo json_encode($lang->get('fields_additional_folders'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        output.text(message.replace('%s', String(count)));
+    });
+
     // SAVE CATEGORY
     $('#button-save-category').on('click', function() {
         var button = $(this),
@@ -223,13 +298,17 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
             // Prepare data
             var data = {
-                    'label': DOMPurify.sanitize($('#form-category-label').val()),
+                    'label': $('#form-category-label').val(),
                     'folders': $('#form-category-folders').val(),
-                    'position': $('#form-category-list').val(),
+                    'position': $('#form-category-list').val() || 'top',
+                    'originalFolders': button.data('originalFolders'),
+                    'applyToSubfolders': $('#category-subfolders').prop('checked'),
                     'edit': $('#button-save-category').data('edit') === true ? true : false,
                     'categoryId': $('#form-category-label').data('id'),
                 },
                 actionToPerform = '';
+
+            data.inheritFolders = selectedInheritanceFolders();
 
             if (editionOngoing === true) {
                 actionToPerform = 'edit_category';
@@ -241,12 +320,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             $.post(
                 'sources/fields.queries.php', {
                     type: actionToPerform,
-                    data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-                    key: '<?php echo $session->get('key'); ?>'
+                    data: encodeFieldDefinition(data),
+                    key: fieldsSessionKey
                 },
                 function(data) {
                     //decrypt data
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>');
+                    data = decodeQueryReturn(data, fieldsSessionKey);
 
                     if (data.error === true) {
                         // ERROR
@@ -274,9 +353,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         // Show
                         $('#table-fields').removeClass('hidden');
                         $('#form-category').addClass('hidden');
+                        button.data('edit', false);
                     }
-
-                    $('#button-save-category').data('edit', false);
                 }
             );
         } else {
@@ -344,13 +422,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             $.post(
                 'sources/fields.queries.php', {
                     type: actionToPerform,
-                    data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-                    key: '<?php echo $session->get('key'); ?>'
+                    data: encodeFieldDefinition(data),
+                    key: fieldsSessionKey
                 },
                 function(data) {
                     //decrypt data
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>');
-                    console.log(data);
+                    data = decodeQueryReturn(data, fieldsSessionKey);
 
                     if (data.error === true) {
                         // ERROR
@@ -405,7 +482,6 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             var categoryId = row.data('category'),
                 categoryOrder = row.data('order') - 1,
                 categoryText = $(row).find('td:eq(1)').text(),
-                foldersHtml = $(row).find('td:eq(2)').html(),
                 categoryFolders = [];
 
             // This to manage Top and Bottom
@@ -416,7 +492,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             }
 
             // Get folder
-            $(foldersHtml).find('span').each(function(i, element) {
+            row.find('.folder[data-folder]').each(function(i, element) {
                 categoryFolders.push($(element).data('folder'));
             });
 
@@ -426,13 +502,15 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 .data('id', categoryId);
             $('#form-category-list').val(categoryOrder).change();
             $('#form-category-folders').val(categoryFolders).change();
+            renderInheritanceFolders(row.data('inheritFolders') || []);
 
             // Show
             $('#table-fields').addClass('hidden');
             $('#form-category').removeClass('hidden');
 
             // Set as edit
-            $('#button-save-category').data('edit', true);
+            $('#button-save-category').data('edit', true).data('originalFolders', categoryFolders);
+            $('#category-subfolders').prop('checked', false).trigger('change');
 
         } else if (action === 'delete') {
             var categoryId = row.data('category'),
@@ -493,13 +571,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             $.post(
                 "sources/fields.queries.php", {
                     type: "delete",
-                    data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-                    key: "<?php echo $session->get('key'); ?>"
+                    data: prepareExchangedData(JSON.stringify(data), "encode", fieldsSessionKey),
+                    key: fieldsSessionKey
                 },
                 function(data) {
                     //decrypt data
-                    data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>');
-                    console.log(data);
+                    data = decodeQueryReturn(data, fieldsSessionKey);
 
                     if (data.error === true) {
                         // ERROR
@@ -702,19 +779,18 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         $.post(
             "sources/fields.queries.php", {
                 type: "loadFieldsList",
-                //option  : prepareExchangedData(JSON.stringify(option), "encode", "<?php echo $session->get('key'); ?>"),
-                key: "<?php echo $session->get('key'); ?>"
+                key: fieldsSessionKey
             },
             function(data) {
-                //decrypt data
-                data = decodeQueryReturn(data, '<?php echo $session->get('key'); ?>');
-                console.log(data);
+                // The server already decoded the labels. The generic HTML purifier would
+                // interpret literal angle brackets and decode entities a second time.
+                data = prepareExchangedData(data, 'decode', fieldsSessionKey, '', '', false);
 
-                if (data.error === true) {
+                if (!data || data.error !== false) {
                     // ERROR
                     toastr.remove();
                     toastr.error(
-                        data.message,
+                        htmlEncode(data?.message ?? ''),
                         '<?php echo $lang->get('error'); ?>', {
                             timeOut: 5000,
                             progressBar: true
@@ -740,12 +816,15 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                                 // Loop on associated folders
                                 var foldersList = '';
                                 $(val.folders).each(function(j, folder) {
-                                    foldersList += '<span class="badge badge-info folder mr-2" data-folder="' + folder.id + '">' +
+                                    foldersList += '<span class="badge badge-info folder mr-2" data-folder="' + Number(folder.id) + '">' +
                                         '<i class="far fa-folder mr-1"></i>' + htmlEncode(folder.title) + '</span>';
                                 });
 
-                                // Prepare html
-                                html += '<tr class="table-primary category" data-category="' + categoryId + '" data-order="' + val.order + '" data-position="' + positionCategory + '">' +
+                                // Keep numeric rule IDs on the category itself, independent of the table order.
+                                const inheritFolders = val.folders.filter(folder => folder.inherit === true)
+                                    .map(folder => Number(folder.id));
+                                html += '<tr class="table-primary category" data-category="' + categoryId + '" data-order="' + val.order +
+                                    '" data-position="' + positionCategory + '" data-inherit-folders="' + JSON.stringify(inheritFolders) + '">' +
                                     '<td class="text-left" width="80px">' +
                                     '<i class="far fa-edit pointer action-category mr-1" data-action="edit"></i>' +
                                     '<i class="far fa-trash-alt pointer action-category" data-action="delete"></i>' +
@@ -790,12 +869,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
                                 if (val.roles.length > 0) {
                                     $(val.roles).each(function(k, role) {
-                                        roles += '<span class="badge badge-secondary mr-1" data-id="' + role.id + '">' + htmlEncode(role.title) + '</span>';
+                                        roles += '<span class="badge badge-secondary mr-1" data-id="' + htmlEncode(role.id) + '">' + htmlEncode(role.title) + '</span>';
                                     });
                                 }
 
                                 // Prepare html
-                                html += '<tr class="field" data-category="' + categoryId + '" data-field="' + val.id + '" data-order="' + val.order + '" data-position="' + positionField + '" data-regex="' + val.regex + '">' +
+                                html += '<tr class="field" data-category="' + categoryId + '" data-field="' + val.id + '" data-order="' + val.order + '" data-position="' + positionField + '" data-regex="' + htmlEncode(purifyServerData(val.regex ?? '')) + '">' +
                                     '<td class="text-left">' +
                                     '<i class="far fa-edit pointer mr-1 action-field" data-action="edit"></i>' +
                                     '<i class="far fa-trash-alt pointer action-field" data-action="delete"></i>' +

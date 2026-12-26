@@ -40,6 +40,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 require_once 'main.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
 require_once __DIR__ . '/folder_list_logic.php';
+require_once __DIR__ . '/field_category_inheritance.php';
 
 // init
 loadClasses('DB');
@@ -1406,6 +1407,19 @@ if (null !== $post_type) {
             $parentId = '';
             $tabNodes = [];
             $errorItems = [];
+            $categoryInheritance = $isPersonal === 0 ? new FieldCategoryInheritance() : null;
+            $copiedLinks = [];
+            if ($categoryInheritance !== null) {
+                $sources = (int) $post_copy_subdirectories === 1
+                    ? array_keys($nodeDescendants)
+                    : [(int) $post_source_folder_id];
+                $copiedLinks = $categoryInheritance->copySources(array_intersect($sources, itemAccessScopeFolderIds(
+                    (array) $session->get('user-accessible_folders'),
+                    (array) $session->get('user-personal_folders'),
+                    (array) $session->get('user-no_access_folders'),
+                    (array) $session->get('user-forbiden_personal_folders')
+                )));
+            }
             foreach ($nodeDescendants as $node) {
                 // step1 - copy folder
 
@@ -1446,103 +1460,94 @@ if (null !== $post_type) {
                 // Allocate personal folder flag
                 $nodeInfo->personal_folder = $isPersonal;
 
-                //create folder
-                DB::insert(
-                    prefixTable('nested_tree'),
-                    array(
-                        'parent_id' => $parentId,
-                        'title' => count($tabNodes) === 0 ? $post_folder_label : $nodeInfo->title,
-                        'personal_folder' => $nodeInfo->personal_folder,
-                        'renewal_period' => $nodeInfo->renewal_period,
-                        'bloquer_creation' => $nodeInfo->bloquer_creation,
-                        'bloquer_modification' => $nodeInfo->bloquer_modification,
-                        'fa_icon' => $nodeInfo->fa_icon,
-                        'fa_icon_selected' => $nodeInfo->fa_icon_selected,
-                        'color' => $nodeInfo->color,
-                        'categories'  => '',
-                    )
-                );
-                $newFolderId = DB::insertId();
+                DB::startTransaction();
+                try {
+                    // Copy the folder and its settings before publishing it in the session.
+                    DB::insert(
+                        prefixTable('nested_tree'),
+                        array(
+                            'parent_id' => $parentId,
+                            'title' => count($tabNodes) === 0 ? $post_folder_label : $nodeInfo->title,
+                            'personal_folder' => $nodeInfo->personal_folder,
+                            'renewal_period' => $nodeInfo->renewal_period,
+                            'bloquer_creation' => $nodeInfo->bloquer_creation,
+                            'bloquer_modification' => $nodeInfo->bloquer_modification,
+                            'fa_icon' => $nodeInfo->fa_icon,
+                            'fa_icon_selected' => $nodeInfo->fa_icon_selected,
+                            'color' => $nodeInfo->color,
+                            'categories'  => '',
+                        )
+                    );
+                    $newFolderId = DB::insertId();
 
-                // add to correspondance matrix
+                    // Copy complexity.
+                    DB::insert(
+                        prefixTable('misc'),
+                        array(
+                            'type' => 'complex',
+                            'intitule' => $newFolderId,
+                            'valeur' => is_null($nodeComplexity['valeur']) === false ? $nodeComplexity['valeur'] : 0,
+                            'created_at' => time(),
+                        )
+                    );
+
+                    // Keep the existing creator and parent permission rules.
+                    if (
+                        (int) $nodeInfo->personal_folder !== 1
+                        && isset($SETTINGS['subfolder_rights_as_parent']) === true
+                        && (int) $SETTINGS['subfolder_rights_as_parent'] === 1
+                        && (int) $session->get('user-admin') === 0
+                    ) {
+                        //add access to this new folder
+                        foreach (explode(';', $session->get('user-roles')) as $role) {
+                            if (empty($role) === false) {
+                                DB::insertUpdate(
+                                    prefixTable('roles_values'),
+                                    array(
+                                        'role_id' => $role,
+                                        'folder_id' => $newFolderId,
+                                        'type' => 'W',
+                                    )
+                                );
+                            }
+                        }
+                    }
+
+                    // If it is a subfolder, then give access to it for all roles that allows the parent folder
+                    $rows = DB::query(
+                        'SELECT role_id, type
+                        FROM ' . prefixTable('roles_values') . '
+                        WHERE folder_id = %i',
+                        $parentId
+                    );
+                    foreach ($rows as $record) {
+                        // Add access to this subfolder
+                        DB::insertUpdate(
+                            prefixTable('roles_values'),
+                            array(
+                                'role_id' => $record['role_id'],
+                                'folder_id' => $newFolderId,
+                                'type' => $record['type'],
+                            )
+                        );
+                    }
+
+                    $categoryInheritance?->assign((int) $parentId, (int) $newFolderId, $copiedLinks[$node->id] ?? []);
+                    DB::commit();
+                } catch (Throwable $error) {
+                    DB::rollback();
+                    // Previously copied folders are complete. Rebuild before returning the error.
+                    $tree->rebuild();
+                    invalidateCacheForFolderUsers((int) $post_target_folder_id, [(int) $session->get('user-id')]);
+                    echo prepareExchangedData(['error' => true, 'message' => $lang->get('import_error_folder_creation')], 'encode');
+                    break 2;
+                }
+
                 $tabNodes[$nodeInfo->id] = $newFolderId;
-
-                //Add complexity
-                DB::insert(
-                    prefixTable('misc'),
-                    array(
-                        'type' => 'complex',
-                        'intitule' => $newFolderId,
-                        'valeur' => is_null($nodeComplexity['valeur']) === false ? $nodeComplexity['valeur'] : 0,
-                        'created_at' => time(),
-                    )
-                );
-
-                // add new folder id in SESSION
                 $session->set('user-accessible_folders', array_unique(array_merge($session->get('user-accessible_folders'), [$newFolderId]), SORT_NUMERIC));
                 if ((int) $nodeInfo->personal_folder === 1) {
                     SessionManager::addRemoveFromSessionArray('user-personal_folders', [$newFolderId], 'add');
                     SessionManager::addRemoveFromSessionArray('user-personal_visible_folders', [$newFolderId], 'add');
-                }
-
-                // If new folder should not heritate of parent rights
-                // Then use the creator ones
-                if (
-                    (int) $nodeInfo->personal_folder !== 1
-                    && isset($SETTINGS['subfolder_rights_as_parent']) === true
-                    && (int) $SETTINGS['subfolder_rights_as_parent'] === 1
-                    && (int) $session->get('user-admin') === 0
-                ) {
-                    //add access to this new folder
-                    foreach (explode(';', $session->get('user-roles')) as $role) {
-                        if (empty($role) === false) {
-                            DB::insertUpdate(
-                                prefixTable('roles_values'),
-                                array(
-                                    'role_id' => $role,
-                                    'folder_id' => $newFolderId,
-                                    'type' => 'W',
-                                )
-                            );
-                        }
-                    }
-                }
-
-                // If it is a subfolder, then give access to it for all roles that allows the parent folder
-                $rows = DB::query(
-                    'SELECT role_id, type
-                    FROM ' . prefixTable('roles_values') . '
-                    WHERE folder_id = %i',
-                    $parentId
-                );
-                foreach ($rows as $record) {
-                    // Add access to this subfolder
-                    DB::insertUpdate(
-                        prefixTable('roles_values'),
-                        array(
-                            'role_id' => $record['role_id'],
-                            'folder_id' => $newFolderId,
-                            'type' => $record['type'],
-                        )
-                    );
-                }
-
-                // if parent folder has Custom Fields Categories then add to this child one too
-                $rows = DB::query(
-                    'SELECT id_category
-                    FROM ' . prefixTable('categories_folders') . '
-                    WHERE id_folder = %i',
-                    $nodeInfo->id
-                );
-                foreach ($rows as $record) {
-                    //add CF Category to this subfolder
-                    DB::insert(
-                        prefixTable('categories_folders'),
-                        array(
-                            'id_category' => $record['id_category'],
-                            'id_folder' => $newFolderId,
-                        )
-                    );
                 }
 
                 // step2 - copy items

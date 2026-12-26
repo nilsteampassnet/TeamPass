@@ -40,6 +40,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/field_categories.php';
 
 // init
 loadClasses('DB');
@@ -123,8 +124,9 @@ if (null !== $post_type) {
                 break;
             }
 
-            //$categoriesSelect = '';
+            // Return plain labels for both the table and the edit controls. Decode only the storage layer.
             $arrCategories = $arrFields = array();
+            $sharedParents = fieldCategorySharedParents();
             $rows = DB::query(
                 'SELECT *
                 FROM '.prefixTable('categories').'
@@ -140,18 +142,22 @@ if (null !== $post_type) {
                 $arrayRoles = array();
 
                 $rowsF = DB::query(
-                    'SELECT t.title AS title, c.id_folder as id_folder
+                    'SELECT t.title AS title, c.id_folder as id_folder, c.inherit_subfolders
                     FROM '.prefixTable('categories_folders').' AS c
                     INNER JOIN '.prefixTable('nested_tree').' AS t ON (c.id_folder = t.id)
-                    WHERE c.id_category = %i',
+                    WHERE c.id_category = %i AND t.personal_folder = 0',
                     $record['id']
                 );
                 foreach ($rowsF as $recordF) {
+                    if (!isset($sharedParents[$recordF['id_folder']])) {
+                        continue;
+                    }
                     array_push(
                         $arrayFolders,
                         array(
-                            'title' => $recordF['title'],
+                            'title' => html_entity_decode((string) $recordF['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                             'id' => $recordF['id_folder'],
+                            'inherit' => (int) $recordF['inherit_subfolders'] === 1,
                         )
                     );
                     /*
@@ -171,7 +177,7 @@ if (null !== $post_type) {
                     array(
                         'category' => true,
                         'id' => intval($record['id']),
-                        'title' => $record['title'],
+                        'title' => html_entity_decode((string) $record['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                         'order' => intval($record['order']),
                         'folders' => $arrayFolders,
                         //$foldersNumList,
@@ -210,7 +216,7 @@ if (null !== $post_type) {
                                         $arrayRoles,
                                         array(
                                             'id' => $role,
-                                            'title' => $data['title'],
+                                            'title' => html_entity_decode((string) $data['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                                         )
                                     );
                                 }
@@ -222,7 +228,7 @@ if (null !== $post_type) {
                             array(
                                 'category' => false,
                                 'id' => intval($field['id']),
-                                'title' => $field['title'],
+                                'title' => html_entity_decode((string) $field['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                                 'order' => intval($field['order']),
                                 'encrypted' => intval($field['encrypted_data']),
                                 'type' => $field['type'],
@@ -247,182 +253,41 @@ if (null !== $post_type) {
             );
             break;
 
-        // LOADING THE TABLE
         case 'add_new_category':
-            // Check KEY
-            if ($post_key !== $session->get('key')) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('key_is_not_correct'),
-                    ),
-                    'encode'
-                );
-                break;
-            } elseif ($session->get('user-admin') === 0) {
-                echo prepareExchangedData(
-                    array(
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ),
-                    'encode'
-                );
-                break;
-            }
-
-            // Decrypt and retrieve data in JSON format
-            $dataReceived = prepareExchangedData(
-                $post_data,
-                'decode'
-            );
-
-            // Prepare variables
-            $post_label = filter_var($dataReceived['label'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $post_position = filter_var($dataReceived['position'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $post_folders = filter_var_array($dataReceived['folders'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-
-            // Store in DB
-            DB::insert(
-                prefixTable('categories'),
-                [
-                    'parent_id' => 0,
-                    'title' => $post_label,
-                    'level' => 0,
-                    'order' => 1,
-                ]
-            );
-            $newCategoryId = DB::insertId();
-
-            // Order the new item
-            DB::update(
-                prefixTable('categories'),
-                [
-                    'order' => calculateOrder($newCategoryId, $post_position),
-                ],
-                'id = %i',
-                $newCategoryId
-            );
-
-            // Store the folders
-            foreach ($post_folders as $folder) {
-                //add CF Category to this subfolder
-                DB::insert(
-                    prefixTable('categories_folders'),
-                    [
-                        'id_category' => $newCategoryId,
-                        'id_folder' => $folder,
-                    ]
-                );
-            }
-            
-            // ensure categories are set
-            handleFoldersCategories(
-                []
-            );
-
-            // Notify all users that field schema has changed
-            emitWebSocketEvent('fields_updated', 'broadcast', null, [
-                'action'     => 'category_added',
-                'label'      => $post_label,
-                'changed_by' => $session->get('user-login') ?? '',
-            ]);
-
-            echo prepareExchangedData(
-                [
-                    'error' => false,
-                    'message' => '',
-                ],
-                'encode'
-            );
-            break;
-
-        // LOADING THE TABLE
         case 'edit_category':
-            // Check KEY
-            if ($post_key !== $session->get('key')) {
-                echo prepareExchangedData(
-                    [
-                        'error' => true,
-                        'message' => $lang->get('key_is_not_correct'),
-                    ],
-                    'encode'
-                );
-                break;
-            } elseif ($session->get('user-admin') === 0) {
-                echo prepareExchangedData(
-                    [
-                        'error' => true,
-                        'message' => $lang->get('error_not_allowed_to'),
-                    ],
-                    'encode'
-                );
+            if (!is_string($post_key) || $post_key === '' || !hash_equals((string) $session->get('key'), $post_key)
+                || (int) $session->get('user-admin') !== 1
+            ) {
+                echo prepareExchangedData([
+                    'error' => true,
+                    'message' => $lang->get('error_not_allowed_to'),
+                ], 'encode');
                 break;
             }
 
-            // Decrypt and retrieve data in JSON format
-            $dataReceived = prepareExchangedData(
-                $post_data,
-                'decode'
-            );
-
-            // Prepare variables
-            $post_label = filter_var($dataReceived['label'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $post_position = filter_var($dataReceived['position'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $post_folders = filter_var_array($dataReceived['folders'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-            $post_categoryId = filter_var($dataReceived['categoryId'], FILTER_SANITIZE_NUMBER_INT);
-
-            // Update category
-            DB::update(
-                prefixTable('categories'),
-                [
-                    'title' => $post_label,
-                    'order' => calculateOrder($post_categoryId, $post_position),
-                ],
-                'id = %i',
-                $post_categoryId
-            );
-
-            // Delete all folders
-            DB::delete(
-                prefixTable('categories_folders'),
-                'id_category = %i',
-                $post_categoryId
-            );
-
-            // Store the folders
-            foreach ($post_folders as $folder) {
-                //add Category to this subfolder
-                DB::insert(
-                    prefixTable('categories_folders'),
-                    [
-                        'id_category' => $post_categoryId,
-                        'id_folder' => $folder,
-                    ]
-                );
+            $edit = $post_type === 'edit_category';
+            try {
+                $dataReceived = prepareExchangedData($post_data, 'decode');
+                $label = saveFieldCategory($dataReceived, $edit);
+            } catch (Throwable $error) {
+                echo prepareExchangedData([
+                    'error' => true,
+                    'message' => $lang->get($error instanceof InvalidArgumentException
+                        ? 'error_not_allowed_to'
+                        : 'server_answer_error'),
+                ], 'encode');
+                break;
             }
 
-            // ensure categories are set
-            handleFoldersCategories(
-                []
-            );
-
-            // Notify all users that field schema has changed
             emitWebSocketEvent('fields_updated', 'broadcast', null, [
-                'action'     => 'category_updated',
-                'label'      => $post_label,
+                'action'     => $edit ? 'category_updated' : 'category_added',
+                'label'      => $label,
                 'changed_by' => $session->get('user-login') ?? '',
             ]);
 
-            echo prepareExchangedData(
-                array(
-                    'error' => false,
-                    'message' => '',
-                ),
-                'encode'
-            );
+            echo prepareExchangedData(['error' => false, 'message' => ''], 'encode');
             break;
 
-        // LOADING THE TABLE
         case 'delete':
             // Check KEY
             if ($post_key !== $session->get('key')) {
@@ -758,75 +623,6 @@ if (null !== $post_type) {
             );
             break;
     }
-}
-
-function calculateOrder($id, $position)
-{
-    if ($position === 'top') {
-        // Set this new category to the top
-        $orderNewCategory = 1;
-        $newOrder = 2;
-    } elseif ($position === 'bottom') {
-        // Set this new category to the bottom
-
-        // Get number of categories
-        DB::query(
-            'SELECT id
-            FROM '.prefixTable('categories').'
-            WHERE level = %i',
-            0
-        );
-
-        return DB::count() + 1;
-    } else {
-        // Get position of selected folder
-        $data = DB::queryFirstRow(
-            'SELECT c.order AS position
-            FROM '.prefixTable('categories').' AS c
-            WHERE id = %i',
-            (int) $position
-        );
-
-        if (DB::count() > 0) {
-            $orderNewCategory = intval($data['position']) - 1;
-
-            // Manage case of top
-            if ((int) $orderNewCategory === 0) {
-                $orderNewCategory = 1;
-                $newOrder = 2;
-            } else {
-                $newOrder = 1;
-            }
-        } else {
-            $orderNewCategory = 1;
-            $newOrder = 1;
-        }
-    }
-
-    // Update all orders
-    $rows = DB::query(
-        'SELECT id, c.order AS position
-        FROM '.prefixTable('categories').' AS c
-        WHERE level = %i
-        ORDER BY c.order ASC, c.title ASC',
-        0
-    );
-    foreach ($rows as $record) {
-        if ($record['id'] !== $id) {
-            DB::update(
-                prefixTable('categories'),
-                [
-                    'order' => $newOrder,
-                ],
-                'id = %i',
-                $record['id']
-            );
-        }
-        ++$newOrder;
-    }
-
-    // update for the new item
-    return (int) $orderNewCategory;
 }
 
 /*

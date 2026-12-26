@@ -45,6 +45,7 @@ use TeampassClasses\ImportFormat\ImportFormat;
 // Load functions
 require_once 'main.functions.php';
 require_once __DIR__ . '/import_staging_logic.php';
+require_once __DIR__ . '/field_category_inheritance.php';
 
 // init
 loadClasses('DB');
@@ -1571,6 +1572,7 @@ switch ($inputData['type']) {
         ];
         $startPathLevel = (int) $destinationFolderInfos['startPathLevel'];
 
+        $categoryInheritance = new FieldCategoryInheritance();
         foreach($post_folders as $folder) {
             // get parent id
             if (!isset($arrFolders[$folder['parentFolderId']])) {
@@ -1581,14 +1583,20 @@ switch ($inputData['type']) {
             }
             
             // create folder in DB
-            $folderId = createFolder(
-                $folder['folderName'],
-                is_null($parentId) ? 0 : (int) $parentId,
-                $folder['level'],
-                $startPathLevel,
-                (int) $destinationFolderInfos['levelPwComplexity'],
-                (bool) $destinationFolderInfos['importPF']
-            );
+            try {
+                $folderId = createFolder(
+                    $folder['folderName'],
+                    is_null($parentId) ? 0 : (int) $parentId,
+                    $folder['level'],
+                    $startPathLevel,
+                    (int) $destinationFolderInfos['levelPwComplexity'],
+                    (bool) $destinationFolderInfos['importPF'],
+                    $categoryInheritance
+                );
+            } catch (Throwable $error) {
+                echo prepareExchangedData(['error' => true, 'message' => $lang->get('import_error_folder_creation')], 'encode');
+                break 2;
+            }
 
             // manage parent
             $arrFolders[$folder['uuid']] = [
@@ -1867,10 +1875,18 @@ switch ($inputData['type']) {
  * @param integer $startPathLevel
  * @param integer $levelPwComplexity
  * @param bool $isPersonalFolder
+ * @param FieldCategoryInheritance|null $categoryInheritance Rules shared across this import batch
  * @return integer
  */
-function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $levelPwComplexity, $isPersonalFolder = false)
-{
+function createFolder(
+    $folderTitle,
+    $parentId,
+    $folderLevel,
+    $startPathLevel,
+    $levelPwComplexity,
+    $isPersonalFolder = false,
+    ?FieldCategoryInheritance $categoryInheritance = null
+) {
     $session = SessionManager::getSession();
 
     // Is parent folder a personal folder?
@@ -1905,68 +1921,80 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
             'SELECT bloquer_creation, bloquer_modification FROM ' . prefixTable('nested_tree') . ' WHERE id = %i',
             (int) $parentId
         );
-        DB::insert(
-            prefixTable('nested_tree'),
-            array(
-                'parent_id' => (int) $parentId,
-                'title' => $folderTitle,
-                'nlevel' => (int) ($folderLevel + $startPathLevel),
-                'categories' => '',
-                'personal_folder' => $isPersonalFolder,
-                'bloquer_creation' => (int) ($parentOptions['bloquer_creation'] ?? 0),
-                'bloquer_modification' => (int) ($parentOptions['bloquer_modification'] ?? 0),
-            )
-        );
-        $id = DB::insertId();
-        //Add complexity level => level is set to "medium" by default.
-        DB::insert(
-            prefixTable('misc'),
-            array(
-                'type' => 'complex',
-                'intitule' => (int) $id,
-                'valeur' => (int) $levelPwComplexity,
-                'created_at' => time(),
-            )
-        );
+        DB::startTransaction();
+        try {
+            DB::insert(
+                prefixTable('nested_tree'),
+                array(
+                    'parent_id' => (int) $parentId,
+                    'title' => $folderTitle,
+                    'nlevel' => (int) ($folderLevel + $startPathLevel),
+                    'categories' => '',
+                    'personal_folder' => $isPersonalFolder,
+                    'bloquer_creation' => (int) ($parentOptions['bloquer_creation'] ?? 0),
+                    'bloquer_modification' => (int) ($parentOptions['bloquer_modification'] ?? 0),
+                )
+            );
+            $id = DB::insertId();
+            //Add complexity level => level is set to "medium" by default.
+            DB::insert(
+                prefixTable('misc'),
+                array(
+                    'type' => 'complex',
+                    'intitule' => (int) $id,
+                    'valeur' => (int) $levelPwComplexity,
+                    'created_at' => time(),
+                )
+            );
 
-        //For each role to which the user depends on, add the folder just created.
-        // (if not personal, otherwise, add to user-personal_folders)
-        if ( $isPersonalFolder ) {
+            // Write permissions and inherited categories before committing the new shared folder.
+            if (!$isPersonalFolder) {
+                // Copy permissions from parent folder (ensures visibility in UI)
+                $parentRights = [];
+                if ((int) $parentId > 0) {
+                    $parentRights = DB::query(
+                        'SELECT role_id, type FROM ' . prefixTable('roles_values') . ' WHERE folder_id = %i',
+                        (int) $parentId
+                    );
+                }
+
+                if (empty($parentRights) === false) {
+                    foreach ($parentRights as $record) {
+                        DB::insert(
+                            prefixTable('roles_values'),
+                            array(
+                                'role_id' => (int) $record['role_id'],
+                                'folder_id' => (int) $id,
+                                'type' => (string) $record['type'],
+                            )
+                        );
+                    }
+                } else {
+                    // Fallback: apply current user roles (legacy behavior)
+                    foreach ((array) $session->get('system-array_roles') as $role) {
+                        DB::insert(
+                            prefixTable('roles_values'),
+                            array(
+                                'role_id' => $role['id'],
+                                'folder_id' => $id,
+                                'type' => 'W',
+                            )
+                        );
+                    }
+                }
+                if ((int) $parentId > 0) {
+                    $categoryInheritance ??= new FieldCategoryInheritance();
+                    $categoryInheritance->assign((int) $parentId, (int) $id);
+                }
+            }
+            DB::commit();
+        } catch (Throwable $error) {
+            DB::rollback();
+            throw $error;
+        }
+
+        if ($isPersonalFolder) {
             SessionManager::addRemoveFromSessionArray('user-personal_folders', [$id], 'add');
-        } else {
-            // Copy permissions from parent folder (ensures visibility in UI)
-            $parentRights = [];
-            if ((int) $parentId > 0) {
-                $parentRights = DB::query(
-                    'SELECT role_id, type FROM ' . prefixTable('roles_values') . ' WHERE folder_id = %i',
-                    (int) $parentId
-                );
-            }
-
-            if (empty($parentRights) === false) {
-                foreach ($parentRights as $record) {
-                    DB::insert(
-                        prefixTable('roles_values'),
-                        array(
-                            'role_id' => (int) $record['role_id'],
-                            'folder_id' => (int) $id,
-                            'type' => (string) $record['type'],
-                        )
-                    );
-                }
-            } else {
-                // Fallback: apply current user roles (legacy behavior)
-                foreach ((array) $session->get('system-array_roles') as $role) {
-                    DB::insert(
-                        prefixTable('roles_values'),
-                        array(
-                            'role_id' => $role['id'],
-                            'folder_id' => $id,
-                            'type' => 'W',
-                        )
-                    );
-                }
-            }
         }
 
         // Invalidate cache for users with access to this folder, once its rights are written

@@ -34,11 +34,13 @@ use TeampassClasses\SessionManager\SessionManager;
 use TeampassClasses\ConfigManager\ConfigManager;
 
 require_once __DIR__ . '/folder_list_logic.php';
+require_once __DIR__ . '/field_category_inheritance.php';
 
 class FolderManager
 {
     private $lang;
     private $settings;
+    private ?FieldCategoryInheritance $categoryInheritance = null;
 
     /**
      * Constructor
@@ -721,14 +723,19 @@ class FolderManager
             try {
                 $newId = $this->insertFolder($params, $parentFolderData);
                 $this->addComplexity($newId, $complexity);
-                if (isset($options['setFolderCategories']) && $options['setFolderCategories'] === true) {
-                    $this->setFolderCategories($newId);
-                }
                 if (isset($options['manageFolderPermissions']) && $options['manageFolderPermissions'] === true) {
                     $this->manageFolderPermissions($parent_id, $newId, $user_roles, $access_rights, $user_is_admin);
                 }
-                if (isset($options['copyCustomFieldsCategories']) && $options['copyCustomFieldsCategories'] === true) {
-                    $this->copyCustomFieldsCategories($parent_id, $newId);
+                if ((int) $parent_id > 0 && (int) $isPersonal === 0 && (int) $parentFolderData['isPersonal'] === 0) {
+                    $this->categoryInheritance ??= new FieldCategoryInheritance();
+                    // Copying every direct link is a separate, legacy option. It remains off.
+                    $copied = ($options['copyCustomFieldsCategories'] ?? false) === true
+                        ? $this->categoryInheritance->copySources([(int) $parent_id])
+                        : [];
+                    $this->categoryInheritance->assign((int) $parent_id, (int) $newId, $copied[$parent_id] ?? []);
+                }
+                if (($options['setFolderCategories'] ?? false) === true) {
+                    $this->setFolderCategories($newId);
                 }
                 DB::commit();
             } catch (Throwable $e) {
@@ -867,20 +874,6 @@ class FolderManager
                     ]);
                 }
             }
-        }
-    }
-
-    /**
-     * Copies custom field categories from the parent folder to the newly created folder.
-     */
-    private function copyCustomFieldsCategories($parent_id, $newId)
-    {
-        $rows = DB::query('SELECT id_category FROM ' . prefixTable('categories_folders') . ' WHERE id_folder = %i', $parent_id);
-        foreach ($rows as $record) {
-            DB::insert(prefixTable('categories_folders'), [
-                'id_category' => $record['id_category'],
-                'id_folder' => $newId,
-            ]);
         }
     }
 

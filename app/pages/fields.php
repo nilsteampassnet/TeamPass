@@ -38,6 +38,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
+require_once __DIR__ . '/../sources/field_category_tree.php';
 
 // init
 loadClasses('DB');
@@ -175,30 +176,53 @@ $tree->rebuild();
                                     <input type="text" class="form-control form-item-control" id="form-category-label" data-id="">
                                 </div>
                                 <div class="form-group">
-                                    <label><?php echo $lang->get('folders'); ?></label>
+                                    <label for="form-category-folders"><?php echo $lang->get('folders'); ?></label>
                                     <select class="form-control form-item-control select2 no-save" multiple="multiple" style="width:100%;" id="form-category-folders">
                                         <?php
                                         $folders = $tree->getDescendants();
+$sharedParents = fieldCategorySharedParents($folders);
 foreach ($folders as $folder) {
-    DB::query(
-        'SELECT * FROM ' . prefixTable('nested_tree') . '
-                                        WHERE personal_folder = %i AND id = %i',
-        '0',
-        $folder->id
-    );
-    $counter = DB::count();
-    if ($counter > 0) {
+    if (isset($sharedParents[$folder->id])) {
         $ident = '';
         for ($x = 1; $x < $folder->nlevel; ++$x) {
             $ident .= '-';
         }
         echo '
-                                        <option value="' . $folder->id . '">' . $ident . '&nbsp;' . str_replace('&', '&amp;', $folder->title) . '</option>';
+                                        <option value="' . $folder->id . '">' . $ident . '&nbsp;' . htmlspecialchars($folder->title, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) . '</option>';
     }
 }
                                         ?>
                                     </select>
+                                    <div class="custom-control custom-checkbox mt-2">
+                                        <input type="checkbox" class="custom-control-input" id="category-subfolders"
+                                            aria-describedby="category-subfolders-help">
+                                        <label class="custom-control-label" for="category-subfolders"><?php
+                                            echo htmlspecialchars($lang->get('fields_apply_subfolders'), ENT_QUOTES, 'UTF-8');
+                                        ?></label>
+                                        <small class="form-text text-muted" id="category-subfolders-help"><?php
+                                            echo htmlspecialchars($lang->get('fields_apply_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                        ?></small>
+                                        <?php
+                                        $sharedChildren = [];
+                                        foreach ($sharedParents as $id => $parent) {
+                                            if ($parent > 0) {
+                                                $sharedChildren[$parent][] = $id;
+                                            }
+                                        }
+                                        ?>
+                                        <output id="category-subfolders-count" class="small" aria-live="polite"
+                                            data-children="<?php echo htmlspecialchars(json_encode($sharedChildren, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>"></output>
+                                    </div>
                                 </div>
+                                <fieldset class="form-group" aria-describedby="category-inheritance-help">
+                                    <legend class="col-form-label font-weight-bold"><?php
+                                        echo htmlspecialchars($lang->get('fields_inherit_subfolders'), ENT_QUOTES, 'UTF-8');
+                                    ?></legend>
+                                    <small class="form-text text-muted mb-2" id="category-inheritance-help"><?php
+                                        echo htmlspecialchars($lang->get('fields_inherit_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                    ?></small>
+                                    <div id="category-inheritance" class="overflow-auto" style="max-height: 14rem"></div>
+                                </fieldset>
                                 <div class="form-group">
                                     <label><?php echo $lang->get('position'); ?></label>
                                     <select class="form-control form-item-control select2" style="width:100%;" id="form-category-list"></select>
@@ -266,7 +290,7 @@ $rows = DB::query(
                                     ORDER BY title ASC'
 );
 foreach ($rows as $record) {
-    echo '<option value="' . strval($record['id']) . '">' . addslashes(strval($record['title'])) . '</option>';
+    echo '<option value="' . strval($record['id']) . '">' . htmlspecialchars((string) $record['title'], ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) . '</option>';
 }
                                         ?>
                                     </select>
