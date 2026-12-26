@@ -563,7 +563,12 @@ switch ($inputData['type']) {
                         isset($SETTINGS['item_extra_fields']) === true
                         && (int) $SETTINGS['item_extra_fields'] === 1
                     ) {
+                        // A field limited to roles is only written by a user who can see it
+                        $visibleFieldIds = customFieldsVisibleIds((string) $session->get('user-roles'));
                         foreach ($post_fields as $field) {
+                            if (in_array((int) $field['id'], $visibleFieldIds, true) === false) {
+                                continue;
+                            }
                             if (empty($field['value']) === false) {
                                 // should we encrypt the data
                                 $dataTmp = DB::queryFirstRow(
@@ -1715,7 +1720,12 @@ switch ($inputData['type']) {
                 && (int) $SETTINGS['item_extra_fields'] === 1
                 && empty($post_fields) === false
             ) {                
+                // A field limited to roles is only written by a user who can see it
+                $visibleFieldIds = customFieldsVisibleIds((string) $session->get('user-roles'));
                 foreach ($post_fields as $field) {
+                    if (in_array((int) $field['id'], $visibleFieldIds, true) === false) {
+                        continue;
+                    }
                     if (empty($field['value']) === false) {
                         $dataTmpCat = DB::queryFirstRow(
                             'SELECT c.id AS id, c.title AS title, i.data AS data, i.data_iv AS data_iv,
@@ -7884,10 +7894,17 @@ switch ($inputData['type']) {
             return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
         };
 
+        // The history keeps previous values of custom fields in clear text: leave out the entries
+        // of the fields the caller cannot see.
+        $customFieldRows = customFieldsWithVisibility((string) $session->get('user-roles'));
+
         foreach ($rows as $record) {
             $attachmentNameBase64 = '';
             $parsedReason = parseItemLogReasonSource(isset($record['raison']) === true ? (string) $record['raison'] : null);
             $record['raison'] = $parsedReason['reason'];
+            if (customFieldHistoryEntryIsVisible((string) $record['raison'], $customFieldRows) === false) {
+                continue;
+            }
             $isApiSource = $parsedReason['is_api'];
             $reason = [''];
             if (empty($record['raison']) === false) {
