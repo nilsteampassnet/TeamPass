@@ -27,15 +27,15 @@ A **category** groups related custom fields together and is linked to the folder
 
 1. Go to **Fields** in the administration menu.
 2. Click **Add Category**.
-3. Fill in:
-   - **Label** — displayed as the section heading in the item form.
-   - **Folders** — the folders where this category (and its fields) will be visible. Select one or more from the tree.
-   - **Position** — display order relative to other categories.
-4. Click **Save**.
+3. Enter the **Label** shown in the item form and choose the category's **Position** in the list.
+4. Under **Folders**, select the folders where the category and its fields should appear.
+   Selecting a folder reveals the subfolder options.
+5. Click **Save**.
 
-#### Apply to existing subfolders
+#### Existing subfolders
 
-When creating or editing a category, select one or more folders and check **Apply to existing subfolders**.
+To include existing subfolders when creating or editing a category, check **Apply once**.
+This choice covers all selected folders. Clearing the entire selection resets the checkbox.
 The preview counts additional shared folders at all depths, counting overlapping branches once.
 The server checks the current tree when you save, so changes since you opened the page can affect the count.
 Removing a previously linked folder from the selection excludes that folder from this operation.
