@@ -145,3 +145,21 @@ test('every page without a former one has its own view in the address, and forme
   for (const page of Object.values(FORMER).flat()) assert.equal(REPLACED[page], undefined)
   for (const [view, { page }] of Object.entries(PAGES)) if (page !== 'admin') assert.equal(REPLACED[page], view)
 })
+
+test('a folded folder tells the other rights of its subfolders, and the ones a draft replaces', async () => {
+  const { below } = await load('pages.js')
+  const inner = FOLDERS.slice(1, 3)
+  const stored = { 10: 'W', 11: 'W', 12: 'R' }
+  const look = draft => below(10, inner, id => ({ ...stored, ...draft })[id], id => stored[id])
+  assert.deepEqual(look({}), { kind: 'hides', list: [{ id: 12, name: 'Été', right: 'R' }] })
+  assert.deepEqual(look({ 10: 'ND', 11: 'ND', 12: 'ND' }), { kind: 'replaces', list: [{ id: 12, name: 'Été', right: 'R' }] })
+  assert.equal(below(10, inner, () => 'ND', () => 'W'), null)
+})
+
+test('columns come back as they were left, without the roles that are gone', async () => {
+  const { firstColumns, moveColumn } = await load('pages.js')
+  const roles = [{ id: 1, people: 0 }, { id: 2, people: 5 }, { id: 3, people: 9 }]
+  assert.deepEqual(firstColumns('[3,1,9,3]', roles, 2), [3, 1])
+  for (const saved of [null, '{', '{}', '[]', '[9]']) assert.deepEqual(firstColumns(saved, roles, 2), [2, 3])
+  assert.deepEqual([moveColumn([1, 2, 3], 1, 2), moveColumn([1, 2, 3], 3, 0), moveColumn([1, 2, 3], 1, -1), moveColumn([1, 2, 3], 3, 3)], [[2, 3, 1], [3, 1, 2], [1, 2, 3], [1, 2, 3]])
+})

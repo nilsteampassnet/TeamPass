@@ -304,6 +304,55 @@ export function inside (folders, id) {
 }
 
 /**
+ * What a folded folder does not show of its subfolders, for one role.
+ *
+ * @param {number} folder Folder
+ * @param {Array<object>} inner Folders inside it
+ * @param {Function} right folder => right with the draft
+ * @param {Function} stored folder => right in place
+ * @returns {{kind: 'hides'|'replaces', list: Array<{id: number, name: string, right: string}>}|null} The rights that differ, or the ones the draft is about to replace
+ */
+export function below (folder, inner, right, stored) {
+  const told = (list, read) => list.map(({ id, name }) => ({ id, name, right: read(id) }))
+  const other = inner.filter(({ id }) => right(id) !== right(folder))
+  if (other.length) return { kind: 'hides', list: told(other, right) }
+  const lost = inner.filter(({ id }) => stored(id) !== stored(folder) && stored(id) !== right(id))
+  return lost.length ? { kind: 'replaces', list: told(lost, stored) } : null
+}
+
+/**
+ * Roles shown as columns, in their order.
+ *
+ * @param {string|null} saved Columns kept by the browser, as JSON
+ * @param {Array<{id: number, people: number}>} roles Roles
+ * @param {number} most How many are shown when nothing is kept
+ * @returns {Array<number>}
+ */
+export function firstColumns (saved, roles, most) {
+  try {
+    const kept = JSON.parse(saved)
+    if (Array.isArray(kept)) {
+      const left = [...new Set(kept)].filter(id => roles.some(role => role.id === id))
+      if (left.length) return left
+    }
+  } catch {}
+  const largest = new Set([...roles].sort((one, other) => other.people - one.people).slice(0, most).map(({ id }) => id))
+  return roles.filter(({ id }) => largest.has(id)).map(({ id }) => id)
+}
+
+/**
+ * @param {Array<number>} list Columns
+ * @param {number} id Column moved
+ * @param {number} to Place it takes, brought back inside the list
+ * @returns {Array<number>}
+ */
+export function moveColumn (list, id, to) {
+  const others = list.filter(other => other !== id)
+  others.splice(Math.max(0, Math.min(others.length, to)), 0, id)
+  return others
+}
+
+/**
  * Folders shown. A search shows what it finds with the folders that hold it.
  *
  * @param {Array<object>} folders Folders in the order of the tree
