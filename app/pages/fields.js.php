@@ -106,7 +106,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     });
 
     // Select2 appends the single-select search box to the document on open.
-    $('#form-field-category, #form-field-order').on('select2:open', function() {
+    $('#form-category-list, #form-field-category, #form-field-order').on('select2:open', function() {
         setTimeout(() => document.querySelector('.select2-container--open .select2-dropdown .select2-search__field')?.focus(), 0);
     });
 
@@ -245,12 +245,19 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     }
 
     $('#category-subfolders, #form-category-folders').on('change', function() {
+        const selected = $('#form-category-folders').val() || [];
+        $('#category-subfolder-options').toggleClass('d-none', selected.length === 0);
+        $('#category-subfolders-hint').toggleClass('d-none', selected.length > 0);
+        if (!selected.length) {
+            $('#category-subfolders').prop('checked', false);
+        }
+
         const output = $('#category-subfolders-count');
         if (!$('#category-subfolders').prop('checked')) {
             output.text('');
             return;
         }
-        const count = countAdditionalFolders(output.data('children'), $('#form-category-folders').val() || [],
+        const count = countAdditionalFolders(output.data('children'), selected,
             $('#button-save-category').data('originalFolders') || []);
         const message = <?php echo json_encode($lang->get('fields_additional_folders'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
         output.text(message.replace('%s', String(count)));
