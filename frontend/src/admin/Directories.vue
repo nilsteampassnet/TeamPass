@@ -3,7 +3,6 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Fields from './Fields.vue'
-import Former from './Former.vue'
 import Path from './Path.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
@@ -114,6 +113,13 @@ watch([trying, kind], () => { password.value = ''; microsoft.value = null })
 const STATUS = { ok: ['i-lucide-check', 'text-success'], warning: ['i-lucide-triangle-alert', 'text-warning'], ko: ['i-lucide-x', 'text-error'], skipped: ['i-lucide-minus', 'text-muted'] }
 const statusOf = ({ status }) => STATUS[status] ?? STATUS.skipped
 
+// The groups as they are typed: whether the directory knows them
+const checked = ref(null)
+const typedGroups = computed(() => draft.value.oauth_self_register_groups ?? all.value.find(({ id }) => id === 'oauth_self_register_groups').value)
+const isEntra = computed(() => all.value.find(({ id }) => id === 'oauth2_client_endpoint').value.includes('login.microsoftonline.com'))
+const checkGroups = async () => { checked.value = await flow.read('oauth2_check_groups', { groups: typedGroups.value }, 'sources/admin.queries.php') }
+watch(typedGroups, () => { checked.value = null })
+
 const copied = ref(false)
 const copy = async () => {
   await navigator.clipboard.writeText(page.value.callback)
@@ -174,6 +180,13 @@ onMounted(wish)
           <p class="font-medium text-highlighted">{{ t.pilot_callback }}</p>
           <div class="flex flex-wrap items-center gap-3"><code id="callback" class="break-all">{{ page.callback }}</code><UButton id="copy-callback" size="lg" color="neutral" variant="outline" :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'" @click="copy">{{ copied ? t.pilot_copied : t.pilot_copy }}</UButton></div>
         </div>
+        <div v-if="chosen === 'join' && isEntra" class="space-y-3">
+          <UButton id="check-groups" size="lg" color="neutral" variant="outline" icon="i-lucide-users" loading-auto :disabled="!typedGroups.trim() || state.busy !== ''" @click="checkGroups">{{ t.pilot_check_groups }}</UButton>
+          <div v-if="checked" id="groups-checked" class="space-y-2" role="status">
+            <p v-if="checked.notice">{{ strip(checked.notice) }}</p>
+            <p v-for="group in checked.groups" :key="group.entry" class="flex gap-2"><UIcon :name="!group.found ? 'i-lucide-x' : group.message ? 'i-lucide-triangle-alert' : 'i-lucide-check'" class="size-5 mt-0.5 shrink-0" :class="!group.found ? 'text-error' : group.message ? 'text-warning' : 'text-success'" /><span class="min-w-0 break-words"><b class="font-medium text-highlighted">{{ group.entry }}</b><template v-if="group.matches.length">: {{ group.matches.map(({ name, id }) => name ? `${name} (${id})` : id).join(', ') }}</template><span v-if="group.message" class="block text-sm text-muted">{{ strip(group.message) }}</span></span></p>
+          </div>
+        </div>
         <template v-if="chosen === 'role'">
           <p>{{ t.pilot_groups_help }}</p>
           <div class="flex flex-wrap gap-3">
@@ -196,7 +209,6 @@ onMounted(wish)
     </section>
 
     <Rules :key="kind" :view="VIEW" :at="kind" :config="config" :state="state" :flow="flow" :done="done" />
-    <Former :page="kind" :name="t['pilot_former_' + kind]">{{ t.pilot_former_directories }}</Former>
 
     <UModal v-model:open="trying" :description="kind === 'ldap' ? t.pilot_try_help : t.pilot_try_entra_help">
       <template #title><DialogTitle icon="i-lucide-play">{{ t.pilot_try }}</DialogTitle></template>

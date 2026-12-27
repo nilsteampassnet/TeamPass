@@ -22,6 +22,18 @@ test('a sentence is cut around its knobs, and only what differs is a change', as
   assert.deepEqual(Object.keys(changedRules(rules, { asleep: { on: false, knobs: { days: '30' } }, gone: { on: true, knobs: {} } })), ['asleep'])
 })
 
+test('a change nothing brings back is asked about, the others are not', async () => {
+  const { questionsOf } = await load('pages.js')
+  const sure = {
+    webauthn_rp_id: { text: 'Domain?', only: null, except: ['vault.example.org', ''] },
+    webauthn_login_require_prf: { text: 'Copies?', only: '1', except: [] }
+  }
+  assert.deepEqual(questionsOf({ webauthn_rp_id: 'example.org', webauthn_login_require_prf: '1' }, sure), ['Domain?', 'Copies?'])
+  assert.deepEqual(questionsOf({ webauthn_rp_id: ' Vault.example.org ', webauthn_login_require_prf: '0' }, sure), [])
+  assert.deepEqual(questionsOf({ webauthn_rp_id: '' }, sure), [])
+  assert.deepEqual(questionsOf({ duo_host: 'x' }, undefined), [])
+})
+
 test('accounts are found by role, without accents, the locked ones first', async () => {
   const { accountSigns, findAccounts, heldBy, proposeLogin } = await load('pages.js')
   const people = [account(), account({ id: 2, name: 'Zoé Blanc', roles: [2, 3], locked: true }), account({ id: 3, name: 'Old', state: 'trash' })]

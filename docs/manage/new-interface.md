@@ -304,11 +304,13 @@ In **Reports**, an answer can be searched, narrowed by its columns, and sorted b
 
 **Customise** opens on four pages of its own. **Sharing and files** says what can leave TeamPass, and shows beside the rules what the person who receives a link will see. **Item fields** holds the groups of fields asked besides the password: a field is described in a sentence, dragged to its place, and the form is drawn as it will be filled in. A field can be seen by several roles. Whether its content is encrypted is chosen when it is created, and removing it erases for good what the items hold in it: the number of items is told first. **Identity** gives the name of the organisation, its words of welcome, its logo and its background, with the sign-in page drawn beside them. An image sent from there is made smaller, then kept in `public/assets/custom`, which the web server must be able to write in; otherwise the images are put there by hand. **Import** opens the import page, which administrators can use even when it is closed to the users.
 
-**All settings**, in the same subject, finds any setting by a word of its name or by its technical name. The ones without a page of their own are changed there. The others are shown with their value, and lead to the page that holds them. The number of iterations of the recovery key (PBKDF2) stays on the former page: changing it makes the copies of the keys already made unreadable.
+**All settings**, in the same subject, finds any setting by a word of its name or by its technical name. The ones without a page of their own are changed there. The others are shown with their value, and lead to the page that holds them. The number of iterations of the recovery key (PBKDF2) is among them. Changing it makes the copies of the keys already made unreadable, so the page tells how many there are and asks once more.
 
 These pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone. A password or a secret replaced is only told by its name, and cannot be brought back.
 
-What is set rarely stays on the former pages, one click away: management of the new accounts, keys of Duo, options of the passkeys, licence and deployment of the extension, devices, repair of missing keys.
+What is set rarely is with the rest: the keys of Duo and the options of the passkeys in **Sign-in**, the role in charge of the new accounts and the unusual attributes in **Directories**, the address of the links in **Emails**. The keys of Duo are stored encrypted and never shown again; **Try Duo** uses the ones stored. A change that would put passkeys out of use is confirmed first.
+
+The former pages keep, one click away: the licence, the deployment of the extension and the devices (**API**), the errors and the clean-up of the logs, and the copy, the comparison and the deletion of roles and folders.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

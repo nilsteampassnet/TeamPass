@@ -5,10 +5,10 @@ import Box from './Box.vue'
 import Chips from './Chips.vue'
 import DraftBar from './DraftBar.vue'
 import Fields from './Fields.vue'
-import Former from './Former.vue'
+import Sure from './Sure.vue'
 import { nameOf } from './flow.js'
 import { goToLine } from './line.js'
-import { PAGES, changedFields, count, fieldsOf } from './pages.js'
+import { PAGES, changedFields, count, fieldsOf, questionsOf } from './pages.js'
 import { findSettings } from './shape.js'
 import SearchInput from '../frame/SearchInput.vue'
 
@@ -58,7 +58,9 @@ watch(() => state.wish, now => { if (now) wish() })
 
 const changed = computed(() => changedFields(fieldsOf(data.value), state.fields[VIEW]))
 const number = computed(() => Object.keys(changed.value).length)
+const sure = ref(null)
 const save = async () => {
+  if (!await sure.value.ask(questionsOf(changed.value, data.value.sure))) return
   const answer = await flow.writeFields(VIEW, changed.value)
   if (answer) props.done(t.pilot_settings_saved, answer.batch)
 }
@@ -82,7 +84,7 @@ const save = async () => {
         </section>
       </div>
     </Box>
-    <Former page="options" :name="t.pilot_former_iterations">{{ t.pilot_former_iterations_help }}</Former>
+    <Sure ref="sure" :texts="t" />
     <div v-if="number" class="sticky bottom-0 z-20 rounded-2xl overflow-clip border border-default shadow-lg"><DraftBar id="settings" :texts="t" :title="count(t, 'pilot_settings_changed', number)" :busy="state.busy === 'pilot_fields'" @cancel="state.fields[VIEW] = {}" @apply="save" /></div>
   </div>
 </template>

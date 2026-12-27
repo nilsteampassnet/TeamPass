@@ -3,7 +3,6 @@
 import { computed, ref } from 'vue'
 import Box from './Box.vue'
 import Fields from './Fields.vue'
-import Former from './Former.vue'
 import Rotations from './Rotations.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
@@ -69,6 +68,5 @@ const save = async () => {
         <p v-if="!found.length" class="py-3 text-muted">{{ term.trim() ? t.pilot_nobody : t.pilot_crew_none }}</p>
       </Box>
     </div>
-    <Former page="admin_lapr" :name="t.pilot_former_lapr">{{ t.pilot_former_lapr_help }}</Former>
   </div>
 </template>

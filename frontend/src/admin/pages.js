@@ -102,6 +102,15 @@ export const rolesOf = list => list.split(',').filter(Boolean).map(Number)
 export const changedFields = (fields, draft) => Object.fromEntries(fields.filter(({ id, value }) => draft[id] !== undefined && draft[id] !== value).map(({ id }) => [id, draft[id]]))
 
 /**
+ * @param {Object<string, string>} changed Setting => new value
+ * @param {Object<string, {text: string, only: ?string, except: Array<string>}>} sure What the server says of some of them
+ * @returns {Array<string>} What to ask before they are saved
+ */
+export const questionsOf = (changed, sure) => Object.entries(sure ?? {})
+  .filter(([id, { only, except }]) => changed[id] !== undefined && (only === null || changed[id] === only) && !except.includes(changed[id].trim().toLowerCase()))
+  .map(([, { text }]) => text)
+
+/**
  * @param {object} data Data of a page
  * @returns {Array<object>} All its fields, whatever their step
  */

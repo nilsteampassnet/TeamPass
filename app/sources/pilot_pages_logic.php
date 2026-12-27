@@ -322,7 +322,7 @@ const PILOT_RULES = [
 
 /**
  * What is written by hand on a page, by step: setting => {kind, label, help}. `kind` is 'text', 'number', 'secret',
- * 'switch' or the list of the values offered. A number goes from `least` to `most`, and is stored with its `suffix`. A value
+ * 'switch', 'role' (one of them, or what `none` names) or the list of the values offered. A number goes from `least` to `most`, and is stored with its `suffix`. A value
  * offered reads as the text named by `words`. `default` is what TeamPass follows while nothing is stored. A secret is never sent to the browser nor written in the journal.
  */
 const PILOT_FIELDS = [
@@ -352,12 +352,17 @@ const PILOT_FIELDS = [
                 'ldap_dn_additional_user_dn' => ['kind' => 'text', 'label' => 'pilot_field_below'],
                 'ldap_user_attribute' => ['kind' => 'text', 'label' => 'pilot_field_login'],
                 'ldap_user_object_filter' => ['kind' => 'text', 'label' => 'pilot_field_filter'],
+                'ldap_user_dn_attribute' => ['kind' => 'text', 'label' => 'pilot_field_dn', 'help' => 'pilot_field_dn_help'],
             ],
             'door' => [
                 'ldap_allowed_login_group_dn' => ['kind' => 'text', 'label' => 'pilot_field_door'],
                 'ldap_allowed_login_group_mode' => ['kind' => ['group', 'user'], 'label' => 'pilot_field_door_mode'],
             ],
-            'role' => [],
+            'role' => [
+                'ldap_guid_attibute' => ['kind' => 'text', 'label' => 'pilot_field_guid', 'help' => 'pilot_field_guid_help'],
+                'ldap_group_objectclasses_attibute' => ['kind' => 'text', 'label' => 'pilot_field_classes', 'help' => 'pilot_field_classes_help'],
+                'ldap_new_user_is_administrated_by' => ['kind' => 'role', 'label' => 'pilot_field_managed', 'help' => 'pilot_field_managed_help', 'none' => 'pilot_by_admins'],
+            ],
         ],
         'oauth' => [
             'app' => [
@@ -368,6 +373,9 @@ const PILOT_FIELDS = [
             'login' => [
                 'oauth2_tenant_id' => ['kind' => 'text', 'label' => 'tenant_id'],
                 'oauth2_client_endpoint' => ['kind' => 'text', 'label' => 'pilot_field_endpoint'],
+                'oauth2_client_token' => ['kind' => 'text', 'label' => 'pilot_field_token', 'help' => 'pilot_field_token_help'],
+                'oauth2_client_urlResourceOwnerDetails' => ['kind' => 'text', 'label' => 'pilot_field_details', 'help' => 'pilot_field_details_help'],
+                'oauth2_client_scopes' => ['kind' => 'text', 'label' => 'pilot_field_scopes', 'help' => 'pilot_field_scopes_help'],
             ],
             'claim' => [
                 'oauth2_username_claim' => ['kind' => ['preferred_username', 'email'], 'label' => 'pilot_field_claim'],
@@ -375,6 +383,36 @@ const PILOT_FIELDS = [
             ],
             'join' => [
                 'oauth_self_register_groups' => ['kind' => 'text', 'label' => 'pilot_field_groups'],
+                'oauth_selfregistered_user_belongs_to_role' => ['kind' => 'role', 'label' => 'pilot_field_joined_role', 'help' => 'pilot_field_joined_role_help', 'none' => 'pilot_no_role'],
+                'oauth_new_user_is_administrated_by' => ['kind' => 'role', 'label' => 'pilot_field_managed', 'help' => 'pilot_field_managed_help', 'none' => 'pilot_by_admins'],
+                'oauth2_api_enabled' => ['kind' => 'switch', 'label' => 'pilot_field_oauth_api', 'help' => 'pilot_field_oauth_api_help'],
+            ],
+        ],
+    ],
+    'signin' => [
+        'door' => [
+            'pass' => [
+                'webauthn_passwordless_satisfies_mfa' => ['kind' => 'switch', 'label' => 'webauthn_passwordless_satisfies_mfa', 'help' => 'webauthn_passwordless_satisfies_mfa_tip', 'default' => '1'],
+                'webauthn_login_require_prf' => ['kind' => 'switch', 'label' => 'webauthn_login_require_prf', 'help' => 'webauthn_login_require_prf_tip'],
+                'webauthn_email_on_add' => ['kind' => 'switch', 'label' => 'webauthn_email_on_add', 'help' => 'webauthn_email_on_add_tip', 'default' => '1'],
+                'webauthn_rp_name' => ['kind' => 'text', 'label' => 'webauthn_rp_name', 'help' => 'webauthn_rp_name_tip'],
+                'webauthn_rp_id' => ['kind' => 'text', 'label' => 'webauthn_rp_id', 'help' => 'webauthn_rp_id_tip'],
+            ],
+            'factor' => [
+                'ga_website_name' => ['kind' => 'text', 'label' => 'pilot_field_issuer', 'help' => 'pilot_field_issuer_help'],
+                'duo_host' => ['kind' => 'text', 'label' => 'pilot_field_duo_host'],
+                'duo_ikey' => ['kind' => 'secret', 'label' => 'pilot_field_duo_id'],
+                'duo_skey' => ['kind' => 'secret', 'label' => 'pilot_field_duo_secret'],
+            ],
+        ],
+    ],
+    // The way of the emails itself is saved as a whole (PILOT_MAIL)
+    'emails' => [
+        'around' => [
+            'around' => [
+                'email_server_url' => ['kind' => 'text', 'label' => 'pilot_field_mail_address', 'help' => 'pilot_field_mail_address_help'],
+                'enable_local_password_recovery' => ['kind' => 'switch', 'label' => 'pilot_field_forgotten', 'help' => 'pilot_field_forgotten_help'],
+                'email_debug_level' => ['kind' => ['0', '1', '2', '3', '4'], 'label' => 'pilot_field_trace', 'help' => 'pilot_field_trace_help', 'words' => 'pilot_trace_'],
             ],
         ],
     ],
@@ -392,6 +430,11 @@ const PILOT_FIELDS = [
                 'lapr_allowlist' => ['kind' => 'text', 'label' => 'pilot_field_hosts_allowed'],
                 'lapr_alert_email_recipient' => ['kind' => 'text', 'label' => 'pilot_field_alert'],
                 'lapr_ssh_connect_timeout' => ['kind' => 'number', 'label' => 'lapr_ssh_connect_timeout_setting'],
+                'lapr_allow_self_management' => ['kind' => 'switch', 'label' => 'pilot_field_self', 'help' => 'pilot_field_self_help'],
+                'lapr_retry_delay_minutes' => ['kind' => 'number', 'label' => 'pilot_field_retry', 'least' => 5, 'default' => '60'],
+                'lapr_rate_limit_max_attempts' => ['kind' => 'number', 'label' => 'pilot_field_pace', 'default' => '5'],
+                'lapr_rate_limit_window_seconds' => ['kind' => 'number', 'label' => 'pilot_field_pace_over', 'default' => '60'],
+                'lapr_rate_limit_block_seconds' => ['kind' => 'number', 'label' => 'pilot_field_pace_wait', 'default' => '300'],
             ],
         ],
     ],
@@ -456,6 +499,7 @@ const PILOT_FIELDS = [
                 'enable_http_request_login' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_http_request_login'],
                 'secure_display_image' => ['kind' => 'switch', 'label' => 'pilot_setting_secure_display_image', 'help' => 'settings_secure_display_image_tip'],
                 'pwd_maximum_length' => ['kind' => 'number', 'label' => 'pilot_setting_pwd_maximum_length', 'help' => 'admin_pwd_maximum_length_tip'],
+                'transparent_key_recovery_pbkdf2_iterations' => ['kind' => 'number', 'label' => 'pilot_field_iterations', 'help' => 'pilot_field_iterations_help', 'least' => 100000, 'most' => 2000000, 'default' => '100000'],
                 'restricted_to' => ['kind' => 'switch', 'label' => 'pilot_setting_restricted_to'],
                 'restricted_to_roles' => ['kind' => 'switch', 'label' => 'pilot_setting_restricted_to_roles'],
                 'security_dashboard_enabled' => ['kind' => 'switch', 'label' => 'pilot_setting_security_dashboard_enabled', 'help' => 'settings_security_dashboard_tip'],
@@ -709,7 +753,7 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
  * A field as the browser shows it.
  *
  * @param string                                               $setting Setting
- * @param array{kind: string|array<int, string>, label: string, help?: string, suffix?: string, least?: int, most?: int, words?: string} $field Kind and label
+ * @param array{kind: string|array<int, string>, label: string, help?: string, suffix?: string, least?: int, most?: int, words?: string, names?: array<string|int, string>} $field Kind and label; `names` are the texts of the values, when they are already known
  * @param string                                               $stored  Value stored
  * @param callable(string, array<string, string|int>=): string $say     Text of a language key
  *
@@ -724,7 +768,7 @@ function pilotField(string $setting, array $field, string $stored, callable $say
     if ($field['kind'] === 'switch') {
         $value = $value === '1' ? '1' : '0';
     }
-    if (isset($field['words']) && is_array($field['kind']) && in_array($value, $field['kind'], true) === false) {
+    if ((isset($field['words']) || isset($field['names'])) && is_array($field['kind']) && in_array($value, $field['kind'], true) === false) {
         $value = $field['kind'][0];
     }
 
@@ -735,7 +779,7 @@ function pilotField(string $setting, array $field, string $stored, callable $say
         'help' => isset($field['help']) ? trim(html_entity_decode(strip_tags($say($field['help'])), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : '',
         'value' => $field['kind'] === 'secret' ? '' : ($field['kind'] === 'text' && $value === '0' ? '' : $value),
         'kept' => $field['kind'] === 'secret' && in_array($value, ['', '0'], true) === false,
-        'choices' => is_array($field['kind']) ? array_map(static fn (string $choice): array => ['id' => $choice, 'name' => $say(($field['words'] ?? 'pilot_choice_') . strtolower(str_replace('-', '_', $choice)))], $field['kind']) : [],
+        'choices' => is_array($field['kind']) ? array_map(static fn (string $choice): array => ['id' => $choice, 'name' => $field['names'][$choice] ?? $say(($field['words'] ?? 'pilot_choice_') . strtolower(str_replace('-', '_', $choice)))], $field['kind']) : [],
     ];
 }
 
@@ -744,7 +788,7 @@ function pilotField(string $setting, array $field, string $stored, callable $say
  *
  * @param string                                               $page     Key of PILOT_FIELDS
  * @param string                                               $part     Part of the page
- * @param array<string, mixed>                                 $SETTINGS TeamPass settings
+ * @param array<string, mixed>                                 $SETTINGS TeamPass settings, with the names of the roles in `@roles`
  * @param callable(string, array<string, string|int>=): string $say      Text of a language key
  *
  * @return array<string, array<int, array<string, mixed>>> A secret only says whether it is stored
@@ -755,6 +799,10 @@ function pilotFields(string $page, string $part, array $SETTINGS, callable $say)
     foreach (PILOT_FIELDS[$page][$part] ?? [] as $step => $fields) {
         $steps[$step] = [];
         foreach ($fields as $setting => $field) {
+            if ($field['kind'] === 'role') {
+                $names = ['0' => $say($field['none'])] + ($SETTINGS['@roles'] ?? []);
+                $field = ['kind' => array_map('strval', array_keys($names)), 'names' => $names] + $field;
+            }
             $steps[$step][] = pilotField($setting, $field, (string) ($SETTINGS[$setting] ?? $field['default'] ?? ''), $say);
         }
     }
@@ -767,11 +815,12 @@ function pilotFields(string $page, string $part, array $SETTINGS, callable $say)
  *
  * @param string $page  Key of PILOT_FIELDS
  * @param mixed  $asked Setting => value, from the browser
+ * @param array<int, int> $roles Roles that exist
  *
  * @return array{settings: array<string, string>, secrets: array<string, string>}|null null when something is
  *         not offered. An empty secret keeps the one stored
  */
-function pilotFieldsAsked(string $page, mixed $asked): ?array
+function pilotFieldsAsked(string $page, mixed $asked, array $roles = []): ?array
 {
     if (is_array($asked) === false || $asked === []) {
         return null;
@@ -796,6 +845,7 @@ function pilotFieldsAsked(string $page, mixed $asked): ?array
         $isFine = match (true) {
             is_array($kind) => in_array($value, $kind, true),
             $kind === 'switch' => in_array($value, ['0', '1'], true),
+            $kind === 'role' => $value === '0' || in_array($value, array_map('strval', $roles), true),
             $kind === 'number' => ctype_digit($value) && (int) $value >= ($known[$setting]['least'] ?? 1) && (int) $value <= ($known[$setting]['most'] ?? 65535),
             default => preg_match('/[\x00-\x1F\x7F]/', $value) !== 1,
         };

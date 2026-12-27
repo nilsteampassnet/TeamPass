@@ -262,7 +262,7 @@ function pilotDropField(int $id, int $userId, string $login): string
 }
 
 /**
- * Settings with the lists the rules of a page choose from.
+ * Settings with the lists the rules and the fields of a page choose from.
  *
  * @param string               $page     Key of PILOT_RULES
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -271,6 +271,9 @@ function pilotDropField(int $id, int $userId, string $login): string
  */
 function pilotWithLists(string $page, array $SETTINGS): array
 {
+    if ($page === 'directories') {
+        return $SETTINGS + ['@roles' => array_column(pilotRoleSheets(), 'name', 'id')];
+    }
     if ($page !== 'identity') {
         return $SETTINGS;
     }
@@ -386,7 +389,7 @@ function pilotEverySetting(array $SETTINGS, Language $lang, array $more = []): a
     foreach (array_diff(array_keys(PILOT_FIELDS), ['settings']) as $page) {
         $fields[$page] = [];
         foreach (array_keys(PILOT_FIELDS[$page]) as $part) {
-            $fields[$page] = array_merge($fields[$page], ...array_values(pilotFields($page, (string) $part, $SETTINGS, $say)));
+            $fields[$page] = array_merge($fields[$page], ...array_values(pilotFields($page, (string) $part, pilotWithLists($page, $SETTINGS), $say)));
         }
     }
     foreach ($more as $page => $steps) {
@@ -411,8 +414,27 @@ function pilotSettingsPage(array $SETTINGS, Language $lang): array
     return [
         'names' => array_map(static fn (string $step): string => $say('pilot_set_' . $step), array_combine(array_keys(PILOT_FIELDS['settings']['all']), array_keys(PILOT_FIELDS['settings']['all']))),
         'fields' => pilotFields('settings', 'all', $SETTINGS, $say),
+        'sure' => pilotRecoverySure($say),
         'held' => pilotEverySetting($SETTINGS, $lang),
     ];
+}
+
+/**
+ * What is said before the number of iterations changes: the copies already made can no longer be opened.
+ *
+ * @param callable(string, array<string, string|int>=): string $say Text of a language key
+ *
+ * @return array<string, array{text: string, only: string|null, except: array<int, string>}> Setting => question
+ */
+function pilotRecoverySure(callable $say): array
+{
+    $copies = (int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM ' . prefixTable('users') . ' WHERE private_key_backup IS NOT NULL AND private_key_backup <> %s AND deleted_at IS NULL AND id NOT IN %li',
+        '',
+        teampassGetSystemAccountIds()
+    );
+
+    return $copies === 0 ? [] : ['transparent_key_recovery_pbkdf2_iterations' => ['text' => $say('pilot_sure_iterations', ['count' => $copies]), 'only' => null, 'except' => []]];
 }
 
 /**
@@ -443,7 +465,19 @@ function pilotShapeFields(array $settings, array $SETTINGS): array
     if (isset($settings['public_entity_name'])) {
         $settings['public_entity_name'] = brandingPublicEntityName($settings['public_entity_name']);
     }
-    foreach (['cpassman_url', 'favicon'] as $field) {
+    if (isset($settings['email_server_url'])) {
+        // The links are written after it
+        $settings['email_server_url'] = rtrim($settings['email_server_url'], '/');
+    }
+    if (isset($settings['webauthn_rp_id'])) {
+        // Any other value would be ignored until the address changes, then put every passkey out of reach
+        require_once __DIR__ . '/webauthn_login_logic.php';
+        $settings['webauthn_rp_id'] = strtolower($settings['webauthn_rp_id']);
+        if ($settings['webauthn_rp_id'] !== '' && webauthnLoginRpIdIsValidFor($settings['webauthn_rp_id'], webauthnLoginHostOf((string) ($SETTINGS['cpassman_url'] ?? ''))) === false) {
+            return ['refusal' => 'pilot_passkey_domain_refused', 'settings' => []];
+        }
+    }
+    foreach (['cpassman_url', 'favicon', 'email_server_url'] as $field) {
         $address = $settings[$field] ?? null;
         if ($address !== null && ($address !== '' || $field === 'cpassman_url') && (filter_var($address, FILTER_VALIDATE_URL) === false || preg_match('#^https?://#i', $address) !== 1)) {
             return ['refusal' => 'pilot_address_not_web', 'settings' => []];

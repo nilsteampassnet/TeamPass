@@ -47,7 +47,7 @@ const PILOT_USE_LIFETIME = 900;
 /** Displays of passwords read at most. */
 const PILOT_MOST_SHOWN = 20000;
 /** Settings the journal never holds, besides tpSecretSettingNames(). */
-const PILOT_KEPT_OUT = ['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey', 'oauth2_client_token'];
+const PILOT_KEPT_OUT = ['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey'];
 /** Pages of the administration by group, as in the menu of public/index.php: page => language key. */
 const PILOT_PAGES = [
     'menu_access' => ['users' => 'users', 'roles' => 'roles', 'folders' => 'folders'],
@@ -241,6 +241,11 @@ function pilotStoreSetting(string $field, ?string $value): void
             'is_in_progress' => -1, 'finished_at' => time(), 'updated_at' => time(), 'status' => 'cancelled',
             'output' => (string) json_encode(['success' => false, 'error_code' => 'ERR_LAPR_DISABLED', 'message' => 'LAPR_DISABLED']),
         ], 'process_type IN %ls AND is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls)', ['lapr_ssh_test', 'lapr_discover', 'lapr_rotation'], ['', '0']);
+    }
+    if ($field === 'webauthn_login_require_prf' && $value === '1') {
+        // The copies the server opens alone are deleted, not merely refused (save_option_change, admin.queries.php)
+        require_once __DIR__ . '/webauthn_login.functions.php';
+        webauthnLoginDropServerCopies(pilotSettings());
     }
     if (in_array($field, ['cpassman_url', 'cpassman_dir', 'path_to_files_folder', 'path_to_upload_folder'], true)) {
         // The recovery package holds them (save_option_change, admin.queries.php)

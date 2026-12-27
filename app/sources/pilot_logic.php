@@ -128,7 +128,14 @@ const PILOT_SETTINGS = [
     'settings_offline_mode', 'offline_key_level', 'enable_server_password_change', 'websocket_host', 'websocket_port', 'redis_host',
     'redis_port', 'redis_prefix', 'health_logs_mode', 'health_webserver_log_path', 'health_webserver_access_log_path',
     'health_php_fpm_log_path', 'health_teampass_log_path', 'cli_php_binary_path', 'maximum_number_of_items_to_treat',
-    'tasks_max_drain_time', 'enable_fastcgi_finish_request',
+    'tasks_max_drain_time', 'enable_fastcgi_finish_request', 'ldap_user_dn_attribute', 'ldap_guid_attibute',
+    'ldap_group_objectclasses_attibute', 'ldap_new_user_is_administrated_by', 'oauth2_client_token',
+    'oauth2_client_urlResourceOwnerDetails', 'oauth2_client_scopes', 'oauth_selfregistered_user_belongs_to_role',
+    'oauth_new_user_is_administrated_by', 'oauth2_api_enabled', 'webauthn_passwordless_satisfies_mfa', 'webauthn_login_require_prf',
+    'webauthn_email_on_add', 'webauthn_rp_name', 'webauthn_rp_id', 'ga_website_name', 'duo_host', 'email_server_url',
+    'enable_local_password_recovery', 'email_debug_level', 'lapr_retry_delay_minutes', 'lapr_rate_limit_max_attempts',
+    'lapr_rate_limit_window_seconds', 'lapr_rate_limit_block_seconds', 'transparent_key_recovery_pbkdf2_iterations',
+    'lapr_allow_self_management',
 ];
 
 /** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
@@ -168,7 +175,8 @@ const PILOT_SWITCHES = [
     'disable_user_edit_timezone', 'disable_user_edit_tree_load_strategy', 'show_only_accessible_folders', 'tree_counters',
     'show_description', 'show_item_data', 'copy_to_clipboard_small_icons', 'show_new_badge', 'highlight_selected', 'highlight_favorites',
     'show_corrupted_items_in_list', 'limited_search_default', 'enable_kb', 'settings_offline_mode',
-    'enable_server_password_change', 'enable_fastcgi_finish_request',
+    'enable_server_password_change', 'enable_fastcgi_finish_request', 'oauth2_api_enabled', 'webauthn_passwordless_satisfies_mfa',
+    'webauthn_login_require_prf', 'webauthn_email_on_add', 'enable_local_password_recovery', 'lapr_allow_self_management',
 ];
 
 /**
@@ -969,6 +977,9 @@ function pilotReadableValue(string $field, string $value, array $roles, callable
     }
     if ($value === '') {
         return $say('pilot_empty');
+    }
+    if (preg_match('/_is_administrated_by$|_belongs_to_role$/', $field) === 1) {
+        return $value === '0' ? $say(str_ends_with($field, '_role') ? 'pilot_no_role' : 'pilot_by_admins') : ($roles[(int) $value] ?? '#' . $value);
     }
     if (in_array($field, PILOT_SWITCHES, true) === true) {
         return $say($value === '1' ? 'yes' : 'no');

@@ -102,7 +102,7 @@ final class NewAdminPageTest extends TestCase
         $functions = self::source('app/sources/pilot.functions.php');
         self::assertStringContainsString('array_merge(tpSecretSettingNames(), PILOT_KEPT_OUT)', $functions);
         preg_match('/const PILOT_KEPT_OUT = \[(.+?)\];/', $functions, $kept);
-        foreach (['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey', 'oauth2_client_token'] as $secret) {
+        foreach (['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey'] as $secret) {
             self::assertStringContainsString("'" . $secret . "'", $kept[1] ?? '');
             self::assertNotContains($secret, PILOT_SETTINGS);
         }
@@ -115,6 +115,24 @@ final class NewAdminPageTest extends TestCase
                     self::assertSame($field['kind'] !== 'secret', in_array($setting, PILOT_SETTINGS, true), $setting);
                 }
             }
+        }
+    }
+
+    /** What the former pages of the sign-in, the directories, the emails and the Linux accounts set is set here too. */
+    public function testNothingIsLeftOnTheFormerPagesThatAreNoLongerLinked(): void
+    {
+        require_once __DIR__ . '/../../app/sources/pilot_server_logic.php';
+        $held = array_merge(PILOT_SETTINGS, tpSecretSettingNames());
+        foreach (PILOT_MAIL as $fields) {
+            $held = array_merge($held, array_keys($fields));
+        }
+        // Widgets of the pages that are not settings
+        $others = ['passwordHelpBlock', 'oauth2_callback_url', 'email_test_dest'];
+        foreach (['2fa', 'ldap', 'oauth', 'emails', 'emails_transport_form', 'admin_lapr'] as $page) {
+            preg_match_all('/\bid=[\'"]([a-z][a-z0-9]*(?:_[a-zA-Z0-9]+)+)[\'"]|laprAdminToggle\(\'([a-z_]+)\'/', self::source('app/pages/' . $page . '.php'), $ids);
+            $ids = array_filter(array_merge($ids[1], $ids[2]), static fn (string $id): bool => $id !== '' && str_ends_with($id, '_input') === false);
+            self::assertNotSame([], $ids, $page);
+            self::assertSame([], array_values(array_diff($ids, $held, $others)), $page);
         }
     }
 

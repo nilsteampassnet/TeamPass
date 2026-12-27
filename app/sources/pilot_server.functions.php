@@ -429,6 +429,8 @@ function pilotEmailsPage(array $SETTINGS, Language $lang): array
 
     return [
         'fields' => pilotMailFields($SETTINGS, $say),
+        // Saved apart from the way of the emails
+        'around' => pilotFields('emails', 'around', $SETTINGS, $say)['around'],
         'revision' => (string) ($SETTINGS['email_config_revision'] ?? ''),
         'isSet' => emailTransportIsConfigured($SETTINGS),
         'callback' => $callback,

@@ -41,6 +41,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 require_once __DIR__ . '/pilot_pages_logic.php';
 require_once __DIR__ . '/secret_settings_logic.php';
 require_once __DIR__ . '/setting_value_logic.php';
+require_once __DIR__ . '/webauthn_login_logic.php';
 
 /** A directory is asked again after this time, in seconds: sooner when its page is opened. */
 const PILOT_DIRECTORY_FRESH = 3600;
@@ -167,10 +168,11 @@ function pilotDirectoriesPage(array $SETTINGS, Language $lang): array
         }
     }
     $say = pilotSay($lang);
+    $listed = pilotWithLists('directories', $SETTINGS);
 
     return [
         'rules' => pilotRules('directories', $SETTINGS, $say),
-        'fields' => ['ldap' => pilotFields('directories', 'ldap', $SETTINGS, $say), 'oauth' => pilotFields('directories', 'oauth', $SETTINGS, $say)],
+        'fields' => ['ldap' => pilotFields('directories', 'ldap', $listed, $say), 'oauth' => pilotFields('directories', 'oauth', $listed, $say)],
         'groups' => $groups,
         'roles' => array_map(static fn (array $role): array => ['id' => $role['id'], 'name' => $role['name']], pilotRoleSheets()),
         'findings' => $findings,
@@ -190,8 +192,13 @@ function pilotSigninPage(array $SETTINGS, Language $lang): array
 {
     $people = array_filter(pilotAccounts($SETTINGS), static fn (array $person): bool => $person['state'] === 'open');
 
+    $say = pilotSay($lang);
+
     return [
-        'rules' => pilotRules('signin', $SETTINGS, pilotSay($lang)),
+        'rules' => pilotRules('signin', $SETTINGS, $say),
+        'fields' => pilotFields('signin', 'door', $SETTINGS, $say),
+        'sure' => pilotPasskeysSure($SETTINGS, $say),
+        'notes' => pilotPasskeyNotes($SETTINGS, $lang),
         'roles' => array_map(static fn (array $role): array => ['id' => $role['id'], 'name' => $role['name'], 'people' => $role['people']], pilotRoleSheets()),
         'people' => array_values(array_map(
             static fn (array $person): array => array_intersect_key($person, array_flip(['id', 'name', 'login', 'roles', 'admin', 'mfa', 'factor', 'auth', 'locked'])),
@@ -200,6 +207,52 @@ function pilotSigninPage(array $SETTINGS, Language $lang): array
         // Who can sign in from where is decided on the page of the addresses
         'lists' => ['black' => (int) ($SETTINGS['network_blacklist_enabled'] ?? 0) === 1, 'white' => (int) ($SETTINGS['network_whitelist_enabled'] ?? 0) === 1],
     ];
+}
+
+/**
+ * What is said before a setting puts passkeys out of use.
+ *
+ * @param array<string, mixed>                                 $SETTINGS TeamPass settings
+ * @param callable(string, array<string, string|int>=): string $say      Text of a language key
+ *
+ * @return array<string, array{text: string, only: string|null, except: array<int, string>}> Setting => question, asked for
+ *         the value `only` when there is one, and never for the values `except`
+ */
+function pilotPasskeysSure(array $SETTINGS, callable $say): array
+{
+    $host = webauthnLoginHostOf((string) ($SETTINGS['cpassman_url'] ?? ''));
+    $domain = webauthnLoginRpId($SETTINGS);
+    $keys = (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE rp_id IS NULL OR rp_id = %s', $domain);
+    $copies = (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE key_wrap_mode = %i', TP_WEBAUTHN_LOGIN_WRAP_SERVER);
+
+    return ($keys === 0 ? [] : ['webauthn_rp_id' => [
+        'text' => $say('webauthn_rp_id_change_confirm', ['count' => $keys, 'rp_id' => $domain]), 'only' => null, 'except' => $domain === $host ? [$domain, ''] : [$domain],
+    ]]) + ($copies === 0 ? [] : ['webauthn_login_require_prf' => [
+        'text' => $say('webauthn_login_require_prf_confirm', ['count' => $copies]), 'only' => '1', 'except' => [],
+    ]]);
+}
+
+/**
+ * What keeps passkeys from working, as said on the former page.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<int, array{serious: bool, text: string}>
+ */
+function pilotPasskeyNotes(array $SETTINGS, Language $lang): array
+{
+    $notes = [];
+    $origin = webauthnLoginOriginOf((string) ($SETTINGS['cpassman_url'] ?? ''));
+    if ($origin !== '' && webauthnLoginOriginIsSecure($origin) === false) {
+        $notes[] = ['serious' => true, 'text' => sprintf((string) $lang->get('webauthn_login_https_required'), $origin)];
+    }
+    $lost = (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE rp_id IS NOT NULL AND rp_id != %s', webauthnLoginRpId($SETTINGS));
+    if ($lost > 0) {
+        $notes[] = ['serious' => false, 'text' => sprintf((string) $lang->get('webauthn_login_orphaned_passkeys'), $lost)];
+    }
+
+    return $notes;
 }
 
 /**
@@ -539,7 +592,7 @@ function pilotFree(string $source, string $value, int $userId, string $login, ar
  */
 function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTINGS): array
 {
-    $fields = pilotFieldsAsked($page, $asked);
+    $fields = pilotFieldsAsked($page, $asked, $page === 'directories' ? array_column(pilotRoleSheets(), 'id') : []);
     if ($fields === null) {
         return ['refusal' => 'pilot_field_refused', 'batch' => null];
     }

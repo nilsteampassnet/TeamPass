@@ -128,7 +128,7 @@ final class PilotShapeLogicTest extends TestCase
 
         // The ids of the classic page, its own names for the accounts asleep put aside
         preg_match_all("/<(?:input|select)[^>]*form-control[^>]* id='([a-z][a-zA-Z0-9_]+)'|class='toggle toggle-modern' id='([a-zA-Z0-9_]+)'/", (string) file_get_contents(__DIR__ . '/../../app/pages/options.php'), $classic);
-        $classic = array_diff(array_filter(array_merge($classic[1], $classic[2])), ['transparent_key_recovery_pbkdf2_iterations', 'network_blacklist_enabled_toggle', 'network_whitelist_enabled_toggle']);
+        $classic = array_diff(array_filter(array_merge($classic[1], $classic[2])), ['network_blacklist_enabled_toggle', 'network_whitelist_enabled_toggle']);
         self::assertGreaterThan(80, count($classic));
         self::assertSame([], array_values(array_diff($classic, $here, $elsewhere)), 'found on the classic page only');
     }
@@ -165,6 +165,23 @@ final class PilotShapeLogicTest extends TestCase
         self::assertSame('0', $values(['enable_fastcgi_finish_request' => '0'])['enable_fastcgi_finish_request']);
         self::assertNull(pilotFieldsAsked('tasks', ['tasks_max_drain_time' => '5']));
         self::assertStringContainsString("define('NUMBER_ITEMS_IN_BATCH', 1000);", (string) file_get_contents(__DIR__ . '/../../app/config/include.php'));
+    }
+
+    public function testARoleIsChosenAmongThoseThatExist(): void
+    {
+        $managed = static fn (array $settings): array => array_column(pilotFields('directories', 'ldap', $settings, self::say(...))['role'], null, 'id')['ldap_new_user_is_administrated_by'];
+        $field = $managed(['@roles' => [4 => 'Finance'], 'ldap_new_user_is_administrated_by' => '4']);
+        self::assertSame(['choice', '4', [['id' => '0', 'name' => 'pilot_by_admins'], ['id' => '4', 'name' => 'Finance']]], [$field['kind'], $field['value'], $field['choices']]);
+        self::assertSame('0', $managed(['@roles' => [4 => 'Finance'], 'ldap_new_user_is_administrated_by' => '9'])['value'], 'the role was deleted');
+
+        $asked = static fn (string $role): ?array => pilotFieldsAsked('directories', ['ldap_new_user_is_administrated_by' => $role], [4])['settings'] ?? null;
+        self::assertSame(['ldap_new_user_is_administrated_by' => '4'], $asked('4'));
+        self::assertSame(['ldap_new_user_is_administrated_by' => '0'], $asked('0'));
+        foreach (['9', '04', '', 'Finance'] as $role) {
+            self::assertNull($asked($role), $role);
+        }
+        self::assertSame('Finance', pilotReadableValue('ldap_new_user_is_administrated_by', '4', [4 => 'Finance'], self::say(...)));
+        self::assertSame('pilot_no_role', pilotReadableValue('oauth_selfregistered_user_belongs_to_role', '0', [], self::say(...)));
     }
 
     public function testASizeKeepsItsUnit(): void

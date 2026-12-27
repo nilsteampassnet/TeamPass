@@ -1,7 +1,6 @@
 <script setup>
 // A password from its creation to its renewal: the rules below move the line above, before anything is applied.
 import { computed } from 'vue'
-import Former from './Former.vue'
 import Rules from './Rules.vue'
 import { drafted } from './pages.js'
 
@@ -38,6 +37,7 @@ const stages = computed(() => {
       <div class="flex flex-wrap items-center gap-3 mb-4">
         <h2 class="text-lg font-semibold text-highlighted flex-1">{{ t.pilot_life }}</h2>
         <UButton id="to-folders" size="lg" color="neutral" variant="outline" icon="i-lucide-folder" @click="flow.go('rights')">{{ t.pilot_to_folders }}</UButton>
+        <UButton id="to-settings" size="lg" color="neutral" variant="outline" icon="i-lucide-settings" @click="flow.go('settings')">{{ t.pilot_topic_settings }}</UButton>
       </div>
       <ol id="life" class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-5 gap-3">
         <li v-for="stage in stages" :key="stage.id" class="rounded-xl p-4 min-w-0" :class="stage.weak ? 'bg-warning/15' : 'bg-(--tint)'">
@@ -49,6 +49,5 @@ const stages = computed(() => {
       </ol>
     </section>
     <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
-    <Former page="options" :name="t.pilot_former_options">{{ t.pilot_former_secrets }}</Former>
   </div>
 </template>

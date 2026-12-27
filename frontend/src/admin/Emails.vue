@@ -3,7 +3,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import Box from './Box.vue'
 import Fields from './Fields.vue'
-import Former from './Former.vue'
 import MailTexts from './MailTexts.vue'
 import Path from './Path.vue'
 import Rules from './Rules.vue'
@@ -44,6 +43,19 @@ const save = async () => {
   // Google asks for its own consent, then comes back here
   if (answer.authorization_url) window.location.assign(answer.authorization_url)
   else props.done(t.pilot_mail_saved, null)
+}
+
+// ---- around the emails: settings of their own, saved apart
+const around = ref({})
+const aroundChanged = computed(() => changedFields(page.value.around, around.value))
+const saveAround = async () => {
+  const kept = draft.value
+  const answer = await flow.writeFields(VIEW, aroundChanged.value)
+  if (!answer) return
+  around.value = {}
+  // What is typed on the way of the emails still waits
+  draft.value = kept
+  props.done(t.pilot_fields_saved, answer.batch)
 }
 
 // ---- a trial: the server answers for the whole way at once
@@ -116,7 +128,7 @@ onMounted(wish)
         </div>
       </Box>
       <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
-      <Former page="emails" :name="t.pilot_former_mail">{{ t.pilot_former_mail_help }}</Former>
+      <Box :title="t.pilot_mail_around"><Fields v-model="around" :texts="t" :fields="page.around" :changed="Object.keys(aroundChanged).length > 0" :busy="state.busy === 'pilot_fields'" @save="saveAround" @cancel="around = {}" /></Box>
     </template>
     <MailTexts v-else :first="first" :config="config" :state="state" :flow="flow" :done="done" />
   </div>

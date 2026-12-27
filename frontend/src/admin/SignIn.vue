@@ -1,11 +1,12 @@
 <script setup>
 // The front door as people meet it: each step holds its rules, and shows what one person would live with the draft.
 import { computed, onMounted, ref, watch } from 'vue'
-import Former from './Former.vue'
+import Fields from './Fields.vue'
 import Path from './Path.vue'
 import Rules from './Rules.vue'
+import Sure from './Sure.vue'
 import { fill } from './flow.js'
-import { METHODS, askedFactor, changedRules, count, drafted } from './pages.js'
+import { METHODS, askedFactor, changedFields, changedRules, count, drafted, fieldsOf, questionsOf } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -26,12 +27,37 @@ const names = computed(() => Object.fromEntries(page.value.roles.map(({ id, name
 const chosen = ref('factor')
 // The step that holds the rule asked for
 const wish = () => {
-  const rule = page.value.rules.find(({ id }) => id === state.wish?.line)
-  if (rule) chosen.value = rule.at
+  const line = state.wish?.line
+  const step = page.value.rules.find(({ id }) => id === line)?.at ?? Object.keys(page.value.fields).find(step => page.value.fields[step].some(({ id }) => id === line))
+  if (step) chosen.value = step
   state.wish = null
 }
 watch(() => state.wish, now => { if (now) wish() })
 onMounted(wish)
+
+// ---- what is typed
+const draft = computed({ get: () => state.fields[VIEW], set: value => { state.fields[VIEW] = value } })
+const typed = computed(() => changedFields(fieldsOf(page.value), draft.value))
+const isTyped = computed(() => Object.keys(typed.value).length > 0)
+const shown = computed(() => page.value.fields[chosen.value] ?? [])
+const sure = ref(null)
+const save = async () => {
+  if (!await sure.value.ask(questionsOf(typed.value, page.value.sure))) return
+  duo.value = null
+  const answer = await flow.writeFields(VIEW, typed.value)
+  if (answer) props.done(t.pilot_fields_saved, answer.batch)
+}
+// The keys of Duo stay on the server: it tries the ones it holds
+const duo = ref(null)
+const canTryDuo = computed(() => !isTyped.value && page.value.fields.factor.every(({ id, value, kept }) => !id.startsWith('duo_') || value || kept))
+const tryDuo = async () => {
+  duo.value = null
+  const host = page.value.fields.factor.find(({ id }) => id === 'duo_host').value
+  let why = ''
+  const answer = await flow.read('run_duo_config_check', { duo_host: host }, 'sources/admin.queries.php', {}, error => { why = error.message })
+  if (answer || why) duo.value = { fine: answer !== null, why }
+}
+
 const who = ref(undefined)
 // Somebody with several roles is found by any of them
 const options = computed(() => page.value.people.map(person => ({ value: person.id, label: person.name, description: person.admin ? t.pilot_admin : person.roles.map(id => names.value[id]).join(', ') || t.pilot_no_role })))
@@ -58,7 +84,7 @@ const steps = computed(() => {
     { id: 'pass', icon: 'i-lucide-asterisk', name: t.pilot_door_pass, line: it?.locked ? t.pilot_door_locked : it && it.auth !== 'local' ? t.pilot_door_provider : passkey.value === '2' ? t.pilot_door_or_key : capital(next.value.pass.words.change), state: it ? it.locked ? 'act' : 'good' : '' },
     { id: 'factor', icon: 'i-lucide-smartphone', name: t.pilot_door_step_factor, line: it?.locked ? '' : factorLine(), state: open ? isAsked.value && it.factor ? 'good' : 'watch' : '' },
     { id: 'session', icon: 'i-lucide-hourglass', name: t.pilot_door_session, line: next.value.session.words.time, state: open ? 'good' : '' }
-  ].map(step => ({ state: '', ...step, draft: page.value.rules.some(rule => rule.at === step.id && changed.value[rule.id]) }))
+  ].map(step => ({ state: '', ...step, draft: page.value.rules.some(rule => rule.at === step.id && changed.value[rule.id]) || (page.value.fields[step.id] ?? []).some(({ id }) => typed.value[id] !== undefined) }))
 })
 const story = computed(() => {
   const it = person.value
@@ -99,7 +125,15 @@ const told = computed(() => {
       <p v-if="chosen === 'factor'" class="pt-4 border-t border-default text-muted">{{ methods.length ? fill(t.pilot_door_methods, { list: methods.join(', ') }) : t.pilot_door_no_method }}</p>
       <div v-else-if="chosen !== 'where'" class="border-t border-default" />
       <Rules :view="VIEW" :at="chosen" bare :config="config" :state="state" :flow="flow" :done="done" :told="told" />
+      <div v-if="shown.length || isTyped" id="door-fields" class="mt-2 pt-5 border-t border-default space-y-4">
+        <ul v-if="chosen === 'pass' && page.notes.length" id="passkey-notes" class="space-y-2"><li v-for="note in page.notes" :key="note.text" class="flex gap-2"><UIcon :name="note.serious ? 'i-lucide-triangle-alert' : 'i-lucide-info'" class="size-5 mt-0.5 shrink-0" :class="note.serious ? 'text-warning' : 'text-muted'" /><span>{{ note.text }}</span></li></ul>
+        <Fields v-model="draft" :texts="t" :fields="shown" :changed="isTyped" :busy="state.busy === 'pilot_fields'" @save="save" @cancel="draft = {}" />
+        <div v-if="chosen === 'factor'" class="flex flex-wrap items-center gap-3">
+          <UButton id="try-duo" size="lg" color="neutral" variant="outline" icon="i-lucide-play" loading-auto :disabled="!canTryDuo || state.busy !== ''" @click="tryDuo">{{ t.pilot_try_duo }}</UButton>
+          <p v-if="duo" id="duo-tried" class="flex-1 basis-60 flex gap-2" role="status"><UIcon :name="duo.fine ? 'i-lucide-check' : 'i-lucide-x'" class="size-5 mt-0.5 shrink-0" :class="duo.fine ? 'text-success' : 'text-error'" />{{ duo.fine ? t.pilot_try_duo_fine : duo.why }}</p>
+        </div>
+      </div>
     </section>
-    <Former page="2fa" :name="t.pilot_former_factor">{{ t.pilot_former_signin }}</Former>
+    <Sure ref="sure" :texts="t" />
   </div>
 </template>
