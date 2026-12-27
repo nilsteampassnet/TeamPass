@@ -3,8 +3,30 @@
 # Licensed under the GNU General Public License, version 3 or later.
 # See <https://www.gnu.org/licenses/>.
 
+# Scrutinizer replaces the whole website filter when the repository defines
+# one. Keep both lists here so dependencies stay out of the application scan.
 filter:
     excluded_paths:
+        - '.codacy.yml'
+        - 'app/vendor/'
+        - 'tests/'
+        - 'storage/'
+        - 'secrets/'
+        - 'docker/'
+        - 'docs/'
+        - 'migrate_3.2.x.php'
         # Vite bundles the same dependencies into each page. The Quality workflow
         # rebuilds these files from frontend/src and checks them against Git.
         - 'public/dist/*.js'
+    dependency_paths:
+        - 'app/vendor/'
+        - 'app/includes/libraries/'
+        - 'app/includes/js/'
+        - 'app/config/'
+        - 'app/websocket/vendor/'
+        - 'public/plugins/'
+        - 'public/install/'
+        - 'public/assets/'
+        - 'public/includes/'
+        - '.github/*.php'
+        - '*.min.js'
