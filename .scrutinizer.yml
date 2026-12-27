@@ -1,0 +1,10 @@
+# TeamPass - a collaborative passwords manager.
+# Copyright (c) 2009-2026 Teampass.net
+# Licensed under the GNU General Public License, version 3 or later.
+# See <https://www.gnu.org/licenses/>.
+
+filter:
+    excluded_paths:
+        # Vite bundles the same dependencies into each page. The Quality workflow
+        # rebuilds these files from frontend/src and checks them against Git.
+        - 'public/dist/*.js'
