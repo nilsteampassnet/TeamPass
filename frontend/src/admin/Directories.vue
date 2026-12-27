@@ -26,7 +26,18 @@ const ICONS = {
 
 const page = computed(() => state.pages[VIEW])
 const isOn = id => page.value.rules.find(rule => rule.id === id).on
-const kind = ref(new URLSearchParams(window.location.search).get('page') === 'oauth' || (isOn('oauth') && !isOn('ldap')) ? 'oauth' : 'ldap')
+// The one that no longer works is opened first
+const isDown = id => isOn(id) && state.page?.directories?.[id]?.state === 'down'
+const walked = ref(null)
+const kind = ref(new URLSearchParams(window.location.search).get('page') === 'oauth' || (isOn('oauth') && !isOn('ldap')) || (isDown('oauth') && !isDown('ldap')) ? 'oauth' : 'ldap')
+// What each directory said when it was last asked. Its settings changed, it is asked again
+const health = computed(() => isOn(kind.value) ? state.page?.directories?.[kind.value] : undefined)
+const isUnasked = computed(() => ['ldap', 'oauth'].some(id => isOn(id) && !state.page?.directories?.[id]))
+onMounted(() => flow.askDirectories({ from: VIEW }))
+watch(isUnasked, is => { if (is && !state.checking) flow.askDirectories({ from: VIEW }) })
+const clock = seconds => new Date(seconds * 1000).toLocaleTimeString(document.documentElement.lang || undefined, { timeStyle: 'short' })
+// Step of the way where it is repaired
+const blamed = computed(() => health.value?.state !== 'down' || walked.value ? '' : kind.value === 'ldap' ? (health.value.why === 'refused' ? 'bind' : 'host') : (health.value.why === 'silent' ? 'login' : 'app'))
 const steps = computed(() => page.value.fields[kind.value])
 const chosen = ref(Object.keys(steps.value)[0])
 watch(kind, () => { chosen.value = Object.keys(steps.value)[0] })
@@ -49,7 +60,6 @@ const LINES = {
   app: () => value('app', 0) || value('app', 1), login: () => value('login', 1), claim: () => value('claim', 0),
   join: () => value('join', 0) || t.pilot_path_joined_none
 }
-const walked = ref(null)
 watch(kind, () => { walked.value = null })
 // The steps of the test that share a step of the way: the worst one is told
 const told = step => {
@@ -61,7 +71,7 @@ const told = step => {
 }
 const path = computed(() => Object.keys(steps.value).map(id => ({
   id, icon: ICONS[id], name: t['pilot_path_' + id], line: LINES[id]() || t.pilot_path_empty, state: '',
-  draft: steps.value[id].some(field => changed.value[field.id] !== undefined), ...told(id)
+  draft: steps.value[id].some(field => changed.value[field.id] !== undefined), ...(id === blamed.value ? { state: 'act' } : told(id))
 })))
 
 // ---- groups of the LDAP directory. They are read there when asked: it may be slow
@@ -124,7 +134,21 @@ onMounted(wish)
 <template>
   <div class="space-y-5">
     <div class="flex flex-wrap gap-2" role="group" :aria-label="t.pilot_topic_directories">
-      <button v-for="id in ['ldap', 'oauth']" :id="'kind-' + id" :key="id" type="button" class="min-h-11 rounded-full border px-4 flex items-center gap-2 font-medium cursor-pointer" :class="kind === id ? 'bg-primary border-primary text-inverted' : 'bg-default border-accented hover:border-primary text-highlighted'" :aria-pressed="kind === id" @click="kind = id">{{ t['pilot_kind_' + id] }}<span :class="kind !== id && 'text-muted'">{{ isOn(id) ? t.pilot_is_on : t.pilot_is_off }}</span></button>
+      <button v-for="id in ['ldap', 'oauth']" :id="'kind-' + id" :key="id" type="button" class="min-h-11 rounded-full border px-4 flex items-center gap-2 font-medium cursor-pointer" :class="kind === id ? 'bg-primary border-primary text-inverted' : 'bg-default border-accented hover:border-primary text-highlighted'" :aria-pressed="kind === id" @click="kind = id">{{ t['pilot_kind_' + id] }}<span v-if="isDown(id)" class="flex items-center gap-1" :class="kind !== id && 'text-error'"><UIcon name="i-lucide-triangle-alert" class="size-4" />{{ t.pilot_directory_broken }}</span><span v-else :class="kind !== id && 'text-muted'">{{ isOn(id) ? t.pilot_is_on : t.pilot_is_off }}</span></button>
+    </div>
+
+    <div v-if="health" id="health" class="rounded-2xl px-5 flex flex-wrap items-center gap-3" :class="health.state === 'down' ? 'bg-error/10 py-4' : 'border border-default bg-default py-2'" role="status">
+      <UIcon :name="{ down: 'i-lucide-triangle-alert', ok: 'i-lucide-check' }[health.state] ?? 'i-lucide-info'" class="size-6 shrink-0" :class="{ down: 'text-error', ok: 'text-success' }[health.state] ?? 'text-muted'" />
+      <div class="flex-1 basis-72 min-w-0">
+        <template v-if="health.state === 'down'">
+          <p class="font-semibold text-highlighted">{{ fill(t.pilot_directory_down, { name: kind === 'ldap' ? 'LDAP' : 'OAuth2' }) }}</p>
+          <p class="text-highlighted">{{ t['pilot_directory_why_' + health.why] }}</p>
+          <p v-if="health.detail" class="mt-1 text-sm text-muted break-words">{{ health.detail }}</p>
+          <p class="mt-1 text-sm text-muted">{{ fill(t.pilot_directory_checked, { when: clock(health.at) }) }}</p>
+        </template>
+        <p v-else>{{ health.state === 'ok' ? fill(t.pilot_directory_answers, { when: clock(health.at) }) : t.pilot_directory_unsure }}</p>
+      </div>
+      <UButton id="check-directory" size="lg" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="state.checking" @click="flow.askDirectories({ now: true })">{{ t.pilot_directory_check }}</UButton>
     </div>
 
     <section class="rounded-2xl border border-default bg-default p-5">

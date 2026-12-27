@@ -57,6 +57,20 @@ final class PilotLogicTest extends TestCase
         return pilotDecisions($settings, $facts, pilotFaders($settings, $facts, self::say()), self::say());
     }
 
+    public function testADirectoryThatNoLongerWorksIsToldEverywhere(): void
+    {
+        $facts = self::facts([], ['directory' => 'LDAP, OAuth2', 'directoryDown' => ['oauth' => 'expired']]);
+        $decision = self::decisions($facts)['directory'];
+        self::assertSame(['error', 'oauth', 'directory'], [$decision['tone'], $decision['page'], $decision['organ']]);
+        self::assertSame('people', pilotTopicOf('directory'));
+        $organ = array_column(pilotOrgans($facts, [], self::say()), null, 'id')['directory'];
+        self::assertSame(['down', 'oauth'], [$organ['state'], $organ['page']]);
+
+        $fine = self::facts([], ['directory' => 'LDAP', 'directoryDown' => []]);
+        self::assertArrayNotHasKey('directory', self::decisions($fine));
+        self::assertSame('on', array_column(pilotOrgans($fine, [], self::say()), null, 'id')['directory']['state']);
+    }
+
     public function testAQuietInstanceAsksNothing(): void
     {
         self::assertSame([], self::decisions(self::facts(['people' => [self::person(['factor' => true, 'prints' => 1, 'roles' => [2, 3, 4]])]]), ['mfa_for_roles' => '[2,3]', 'admin_2fa_required' => '1', 'roles_allowed_to_print_select' => '[2]']));

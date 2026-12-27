@@ -1009,3 +1009,29 @@ function pilotHeldSettings(array $rules, array $fields, array $roles, callable $
 
     return $held;
 }
+
+/**
+ * What the refusal of a directory means.
+ *
+ * @param string $kind    'ldap', 'entra', or 'generic' for another OAuth2 provider
+ * @param string $message Its answer
+ * @param bool   $answers An answer came, even a refusal
+ *
+ * @return array{state: string, why: string, detail: string} `state`: 'down', or 'unknown' when only a sign-in can tell
+ */
+function pilotDirectoryTrouble(string $kind, string $message, bool $answers): array
+{
+    $isRefused = $kind === 'ldap' ? stripos($message, 'LDAP bind') !== false : preg_match('/invalid_client|AADSTS7000215|AADSTS700016/i', $message) === 1;
+    $why = match (true) {
+        $answers === false || stripos($message, "Can't contact") !== false => 'silent',
+        str_contains($message, 'AADSTS7000222') => 'expired',
+        $isRefused => 'refused',
+        $kind === 'ldap' => 'silent',
+        default => 'error',
+    };
+    // The numbers that end an answer of Microsoft only serve its support
+    $detail = trim((string) preg_replace('/\s+/', ' ', (string) preg_replace('/\s*Trace ID:.*$/s', '', $message)));
+
+    // Another provider may not let an application come alone: that says nothing of the sign-ins
+    return ['state' => $kind === 'generic' && $why === 'error' ? 'unknown' : 'down', 'why' => $why, 'detail' => mb_strimwidth($detail, 0, 400, '…')];
+}

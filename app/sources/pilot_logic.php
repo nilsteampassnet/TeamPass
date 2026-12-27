@@ -52,7 +52,7 @@ const PILOT_AWAY_DAYS = 90;
 
 /** Decisions, the most urgent first: this order is the same on every page. */
 const PILOT_ORDER = [
-    'pause', 'cron', 'backup', 'unlock', 'ip', 'files', 'watch', 'chores', 'leaver', 'review', 'factor', 'method', 'away',
+    'pause', 'cron', 'directory', 'backup', 'unlock', 'ip', 'files', 'watch', 'chores', 'leaver', 'review', 'factor', 'method', 'away',
     'links', 'shown', 'api', 'print', 'tasks', 'redis', 'crypto', 'live', 'syslog',
 ];
 
@@ -61,7 +61,7 @@ const PILOT_ORDER = [
  * are set. A decision stands in one subject only; the end of an observation stands with the rules.
  */
 const PILOT_TOPICS = [
-    'people' => ['decisions' => ['unlock', 'leaver', 'away'], 'pages' => ['users', 'roles', 'folders', 'ldap', 'oauth']],
+    'people' => ['decisions' => ['directory', 'unlock', 'leaver', 'away'], 'pages' => ['users', 'roles', 'folders', 'ldap', 'oauth']],
     'security' => ['decisions' => ['ip', 'files', 'factor', 'method', 'links', 'shown', 'api'], 'pages' => ['options', '2fa', 'api', 'utilities.logs']],
     'server' => [
         'decisions' => ['pause', 'cron', 'backup', 'chores', 'tasks', 'redis', 'crypto', 'live'],
@@ -199,6 +199,18 @@ function pilotTopicOf(string $decision): string
     }
 
     return 'rules';
+}
+
+/**
+ * Names of some directories, as the menu of the administration gives them.
+ *
+ * @param array<int, string> $kinds 'ldap', 'oauth'
+ *
+ * @return string
+ */
+function pilotDirectoryNames(array $kinds): string
+{
+    return implode(', ', array_map(static fn (string $kind): string => $kind === 'ldap' ? 'LDAP' : 'OAuth2', $kinds));
 }
 
 /**
@@ -679,6 +691,13 @@ function pilotDecisions(array $SETTINGS, array $facts, array $faders, callable $
         $add('cron', 'timer-off', 'error', [
             'why' => $server['cronAge'] === null ? $say('pilot_cron_never') : $say('pilot_cron_why', ['time' => pilotDuration($server['cronAge'], $say)]),
         ], ['page' => 'tasks', 'organ' => 'tasks', 'minutes' => 5]);
+    }
+    if (($server['directoryDown'] ?? []) !== []) {
+        $down = array_keys($server['directoryDown']);
+        $add('directory', 'book-user', 'error', [
+            'title' => $say('pilot_directory_title', ['name' => pilotDirectoryNames($down)]),
+            'why' => $say('pilot_directory_why_' . $server['directoryDown'][$down[0]]),
+        ], ['page' => $down[0], 'organ' => 'directory', 'minutes' => 10]);
     }
     if ($server['backupDays'] === null || $server['backupDays'] > 7) {
         $add('backup', 'archive', 'error', [

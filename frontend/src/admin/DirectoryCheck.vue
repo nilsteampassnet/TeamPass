@@ -28,6 +28,12 @@ const kind = ref(kinds.value[0].id)
 const filters = reactive({ hide_disabled: true, hide_guests: true, only_allowed_groups: false })
 const filterNames = [['hide_disabled', t.pilot_directory_no_disabled], ['hide_guests', t.pilot_directory_no_guests], ['only_allowed_groups', t.pilot_directory_allowed]]
 const answer = ref(null)
+// Why the directory was not read, when its connection works all the same
+const refusal = ref('')
+const trouble = computed(() => {
+  const health = state.page?.directories?.[kind.value === 'ldap' ? 'ldap' : 'oauth']
+  return health?.state === 'down' ? t['pilot_directory_why_' + health.why] : refusal.value
+})
 const gone = ref([])
 const reading = ref(false)
 const at = ref(null)
@@ -36,16 +42,21 @@ const read = async () => {
   const mine = ++turn
   reading.value = true
   answer.value = null
+  refusal.value = ''
   gone.value = []
   picked.value = new Set()
   const asked = kind.value
   const fields = asked === 'oauth2' && props.page.directory.entra ? Object.fromEntries(Object.entries(filters).filter(([, on]) => on).map(([name]) => [name, '1'])) : {}
   const people = props.page.people.filter(({ state: is, auth }) => is === 'open' && auth === 'ldap').map(({ id }) => id)
+  let failed = ''
   const [list, statuses] = await Promise.all([
-    flow.read(asked === 'ldap' ? 'get_list_of_users_in_ldap' : 'get_list_of_users_in_oauth2', null, USERS, fields),
-    asked === 'ldap' && people.length ? flow.read('get_ldap_status_for_user_ids', { user_ids: people }, USERS) : null
+    flow.read(asked === 'ldap' ? 'get_list_of_users_in_ldap' : 'get_list_of_users_in_oauth2', null, USERS, fields, error => { failed = error.message }),
+    asked === 'ldap' && people.length ? flow.read('get_ldap_status_for_user_ids', { user_ids: people }, USERS, {}, () => {}) : null
   ])
+  // The page of the directories, the menu and the map tell the same thing
+  if (!list) await flow.askDirectories({ now: true })
   if (mine !== turn) return
+  refusal.value = failed
   reading.value = false
   answer.value = list
   at.value = new Date()
@@ -105,13 +116,17 @@ const create = async name => {
     <div class="flex flex-wrap items-center gap-3">
       <Chips v-if="kinds.length > 1" v-model="kind" prefix="directory" :label="t.pilot_view_directory" :items="kinds" />
       <span class="flex-1" />
-      <span v-if="at && !reading" class="text-sm text-muted">{{ fill(t.pilot_directory_read, { when: at.toLocaleTimeString(undefined, { timeStyle: 'short' }) }) }}</span>
+      <span v-if="answer && !reading" class="text-sm text-muted">{{ fill(t.pilot_directory_read, { when: at.toLocaleTimeString(undefined, { timeStyle: 'short' }) }) }}</span>
       <UButton id="read-directory" size="xl" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="reading" @click="read">{{ t.pilot_directory_again }}</UButton>
     </div>
     <div v-if="kind === 'oauth2' && page.directory.entra" class="flex flex-wrap gap-x-6 gap-y-1 rounded-2xl border border-default bg-default px-5 py-2"><UCheckbox v-for="[name, label] in filterNames" :id="name" :key="name" v-model="filters[name]" size="xl" class="py-2" :label="label" /></div>
     <p v-if="answer?.group_status" class="rounded-xl bg-warning/12 p-4 text-highlighted">{{ answer.group_status }}</p>
     <LoadingBones v-if="reading" class="rounded-2xl border border-default bg-default overflow-hidden" :label="t.pilot_directory_reading" />
-    <p v-else-if="!answer" class="rounded-2xl border border-default bg-default p-8 text-center">{{ t.pilot_directory_failed }}</p>
+    <div v-else-if="!answer" id="unread" class="rounded-2xl bg-warning/12 px-5 py-4 flex flex-wrap items-center gap-3" role="status">
+      <UIcon name="i-lucide-triangle-alert" class="size-6 shrink-0 text-warning" />
+      <p class="flex-1 basis-72 min-w-0 text-highlighted"><b class="block font-semibold">{{ t.pilot_directory_unread }}</b><span class="break-words">{{ trouble }}</span></p>
+      <UButton id="to-directories" size="lg" color="neutral" variant="outline" icon="i-lucide-book-user" @click="flow.go('directories', { kind: kind === 'ldap' ? 'ldap' : 'oauth' })">{{ t.pilot_directory_action }}</UButton>
+    </div>
     <template v-else>
       <p v-if="isAligned" id="aligned" class="rounded-2xl border border-default bg-default p-6 text-lg text-highlighted flex items-center gap-3"><UIcon name="i-lucide-check" class="size-6 text-success" />{{ count(t, 'pilot_directory_aligned', directory.length) }}</p>
 

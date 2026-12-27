@@ -229,4 +229,24 @@ final class PilotPagesLogicTest extends TestCase
         self::assertSame(['blacklist', '10.0.0.0/24'], pilotNetworkKey('blacklist:10.0.0.0/24'));
         self::assertSame(['door', 'role'], [pilotTestStep('ldap_step_allowed_group'), pilotTestStep('ldap_step_other')]);
     }
+
+    public function testTheRefusalOfADirectoryIsUnderstood(): void
+    {
+        $expired = pilotDirectoryTrouble('entra', "invalid_client\nAADSTS7000222: The provided client secret keys are expired. Trace ID: 1-2 Correlation ID: 3", true);
+        self::assertSame(['state' => 'down', 'why' => 'expired', 'detail' => 'invalid_client AADSTS7000222: The provided client secret keys are expired.'], $expired);
+        foreach ([
+            ['entra', 'invalid_client AADSTS7000215: Invalid client secret', true, 'down', 'refused'],
+            ['entra', 'cURL error 28: timed out', false, 'down', 'silent'],
+            ['entra', 'Invalid tenant_id provided.', true, 'down', 'error'],
+            ['ldap', 'Error - LDAP bind : Invalid credentials', true, 'down', 'refused'],
+            ['ldap', "Error - LDAP bind : Can't contact LDAP server", true, 'down', 'silent'],
+            ['ldap', 'Error - LDAP connection : Unable to start TLS', true, 'down', 'silent'],
+            ['generic', 'invalid_client', true, 'down', 'refused'],
+            ['generic', 'unsupported_grant_type', true, 'unknown', 'error'],
+            ['generic', 'cURL error 6: Could not resolve host', false, 'down', 'silent'],
+        ] as [$kind, $message, $answers, $state, $why]) {
+            $found = pilotDirectoryTrouble($kind, $message, $answers);
+            self::assertSame([$state, $why], [$found['state'], $found['why']], $message);
+        }
+    }
 }

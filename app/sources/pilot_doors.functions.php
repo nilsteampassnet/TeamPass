@@ -32,12 +32,118 @@ declare(strict_types=1);
  * @see       https://www.teampass.net
  */
 
+use GuzzleHttp\Exception\ConnectException;
 use TeampassClasses\ConfigManager\ConfigManager;
 use TeampassClasses\Language\Language;
+use TeampassClasses\LdapExtra\LdapExtra;
+use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 require_once __DIR__ . '/pilot_pages_logic.php';
 require_once __DIR__ . '/secret_settings_logic.php';
 require_once __DIR__ . '/setting_value_logic.php';
+
+/** A directory is asked again after this time, in seconds: sooner when its page is opened. */
+const PILOT_DIRECTORY_FRESH = 3600;
+const PILOT_DIRECTORY_FRESH_PAGE = 300;
+/** Time a directory is given to answer, in seconds. */
+const PILOT_DIRECTORY_WAIT = 8;
+
+/**
+ * Directories turned on, with a mark that changes with their settings: what was found with others is forgotten.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array<string, string> 'ldap', 'oauth' => mark
+ */
+function pilotDirectoriesOn(array $SETTINGS): array
+{
+    $on = [];
+    foreach (['ldap' => ['ldap_mode', 'ldap_'], 'oauth' => ['oauth2_enabled', 'oauth2_']] as $kind => [$switch, $prefix]) {
+        if ((int) ($SETTINGS[$switch] ?? 0) === 1) {
+            $held = array_filter($SETTINGS, static fn (string|int $name): bool => str_starts_with((string) $name, $prefix), ARRAY_FILTER_USE_KEY);
+            ksort($held);
+            $on[$kind] = hash('sha256', (string) json_encode($held));
+        }
+    }
+
+    return $on;
+}
+
+/**
+ * How each directory turned on was when it was last asked. Nothing is asked here.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array<string, array{state: string, why: string, detail: string, at: int}> A directory not asked yet is missing
+ */
+function pilotDirectoryStates(array $SETTINGS): array
+{
+    $kept = pilotRemembered(0, 'directories');
+    $states = [];
+    foreach (pilotDirectoriesOn($SETTINGS) as $kind => $mark) {
+        if (($kept[$kind]['mark'] ?? '') === $mark) {
+            $state = $kept[$kind];
+            $states[$kind] = ['state' => (string) $state['state'], 'why' => (string) $state['why'], 'detail' => (string) $state['detail'], 'at' => (int) $state['at']];
+        }
+    }
+
+    return $states;
+}
+
+/**
+ * Asks the directories whose last answer is too old, and keeps what they say.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param int                  $fresh    Age in seconds an answer may have
+ *
+ * @return bool One of them was asked
+ */
+function pilotAskDirectories(array $SETTINGS, int $fresh): bool
+{
+    $marks = pilotDirectoriesOn($SETTINGS);
+    $states = pilotDirectoryStates($SETTINGS);
+    $asked = array_filter(array_keys($marks), static fn (string $kind): bool => ($states[$kind]['at'] ?? 0) <= time() - $fresh);
+    foreach ($asked as $kind) {
+        $states[$kind] = pilotAskDirectory($kind, $SETTINGS) + ['at' => time()];
+    }
+    if ($asked !== []) {
+        $kept = [];
+        foreach ($states as $kind => $state) {
+            $kept[$kind] = $state + ['mark' => $marks[$kind]];
+        }
+        pilotRemember(0, 'directories', $kept);
+    }
+
+    return $asked !== [];
+}
+
+/**
+ * Asks a directory whether it still accepts TeamPass, without any person signing in.
+ *
+ * @param string               $kind     'ldap' or 'oauth'
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array{state: string, why: string, detail: string}
+ */
+function pilotAskDirectory(string $kind, array $SETTINGS): array
+{
+    $isEntra = $kind === 'oauth' && OAuth2Controller::isEntraEndpoint((string) ($SETTINGS['oauth2_client_endpoint'] ?? ''));
+    try {
+        if ($kind === 'ldap') {
+            (new LdapExtra($SETTINGS))->establishLdapConnection();
+        } else {
+            (new OAuth2Controller($SETTINGS))->checkApplication(PILOT_DIRECTORY_WAIT);
+        }
+    } catch (Throwable $error) {
+        return pilotDirectoryTrouble(
+            $kind === 'ldap' ? 'ldap' : ($isEntra ? 'entra' : 'generic'),
+            $error->getMessage(),
+            $error instanceof ConnectException === false
+        );
+    }
+
+    return ['state' => 'ok', 'why' => '', 'detail' => ''];
+}
 
 /**
  * What the page of the directories shows.

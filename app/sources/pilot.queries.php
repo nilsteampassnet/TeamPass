@@ -89,6 +89,7 @@ $userLogin = (string) $session->get('user-login');
 $withNames = ($data['names'] ?? false) === true;
 $batch = null;
 $more = [];
+$withPage = true;
 
 // Who does what is personal data: reading the names leaves a trace, whatever is asked with them
 if ($withNames === true && (int) $session->get('pilot-names') !== 1) {
@@ -332,6 +333,12 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, 'fields');
         break;
 
+    case 'pilot_directories':
+        // A directory may be slow: the other requests of the administrator do not wait for it
+        $session->save();
+        $withPage = pilotAskDirectories($SETTINGS, ($data['now'] ?? false) === true ? 0 : ($text('from') === 'directories' ? PILOT_DIRECTORY_FRESH_PAGE : PILOT_DIRECTORY_FRESH));
+        break;
+
     case 'pilot_image':
         $done = pilotKeepImage($text('kind'), $text('image'));
         if ($done['refusal'] !== '') {
@@ -358,7 +365,7 @@ if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
+if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

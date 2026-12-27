@@ -307,6 +307,8 @@ export function createPilotState (config) {
     // The bench replays an observation from this moment, in seconds
     since: 0,
     named: false,
+    // The directories are being asked whether they work
+    checking: false,
     // Newer version of TeamPass, null when there is none
     release: null,
     sessionLeft: sessionLeft(config)
@@ -407,6 +409,31 @@ export function createPilotFlow (state, config, env) {
     }
   }
 
+  /**
+   * Asks the directories whether they still accept TeamPass. The server asks each one once an hour at most, unless
+   * it is wanted now. What they say goes to the menu, the map and their page.
+   *
+   * @param {{now?: boolean, from?: string}} asked
+   */
+  let asking = null
+  const askDirectories = async (asked = {}) => {
+    // One question at a time: the answer on its way is enough, unless it is wanted now
+    if (asking) {
+      await asking
+      if (!asked.now) return
+    }
+    state.checking = true
+    asking = client.ask('pilot_directories', { names: state.named, ...asked }).then(answer => {
+      if (answer.page) show(answer.page)
+    }).catch(error => {
+      if (client.isOver(error) || asked.now) client.report(error)
+    }).finally(() => {
+      state.checking = false
+      asking = null
+    })
+    await asking
+  }
+
   /** Puts the bench on some notches, the others where they are. */
   const prepare = (chosen, since = 0) => {
     state.draft = { ...inPlace(state.page.bench) }
@@ -437,7 +464,7 @@ export function createPilotFlow (state, config, env) {
   return {
     start: async () => {
       await load()
-      if (state.page !== null) await askRelease()
+      if (state.page !== null) await Promise.all([askRelease(), askDirectories()])
     },
     load,
     waiting,
@@ -623,14 +650,16 @@ export function createPilotFlow (state, config, env) {
     /** Reads the page again, for what the background tasks do meanwhile. */
     refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view) : undefined,
     /** Reads something from a handler of the former pages, without touching the page. @returns {Promise<object|null>} */
-    read: async (type, data, url, fields = {}) => {
+    read: async (type, data, url, fields = {}, onError = client.report) => {
       try {
         return await client.ask(type, data, fields, url)
       } catch (error) {
-        client.report(error)
+        if (client.isOver(error)) client.report(error)
+        else onError(error)
         return null
       }
     },
+    askDirectories,
     /** Sends an email to the administrator. A refusal is the answer looked for. @returns {Promise<object|null>} */
     tryMail: async () => {
       if (state.busy !== '') return null

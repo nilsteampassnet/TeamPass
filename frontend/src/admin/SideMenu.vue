@@ -35,9 +35,15 @@ const lines = computed(() => [
 const subject = computed(() => PAGES[state.view]?.topic ?? state.view)
 const labels = computed(() => Object.fromEntries(props.config.pages.flatMap(({ pages }) => pages.map(({ page, label }) => [page, label]))))
 const inside = id => [
-  ...Object.entries(PAGES).filter(([, { topic }]) => topic === id).map(([view, { icon }]) => ({ id: view, icon, name: nameOf(t, view), draft: isDraft(view) })),
+  ...Object.entries(PAGES).filter(([, { topic }]) => topic === id).map(([view, { icon }]) => ({ id: view, icon, name: nameOf(t, view), draft: isDraft(view), down: downOf(view) })),
   ...(id === subject.value ? FORMER[id] ?? [] : []).map(page => ({ id: page, icon: 'i-lucide-arrow-up-right', name: labels.value[page], href: pageAddress(page) }))
 ]
+// A page whose part of the instance is broken says so, wherever one stands
+const PARTS = { directories: 'directory', tasks: 'tasks', backups: 'backup' }
+const downOf = view => {
+  const part = state.page.organs.find(({ id, state: is }) => id === PARTS[view] && is === 'down')
+  return part ? `${part.name}: ${part.value}` : ''
+}
 const isDraft = view => Object.keys(state.rules[view]).length > 0 || Object.keys(state.fields[view]).length > 0 || (view === 'rights' && Object.keys(state.painted).length > 0)
 // On a narrow page the menu scrolls sideways: the line chosen stays in sight
 const list = ref(null)
@@ -65,7 +71,7 @@ const told = count => fill(count === 1 ? t.pilot_menu_count_one : t.pilot_menu_c
         <ul v-if="inside(entry.id).length" :id="'inside-' + entry.id" class="flex lg:flex-col gap-1.5 lg:gap-0.5 lg:mt-0.5 lg:ms-6 lg:ps-3 lg:border-s border-default">
           <li v-for="page in inside(entry.id)" :key="page.id" :class="page.href && 'max-lg:hidden'">
             <component :is="page.href ? 'a' : 'button'" :id="'menu-' + page.id" :type="page.href ? undefined : 'button'" :href="page.href" class="w-full flex items-center gap-2.5 rounded-lg px-3 min-h-12 lg:min-h-10 text-start whitespace-nowrap cursor-pointer" :class="state.view === page.id ? 'bg-primary text-inverted font-semibold' : page.href ? 'text-muted hover:bg-elevated' : 'max-lg:bg-default text-highlighted hover:bg-elevated'" :aria-current="state.view === page.id ? 'page' : undefined" @click="page.href || flow.go(page.id)">
-              <UIcon :name="page.icon" class="size-5 shrink-0" :class="state.view !== page.id && !page.href && 'text-primary'" /><span class="flex-1 truncate">{{ page.name }}</span><span v-if="page.draft" class="size-2.5 rounded-full bg-warning ring-2 ring-(--ui-bg)" role="img" :aria-label="t.pilot_draft_waits" :title="t.pilot_draft_waits" />
+              <UIcon :name="page.icon" class="size-5 shrink-0" :class="state.view !== page.id && !page.href && 'text-primary'" /><span class="flex-1 truncate">{{ page.name }}</span><UIcon v-if="page.down" name="i-lucide-triangle-alert" class="size-5 shrink-0" :class="state.view !== page.id && 'text-error'" role="img" :aria-label="page.down" :title="page.down" /><span v-if="page.draft" class="size-2.5 rounded-full bg-warning ring-2 ring-(--ui-bg)" role="img" :aria-label="t.pilot_draft_waits" :title="t.pilot_draft_waits" />
             </component>
           </li>
         </ul>

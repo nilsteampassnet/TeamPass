@@ -706,6 +706,7 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
     }
 
     $files = $health['file_integrity'];
+    $directories = pilotDirectoryStates($SETTINGS);
     $pause = adminDashboardMaintenanceState();
 
     return [
@@ -740,6 +741,8 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
         'mail' => emailTransportIsConfigured($SETTINGS) ? (['smtp' => 'SMTP', 'microsoft_graph' => 'Microsoft Graph', 'gmail_api' => 'Gmail'][(string) ($SETTINGS['email_transport'] ?? 'smtp')] ?? '') : '',
         'mailWaiting' => (int) ($tasks['mails'] ?? 0),
         'directory' => implode(', ', array_filter([$isOn('ldap_mode') ? 'LDAP' : '', $isOn('oauth2_enabled') ? 'OAuth2' : ''])),
+        // Those that no longer accept TeamPass => why
+        'directoryDown' => array_column(array_filter(array_map(static fn (string $kind, array $state): array => ['kind' => $kind] + $state, array_keys($directories), $directories), static fn (array $state): bool => $state['state'] === 'down'), 'why', 'kind'),
         'api' => $isOn('api'),
         'apiHttps' => $isOn('api_require_https'),
         'linux' => $linux,
@@ -1415,6 +1418,7 @@ function pilotPage(array $SETTINGS, Language $lang, int $userId, bool $withNames
         'hours' => $facts['hours'],
         'items' => $facts['items'],
         'organs' => pilotOrgans($facts, $titles, $say),
+        'directories' => pilotDirectoryStates($SETTINGS),
         'bench' => [
             'people' => $crowd,
             'roles' => $facts['roles'],
