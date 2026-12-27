@@ -209,6 +209,8 @@ foreach ([
     'pilot_hand', 'pilot_hand_done', 'pilot_hand_draw', 'pilot_hand_go', 'pilot_hand_help', 'pilot_hand_key',
     'pilot_hand_key_help', 'pilot_hand_note', 'pilot_hand_note_help', 'pilot_hand_open', 'pilot_hand_papers',
     'pilot_health_bad_many', 'pilot_health_bad_one', 'pilot_health_good', 'pilot_hello', 'pilot_here',
+    'pilot_held', 'pilot_held_by', 'pilot_held_done', 'pilot_held_free', 'pilot_held_help', 'pilot_held_n_many',
+    'pilot_held_n_one', 'pilot_held_none',
     'pilot_here_n_many', 'pilot_here_n_one', 'pilot_here_since', 'pilot_here_writing', 'pilot_here_you',
     'pilot_hides', 'pilot_hides_one', 'pilot_hides_more_one', 'pilot_hides_more_many', 'pilot_hides_deep',
     'pilot_hides_alone', 'pilot_host_active', 'pilot_host_disabled', 'pilot_host_error', 'pilot_host_failed_many',

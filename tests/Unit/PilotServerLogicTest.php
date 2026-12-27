@@ -211,4 +211,14 @@ final class PilotServerLogicTest extends TestCase
         $rows = [['bar' => '1', 'result' => 'success', 'n' => '4'], ['bar' => '1', 'result' => 'failure', 'n' => '2'], ['bar' => '0', 'result' => 'failure', 'n' => '9']];
         self::assertSame(['bars' => [['n' => 6, 'bad' => 2], ['n' => 0, 'bad' => 0]]], pilotRotationBars($rows, 2));
     }
+
+    public function testAPersonalItemBeingEditedIsNotNamed(): void
+    {
+        $lease = ['item_id' => '7', 'user_id' => '3', 'seen' => '940', 'label' => 'R&amp;D', 'perso' => '0', 'name' => 'Ana', 'lastname' => 'L&eacute;v&ecirc;que', 'login' => 'ana'];
+        $held = pilotHeldItems([$lease, ['perso' => '1', 'name' => '', 'lastname' => ''] + $lease], 1000, self::say());
+        self::assertSame(['R&D', 'Ana Lévêque', 7, 3], [$held[0]['name'], $held[0]['who'], $held[0]['id'], $held[0]['user']]);
+        self::assertStringStartsWith('pilot_held_personal', $held[1]['name']);
+        self::assertStringNotContainsString('R&', $held[1]['name']);
+        self::assertSame('ana', $held[1]['who']);
+    }
 }

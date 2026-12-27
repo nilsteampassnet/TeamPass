@@ -606,6 +606,8 @@ export function createPilotFlow (state, config, env) {
     /** @param {Object<string, {every: string, at: string, day: number}>} plans Task => when it starts */
     plan: plans => run('pilot_plan', { plans }),
     disconnect: id => run('pilot_leave', { id }),
+    /** Lets an item be modified again: what its editor is typing cannot be saved any more. */
+    freeItem: id => run('pilot_free_item', { id }),
     /** @returns {Promise<Array<object>|null>} Everybody else who is connected, null when it is not known */
     others: async () => {
       try {

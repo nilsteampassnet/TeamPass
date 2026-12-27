@@ -38,6 +38,7 @@ test('the file holds the bars chosen, then the ranks', async () => {
 test('the former page of the statistics opens the new one', async () => {
   const { FORMER, PAGES, REPLACED } = await load('pages')
   assert.equal(REPLACED.statistics, 'usage')
+  assert.equal(REPLACED['utilities.database'], 'health')
   assert.equal(PAGES.usage.topic, 'proof')
   assert.equal(Object.values(FORMER).flat().includes('statistics'), false)
 })

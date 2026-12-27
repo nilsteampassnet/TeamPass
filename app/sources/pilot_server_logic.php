@@ -443,3 +443,28 @@ function pilotRotationBars(array $rows, int $bars): array
 
     return ['bars' => $counts];
 }
+
+/**
+ * Items being modified, as the page of the health lists them. The name of a personal item is not told.
+ *
+ * @param array<int, array<string, mixed>>                     $leases From pilotEditionLeases()
+ * @param int                                                  $now    Current time
+ * @param callable(string, array<string, string|int>=): string $say    Text of a language key
+ *
+ * @return array<int, array{id: int, user: int, name: string, who: string, seen: string}>
+ */
+function pilotHeldItems(array $leases, int $now, callable $say): array
+{
+    $plain = static fn (string $text): string => html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+    return array_map(static function (array $lease) use ($now, $say, $plain): array {
+        $who = trim($lease['name'] . ' ' . $lease['lastname']);
+
+        return [
+            'id' => (int) $lease['item_id'], 'user' => (int) $lease['user_id'],
+            'name' => (int) $lease['perso'] === 1 ? $say('pilot_held_personal') : $plain((string) $lease['label']),
+            'who' => $plain($who === '' ? (string) $lease['login'] : $who),
+            'seen' => pilotDuration($now - (int) $lease['seen'], $say),
+        ];
+    }, array_values($leases));
+}

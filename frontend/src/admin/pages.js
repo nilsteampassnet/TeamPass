@@ -30,11 +30,11 @@ export const PAGES = {
 }
 
 /** Former page => page of the control centre that takes its place. */
-export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', statistics: 'usage', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', 'utilities.database': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', statistics: 'usage', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
 
 /** Former pages still to be redone, by subject. */
 export const FORMER = {
-  server: ['utilities.database', 'tools']
+  server: ['tools']
 }
 
 /** @param {string} text @returns {string} Without case nor accents, to compare what is typed */

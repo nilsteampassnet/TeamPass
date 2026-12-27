@@ -70,6 +70,9 @@ const since = seconds => new Date(seconds * 1000).toLocaleString(language, { dat
 const leave = async person => {
   if (await flow.disconnect(person.id)) props.done(fill(t.pilot_left, { who: person.name }), null)
 }
+const free = async item => {
+  if (await flow.freeItem(item.id)) props.done(fill(t.pilot_held_done, { name: item.name }), null)
+}
 const reopen = async () => {
   state.rules[VIEW].pause = { on: false, knobs: {} }
   const answer = await flow.applyRules(VIEW)
@@ -105,11 +108,23 @@ const reopen = async () => {
     <Box :title="t.pilot_here" :note="count(t, 'pilot_here_n', page.here.length)">
       <ul id="here" class="divide-y divide-default">
         <li v-for="person in page.here" :key="person.id" class="py-2 min-h-13 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <b class="w-44 text-highlighted">{{ person.name }}</b><span class="flex-1 basis-60">{{ fill(t.pilot_here_since, { at: since(person.since) }) }}<template v-if="person.writing">{{ fill(t.pilot_here_writing, { time: person.writing }) }}</template></span>
+          <b class="w-44 text-highlighted">{{ person.name }}</b><span class="flex-1 basis-60">{{ fill(t.pilot_here_since, { at: since(person.since) }) }}<template v-if="person.api">, {{ t.pilot_others_api }}</template><template v-if="person.writing">{{ t.pilot_here_writing }}</template></span>
           <span v-if="person.me" class="text-muted">{{ t.pilot_here_you }}</span>
           <UButton v-else :id="'leave-' + person.id" size="lg" color="neutral" variant="outline" :disabled="state.busy !== ''" @click="leave(person)">{{ person.writing ? t.pilot_free_and_leave : t.pilot_disconnect }}</UButton>
         </li>
       </ul>
+    </Box>
+    <Box :title="t.pilot_held" :note="page.held.length ? count(t, 'pilot_held_n', page.held.length) : ''">
+      <p v-if="!page.held.length" id="held-none">{{ t.pilot_held_none }}</p>
+      <template v-else>
+        <p class="text-muted">{{ t.pilot_held_help }}</p>
+        <ul id="held" class="divide-y divide-default">
+          <li v-for="item in page.held" :key="item.id + '-' + item.user" class="py-2 min-h-13 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <b class="flex-1 basis-60 min-w-0 text-highlighted break-words">{{ item.name }}</b><span class="flex-1 basis-60">{{ fill(t.pilot_held_by, { who: item.who, time: item.seen }) }}</span>
+            <UButton :id="'free-' + item.id + '-' + item.user" size="lg" color="neutral" variant="outline" icon="i-lucide-lock-open" :disabled="state.busy !== ''" @click="free(item)">{{ t.pilot_held_free }}</UButton>
+          </li>
+        </ul>
+      </template>
     </Box>
     <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
     <Former page="tools" :name="t.pilot_former_tools">{{ t.pilot_former_health }}</Former>

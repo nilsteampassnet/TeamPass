@@ -301,6 +301,13 @@ switch ((string) $request->request->get('type', '')) {
         }
         break;
 
+    case 'pilot_free_item':
+        $refusal = pilotFreeItem((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
     case 'pilot_try':
         if ($text('login') === '' || $text('password') === '') {
             $refuse('error_empty_data');

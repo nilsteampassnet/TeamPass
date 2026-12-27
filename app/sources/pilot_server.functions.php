@@ -82,20 +82,24 @@ function pilotHealthPage(array $SETTINGS, Language $lang): array
     $server = pilotServer($SETTINGS, $lang, $now);
     $sealed = getAesV2MigrationStatus();
     $all = array_sum(array_column($sealed, 'total'));
+    $held = pilotHeldItems(pilotEditionLeases($now), $now, $say);
     $here = [];
     foreach (DB::query(
-        'SELECT u.id, u.name, u.lastname, u.login, u.admin, u.last_connexion, MIN(e.timestamp) AS writing
+        'SELECT u.id, u.name, u.lastname, u.login, u.last_connexion, u.session_end,
+            (SELECT MAX(s.created_at) FROM ' . prefixTable('api_sessions') . ' AS s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at >= %i) AS api_since
         FROM ' . prefixTable('users') . ' AS u
-        LEFT JOIN ' . prefixTable('items_edition') . ' AS e ON e.user_id = u.id
-        WHERE u.session_end > %i AND u.disabled = 0 AND u.deleted_at IS NULL AND u.id NOT IN %li
-        GROUP BY u.id, u.name, u.lastname, u.login, u.admin, u.last_connexion
-        ORDER BY u.name, u.lastname',
+        WHERE u.disabled = 0 AND u.deleted_at IS NULL AND u.id NOT IN %li
+        HAVING session_end > %i OR api_since IS NOT NULL
+        ORDER BY name, lastname',
         $now,
-        teampassGetSystemAccountIds()
+        teampassGetSystemAccountIds(),
+        $now
     ) as $row) {
+        $isHere = (int) $row['session_end'] > $now;
         $here[] = [
-            'id' => (int) $row['id'], 'name' => pilotPersonName($row), 'since' => (int) $row['last_connexion'],
-            'writing' => $row['writing'] === null ? '' : pilotDuration($now - (int) $row['writing'], $say),
+            'id' => (int) $row['id'], 'name' => pilotPersonName($row), 'since' => (int) $row[$isHere ? 'last_connexion' : 'api_since'],
+            'api' => $row['api_since'] !== null,
+            'writing' => in_array((int) $row['id'], array_column($held, 'user'), true),
             'me' => (int) $row['id'] === (int) SessionManager::getSession()->get('user-id'),
         ];
     }
@@ -112,6 +116,7 @@ function pilotHealthPage(array $SETTINGS, Language $lang): array
         // Null when TeamPass is open, otherwise whether it can be opened again
         'pause' => $server['pause'] === null ? null : $server['pause'] === '',
         'here' => $here,
+        'held' => $held,
         'rules' => pilotRules('health', $SETTINGS + ['@redis' => (int) in_array($server['redis'], ['ready', 'on'], true), '@gcm' => (int) $server['gcm']], $say),
     ];
 }
@@ -138,6 +143,61 @@ function pilotDisconnect(int $id, int $userId, string $login, array $SETTINGS): 
     DB::delete(prefixTable('items_edition'), 'user_id = %i', $id);
     tpInvalidateUserApiSession($id);
     logEvents($SETTINGS, 'admin_action', 'pilot_disconnected', (string) $userId, $login, 'user_id=' . $id);
+
+    return '';
+}
+
+/**
+ * Editors that keep an item from being modified by somebody else, by the browser or by the API. One that gave no
+ * sign of life for a while holds nothing any more: it goes when the item is opened again.
+ *
+ * @param int $now Current time
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function pilotEditionLeases(int $now): array
+{
+    return DB::query(
+        'SELECT e.item_id, e.user_id, MAX(e.timestamp) AS seen, i.label, i.perso, u.name, u.lastname, u.login
+        FROM ' . prefixTable('items_edition') . ' AS e
+        INNER JOIN ' . prefixTable('items') . ' AS i ON i.id = e.item_id
+        INNER JOIN ' . prefixTable('users') . ' AS u ON u.id = e.user_id
+        LEFT JOIN ' . prefixTable('api_sessions') . ' AS s ON s.id = e.api_session_id
+        WHERE e.timestamp BETWEEN %i AND %i AND (e.api_session_id IS NULL OR (s.revoked_at IS NULL AND s.expires_at > %i))
+        GROUP BY e.item_id, e.user_id, i.label, i.perso, u.name, u.lastname, u.login
+        ORDER BY i.label, e.item_id',
+        $now - getEditionLockHeartbeatTimeout(),
+        $now + getEditionLockHeartbeatTimeout(),
+        $now
+    );
+}
+
+/**
+ * Lets an item be modified again, as free_item_for_edition does (items.queries.php). Its editor stays connected
+ * but can no longer save.
+ *
+ * @param int                  $itemId   Item
+ * @param int                  $userId   Administrator
+ * @param string               $login    Its login, for the log
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return string Language key of what prevents it, '' once done
+ */
+function pilotFreeItem(int $itemId, int $userId, string $login, array $SETTINGS): string
+{
+    $guard = EditionLockGuard::acquire('items_edition', $itemId, 2);
+    if ($guard === null) {
+        return 'edition_lock_busy';
+    }
+    DB::delete(prefixTable('items_edition'), 'item_id = %i', $itemId);
+    if (DB::affectedRows() === 0) {
+        return '';
+    }
+    $folderId = getItemFolderIdFromDb($itemId);
+    if ($folderId !== null) {
+        emitEditionLockEvent('stopped', $itemId, $folderId, $login, $userId);
+    }
+    logEvents($SETTINGS, 'admin_action', 'pilot_item_freed', (string) $userId, $login, 'item_id=' . $itemId);
 
     return '';
 }

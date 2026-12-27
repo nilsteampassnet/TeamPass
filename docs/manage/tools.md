@@ -95,5 +95,4 @@ Personal items, their custom fields and their attachments are analysed in a sepa
 
 ## Other tools
 
-* **Fix personal items are empty** — repairs personal items after a legacy migration issue (per-user pass, requires the user's old PSK).
 * **Restore keys saved before an OTP repair** — restores the `TP` account keys saved by the former *Fix items are empty after user OTP change* tool. That tool rebuilt the `TP` keys from a reference user's keys; it is replaced since 3.2.2.8 by the reference user option of *Restore missing sharekeys*, which also creates the missing keys, covers custom fields and attachments, and checks every key against the encrypted content.
