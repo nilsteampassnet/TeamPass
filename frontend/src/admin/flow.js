@@ -683,6 +683,17 @@ export function createPilotFlow (state, config, env) {
         return null
       }
     },
+    /** Answers a search. @param {object} asked Search, `write` for the file @returns {Promise<{total: number, rows: Array<object>, csv: string}|null>} */
+    search: async asked => {
+      try {
+        return (await client.ask('pilot_search', asked)).found
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Keeps a search, or forgets it. @param {object} search Search with its name, its id once kept, `forget` */
+    keepSearch: search => run('pilot_search_keep', search),
     /** Turns a rule on, without waiting for the bar at the bottom. */
     turnOn: (view, id) => run('pilot_sentences', { view, rules: { [id]: { on: true, knobs: {} } } }),
     /** Changes the fields of the items: a group, a field, their order. @param {{do: string}} change */

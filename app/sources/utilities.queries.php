@@ -236,6 +236,7 @@ if (null !== $post_type) {
             'path' => $asDisplayText($path),
             'items_count' => (int) $itemsCount,
             'date' => $deletedAt > 0 ? date($SETTINGS['date_format'], $deletedAt) : '',
+            'moment' => $deletedAt > 0 ? date('Y-m-d H:i', $deletedAt) : '',
             'login' => $asDisplayText($deletedByLogin),
             'name' => $asDisplayText($deletedByName),
         );
@@ -293,6 +294,7 @@ if (null !== $post_type) {
                 'label' => $asDisplayText($itemLabel),
                 'path' => $asDisplayText($itemPath),
                 'date' => date($SETTINGS['date_format'], (int) $record['date']),
+                'moment' => (int) $record['date'] > 0 ? date('Y-m-d H:i', (int) $record['date']) : '',
                 'login' => $asDisplayText((string) ($record['login'] ?? '')),
                 'name' => $asDisplayText(trim((string) ($record['name'] ?? '') . ' ' . (string) ($record['lastname'] ?? ''))),
                 'folder_label' => $asDisplayText($folderTitle),

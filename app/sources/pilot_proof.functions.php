@@ -35,6 +35,7 @@ require_once __DIR__ . '/pilot_proof_logic.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
 require_once __DIR__ . '/reports.functions.php';
+require_once __DIR__ . '/pilot_search.functions.php';
 
 /** Rights waiting for an answer sent with a review. The others come once these are settled. */
 const PILOT_REVIEW_SHOWN = 500;
@@ -140,12 +141,21 @@ function pilotFoldersUsedByRoles(): array
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
  * @param Language             $lang     Language
+ * @param int                  $userId   Administrator, who finds the searches they kept
  *
  * @return array<string, mixed>
  */
-function pilotReportsPage(array $SETTINGS, Language $lang): array
+function pilotReportsPage(array $SETTINGS, Language $lang, int $userId): array
 {
-    return ['rules' => pilotRules('reports', $SETTINGS, pilotSay($lang))];
+    $say = pilotSay($lang);
+
+    return [
+        'rules' => pilotRules('reports', $SETTINGS, $say),
+        'today' => date('Y-m-d'),
+        'oldest' => pilotOldestDay(['log_system' => 'date', 'secure_send_audit' => 'occurred_at']),
+        'subjects' => pilotSearchSubjects($SETTINGS, $say),
+        'searches' => pilotSearchesKept($userId, $SETTINGS),
+    ];
 }
 
 /**
@@ -162,6 +172,16 @@ function pilotLogsPage(array $SETTINGS, Language $lang): array
 
     return [
         'fields' => pilotFields('logs', 'syslog', $SETTINGS, $say),
+        'today' => date('Y-m-d'),
+        'oldest' => pilotOldestDay(['log_items' => 'date', 'log_system' => 'date']),
+        // The accounts that are gone left their trace too
+        'people' => array_map(
+            static fn (array $row): array => ['id' => (int) $row['id'], 'name' => pilotPersonName($row)],
+            DB::query('SELECT id, name, lastname, login FROM ' . prefixTable('users') . ' WHERE id NOT IN %li ORDER BY name, lastname, login', teampassGetSystemAccountIds())
+        ),
+        'roles' => array_map(static fn (array $role): array => ['id' => $role['id'], 'name' => $role['name']], pilotRoleSheets()),
+        'folders' => array_map(static fn (array $folder): array => array_intersect_key($folder, ['id' => 1, 'name' => 1, 'depth' => 1]), pilotFolderSheets()),
+        'actions' => array_map(static fn (string $action): array => ['id' => $action, 'name' => html_entity_decode($say($action), ENT_QUOTES | ENT_HTML5, 'UTF-8')], logsAllowedItemActions()),
         'rules' => pilotRules('logs', $SETTINGS, $say),
     ];
 }
@@ -176,7 +196,24 @@ function pilotLogsPage(array $SETTINGS, Language $lang): array
  */
 function pilotTrashPage(array $SETTINGS, Language $lang): array
 {
-    return ['rules' => pilotRules('trash', $SETTINGS, pilotSay($lang))];
+    return ['rules' => pilotRules('trash', $SETTINGS, pilotSay($lang)), 'today' => date('Y-m-d')];
+}
+
+/**
+ * First day some logs hold something about.
+ *
+ * @param array<string, string> $logs Table => column of its date
+ *
+ * @return string Y-m-d, today when they are empty
+ */
+function pilotOldestDay(array $logs): string
+{
+    $first = time();
+    foreach ($logs as $table => $column) {
+        $first = min($first, (int) DB::queryFirstField('SELECT MIN(CAST(%l AS UNSIGNED)) FROM ' . prefixTable($table) . ' WHERE CAST(%l AS UNSIGNED) > 0', $column, $column) ?: $first);
+    }
+
+    return date('Y-m-d', $first);
 }
 
 /**
@@ -195,19 +232,44 @@ function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lan
     if ($asked['kind'] !== '' && $isItems !== (PILOT_LOG_KINDS[$asked['kind']] === [])) {
         return null;
     }
-    $filters = ['term' => $asked['term'], 'date_from' => $asked['from'], 'date_to' => $asked['to']]
-        + logsNormalizeFilters(['source' => $source, 'types' => $asked['kind'] === '' ? ['connections', 'failed', 'admin'] : PILOT_LOG_KINDS[$asked['kind']]]);
-    // A search reads the names too
-    $isFull = $isFull || $asked['term'] !== '';
+    // Only the items stand in a folder, and only their log is asked for an action
+    if ($isItems === false && ($asked['folder'] > 0 || $asked['action'] !== '')) {
+        return null;
+    }
+    $filters = ['term' => $asked['term'], 'date_from' => $asked['from'], 'date_to' => $asked['to']] + logsNormalizeFilters([
+        'source' => $source,
+        'types' => $asked['kind'] === '' ? ['connections', 'failed', 'admin'] : PILOT_LOG_KINDS[$asked['kind']],
+        'user_id' => $asked['person'],
+        'actions' => $asked['action'],
+        'channel' => $asked['channel'],
+    ]);
+    if ($asked['action'] !== '' && $filters['actions'] === []) {
+        return null;
+    }
+    // A search reads the names too, and the folder is the one of the item
+    $isFull = $isFull || $asked['term'] !== '' || $asked['folder'] > 0;
+    $where = $isItems ? buildItemLogFilter($filters, $lang) : buildSystemLogFilter($filters);
+    if ($asked['role'] > 0) {
+        $holders = DB::queryFirstColumn('SELECT DISTINCT user_id FROM ' . prefixTable('users_roles') . ' WHERE role_id = %i', $asked['role']);
+        // The author of an event of the system can be an address: compared as texts
+        $where->add($holders === [] ? '1 = 0' : ($isItems ? 'l.id_user IN %li' : 'l.qui IN %ls'), $holders);
+    }
     $users = ' LEFT JOIN ' . prefixTable('users') . ' AS u ON u.id = ';
     if ($isItems === false) {
         return [
             'from' => prefixTable('log_system') . ' AS l' . ($isFull ? $users . 'l.qui' : ''),
-            'where' => buildSystemLogFilter($filters),
+            'where' => $where,
             'kind' => "CASE l.type WHEN 'user_connection' THEN 'entry' WHEN 'failed_auth' THEN 'refused' ELSE 'admin' END",
         ];
     }
-    $where = buildItemLogFilter($filters, $lang);
+    if ($asked['folder'] > 0) {
+        // The folders below it count too
+        $where->add(
+            't.nleft BETWEEN (SELECT nleft FROM ' . prefixTable('nested_tree') . ' WHERE id = %i) AND (SELECT nright FROM ' . prefixTable('nested_tree') . ' WHERE id = %i)',
+            $asked['folder'],
+            $asked['folder']
+        );
+    }
     if ($asked['kind'] !== '') {
         $where->add("COALESCE(l.action, '') " . ($asked['kind'] === 'seen' ? '' : 'NOT ') . 'IN %ls', PILOT_LOG_SEEN);
     }
@@ -222,7 +284,7 @@ function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lan
 }
 
 /**
- * Events of the last days, by day and by kind, with the ones of the days asked told one by one.
+ * Events of a period, by bar and by kind, with the ones of the moment asked told one by one.
  *
  * @param array<string, mixed> $asked    From pilotLogAsked()
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -232,15 +294,19 @@ function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lan
  */
 function pilotLog(array $asked, array $SETTINGS, Language $lang): array
 {
-    $slices = [];
+    $rows = [];
     $acts = [];
+    $bounds = $asked['bounds'];
     foreach (['items' => 'l.id_user', 'system' => 'l.qui'] as $source => $who) {
         // Every kind is counted, whatever the one asked: the choice stays open
-        $all = pilotLogQuery($source, ['from' => $asked['first'], 'to' => PHP_INT_MAX, 'kind' => ''] + $asked, false, $lang);
-        array_push($slices, ...DB::query(
-            'SELECT ' . $all['kind'] . ' AS kind, FLOOR(l.date / ' . PILOT_LOG_SLICE . ') AS slice, COUNT(*) AS n FROM ' . $all['from'] . ' WHERE %l GROUP BY kind, slice',
-            $all['where']
-        ));
+        $all = $bounds === [] ? null : pilotLogQuery($source, ['from' => $bounds[0], 'to' => end($bounds), 'kind' => ''] + $asked, false, $lang);
+        if ($all !== null) {
+            array_push($rows, ...DB::query(
+                'SELECT ' . $all['kind'] . ' AS kind, INTERVAL(CAST(l.date AS UNSIGNED), ' . implode(', ', $bounds) . ') AS bar, COUNT(*) AS n
+                FROM ' . $all['from'] . ' WHERE %l GROUP BY kind, bar',
+                $all['where']
+            ));
+        }
         $query = $asked['kind'] === 'refused' ? null : pilotLogQuery($source, $asked, false, $lang);
         if ($query === null) {
             continue;
@@ -262,11 +328,11 @@ function pilotLog(array $asked, array $SETTINGS, Language $lang): array
         'roles' => array_column(pilotRoleSheets(), 'name', 'id'),
     ];
     foreach ($ranks as $by => $rank) {
-        $ranks[$by] = array_map(static fn (int $id, int $n): array => ['name' => $names[$by][$id] ?? '#' . $id, 'n' => $n], array_keys($rank), $rank);
+        $ranks[$by] = array_map(static fn (int $id, int $n): array => ['id' => $id, 'name' => $names[$by][$id] ?? '#' . $id, 'n' => $n], array_keys($rank), $rank);
     }
 
     return [
-        'days' => pilotLogDays($slices, $asked['first']),
+        'bars' => pilotLogBars($rows, max(0, count($bounds) - 1)),
         'lines' => pilotLogLines($asked, $SETTINGS, $lang),
         'ranks' => $ranks,
     ];
@@ -296,7 +362,7 @@ function pilotNamesOf(array $ids): array
  * @param array<string, mixed> $SETTINGS TeamPass settings
  * @param Language             $lang     Language
  *
- * @return array<int, array{id: string, at: int, kind: string, text: string, who: string, what: string, more: string}>
+ * @return array<int, array{id: string, at: int, day: string, hour: string, kind: string, text: string, who: string, what: string, more: string}>
  */
 function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
 {
@@ -360,7 +426,11 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
     }
     usort($lines, static fn (array $one, array $other): int => $other['at'] <=> $one['at']);
 
-    return array_slice($lines, 0, $asked['most']);
+    // Same days as the ones that are drawn: where the server is, not where the browser is
+    return array_map(
+        static fn (array $line): array => $line + ['day' => date('Y-m-d', $line['at']), 'hour' => date('H:i', $line['at'])],
+        array_slice($lines, 0, $asked['most'])
+    );
 }
 
 /**

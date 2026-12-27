@@ -29,13 +29,13 @@ declare(strict_types=1);
  * @see       https://www.teampass.net
  */
 
-/** Days drawn by the page of the logs. */
+/** Days read when none is asked. */
 const PILOT_LOG_DAYS = 30;
+/** Bars drawn at once, at most. */
+const PILOT_LOG_BARS = 100;
 /** Lines read at once by the page, and written at most in a file. */
 const PILOT_LOG_SHOWN = 500;
 const PILOT_LOG_WRITTEN = 20000;
-/** Seconds of the slices the events are counted by: every time zone starts its day on one of them. */
-const PILOT_LOG_SLICE = 900;
 /** Kinds of events, with the types of logs_filter_logic.php each one reads. The first two stand in the log of the items. */
 const PILOT_LOG_KINDS = ['seen' => [], 'changed' => [], 'entry' => ['connections'], 'refused' => ['failed'], 'admin' => ['admin']];
 /** What lets somebody see an item. Everything else in its log changes it. */
@@ -49,62 +49,92 @@ const PILOT_LOG_TOLD = [
 ];
 
 /**
+ * Start or end of a day or of an hour, where the server is. A day lasts 23 or 25 hours twice a year.
+ *
+ * @param mixed $moment Y-m-d, or Y-m-d\TH for an hour
+ * @param bool  $isEnd  What follows it, instead of its first second
+ *
+ * @return int|null Null when it is not a moment
+ */
+function pilotMoment(mixed $moment, bool $isEnd = false): ?int
+{
+    if (is_string($moment) === false || preg_match('/^(\d{4})-(\d{2})-(\d{2})(?:T([01]\d|2[0-3]))?$/D', $moment, $parts) !== 1
+        || checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) === false
+    ) {
+        return null;
+    }
+    $day = substr($moment, 0, 10);
+    if ($isEnd && ($parts[4] ?? '23') === '23') {
+        return max(0, (int) strtotime($day . ' +1 day'));
+    }
+
+    $start = (int) strtotime(sprintf('%s %02d:00', $day, (int) ($parts[4] ?? 0) + ($isEnd ? 1 : 0)));
+    // The hour that comes twice in autumn starts with its first time
+    if (date('Y-m-d H', $start - 3600) === date('Y-m-d H', $start)) {
+        $start -= 3600;
+    }
+
+    return max(0, $start);
+}
+
+/**
  * What the journal is asked, brought back to what can be read.
  *
- * @param array<string, mixed> $data What the browser sent: from, to (Y-m-d), kind, term, most
+ * @param array<string, mixed> $data What the browser sent: from, to, bars and until (see pilotMoment()), kind, term, most,
+ *                                   person, role, folder, action, channel
  * @param int                  $now  Current time
  *
- * @return array{first: int, from: int, to: int, kind: string, term: string, most: int} `first` is the first day drawn
+ * @return array{from: int, to: int, bounds: array<int, int>, kind: string, term: string, most: int, person: int, role: int, folder: int, action: string, channel: string}
+ *         `bounds` is the start of each bar, then the end of the last one. Empty when nothing is drawn
  */
 function pilotLogAsked(array $data, int $now): array
 {
-    $first = (int) strtotime('today -' . (PILOT_LOG_DAYS - 1) . ' days', $now);
-    $end = (int) strtotime('tomorrow', $now);
-    $day = static function (mixed $value) use ($first, $end): ?int {
-        $at = is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1 ? strtotime($value) : false;
-
-        return $at === false || $at < $first || $at >= $end ? null : $at;
-    };
-    $from = $day($data['from'] ?? null);
-    $to = $day($data['to'] ?? null) ?? $from;
-    if ($from !== null && $to < $from) {
-        [$from, $to] = [$to, $from];
+    $from = pilotMoment($data['from'] ?? null);
+    $to = pilotMoment($data['to'] ?? null, true) ?? pilotMoment($data['from'] ?? null, true);
+    if ($from !== null && $to <= $from) {
+        [$from, $to] = [(int) pilotMoment($data['to']), pilotMoment($data['from'], true)];
     }
-    $kind = is_string($data['kind'] ?? null) && isset(PILOT_LOG_KINDS[$data['kind']]) ? $data['kind'] : '';
+    $bars = array_values(is_array($data['bars'] ?? null) ? array_slice($data['bars'], 0, PILOT_LOG_BARS) : []);
+    $bounds = array_map(static fn (mixed $bar): ?int => pilotMoment($bar), $bars);
+    $bounds[] = pilotMoment($data['until'] ?? null, true);
+    $sorted = $bounds;
+    sort($sorted);
+    $number = static fn (string $name): int => is_int($data[$name] ?? null) ? max(0, $data[$name]) : 0;
+    $text = static fn (string $name): string => is_string($data[$name] ?? null) ? $data[$name] : '';
 
     return [
-        'first' => $first,
-        'from' => $from ?? $first,
-        // A day lasts 23 or 25 hours twice a year
-        'to' => $to === null ? $end : (int) strtotime('+1 day', $to),
-        'kind' => $kind,
-        'term' => is_string($data['term'] ?? null) ? mb_substr(trim($data['term']), 0, 100) : '',
+        'from' => $from ?? (int) strtotime('today -' . (PILOT_LOG_DAYS - 1) . ' days', $now),
+        'to' => $to ?? (int) strtotime('tomorrow', $now),
+        'bounds' => $bars === [] || in_array(null, $bounds, true) || $sorted !== $bounds ? [] : array_map('intval', $bounds),
+        'kind' => isset(PILOT_LOG_KINDS[$text('kind')]) ? $text('kind') : '',
+        'term' => mb_substr(trim($text('term')), 0, 100),
         'most' => max(1, min(PILOT_LOG_SHOWN, (int) ($data['most'] ?? 0))),
+        'person' => $number('person'),
+        'role' => $number('role'),
+        'folder' => $number('folder'),
+        'action' => $text('action'),
+        'channel' => in_array($text('channel'), ['web', 'api'], true) ? $text('channel') : '',
     ];
 }
 
 /**
- * Events of each day.
+ * Events of each bar.
  *
- * @param array<int, array<string, mixed>> $slices Rows kind, slice (time divided by PILOT_LOG_SLICE), n
- * @param int                              $first  First day drawn
+ * @param array<int, array<string, mixed>> $rows Rows kind, bar (from 1, as INTERVAL() of the database counts), n
+ * @param int                              $bars Bars drawn
  *
- * @return array<int, array{day: string, counts: array<string, int>}> The oldest day first, all of them
+ * @return array<int, array<string, int>> Kind => number of events, for all the bars
  */
-function pilotLogDays(array $slices, int $first): array
+function pilotLogBars(array $rows, int $bars): array
 {
-    $days = [];
-    for ($rank = 0; $rank < PILOT_LOG_DAYS; ++$rank) {
-        $days[date('Y-m-d', (int) strtotime('+' . $rank . ' days', $first))] = array_fill_keys(array_keys(PILOT_LOG_KINDS), 0);
-    }
-    foreach ($slices as $row) {
-        $day = date('Y-m-d', (int) $row['slice'] * PILOT_LOG_SLICE);
-        if (isset($days[$day][$row['kind']])) {
-            $days[$day][$row['kind']] += (int) $row['n'];
+    $counts = $bars > 0 ? array_fill(0, $bars, array_fill_keys(array_keys(PILOT_LOG_KINDS), 0)) : [];
+    foreach ($rows as $row) {
+        if (isset($counts[(int) $row['bar'] - 1][$row['kind']])) {
+            $counts[(int) $row['bar'] - 1][$row['kind']] += (int) $row['n'];
         }
     }
 
-    return array_map(static fn (string $day, array $counts): array => ['day' => $day, 'counts' => $counts], array_keys($days), $days);
+    return $counts;
 }
 
 /**

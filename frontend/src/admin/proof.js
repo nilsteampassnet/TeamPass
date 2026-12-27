@@ -2,39 +2,28 @@
 // Nothing here touches the DOM nor the server, so the tests run in Node.
 
 import { fill } from './flow.js'
-import { RIGHTS, count } from './pages.js'
+import { RIGHTS, count, plain } from './pages.js'
 
 /**
  * A report is a question. `needs` is the rule it lacks an answer without, `columns` what its table shows,
- * each one being a field of the rows.
+ * each one being a field of the rows. `dated`: the server is asked for a period. `when` is the date its rows are drawn
+ * by, `facets` the columns they can be narrowed by. `fixed`: its rows only make sense together, in their order.
  */
 export const REPORTS = [
-  { id: 'access_matrix', icon: 'i-lucide-grid-3x3', columns: ['name', 'role', 'folder', 'access'] },
-  { id: 'access_changes', icon: 'i-lucide-git-compare', dated: true, columns: ['date', 'action', 'target', 'author'] },
-  { id: 'posture_summary', icon: 'i-lucide-shield-check', columns: ['issue', 'items', 'percent', 'as_of'] },
-  { id: 'rotation_evidence', icon: 'i-lucide-log-out', columns: ['label', 'folder', 'leaver', 'flagged_at', 'status'] },
-  { id: 'rotation_overdue', icon: 'i-lucide-calendar-clock', needs: 'rhythm', columns: ['label', 'folder', 'sla_days', 'due_at', 'days_overdue'] },
-  { id: 'rotation_sla', icon: 'i-lucide-gauge', needs: 'rhythm', columns: ['folder', 'sla_days', 'items', 'covered_items', 'effective_overdue'] },
-  { id: 'classification', icon: 'i-lucide-tags', needs: 'labels', columns: ['level', 'items', 'percent'] },
-  { id: 'secure_send', icon: 'i-lucide-send', dated: true, columns: ['indicator', 'value'] }
+  { id: 'access_matrix', icon: 'i-lucide-grid-3x3', columns: ['name', 'role', 'folder', 'access'], facets: ['name', 'role', 'folder', 'access'] },
+  { id: 'access_changes', icon: 'i-lucide-git-compare', dated: true, when: 'date', columns: ['date', 'action', 'target', 'author'], facets: ['action', 'target', 'author'] },
+  { id: 'posture_summary', icon: 'i-lucide-shield-check', fixed: true, columns: ['issue', 'items', 'percent', 'as_of'] },
+  { id: 'rotation_evidence', icon: 'i-lucide-log-out', when: 'flagged_at', columns: ['label', 'folder', 'leaver', 'flagged_at', 'status'], facets: ['status', 'leaver', 'folder'] },
+  { id: 'rotation_overdue', icon: 'i-lucide-calendar-clock', needs: 'rhythm', columns: ['label', 'folder', 'sla_days', 'due_at', 'days_overdue'], facets: ['folder', 'sla_days'] },
+  { id: 'rotation_sla', icon: 'i-lucide-gauge', needs: 'rhythm', columns: ['folder', 'sla_days', 'items', 'covered_items', 'effective_overdue'], facets: ['sla_days'] },
+  { id: 'classification', icon: 'i-lucide-tags', needs: 'labels', fixed: true, columns: ['level', 'items', 'percent'] },
+  { id: 'secure_send', icon: 'i-lucide-send', dated: true, fixed: true, columns: ['indicator', 'value'] }
 ]
-/** Days a dated report can go back to. */
-export const SPANS = [30, 90, 365]
-/** Rows drawn before the file has to be taken. */
+/** Rows drawn at once. */
 export const ROWS = 50
 
 /** @param {Date} date Day @returns {string} Y-m-d, in the time zone of the browser */
 export const dayOf = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-
-/**
- * @param {number} days Days the report goes back to, today included
- * @param {Date} now Current time
- * @returns {object} The two ways reports.queries.php reads a period
- */
-export function periodOf (days, now) {
-  const first = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1)
-  return { start: Math.floor(first.getTime() / 1000), end: Math.floor(now.getTime() / 1000), start_date: dayOf(first), end_date: dayOf(now) }
-}
 
 /**
  * Answer to the question of a report, in a sentence.
@@ -42,15 +31,15 @@ export function periodOf (days, now) {
  * @param {object} texts Texts of the page
  * @param {string} id Report
  * @param {object} answer From reports.queries.php
- * @param {number} days Days of a dated report
+ * @param {{from: string, to: string}} period First and last day of a dated report, as they are read
  * @returns {string}
  */
-export function answerOf (texts, id, answer, days) {
+export function answerOf (texts, id, answer, period) {
   const { rows } = answer
   const how = (test, key, more) => count(texts, 'pilot_answer_' + key, rows.filter(test).length, more)
   const different = name => new Set(rows.map(row => row[name])).size
   if (id === 'access_matrix') return fill(texts.pilot_answer_matrix, { people: count(texts, 'pilot_people', different('login')), folders: count(texts, 'pilot_answer_folders', different('folder_id')) })
-  if (id === 'access_changes') return how(() => true, 'changes', { days })
+  if (id === 'access_changes') return how(() => true, 'changes', period)
   if (id === 'posture_summary') {
     const [weak, unmeasured] = ['weak', 'unassessed'].map(name => rows.find(({ issue }) => issue === name)?.items ?? 0)
     return count(texts, 'pilot_answer_weak', weak, { all: answer.total_items }) + (unmeasured ? ' ' + count(texts, 'pilot_answer_unmeasured', unmeasured) : '')
@@ -60,7 +49,7 @@ export function answerOf (texts, id, answer, days) {
   if (id === 'rotation_sla') return fill(texts.pilot_answer_sla, { n: answer.folders_with_sla, all: answer.folders_total })
   // The first row counts what has no label, classification.functions.php
   if (id === 'classification') return count(texts, 'pilot_answer_labels', rows[0]?.items ?? 0, { all: answer.total_items })
-  return fill(texts.pilot_answer_sent, { days })
+  return fill(texts.pilot_answer_sent, period)
 }
 
 /**
@@ -86,6 +75,68 @@ export function cellOf (texts, report, column, row, language) {
   return String(value)
 }
 
+/** Columns read as numbers. */
+export const isNumber = column => ['items', 'percent', 'days_overdue', 'covered_items', 'effective_overdue', 'readers'].includes(column)
+
+/**
+ * What the columns of a report can be narrowed to. A column that always says the same thing is left out.
+ *
+ * @param {Array<string>} columns Columns
+ * @param {Array<object>} rows Rows
+ * @param {Function} cell (column, row) => cell as it is read
+ * @returns {Array<{id: string, values: Array<string>}>}
+ */
+export const facetsOf = (columns, rows, cell) => columns
+  .map(id => ({ id, values: [...new Set(rows.map(row => cell(id, row)))].filter(Boolean).sort((one, other) => one.localeCompare(other, undefined, { numeric: true })) }))
+  .filter(({ values }) => values.length > 1)
+
+/**
+ * @param {Array<object>} rows Rows
+ * @param {Array<string>} columns Columns the words are looked for in
+ * @param {string} term What is typed: every word has to be found
+ * @param {Object<string, string>} chosen Column => cell wanted
+ * @param {Function} cell (column, row) => cell as it is read
+ * @returns {Array<object>}
+ */
+export function narrow (rows, columns, term, chosen, cell) {
+  const words = plain(term).split(/\s+/).filter(Boolean)
+  const wanted = Object.entries(chosen).filter(([, value]) => value)
+  return rows.filter(row => {
+    if (!wanted.every(([column, value]) => cell(column, row) === value)) return false
+    const text = words.length ? plain(columns.map(column => cell(column, row)).join(' ')) : ''
+    return words.every(word => text.includes(word))
+  })
+}
+
+/**
+ * @param {Array<object>} rows Rows
+ * @param {{by: string, down: boolean}} sort Column, '' for the order of the server
+ * @param {Function} cell (column, row) => cell as it is read
+ * @returns {Array<object>} Dates and numbers follow their value, texts the way they are read
+ */
+export function sorted (rows, { by, down }, cell) {
+  if (by === '') return rows
+  const isValue = isNumber(by) || by === 'sla_days'
+  const order = isValue
+    ? (one, other) => Number(one[by]) - Number(other[by])
+    : ['date', 'flagged_at', 'due_at'].includes(by)
+      ? (one, other) => String(one[by]).localeCompare(String(other[by]))
+      : (one, other) => cell(by, one).localeCompare(cell(by, other), undefined, { numeric: true, sensitivity: 'base' })
+  return [...rows].sort((one, other) => (down ? -1 : 1) * order(one, other))
+}
+
+/**
+ * A file with the rows on the page. Same protection as reportsBuildCsv(), reports.functions.php: a spreadsheet must not
+ * take a cell for a formula.
+ *
+ * @param {Array<Array<string>>} lines Lines, the names of the columns first
+ * @returns {string}
+ */
+export const csvOf = lines => lines.map(line => line.map(value => {
+  const text = /^[=+\-@]/.test(String(value)) ? "'" + value : String(value)
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+}).join(',')).join('\r\n') + '\r\n'
+
 // ---- logs
 
 /** Kinds of events, in the order they are offered. */
@@ -95,20 +146,33 @@ export const LOGS = { seen: 'i-lucide-eye', changed: 'i-lucide-pencil', entry: '
 export const eventsOf = (counts, kind) => kind === '' ? Object.values(counts).reduce((sum, n) => sum + n, 0) : counts[kind]
 
 /**
- * Days chosen once one of them is touched. The same day touched twice frees them all.
- *
- * @param {{from: string, to: string}} span Days chosen, '' for none
- * @param {string} day Day touched
- * @param {boolean} more As far as this day
- * @returns {{from: string, to: string}}
+ * @param {Array<{day: string}>} lines Events, the last ones first
+ * @returns {Array<{day: string, lines: Array<object>}>} The same, by day
  */
-export function pickDay ({ from, to }, day, more) {
-  if (more && from !== '') return day < from ? { from: day, to } : { from, to: day }
-  return from === day && to === day ? { from: '', to: '' } : { from: day, to: day }
+export function byDay (lines) {
+  const days = []
+  for (const line of lines) {
+    if (days.at(-1)?.day !== line.day) days.push({ day: line.day, lines: [] })
+    days.at(-1).lines.push(line)
+  }
+  return days
 }
 
-/** @param {Array<object>} days Days, the oldest first @param {{from: string, to: string}} span Days chosen @returns {Array<object>} The ones it holds */
-export const daysIn = (days, { from, to }) => from === '' ? days : days.filter(({ day }) => day >= from && day <= to)
+/**
+ * Folders with the ones they stand in, to tell apart two of the same name.
+ *
+ * @param {Array<{id: number, name: string, depth: number}>} folders All of them, in the order of the tree
+ * @returns {Array<{value: number, label: string, description: string|undefined}>}
+ */
+export function folderItems (folders) {
+  const above = []
+  return folders.map(({ id, name, depth }) => {
+    above.length = depth
+    const description = above.join(' / ') || undefined
+    above[depth] = name
+    return { value: id, label: name, description }
+  })
+}
 
 // ---- reviews
 

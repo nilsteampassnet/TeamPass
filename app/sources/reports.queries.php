@@ -175,6 +175,23 @@ switch ($post_type) {
             $post_end !== '' ? $post_end : null,
             time()
         );
+        // Days are read where the server is, whatever the time zone of the browser
+        if ($request->request->getString('start_date') !== '') {
+            try {
+                $bounds = reportsSecureSendPeriod(
+                    $request->request->getString('start_date'),
+                    $request->request->getString('end_date'),
+                    new DateTimeZone(date_default_timezone_get()),
+                    time()
+                );
+            } catch (InvalidArgumentException) {
+                echo (string) prepareExchangedData(
+                    ['error' => true, 'message' => $lang->get('compliance_report_secure_send_invalid_dates')],
+                    'encode'
+                );
+                break;
+            }
+        }
 
         $records = DB::query(
             'SELECT ls.date, ls.label, ls.qui, ls.field_1,

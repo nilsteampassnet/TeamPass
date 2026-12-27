@@ -26,35 +26,50 @@ final class PilotProofLogicTest extends TestCase
         date_default_timezone_set($this->zone);
     }
 
-    public function testOnlyTheDaysDrawnAreRead(): void
+    public function testWhatIsAskedIsBroughtBackToWhatCanBeRead(): void
     {
         $now = (int) strtotime('2026-12-26 15:00');
-        $first = (int) strtotime('2026-11-27');
-        $all = ['first' => $first, 'from' => $first, 'to' => (int) strtotime('2026-12-27'), 'kind' => '', 'term' => '', 'most' => 1];
+        $none = ['person' => 0, 'role' => 0, 'folder' => 0, 'action' => '', 'channel' => ''];
+        $all = ['from' => (int) strtotime('2026-11-27'), 'to' => (int) strtotime('2026-12-27'), 'bounds' => [], 'kind' => '', 'term' => '', 'most' => 1] + $none;
         self::assertSame($all, pilotLogAsked([], $now));
-        self::assertSame($all, pilotLogAsked(['from' => '2020-01-01', 'to' => 'x', 'kind' => 'nope', 'term' => ['a'], 'most' => '-4'], $now));
+        self::assertSame($all, pilotLogAsked(['from' => '2026-02-30', 'to' => 'x', 'kind' => 'nope', 'term' => ['a'], 'most' => '-4', 'person' => '1 OR 1', 'channel' => 'x', 'bars' => 'x'], $now));
 
-        $some = pilotLogAsked(['from' => '2026-12-10', 'to' => '2026-12-08', 'kind' => 'refused', 'term' => ' ada ', 'most' => 9999], $now);
-        self::assertSame(['2026-12-08', '2026-12-11'], [date('Y-m-d', $some['from']), date('Y-m-d', $some['to'])]);
-        self::assertSame(['refused', 'ada', PILOT_LOG_SHOWN], [$some['kind'], $some['term'], $some['most']]);
+        $some = pilotLogAsked(['from' => '2020-12-10', 'to' => '2020-12-08', 'kind' => 'refused', 'term' => ' ada ', 'most' => 9999, 'folder' => 12, 'channel' => 'api'], $now);
+        self::assertSame(['2020-12-08', '2020-12-11'], [date('Y-m-d', $some['from']), date('Y-m-d', $some['to'])]);
+        self::assertSame(['refused', 'ada', PILOT_LOG_SHOWN, 12, 'api'], [$some['kind'], $some['term'], $some['most'], $some['folder'], $some['channel']]);
         $day = pilotLogAsked(['from' => '2026-12-10'], $now);
         self::assertSame(86400, $day['to'] - $day['from']);
+        $hours = pilotLogAsked(['from' => '2026-12-10T22', 'to' => '2026-12-10T23'], $now);
+        self::assertSame(['2026-12-10 22:00', '2026-12-11 00:00'], [date('Y-m-d H:i', $hours['from']), date('Y-m-d H:i', $hours['to'])]);
     }
 
-    /** The day starts at midnight where the server is, even with an offset of 45 minutes. */
-    public function testEventsAreCountedInTheirDay(): void
+    /** The bounds go into the query as they are: numbers, in order, and not too many. */
+    public function testTheBarsAreBounds(): void
     {
-        $first = (int) strtotime('2026-11-27');
-        $slice = static fn (string $time): int => intdiv((int) strtotime($time), PILOT_LOG_SLICE);
-        $days = pilotLogDays([
-            ['kind' => 'seen', 'slice' => $slice('2026-11-27 23:59'), 'n' => '3'],
-            ['kind' => 'seen', 'slice' => $slice('2026-11-28 00:01'), 'n' => '2'],
-            ['kind' => 'entry', 'slice' => $slice('2026-11-28 12:00'), 'n' => '1'],
-            ['kind' => 'entry', 'slice' => $slice('2026-01-01 12:00'), 'n' => '9'],
-        ], $first);
-        self::assertCount(PILOT_LOG_DAYS, $days);
-        self::assertSame(['2026-11-27', '2026-12-26'], [$days[0]['day'], $days[29]['day']]);
-        self::assertSame([3, 2, 1, 0], [$days[0]['counts']['seen'], $days[1]['counts']['seen'], $days[1]['counts']['entry'], array_sum($days[2]['counts'])]);
+        $bounds = static fn (array $bars, mixed $until): array => pilotLogAsked(['bars' => $bars, 'until' => $until], 0)['bounds'];
+        self::assertSame(array_map('strtotime', ['2026-12-01', '2026-12-08', '2026-12-11']), $bounds(['2026-12-01', '2026-12-08'], '2026-12-10'));
+        foreach ([[['2026-12-01', '1) OR 1=1'], '2026-12-10'], [['2026-12-08', '2026-12-01'], '2026-12-10'], [['2026-12-01'], null], [[], '2026-12-10'], [[['a']], '2026-12-10']] as [$bars, $until]) {
+            self::assertSame([], $bounds($bars, $until));
+        }
+        self::assertCount(PILOT_LOG_BARS + 1, $bounds(array_fill(0, 500, '2026-12-01'), '2026-12-10'));
+    }
+
+    /** The hour that comes twice in autumn belongs to one bar, and the day that holds it lasts 25 hours. */
+    public function testAnHourThatComesTwiceIsWhole(): void
+    {
+        date_default_timezone_set('Europe/Paris');
+        self::assertSame(7200, pilotMoment('2026-10-25T02', true) - pilotMoment('2026-10-25T02'));
+        self::assertSame(90000, pilotMoment('2026-10-25', true) - pilotMoment('2026-10-25'));
+        self::assertSame(82800, pilotMoment('2026-03-29', true) - pilotMoment('2026-03-29'));
+        self::assertSame([null, null, null], [pilotMoment('2026-12-01T24'), pilotMoment("2026-12-01\n"), pilotMoment(20261201)]);
+    }
+
+    public function testEventsAreCountedInTheirBar(): void
+    {
+        $bars = pilotLogBars([['kind' => 'seen', 'bar' => '1', 'n' => '3'], ['kind' => 'seen', 'bar' => '1', 'n' => '2'], ['kind' => 'entry', 'bar' => '2', 'n' => '1'], ['kind' => 'entry', 'bar' => '9', 'n' => '9'], ['kind' => 'entry', 'bar' => '0', 'n' => '9']], 2);
+        self::assertCount(2, $bars);
+        self::assertSame([5, 0, 1], [$bars[0]['seen'], $bars[0]['entry'], array_sum($bars[1])]);
+        self::assertSame([], pilotLogBars([], 0));
     }
 
     public function testEachActionIsToldInBothLanguages(): void

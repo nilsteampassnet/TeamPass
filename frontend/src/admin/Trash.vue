@@ -4,9 +4,12 @@ import { computed, onMounted, ref } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import Chips from './Chips.vue'
+import Facets from './Facets.vue'
 import Former from './Former.vue'
+import Timeline from './Timeline.vue'
 import { fill } from './flow.js'
 import { count, plain } from './pages.js'
+import { NONE, barsOf, countIn, isIn, periodOf } from './timeline.js'
 import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
@@ -29,6 +32,7 @@ const read = async () => {
   const shape = (kind, thing) => ({ ...thing, key: kind + thing.id, kind, where: (kind === 'item' ? thing.folder_path : thing.path.split(' / ').slice(0, -1).join(' / ')), who: thing.name || thing.login })
   things.value = [...answer.folders.map(folder => shape('folder', folder)), ...answer.items.map(item => shape('item', item))]
   picked.value = picked.value.filter(key => things.value.some(thing => thing.key === key))
+  if (period.value.id === 'all') period.value = periodOf('all', today, oldest.value)
 }
 onMounted(read)
 
@@ -36,8 +40,30 @@ const kind = ref('')
 const term = ref('')
 const most = ref(STEP)
 const picked = ref([])
-const kinds = computed(() => [['', t.pilot_everything], ['item', t.pilot_trash_items], ['folder', t.pilot_trash_folders]].map(([id, name]) => ({ id, name, count: things.value.filter(thing => id === '' || thing.kind === id).length })))
-const list = computed(() => things.value.filter(thing => (kind.value === '' || thing.kind === kind.value) && plain(`${thing.label} ${thing.where} ${thing.who}`).includes(plain(term.value.trim()))))
+const today = state.pages.trash.today
+const oldest = computed(() => (things.value ?? []).map(({ moment }) => moment.slice(0, 10)).filter(Boolean).sort()[0] ?? today)
+const period = ref(periodOf('all', today, today))
+const span = ref(NONE)
+const narrowed = ref({})
+const facets = computed(() => [['who', t.pilot_trash_who], ['where', t.pilot_folder]].map(([id, name]) => ({
+  id, name, items: [...new Set(things.value.map(thing => thing[id]).filter(Boolean))].sort((one, other) => one.localeCompare(other, undefined, { numeric: true })).map(value => ({ value, label: value }))
+})).filter(({ items }) => items.length > 1))
+const ORDERS = {
+  recent: (one, other) => other.moment.localeCompare(one.moment),
+  // Without a date, nothing says it is old
+  old: (one, other) => (one.moment === '') - (other.moment === '') || one.moment.localeCompare(other.moment),
+  name: (one, other) => one.label.localeCompare(other.label, undefined, { numeric: true, sensitivity: 'base' })
+}
+const order = ref('recent')
+const orders = Object.keys(ORDERS).map(value => ({ value, label: t['pilot_trash_sort_' + value] }))
+// Each filter counts what the others leave
+const found = computed(() => things.value.filter(thing => Object.entries(narrowed.value).every(([id, value]) => value === undefined || thing[id] === value) && plain(`${thing.label} ${thing.where} ${thing.who}`).includes(plain(term.value.trim()))))
+const isKind = thing => kind.value === '' || thing.kind === kind.value
+// What has no date only shows while nothing is asked about the dates
+const inTime = computed(() => found.value.filter(({ moment }) => isIn(moment, span.value.from ? span.value : period.value.id === 'all' ? NONE : period.value)))
+const counts = computed(() => countIn(barsOf(period.value), found.value.filter(isKind).map(({ moment }) => moment)))
+const kinds = computed(() => [['', t.pilot_everything], ['item', t.pilot_trash_items], ['folder', t.pilot_trash_folders]].map(([id, name]) => ({ id, name, count: inTime.value.filter(thing => id === '' || thing.kind === id).length })))
+const list = computed(() => inTime.value.filter(isKind).sort(ORDERS[order.value]))
 // Only what is seen can be picked
 const chosen = computed(() => list.value.filter(({ key }) => picked.value.includes(key)))
 const isAll = computed(() => list.value.length > 0 && chosen.value.length === list.value.length)
@@ -66,9 +92,12 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
     <div v-if="failed" class="p-8 text-center"><UButton size="lg" color="neutral" variant="outline" @click="read">{{ t.vault_try_again }}</UButton></div>
     <LoadingBones v-else-if="!things" shape="posture" :label="t.loading" />
     <template v-else>
-      <div class="flex flex-wrap items-center gap-3">
+      <Timeline v-if="things.length" v-model:period="period" v-model:span="span" :texts="t" :title="t.pilot_topic_trash" :today="today" :oldest="oldest" :counts="counts" :say="n => count(t, 'pilot_trash_gone', n)" />
+      <div v-if="things.length" class="flex flex-wrap items-center gap-3">
         <Chips v-model="kind" :items="kinds" :label="t.pilot_logs_kind" prefix="trash" />
         <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_trash_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_trash_find" class="flex-1 min-w-64" />
+        <Facets v-model="narrowed" :texts="t" :facets="facets" />
+        <USelect id="trash-order" v-model="order" :items="orders" size="xl" icon="i-lucide-arrow-down-up" class="w-64" :aria-label="t.pilot_sort" />
       </div>
       <section class="rounded-2xl border border-default bg-default overflow-clip" :aria-label="t.pilot_topic_trash">
         <div v-if="list.length" class="sticky top-0 z-10 border-b border-default px-3 py-2 min-h-14 flex flex-wrap items-center gap-2" :class="chosen.length ? 'bg-[color-mix(in_oklab,var(--ui-primary)_12%,var(--ui-bg))]' : 'bg-default'">

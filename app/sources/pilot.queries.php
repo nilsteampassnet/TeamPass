@@ -318,6 +318,30 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
         break;
 
+    case 'pilot_search':
+    case 'pilot_search_keep':
+        // Same switch as the reports
+        if ((int) ($SETTINGS['compliance_reports_enabled'] ?? 0) !== 1) {
+            $refuse('error_not_allowed_to');
+        }
+        if ($request->request->get('type') === 'pilot_search_keep') {
+            $refusal = pilotKeepSearch($data, $userId, $SETTINGS);
+            if ($refusal !== '') {
+                $refuse($refusal);
+            }
+            break;
+        }
+        $asked = pilotSearchAsked($data, pilotSearchOffered($SETTINGS));
+        if ($asked === null) {
+            $refuse('error_not_allowed_to');
+        }
+        $isFile = ($data['write'] ?? false) === true;
+        $more['found'] = pilotSearch($asked, $isFile, $SETTINGS, $lang);
+        if ($isFile) {
+            logEvents($SETTINGS, 'admin_action', 'pilot_search_written', (string) $userId, $userLogin, $asked['subject']);
+        }
+        break;
+
     case 'pilot_shape':
         $id = (int) ($data['id'] ?? 0);
         $refusal = match ($text('do')) {
@@ -362,10 +386,10 @@ $pages = [
     'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage', 'settings' => 'pilotSettingsPage',
 ];
 if (isset($pages[$text('view')])) {
-    $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
+    $more['view'] = $pages[$text('view')]($SETTINGS, $lang, $userId);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
+if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

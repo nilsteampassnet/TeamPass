@@ -47,24 +47,22 @@ test('a cell is read in words', async () => {
   assert.match(cell('as_of', { source: 'scan', as_of: 0 }), /as_of_never/)
 })
 
-test('a period holds today', async () => {
-  const { periodOf } = await load()
-  const { start, end, start_date: from, end_date: to } = periodOf(30, new Date(2026, 11, 26, 15))
-  assert.deepEqual([from, to], ['2026-11-27', '2026-12-26'])
-  assert.equal(new Date(start * 1000).getHours(), 0)
-  assert.ok(end > start)
+test('the rows of a report are narrowed, sorted and written as they are read', async () => {
+  const { csvOf, facetsOf, narrow, sorted } = await load()
+  const rows = [{ name: 'Zoé', days_overdue: 9, date: '2026-12-02 10:00:00' }, { name: 'ada', days_overdue: 10, date: '2026-12-01 10:00:00' }, { name: 'Bob', days_overdue: 9, date: '2025-12-03 10:00:00' }]
+  const cell = (column, row) => String(row[column])
+  assert.deepEqual(facetsOf(['name', 'none'], rows.map(row => ({ ...row, none: 'x' })), cell), [{ id: 'name', values: ['ada', 'Bob', 'Zoé'] }])
+  assert.deepEqual(narrow(rows, ['name', 'days_overdue'], 'zoe 9', {}, cell), [rows[0]])
+  assert.deepEqual(narrow(rows, ['name'], '', { days_overdue: '9', name: undefined }, cell), [rows[0], rows[2]])
+  const order = (by, down) => sorted(rows, { by, down }, cell).map(({ name }) => name[0])
+  assert.deepEqual([order('', true), order('name', false), order('days_overdue', true), order('date', false)], [['Z', 'a', 'B'], ['a', 'B', 'Z'], ['a', 'Z', 'B'], ['B', 'a', 'Z']])
+  assert.equal(csvOf([['a', 'b'], ['=1+1', 'x "y", z']]), 'a,b\r\n\'=1+1,"x ""y"", z"\r\n')
 })
 
-test('days are picked one by one or as a stretch, and freed', async () => {
-  const { daysIn, eventsOf, pickDay } = await load()
-  const none = { from: '', to: '' }
-  const one = pickDay(none, '2026-12-08', true)
-  assert.deepEqual(one, { from: '2026-12-08', to: '2026-12-08' })
-  assert.deepEqual(pickDay(one, '2026-12-05', true), { from: '2026-12-05', to: '2026-12-08' })
-  assert.deepEqual(pickDay(one, '2026-12-10', true), { from: '2026-12-08', to: '2026-12-10' })
-  assert.deepEqual(pickDay(one, '2026-12-08', false), none)
-  const days = ['2026-12-07', '2026-12-08', '2026-12-09'].map(day => ({ day }))
-  assert.equal(daysIn(days, none).length, 3)
-  assert.deepEqual(daysIn(days, one), [{ day: '2026-12-08' }])
+test('events are told by day, folders with the ones they stand in', async () => {
+  const { byDay, eventsOf, folderItems } = await load()
+  assert.deepEqual(byDay([{ id: 1, day: 'b' }, { id: 2, day: 'b' }, { id: 3, day: 'a' }]).map(({ day, lines }) => [day, lines.length]), [['b', 2], ['a', 1]])
   assert.deepEqual([eventsOf({ seen: 2, admin: 1 }, ''), eventsOf({ seen: 2, admin: 1 }, 'admin')], [3, 1])
+  const tree = [['A', 0], ['B', 1], ['C', 2], ['D', 1], ['E', 0]].map(([name, depth], id) => ({ id, name, depth }))
+  assert.deepEqual(folderItems(tree).map(({ description }) => description), [undefined, 'A', 'A / B', 'A', undefined])
 })
