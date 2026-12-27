@@ -105,6 +105,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         placeholder: '<?php echo $lang->get('select'); ?>'
     });
 
+    // Select2 widens its inline search as you type. Keep it visible when it wraps below the selected folders.
+    $('#form-category').on('input', '.select2-search--inline .select2-search__field', function() {
+        const list = this.closest('.select2-selection__rendered');
+        list.scrollTop = list.scrollHeight;
+    });
+
     // Select2 appends the single-select search box to the document on open.
     $('#form-category-list, #form-field-category, #form-field-order').on('select2:open', function() {
         setTimeout(() => document.querySelector('.select2-container--open .select2-dropdown .select2-search__field')?.focus(), 0);
