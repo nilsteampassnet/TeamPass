@@ -535,6 +535,13 @@ switch ($post_type) {
             'decode'
         );
 
+        // The keys are no longer sent to the browser: a blank one is the one stored
+        foreach (['duo_ikey', 'duo_skey'] as $duoKey) {
+            if (empty($dataReceived[$duoKey]) === true) {
+                $dataReceived[$duoKey] = tpGetSecretSetting($SETTINGS, $duoKey);
+            }
+        }
+
         // Check if we have what we need first
         if (empty($dataReceived['duo_ikey']) || empty($dataReceived['duo_skey']) || empty($dataReceived['duo_host'])) {
             echo prepareExchangedData(
@@ -1817,28 +1824,8 @@ switch ($post_type) {
         // Requiring PRF refuses the copies of a private key the server opens alone: those made
         // before are deleted, not merely refused. Their passkeys stay second factors.
         if ($post_field === 'webauthn_login_require_prf' && (int) $post_value === 1) {
-            require_once __DIR__ . '/webauthn_login_logic.php';
-            $serverWraps = DB::query(
-                'SELECT id, user_id FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE key_wrap_mode = %i',
-                TP_WEBAUTHN_LOGIN_WRAP_SERVER
-            );
-            foreach ($serverWraps as $serverWrap) {
-                DB::update(
-                    prefixTable('user_webauthn_credentials'),
-                    ['key_wrap_mode' => TP_WEBAUTHN_LOGIN_WRAP_NONE, 'wrapped_private_key' => null, 'wrap_salt' => null],
-                    'id = %i AND key_wrap_mode = %i',
-                    (int) $serverWrap['id'],
-                    TP_WEBAUTHN_LOGIN_WRAP_SERVER
-                );
-                logEvents(
-                    $SETTINGS,
-                    'user_mngt',
-                    'at_user_webauthn_passwordless_disabled',
-                    (string) $session->get('user-id'),
-                    (string) $session->get('user-login'),
-                    (string) $serverWrap['user_id']
-                );
-            }
+            require_once __DIR__ . '/webauthn_login.functions.php';
+            webauthnLoginDropServerCopies($SETTINGS);
         }
 
         // What the setting held, so that an administrator can tell what changed

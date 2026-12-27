@@ -2839,8 +2839,8 @@ function duoMFAPerform(
 
     try {
         $duo_client = new Client(
-            $SETTINGS['duo_ikey'],
-            $SETTINGS['duo_skey'],
+            tpGetSecretSetting($SETTINGS, 'duo_ikey'),
+            tpGetSecretSetting($SETTINGS, 'duo_skey'),
             $SETTINGS['duo_host'],
             $SETTINGS['cpassman_url'].'/'.DUO_CALLBACK
         );
