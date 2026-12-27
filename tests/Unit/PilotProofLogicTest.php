@@ -29,7 +29,7 @@ final class PilotProofLogicTest extends TestCase
     public function testWhatIsAskedIsBroughtBackToWhatCanBeRead(): void
     {
         $now = (int) strtotime('2026-12-26 15:00');
-        $none = ['person' => 0, 'role' => 0, 'folder' => 0, 'action' => '', 'channel' => ''];
+        $none = ['person' => 0, 'role' => 0, 'folder' => 0, 'scope' => '', 'action' => '', 'channel' => ''];
         $all = ['from' => (int) strtotime('2026-11-27'), 'to' => (int) strtotime('2026-12-27'), 'bounds' => [], 'kind' => '', 'term' => '', 'most' => 1] + $none;
         self::assertSame($all, pilotLogAsked([], $now));
         self::assertSame($all, pilotLogAsked(['from' => '2026-02-30', 'to' => 'x', 'kind' => 'nope', 'term' => ['a'], 'most' => '-4', 'person' => '1 OR 1', 'channel' => 'x', 'bars' => 'x'], $now));
@@ -41,6 +41,24 @@ final class PilotProofLogicTest extends TestCase
         self::assertSame(86400, $day['to'] - $day['from']);
         $hours = pilotLogAsked(['from' => '2026-12-10T22', 'to' => '2026-12-10T23'], $now);
         self::assertSame(['2026-12-10 22:00', '2026-12-11 00:00'], [date('Y-m-d H:i', $hours['from']), date('Y-m-d H:i', $hours['to'])]);
+    }
+
+    /** Nothing is erased by default, nor more than what was understood and counted. */
+    public function testACleanUpNeedsAPeriodAndNeverWidens(): void
+    {
+        $now = (int) strtotime('2026-12-26 15:00');
+        $days = ['from' => '2026-12-01', 'to' => '2026-12-26'];
+        self::assertSame($now, pilotLogToClean($days, $now)['to'] ?? null, 'what comes after the count stays');
+        self::assertSame($now - 60, pilotLogToClean($days + ['at' => $now - 60], $now)['to'] ?? null);
+        self::assertSame($now, pilotLogToClean($days + ['at' => $now + 9999], $now)['to'] ?? null);
+        self::assertSame((int) strtotime('2026-12-03'), pilotLogToClean(['from' => '2026-12-01', 'to' => '2026-12-02'], $now)['to'] ?? null);
+        self::assertSame(['seen', 7, 'web'], array_values(array_intersect_key(pilotLogToClean($days + ['kind' => 'seen', 'person' => 7, 'channel' => 'web'], $now) ?? [], ['kind' => 1, 'person' => 1, 'channel' => 1])));
+        foreach ([[], ['from' => '2026-12-01'], ['to' => '2026-12-26'], $days + ['kind' => 'nope'], $days + ['kind' => ['seen']], $days + ['person' => '7'],
+            $days + ['person' => 0], $days + ['folder' => -1], $days + ['channel' => 'x'], $days + ['scope' => 'x'], $days + ['action' => ['a']]] as $asked) {
+            self::assertNull(pilotLogToClean($asked, $now), json_encode($asked) ?: '');
+        }
+        self::assertNotContains(PILOT_LOG_KINDS['sent']['log'], PILOT_LOG_CLEANED, 'the log of the Secure Sends has its own delay');
+        self::assertSame([], array_diff(array_column(PILOT_LOG_KINDS, 'log'), PILOT_LOG_CLEANED, ['sent']));
     }
 
     /** The bounds go into the query as they are: numbers, in order, and not too many. */

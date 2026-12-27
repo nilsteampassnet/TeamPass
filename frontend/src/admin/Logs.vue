@@ -1,18 +1,18 @@
 <script setup>
 // The strip chooses the period, the filters what is told of it.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import DialogTitle from '../frame/DialogTitle.vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import { saveFile } from '../shared/download.js'
 import Box from './Box.vue'
 import Chips from './Chips.vue'
 import Facets from './Facets.vue'
 import Fields from './Fields.vue'
-import Former from './Former.vue'
 import Rules from './Rules.vue'
 import Timeline from './Timeline.vue'
 import { fill } from './flow.js'
 import { changedFields, count, fieldsOf, sentence } from './pages.js'
-import { LOGS, byDay, eventsOf, folderItems } from './proof.js'
+import { LOGS, RARE, byDay, eventsOf, folderItems } from './proof.js'
 import { NONE, barsOf, isChosen, periodOf, tell } from './timeline.js'
 import SearchInput from '../frame/SearchInput.vue'
 
@@ -47,6 +47,7 @@ const facets = computed(() => {
     { id: 'person', name: t.pilot_col_name, items: items(page.value.people) },
     { id: 'role', name: t.pilot_role, items: items(page.value.roles) },
     { id: 'folder', name: t.pilot_folder, items: folderItems(page.value.folders) },
+    { id: 'scope', name: t.logs_facet_scope, items: ['shared', 'personal'].map(value => ({ value, label: t['logs_scope_' + value] })) },
     { id: 'action', name: t.pilot_logs_action, items: items(page.value.actions) },
     { id: 'channel', name: t.pilot_channel, items: [{ value: 'web', label: t.pilot_channel_web }, { value: 'api', label: 'API' }] }
   ]
@@ -92,7 +93,8 @@ const more = () => { most.value = Math.min(MOST, most.value + STEP * 4); read() 
 
 const counts = computed(() => log.value.bars.map(({ counts }) => ({ n: eventsOf(counts, kind.value), bad: kind.value === '' ? counts.refused ?? 0 : 0 })))
 const events = id => log.value.bars.filter(bar => !span.value.from || isChosen(bar, span.value)).reduce((sum, { counts }) => sum + eventsOf(counts, id), 0)
-const kinds = computed(() => ['', ...Object.keys(LOGS)].map(id => ({ id, name: id === '' ? t.pilot_everything : t['pilot_logs_' + id], count: events(id) })))
+const isSome = id => !RARE.includes(id) || kind.value === id || log.value.bars.some(({ counts }) => eventsOf(counts, id) > 0)
+const kinds = computed(() => ['', ...Object.keys(LOGS).filter(isSome)].map(id => ({ id, name: id === '' ? t.pilot_everything : t['pilot_logs_' + id], count: events(id) })))
 const all = computed(() => events(kind.value))
 const days = computed(() => byDay(log.value.lines))
 
@@ -110,6 +112,30 @@ const write = async () => {
   if (!answer) return
   saveFile('\ufeff' + answer.file.csv, `teampass-${(span.value.from || period.value.from).slice(0, 10)}.csv`, 'text/csv')
   props.done(count(t, 'pilot_logs_written', answer.file.n), null, answer.file.n < all.value ? t.pilot_logs_cut : '')
+}
+
+// ---- clean-up: exactly what is asked above, counted first
+const cleaning = ref(null)
+const isCleaning = computed({ get: () => cleaning.value !== null, set: on => { if (!on) cleaning.value = null } })
+const about = computed(() => [
+  tell(t, span.value.from ? span.value : period.value, language),
+  kind.value && t['pilot_logs_' + kind.value],
+  term.value.trim() && `“${term.value.trim()}”`,
+  ...facets.value.map(({ id, items }) => items.find(({ value }) => value === chosen.value[id])?.label)
+].filter(Boolean))
+const total = cleaned => Object.values(cleaned).reduce((sum, n) => sum + n, 0)
+const ask = async () => {
+  const asked = question()
+  const answer = await flow.cleanLog(asked)
+  if (answer) cleaning.value = { asked, at: answer.at, n: total(answer.cleaned), items: answer.cleaned.items }
+}
+const clean = async () => {
+  const { asked, at } = cleaning.value
+  const answer = await flow.cleanLog({ ...asked, at, erase: true })
+  if (!answer) return
+  cleaning.value = null
+  props.done(count(t, 'pilot_logs_cleaned', total(answer.cleaned)), null)
+  again()
 }
 
 const draft = computed({ get: () => state.fields[VIEW], set: value => { state.fields[VIEW] = value } })
@@ -141,7 +167,7 @@ const save = async () => {
               <ul class="divide-y divide-default">
                 <li v-for="line in day.lines" :key="line.id" class="px-4 py-2.5 flex items-start gap-3">
                   <span class="text-muted tabular-nums shrink-0 w-12">{{ line.hour }}</span>
-                  <UIcon :name="LOGS[line.kind]" class="size-5 mt-0.5 shrink-0" :class="line.kind === 'refused' ? 'text-error' : 'text-primary'" />
+                  <UIcon :name="LOGS[line.kind]" class="size-5 mt-0.5 shrink-0" :class="['refused', 'error'].includes(line.kind) ? 'text-error' : 'text-primary'" />
                   <span class="flex-1 min-w-0 break-words"><template v-for="(part, index) in words(line)" :key="index"><b v-if="part.strong" class="text-highlighted font-semibold">{{ part.text }}</b><template v-else>{{ part.text }}</template></template><span v-if="line.more" class="block text-sm text-muted">{{ line.more }}</span></span>
                 </li>
               </ul>
@@ -152,6 +178,8 @@ const save = async () => {
             <span class="flex-1 min-w-36 text-muted">{{ fill(t.pilot_logs_shown, { n: log.lines.length, all: count(t, 'pilot_lines', all) }) }}</span>
             <UButton v-if="all > log.lines.length && most < MOST" id="more-lines" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" :disabled="reading" @click="more">{{ t.pilot_logs_more }}</UButton>
             <UButton id="write-log" size="lg" color="neutral" variant="outline" icon="i-lucide-download" :loading="writing" :disabled="!all" @click="write">{{ t.pilot_export }}</UButton>
+            <UButton v-if="kind !== 'sent'" id="clean-log" size="lg" color="neutral" variant="outline" icon="i-lucide-eraser" :loading="state.busy === 'pilot_log_clean'" :disabled="!all || reading" @click="ask">{{ t.pilot_logs_clean }}</UButton>
+            <p v-else id="sent-kept" class="w-full text-sm text-muted">{{ t.pilot_logs_sent_kept }}</p>
           </div>
         </section>
         <Box :title="t.pilot_logs_who">
@@ -166,6 +194,17 @@ const save = async () => {
     <Box :title="t.pilot_syslog_fields" :note="t.pilot_syslog_fields_help">
       <Fields v-model="draft" :texts="t" :fields="state.pages[VIEW].fields.syslog" :changed="Object.keys(changed).length > 0" :busy="state.busy === 'pilot_fields'" @save="save" @cancel="draft = {}" />
     </Box>
-    <Former page="utilities.logs" :name="t.pilot_former_logs">{{ t.pilot_former_logs_help }}</Former>
+    <UModal v-model:open="isCleaning" :description="t.pilot_logs_clean_help">
+      <template #title><DialogTitle icon="i-lucide-eraser">{{ t.pilot_logs_clean }}</DialogTitle></template>
+      <template #body>
+        <template v-if="cleaning">
+          <p id="clean-what" class="text-lg text-highlighted">{{ count(t, 'pilot_logs_clean_what', cleaning.n, { n: cleaning.n.toLocaleString(language) }) }}</p>
+          <p id="clean-about" class="mt-1 break-words">{{ about.join(', ') }}</p>
+          <p v-if="cleaning.items && ['', 'changed'].includes(kind)" id="clean-changes" class="mt-4 rounded-xl bg-warning/12 p-4 text-highlighted">{{ t.pilot_logs_clean_changes }}</p>
+          <p v-if="kind === '' && events('sent')" class="mt-4 text-sm text-muted">{{ t.pilot_logs_sent_kept }}</p>
+          <div class="mt-5 flex gap-3"><UButton id="clean-go" size="xl" color="error" icon="i-lucide-eraser" :disabled="!cleaning.n" :loading="state.busy === 'pilot_log_clean'" @click="clean">{{ t.pilot_trash_erase }}</UButton><UButton id="clean-no" size="xl" color="neutral" variant="ghost" @click="cleaning = null">{{ t.pilot_trash_keep }}</UButton></div>
+        </template>
+      </template>
+    </UModal>
   </div>
 </template>

@@ -36,8 +36,15 @@ const PILOT_LOG_BARS = 100;
 /** Lines read at once by the page, and written at most in a file. */
 const PILOT_LOG_SHOWN = 500;
 const PILOT_LOG_WRITTEN = 20000;
-/** Kinds of events, with the types of logs_filter_logic.php each one reads. The first two stand in the log of the items. */
-const PILOT_LOG_KINDS = ['seen' => [], 'changed' => [], 'entry' => ['connections'], 'refused' => ['failed'], 'admin' => ['admin']];
+/** Kinds of events, with the log each one stands in, and the types of logs_filter_logic.php it reads there. */
+const PILOT_LOG_KINDS = [
+    'seen' => ['log' => 'items'], 'changed' => ['log' => 'items'],
+    'entry' => ['log' => 'system', 'type' => 'connections'], 'refused' => ['log' => 'system', 'type' => 'failed'],
+    'admin' => ['log' => 'system', 'type' => 'admin'], 'error' => ['log' => 'system', 'type' => 'errors'],
+    'sent' => ['log' => 'sent'], 'card' => ['log' => 'cards'], 'article' => ['log' => 'articles'],
+];
+/** Logs that can be cleaned up. The one of the Secure Sends follows its own delay, and nothing else. */
+const PILOT_LOG_CLEANED = ['items', 'system', 'cards', 'articles'];
 /** What lets somebody see an item. Everything else in its log changes it. */
 const PILOT_LOG_SEEN = [
     'at_shown', 'at_access', 'at_export', 'at_password_shown', 'at_password_shown_edit_form', 'at_password_copied', 'at_webauthn_credential_used',
@@ -81,10 +88,10 @@ function pilotMoment(mixed $moment, bool $isEnd = false): ?int
  * What the journal is asked, brought back to what can be read.
  *
  * @param array<string, mixed> $data What the browser sent: from, to, bars and until (see pilotMoment()), kind, term, most,
- *                                   person, role, folder, action, channel
+ *                                   person, role, folder, scope, action, channel
  * @param int                  $now  Current time
  *
- * @return array{from: int, to: int, bounds: array<int, int>, kind: string, term: string, most: int, person: int, role: int, folder: int, action: string, channel: string}
+ * @return array{from: int, to: int, bounds: array<int, int>, kind: string, term: string, most: int, person: int, role: int, folder: int, scope: string, action: string, channel: string}
  *         `bounds` is the start of each bar, then the end of the last one. Empty when nothing is drawn
  */
 function pilotLogAsked(array $data, int $now): array
@@ -112,9 +119,45 @@ function pilotLogAsked(array $data, int $now): array
         'person' => $number('person'),
         'role' => $number('role'),
         'folder' => $number('folder'),
+        'scope' => in_array($text('scope'), ['shared', 'personal'], true) ? $text('scope') : '',
         'action' => $text('action'),
         'channel' => in_array($text('channel'), ['web', 'api'], true) ? $text('channel') : '',
     ];
+}
+
+/**
+ * What a clean-up of the logs erases: what is on the page, and nothing that was written since it was counted.
+ *
+ * @param array<string, mixed> $data What the browser sent, see pilotLogAsked(), with `at`, when it was counted
+ * @param int                  $now  Current time
+ *
+ * @return array<string, mixed>|null From pilotLogAsked(). Null without a period: nothing is erased by default
+ */
+function pilotLogToClean(array $data, int $now): ?array
+{
+    if (pilotMoment($data['from'] ?? null) === null || pilotMoment($data['to'] ?? null) === null) {
+        return null;
+    }
+    // A kind or a filter that is not understood would widen what is erased
+    foreach (['kind', 'scope', 'action', 'channel'] as $name) {
+        if (isset($data[$name]) && is_string($data[$name]) === false) {
+            return null;
+        }
+    }
+    foreach (['person', 'role', 'folder'] as $name) {
+        if (isset($data[$name]) && (is_int($data[$name]) === false || $data[$name] <= 0)) {
+            return null;
+        }
+    }
+    $asked = pilotLogAsked($data, $now);
+    foreach (['kind', 'scope', 'channel'] as $name) {
+        if ($asked[$name] !== ($data[$name] ?? '')) {
+            return null;
+        }
+    }
+    $at = is_int($data['at'] ?? null) ? min($now, $data['at']) : $now;
+
+    return ['to' => min($asked['to'], $at)] + $asked;
 }
 
 /**

@@ -296,7 +296,11 @@ These three pages choose a period the same way:
 - A bar stands for an hour, a day, a week, a month or a year, depending on the length of the period. Touch one, or drag over several: the list follows. **Zoom in** draws what is selected in more detail. With the keyboard, the arrows move, `Shift` and the arrows select, `Escape` frees the selection.
 - The days are the ones of the server, set by its time zone.
 
-The logs are narrowed by kind of event, person, role, folder (the ones below it included), action, and origin (site or API). Touching a name in **Who acts the most** keeps the events of this person or role. The trash is narrowed by who deleted, and by folder. The export holds what is on screen.
+The logs are narrowed by kind of event, person, role, folder (the ones below it included), shared or personal folders, action, and origin (site or API). The errors, the Secure Sends, the payment cards and the knowledge base are offered as soon as the period holds some.
+
+**Clean up** erases exactly the lines the period and the filters keep, once their number is confirmed. Nothing written after the count is erased, and the clean-up leaves a line of its own. Erasing the changes of the items also erases their former passwords. The log of the Secure Sends is never cleaned up here: it follows its own delay, in the rules of the same page.
+
+Touching a name in **Who acts the most** keeps the events of this person or role. The trash is narrowed by who deleted, and by folder. It also holds the deleted articles of the knowledge base, when it is on. The export holds what is on screen.
 
 In **Reports**, an answer can be searched, narrowed by its columns, and sorted by the name of a column. A changed list is exported as it is shown; an unchanged one leaves with every column.
 
@@ -310,7 +314,7 @@ These pages end with their rules, written as sentences: change the underlined wo
 
 What is set rarely is with the rest: the keys of Duo and the options of the passkeys in **Sign-in**, the role in charge of the new accounts and the unusual attributes in **Directories**, the address of the links in **Emails**. The keys of Duo are stored encrypted and never shown again; **Try Duo** uses the ones stored. A change that would put passkeys out of use is confirmed first.
 
-The former pages keep, one click away: the licence, the deployment of the extension and the devices (**API**), the errors and the clean-up of the logs, and the copy, the comparison and the deletion of roles and folders.
+The former pages keep, one click away: the licence, the deployment of the extension and the devices (**API**), and the copy, the comparison and the deletion of roles and folders.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

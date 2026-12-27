@@ -34,6 +34,7 @@ use TeampassClasses\Language\Language;
 require_once __DIR__ . '/pilot_proof_logic.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
+require_once __DIR__ . '/kb_logs.php';
 require_once __DIR__ . '/reports.functions.php';
 require_once __DIR__ . '/pilot_search.functions.php';
 
@@ -173,7 +174,7 @@ function pilotLogsPage(array $SETTINGS, Language $lang): array
     return [
         'fields' => pilotFields('logs', 'syslog', $SETTINGS, $say),
         'today' => date('Y-m-d'),
-        'oldest' => pilotOldestDay(['log_items' => 'date', 'log_system' => 'date']),
+        'oldest' => pilotOldestDay(['log_items' => 'date', 'log_system' => 'date', 'secure_send_audit' => 'occurred_at']),
         // The accounts that are gone left their trace too
         'people' => array_map(
             static fn (array $row): array => ['id' => (int) $row['id'], 'name' => pilotPersonName($row)],
@@ -196,7 +197,12 @@ function pilotLogsPage(array $SETTINGS, Language $lang): array
  */
 function pilotTrashPage(array $SETTINGS, Language $lang): array
 {
-    return ['rules' => pilotRules('trash', $SETTINGS, pilotSay($lang)), 'today' => date('Y-m-d')];
+    return [
+        'rules' => pilotRules('trash', $SETTINGS, pilotSay($lang)),
+        'today' => date('Y-m-d'),
+        // The articles come from load_deleted_kbs, kb.queries.php, which only answers then
+        'articles' => (int) ($SETTINGS['enable_kb'] ?? 0) === 1,
+    ];
 }
 
 /**
@@ -217,29 +223,118 @@ function pilotOldestDay(array $logs): string
 }
 
 /**
+ * Whether a log can hold what is asked.
+ *
+ * @param string               $source One of the logs of PILOT_LOG_KINDS
+ * @param array<string, mixed> $asked  From pilotLogAsked()
+ *
+ * @return bool
+ */
+function pilotLogHolds(string $source, array $asked): bool
+{
+    if ($asked['kind'] !== '' && PILOT_LOG_KINDS[$asked['kind']]['log'] !== $source) {
+        return false;
+    }
+    // Only the items stand in a folder, and only their log is asked for an action
+    if ($source !== 'items' && ($asked['folder'] > 0 || $asked['scope'] !== '' || $asked['action'] !== '')) {
+        return false;
+    }
+
+    // The others do not tell where they come from
+    return $asked['channel'] === '' || in_array($source, ['items', 'system'], true);
+}
+
+/**
+ * Events of the knowledge base. They stand in no table of their own: each one is read here.
+ *
+ * @param array<string, mixed> $asked    From pilotLogAsked()
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<int, array<string, mixed>> From kbLoadLogRows(), as they are told
+ */
+function pilotLogArticles(array $asked, array $SETTINGS, Language $lang): array
+{
+    if ((int) ($SETTINGS['enable_kb'] ?? 0) !== 1 || pilotLogHolds('articles', $asked) === false) {
+        return [];
+    }
+    $filters = ['date_from' => $asked['from'], 'date_to' => $asked['to'], 'user_id' => $asked['person'] ?: null];
+    $rows = array_filter(kbLoadLogRows(), static fn (array $row): bool => kbLogRowMatchesFilters($row, $filters));
+    if ($asked['role'] > 0) {
+        $holders = array_map('intval', DB::queryFirstColumn('SELECT DISTINCT user_id FROM ' . prefixTable('users_roles') . ' WHERE role_id = %i', $asked['role']));
+        $rows = array_filter($rows, static fn (array $row): bool => in_array($row['user_id'], $holders, true));
+    }
+    $people = [];
+    $ids = array_values(array_unique(array_column($rows, 'user_id')));
+    foreach ($ids === [] ? [] : DB::query('SELECT id, name, lastname, login FROM ' . prefixTable('users') . ' WHERE id IN %li', $ids) as $person) {
+        $people[(int) $person['id']] = $person;
+    }
+    $rows = array_map(static fn (array $row): array => formatKnowledgeBaseLogRow($row, $people[$row['user_id']] ?? [], $lang) + [
+        'who' => isset($people[$row['user_id']]) ? pilotPersonName($people[$row['user_id']]) : $row['user_login'],
+    ], $rows);
+
+    return array_values(array_filter($rows, static fn (array $row): bool => knowledgeBaseLogRowMatchesSearch(
+        array_map(static fn (mixed $value): mixed => is_string($value) ? html_entity_decode($value, ENT_QUOTES | ENT_HTML5, 'UTF-8') : $value, $row),
+        $asked['term']
+    )));
+}
+
+/**
+ * Erases events of the logs, or tells how many would be. What is erased is what the page shows, with the same question.
+ *
+ * @param array<string, mixed> $asked    From pilotLogToClean()
+ * @param bool                 $isErased Erase them, instead of counting them
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, int> Log => number of events
+ */
+function pilotLogClean(array $asked, bool $isErased, array $SETTINGS, Language $lang): array
+{
+    $counts = array_fill_keys(PILOT_LOG_CLEANED, 0);
+    $articles = array_column(pilotLogArticles($asked, $SETTINGS, $lang), 'increment_id');
+    $counts['articles'] = count($articles);
+    foreach (array_diff(PILOT_LOG_CLEANED, ['articles']) as $source) {
+        $query = pilotLogQuery($source, $asked, false, $lang);
+        if ($query === null) {
+            continue;
+        }
+        if ($isErased) {
+            DB::query('DELETE l FROM ' . $query['from'] . ' WHERE %l', $query['where']);
+            $counts[$source] = (int) DB::affectedRows();
+        } else {
+            $counts[$source] = (int) DB::queryFirstField('SELECT COUNT(*) FROM ' . $query['from'] . ' WHERE %l', $query['where']);
+        }
+    }
+    foreach ($isErased ? array_chunk($articles, 1000) : [] as $some) {
+        DB::delete(prefixTable('misc'), 'type = %s AND increment_id IN %li', 'kb_log', $some);
+    }
+
+    return $counts;
+}
+
+/**
  * Reads the events of a log.
  *
- * @param string               $source 'items' or 'system'
+ * @param string               $source 'items', 'system', 'cards' or 'sent'
  * @param array<string, mixed> $asked  From pilotLogAsked()
  * @param bool                 $isFull The names are needed, not only the numbers
  * @param Language             $lang   Language
  *
- * @return array{from: string, where: WhereClause, kind: string}|null Null when this log holds nothing of the kind asked
+ * @return array{from: string, where: WhereClause, kind: string, date: string, who: string}|null Null when this log holds nothing of the kind asked
  */
 function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lang): ?array
 {
     $isItems = $source === 'items';
-    if ($asked['kind'] !== '' && $isItems !== (PILOT_LOG_KINDS[$asked['kind']] === [])) {
+    if (pilotLogHolds($source, $asked) === false) {
         return null;
     }
-    // Only the items stand in a folder, and only their log is asked for an action
-    if ($isItems === false && ($asked['folder'] > 0 || $asked['action'] !== '')) {
-        return null;
-    }
+    $whoIs = ['items' => 'l.id_user', 'sent' => 'a.originator'][$source] ?? 'l.qui';
     $filters = ['term' => $asked['term'], 'date_from' => $asked['from'], 'date_to' => $asked['to']] + logsNormalizeFilters([
-        'source' => $source,
-        'types' => $asked['kind'] === '' ? ['connections', 'failed', 'admin'] : PILOT_LOG_KINDS[$asked['kind']],
+        'source' => ['cards' => 'payment_cards', 'sent' => 'secure_send'][$source] ?? $source,
+        'types' => PILOT_LOG_KINDS[$asked['kind']]['type'] ?? '',
         'user_id' => $asked['person'],
+        'scope' => $asked['scope'],
         'actions' => $asked['action'],
         'channel' => $asked['channel'],
     ]);
@@ -247,19 +342,44 @@ function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lan
         return null;
     }
     // A search reads the names too, and the folder is the one of the item
-    $isFull = $isFull || $asked['term'] !== '' || $asked['folder'] > 0;
-    $where = $isItems ? buildItemLogFilter($filters, $lang) : buildSystemLogFilter($filters);
+    $isFull = $isFull || $asked['term'] !== '' || $asked['folder'] > 0 || $asked['scope'] !== '';
+    $where = match ($source) {
+        'items' => buildItemLogFilter($filters, $lang),
+        'cards' => buildPaymentCardLogFilter(['invalid_card_filter' => false] + $filters),
+        'sent' => buildSecureSendLogFilter($filters),
+        default => buildSystemLogFilter($filters),
+    };
+    if ($source === 'cards' && $asked['term'] !== '') {
+        // The sentences are read, not their codes
+        $told = array_values(array_filter(array_keys(logsPaymentCardEvents()), static fn (string $event): bool => mb_stripos(html_entity_decode($lang->getShipped($event), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $asked['term']) !== false));
+        $search = $where->addClause('OR');
+        foreach (['l.field_1', 'u.login', 'u.name', 'u.lastname'] as $column) {
+            $search->add($column . ' LIKE %ss', $asked['term']);
+        }
+        if ($told !== []) {
+            $search->add('l.label IN %ls', $told);
+        }
+    }
     if ($asked['role'] > 0) {
         $holders = DB::queryFirstColumn('SELECT DISTINCT user_id FROM ' . prefixTable('users_roles') . ' WHERE role_id = %i', $asked['role']);
         // The author of an event of the system can be an address: compared as texts
-        $where->add($holders === [] ? '1 = 0' : ($isItems ? 'l.id_user IN %li' : 'l.qui IN %ls'), $holders);
+        $where->add($holders === [] ? '1 = 0' : $whoIs . ($whoIs === 'l.qui' ? ' IN %ls' : ' IN %li'), $holders);
     }
     $users = ' LEFT JOIN ' . prefixTable('users') . ' AS u ON u.id = ';
+    if ($source === 'sent') {
+        return [
+            'from' => prefixTable('secure_send_audit') . ' AS a' . ($isFull ? $users . 'a.originator
+                LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = a.item_id' : ''),
+            'where' => $where, 'kind' => "'sent'", 'date' => 'a.occurred_at', 'who' => $whoIs,
+        ];
+    }
     if ($isItems === false) {
         return [
             'from' => prefixTable('log_system') . ' AS l' . ($isFull ? $users . 'l.qui' : ''),
             'where' => $where,
-            'kind' => "CASE l.type WHEN 'user_connection' THEN 'entry' WHEN 'failed_auth' THEN 'refused' ELSE 'admin' END",
+            'kind' => "CASE l.type WHEN 'user_connection' THEN 'entry' WHEN 'failed_auth' THEN 'refused' WHEN 'error' THEN 'error' WHEN 'payment_card' THEN 'card' ELSE 'admin' END",
+            'date' => 'l.date',
+            'who' => $whoIs,
         ];
     }
     if ($asked['folder'] > 0) {
@@ -280,6 +400,8 @@ function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lan
             LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = l.id_item LEFT JOIN ' . prefixTable('nested_tree') . ' AS t ON t.id = i.id_tree' : ''),
         'where' => $where,
         'kind' => "CASE WHEN l.action IN ('" . implode("', '", PILOT_LOG_SEEN) . "') THEN 'seen' ELSE 'changed' END",
+        'date' => 'l.date',
+        'who' => $whoIs,
     ];
 }
 
@@ -297,12 +419,12 @@ function pilotLog(array $asked, array $SETTINGS, Language $lang): array
     $rows = [];
     $acts = [];
     $bounds = $asked['bounds'];
-    foreach (['items' => 'l.id_user', 'system' => 'l.qui'] as $source => $who) {
+    foreach (['items', 'system', 'cards', 'sent'] as $source) {
         // Every kind is counted, whatever the one asked: the choice stays open
         $all = $bounds === [] ? null : pilotLogQuery($source, ['from' => $bounds[0], 'to' => end($bounds), 'kind' => ''] + $asked, false, $lang);
         if ($all !== null) {
             array_push($rows, ...DB::query(
-                'SELECT ' . $all['kind'] . ' AS kind, INTERVAL(CAST(l.date AS UNSIGNED), ' . implode(', ', $bounds) . ') AS bar, COUNT(*) AS n
+                'SELECT ' . $all['kind'] . ' AS kind, INTERVAL(CAST(' . $all['date'] . ' AS UNSIGNED), ' . implode(', ', $bounds) . ') AS bar, COUNT(*) AS n
                 FROM ' . $all['from'] . ' WHERE %l GROUP BY kind, bar',
                 $all['where']
             ));
@@ -311,11 +433,17 @@ function pilotLog(array $asked, array $SETTINGS, Language $lang): array
         if ($query === null) {
             continue;
         }
-        // The author of a refusal is an address, not an account
-        $query['where']->add($source === 'items' ? '1 = 1' : "l.type <> 'failed_auth'");
-        foreach (DB::query('SELECT ' . $who . ' AS person, COUNT(*) AS n FROM ' . $query['from'] . ' WHERE %l GROUP BY person', $query['where']) as $row) {
+        // The author of a refusal is an address, not an account, and whoever opens a link is not its sender
+        $query['where']->add(['system' => "l.type NOT IN ('failed_auth', 'error')", 'sent' => "a.event = 'created'"][$source] ?? '1 = 1');
+        foreach (DB::query('SELECT ' . $query['who'] . ' AS person, COUNT(*) AS n FROM ' . $query['from'] . ' WHERE %l GROUP BY person', $query['where']) as $row) {
             $acts[(int) $row['person']] = ($acts[(int) $row['person']] ?? 0) + (int) $row['n'];
         }
+    }
+    foreach ($bounds === [] ? [] : pilotLogArticles(['from' => $bounds[0], 'to' => end($bounds), 'kind' => ''] + $asked, $SETTINGS, $lang) as $row) {
+        $rows[] = ['kind' => 'article', 'bar' => count(array_filter($bounds, static fn (int $bound): bool => $bound <= $row['date'])), 'n' => 1];
+    }
+    foreach (pilotLogArticles($asked, $SETTINGS, $lang) as $row) {
+        $acts[$row['user_id']] = ($acts[$row['user_id']] ?? 0) + 1;
     }
     $acts = array_diff_key($acts, array_flip(array_merge([0], teampassGetSystemAccountIds())));
     $held = [];
@@ -407,6 +535,11 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
             $line['who'] = logsStripApiMarker($detail, $isApi);
             $line['text'] = $say('pilot_log_refused');
             $line['more'] = (string) $lang->get($label) . ' (' . $row['qui'] . ($isApi ? ', API' : '') . ')';
+        } elseif ($row['kind'] === 'error') {
+            $line['text'] = $say('pilot_log_error');
+            $line['what'] = mb_strimwidth(stripslashes($label), 0, 500, '…');
+            $line['who'] = $row['login'] === null ? (string) $row['qui'] : $line['who'];
+            $line['more'] = $line['who'];
         } elseif ($row['kind'] === 'entry') {
             $line['text'] = $say($label === 'disconnect' ? 'pilot_log_out' : 'pilot_log_in');
         } else {
@@ -424,6 +557,7 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
         $plain = static fn (string $text): string => html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $lines[] = array_merge($line, ['who' => $plain($line['who']), 'what' => $plain($line['what']), 'more' => $plain($line['more'])]);
     }
+    array_push($lines, ...pilotLogLinesApart($asked, $SETTINGS, $lang, $who));
     usort($lines, static fn (array $one, array $other): int => $other['at'] <=> $one['at']);
 
     // Same days as the ones that are drawn: where the server is, not where the browser is
@@ -431,6 +565,93 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
         static fn (array $line): array => $line + ['day' => date('Y-m-d', $line['at']), 'hour' => date('H:i', $line['at'])],
         array_slice($lines, 0, $asked['most'])
     );
+}
+
+/**
+ * Events of the logs that stand apart: the Secure Sends, the payment cards and the knowledge base.
+ *
+ * @param array<string, mixed>                        $asked    From pilotLogAsked()
+ * @param array<string, mixed>                        $SETTINGS TeamPass settings
+ * @param Language                                    $lang     Language
+ * @param callable(array<string, mixed>, int): string $who      Name of an account
+ *
+ * @return array<int, array{id: string, at: int, kind: string, text: string, who: string, what: string, more: string}> Same lines as pilotLogLines(), without their day
+ */
+function pilotLogLinesApart(array $asked, array $SETTINGS, Language $lang, callable $who): array
+{
+    $say = pilotSay($lang);
+    $plain = static fn (mixed $text): string => html_entity_decode((string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $lines = [];
+    $query = pilotLogQuery('sent', $asked, true, $lang);
+    foreach ($query === null ? [] : DB::query(
+        'SELECT a.id, a.occurred_at, a.event, a.reason, a.send_id, a.originator, a.item_id, a.send_type, a.has_passphrase, a.is_public,
+            a.max_views, a.views, a.failed_attempts, a.expires_at, a.attachment_count, a.delivery_channel, i.label, u.name, u.lastname, u.login
+        FROM ' . $query['from'] . ' WHERE %l ORDER BY a.occurred_at DESC, a.id DESC LIMIT %i',
+        $query['where'],
+        $asked['most']
+    ) as $row) {
+        $name = $plain($who($row, (int) $row['originator']));
+        $lines[] = [
+            'id' => 'l' . $row['id'], 'at' => (int) $row['occurred_at'], 'kind' => 'sent', 'who' => $name,
+            'text' => $say('pilot_log_sent'),
+            'what' => match (true) {
+                $row['send_type'] === 'note' => $plain($lang->get('secure_send_note')),
+                $row['label'] !== null => $plain($row['label']),
+                default => $say('pilot_log_erased', ['id' => (int) $row['item_id']]),
+            },
+            'more' => $plain(pilotLogSentDetails($row, $name, $lang, $SETTINGS)),
+        ];
+    }
+    $query = pilotLogQuery('cards', $asked, true, $lang);
+    foreach ($query === null ? [] : DB::query(
+        'SELECT l.id, l.date, l.label, l.qui, l.field_1, u.name, u.lastname, u.login
+        FROM ' . $query['from'] . ' WHERE %l ORDER BY CAST(l.date AS UNSIGNED) DESC, l.id DESC LIMIT %i',
+        $query['where'],
+        $asked['most']
+    ) as $row) {
+        $lines[] = [
+            'id' => 'c' . $row['id'], 'at' => (int) $row['date'], 'kind' => 'card', 'who' => $plain($who($row, (int) $row['qui'])),
+            'text' => $say('pilot_log_admin'), 'what' => $plain($lang->getShipped((string) $row['label'])),
+            'more' => (string) $row['field_1'] === '' ? '' : $plain($lang->get('logs_card_id')) . ' ' . $plain($row['field_1']),
+        ];
+    }
+    foreach (array_slice(pilotLogArticles($asked, $SETTINGS, $lang), 0, $asked['most']) as $row) {
+        $lines[] = [
+            'id' => 'k' . $row['increment_id'], 'at' => $row['date'], 'kind' => 'article', 'who' => $plain($row['who']),
+            'text' => pilotLogSentence($row['action'], false, false, $say), 'what' => $plain($row['label']), 'more' => $plain($row['reason_display']),
+        ];
+    }
+
+    return $lines;
+}
+
+/**
+ * What happened to a Secure Send, who sent it, and what protects it.
+ *
+ * @param array<string, mixed> $row      Row of the journal of the Secure Sends
+ * @param string               $sender   Name of who sent it
+ * @param Language             $lang     Language
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return string
+ */
+function pilotLogSentDetails(array $row, string $sender, Language $lang, array $SETTINGS): string
+{
+    $say = static fn (string $key, array $marks = []): string => strtr((string) $lang->get('logs_secure_send_' . $key), $marks);
+    $parts = [
+        trim($say('event_' . $row['event']) . ((string) $row['reason'] === '' ? '' : ' ' . $say('reason_' . $row['reason']))),
+        (string) $lang->get('logs_col_secure_send_link') . ' ' . $row['send_id'],
+        $sender,
+        (int) $row['max_views'] === 0 ? '' : $say('views', ['#tp_views#' => (string) $row['views'], '#tp_max#' => (string) $row['max_views']]),
+        (int) $row['has_passphrase'] === 1 ? $say('passphrase') : '',
+        (int) $row['is_public'] === 1 ? $say('public') : '',
+        (int) $row['failed_attempts'] > 0 ? $say('failed', ['#tp_count#' => (string) $row['failed_attempts']]) : '',
+        (int) $row['expires_at'] > 0 ? $say('expires', ['#tp_date#' => date($SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'], (int) $row['expires_at'])]) : '',
+        (int) $row['attachment_count'] > 0 ? $say('attachment_count', ['#tp_count#' => (string) $row['attachment_count']]) : '',
+        $row['delivery_channel'] === 'direct_email' ? $say('email_queued') : '',
+    ];
+
+    return implode(', ', array_filter($parts));
 }
 
 /**

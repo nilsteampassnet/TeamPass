@@ -687,6 +687,19 @@ export function createPilotFlow (state, config, env) {
         return null
       }
     },
+    /** Counts the events asked, or erases them. @param {object} asked Period and filters, with `erase` and the `at` of the count @returns {Promise<object|null>} */
+    cleanLog: async asked => {
+      if (state.busy !== '') return null
+      state.busy = 'pilot_log_clean'
+      try {
+        return await client.ask('pilot_log_clean', asked)
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
+    },
     /** Use of a period. @param {object} asked Period, bars and filters @returns {Promise<object|null>} */
     readUsage: async asked => {
       try {

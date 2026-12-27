@@ -334,6 +334,30 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
         break;
 
+    case 'pilot_log_clean':
+        $now = time();
+        $asked = pilotLogToClean($data, $now);
+        if ($asked === null || $asked['kind'] === 'sent') {
+            $refuse('error_not_allowed_to');
+        }
+        $isErased = ($data['erase'] ?? false) === true;
+        // Only what was counted, and seen as such, is erased
+        if ($isErased && is_int($data['at'] ?? null) === false) {
+            $refuse('error_not_allowed_to');
+        }
+        $more['cleaned'] = pilotLogClean($asked, $isErased, $SETTINGS, $lang);
+        $more['at'] = $now;
+        if ($isErased) {
+            // What was aimed at stays known: erasing the trace of one person is not erasing an old year
+            $aimed = array_filter(array_intersect_key($asked, array_flip(['kind', 'person', 'role', 'folder', 'scope', 'action', 'channel', 'term'])));
+            logEvents($SETTINGS, 'admin_action', 'pilot_log_cleaned', (string) $userId, $userLogin, implode(', ', array_filter([
+                date('Y-m-d H:i', $asked['from']) . ' - ' . date('Y-m-d H:i', $asked['to']), (string) array_sum($more['cleaned']),
+                ...array_map(static fn (string $name, string|int $value): string => $name . ': ' . $value, array_keys($aimed), $aimed),
+            ])));
+        }
+        $withPage = false;
+        break;
+
     case 'pilot_usage':
         // A long log takes seconds: the other requests of the administrator do not wait for it
         $session->save();

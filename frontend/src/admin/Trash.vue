@@ -5,7 +5,6 @@ import DialogTitle from '../frame/DialogTitle.vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import Chips from './Chips.vue'
 import Facets from './Facets.vue'
-import Former from './Former.vue'
 import Timeline from './Timeline.vue'
 import { fill } from './flow.js'
 import { count, plain } from './pages.js'
@@ -21,16 +20,18 @@ const props = defineProps({
 const { state, flow } = props
 const t = props.config.texts
 const SOURCE = 'sources/utilities.queries.php'
+const ARTICLES = 'sources/kb.queries.php'
 const STEP = 50
 
 const things = ref(null)
 const failed = ref(false)
 const read = async () => {
-  const answer = await flow.read('recycled_bin_elements', null, SOURCE)
-  failed.value = answer === null
-  if (answer === null) return
+  const hasArticles = state.pages.trash.articles
+  const [answer, articles] = await Promise.all([flow.read('recycled_bin_elements', null, SOURCE), hasArticles ? flow.read('load_deleted_kbs', null, ARTICLES) : { entries: [] }])
+  failed.value = answer === null || articles === null
+  if (failed.value) return
   const shape = (kind, thing) => ({ ...thing, key: kind + thing.id, kind, where: (kind === 'item' ? thing.folder_path : thing.path.split(' / ').slice(0, -1).join(' / ')), who: thing.name || thing.login })
-  things.value = [...answer.folders.map(folder => shape('folder', folder)), ...answer.items.map(item => shape('item', item))]
+  things.value = [...answer.folders.map(folder => shape('folder', folder)), ...answer.items.map(item => shape('item', item)), ...articles.entries.map(article => ({ ...article, id: article.trash_id, key: 'article' + article.trash_id, kind: 'article', where: article.category, who: article.deleted_by }))]
   picked.value = picked.value.filter(key => things.value.some(thing => thing.key === key))
   if (period.value.id === 'all') period.value = periodOf('all', today, oldest.value)
 }
@@ -62,21 +63,24 @@ const isKind = thing => kind.value === '' || thing.kind === kind.value
 // What has no date only shows while nothing is asked about the dates
 const inTime = computed(() => found.value.filter(({ moment }) => isIn(moment, span.value.from ? span.value : period.value.id === 'all' ? NONE : period.value)))
 const counts = computed(() => countIn(barsOf(period.value), found.value.filter(isKind).map(({ moment }) => moment)))
-const kinds = computed(() => [['', t.pilot_everything], ['item', t.pilot_trash_items], ['folder', t.pilot_trash_folders]].map(([id, name]) => ({ id, name, count: inTime.value.filter(thing => id === '' || thing.kind === id).length })))
+const kinds = computed(() => [['', t.pilot_everything], ['item', t.pilot_trash_items], ['folder', t.pilot_trash_folders], ...(things.value.some(thing => thing.kind === 'article') ? [['article', t.pilot_trash_articles]] : [])].map(([id, name]) => ({ id, name, count: inTime.value.filter(thing => id === '' || thing.kind === id).length })))
 const list = computed(() => inTime.value.filter(isKind).sort(ORDERS[order.value]))
 // Only what is seen can be picked
 const chosen = computed(() => list.value.filter(({ key }) => picked.value.includes(key)))
 const isAll = computed(() => list.value.length > 0 && chosen.value.length === list.value.length)
 const pick = (key, on) => { picked.value = on ? [...picked.value, key] : picked.value.filter(one => one !== key) }
 const about = thing => [
-  thing.where ? fill(t.pilot_trash_was_in, { place: thing.where }) : t.pilot_trash_was_root,
+  thing.kind === 'article' ? fill(t.pilot_trash_category, { place: thing.where }) : thing.where ? fill(t.pilot_trash_was_in, { place: thing.where }) : t.pilot_trash_was_root,
   thing.who && thing.date ? fill(t.pilot_trash_by_on, { who: thing.who, date: thing.date }) : thing.date ? fill(t.pilot_trash_on, { date: thing.date }) : '',
   thing.kind === 'folder' ? (thing.items_count ? count(t, 'pilot_trash_holds', thing.items_count) : t.pilot_trash_holds_none) : ''
 ].filter(Boolean).join(', ')
 
 const send = async (type, gone, one, many) => {
   const ids = what => gone.filter(thing => thing.kind === what).map(({ id }) => id)
-  if (!await flow.askFormer(type, { folders: ids('folder'), items: ids('item') }, {}, SOURCE)) return
+  const [folders, items, articles] = ['folder', 'item', 'article'].map(ids)
+  if (folders.length + items.length && !await flow.askFormer(type, { folders, items }, {}, SOURCE)) return
+  // The articles have their own handler. Refused, the page says what is left
+  if (articles.length && !await flow.askFormer(type === 'restore_selected_objects' ? 'restore_deleted_kbs' : 'purge_deleted_kbs', { ids: articles }, {}, ARTICLES)) return read()
   props.done(gone.length === 1 ? fill(one, { name: gone[0].label }) : fill(many, { n: gone.length }), null)
   picked.value = []
   erasing.value = false
@@ -110,7 +114,7 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
         <ul id="things" class="divide-y divide-default">
           <li v-for="thing in list.slice(0, most)" :key="thing.key" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" :class="picked.includes(thing.key) ? 'bg-(--tint)' : 'hover:bg-elevated'">
             <UCheckbox :id="'pick-' + thing.key" :model-value="picked.includes(thing.key)" size="xl" class="p-2" :aria-label="fill(t.pilot_pick, { who: thing.label })" :ui="{ base: 'cursor-pointer' }" @update:model-value="on => pick(thing.key, on === true)" />
-            <UIcon :name="thing.kind === 'item' ? 'i-lucide-key-square' : 'i-lucide-folder'" class="size-6 shrink-0 text-primary" />
+            <UIcon :name="{ item: 'i-lucide-key-square', folder: 'i-lucide-folder', article: 'i-lucide-book-open' }[thing.kind]" class="size-6 shrink-0 text-primary" />
             <span class="flex-1 min-w-48"><b class="text-highlighted break-words">{{ thing.label }}</b><span class="block text-sm text-muted break-words">{{ about(thing) }}</span></span>
             <UButton :id="'restore-' + thing.key" size="lg" color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="state.busy !== ''" @click="restore([thing])">{{ t.pilot_trash_restore }}</UButton>
           </li>
@@ -119,14 +123,13 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
         </ul>
       </section>
     </template>
-    <Former page="utilities.deletion" :name="t.pilot_former_trash">{{ t.pilot_former_trash_help }}</Former>
 
     <UModal v-model:open="erasing" :description="t.pilot_trash_erase_help">
       <template #title><DialogTitle icon="i-lucide-trash-2">{{ t.pilot_trash_erase }}</DialogTitle></template>
       <template #body>
         <p class="text-lg text-highlighted">{{ count(t, 'pilot_trash_erase_what', chosen.length) }}</p>
         <ul class="mt-2 list-disc ps-5"><li v-for="thing in chosen.slice(0, 6)" :key="thing.key" class="break-words">{{ thing.label }}</li><li v-if="chosen.length > 6">{{ fill(t.pilot_and_others, { n: chosen.length - 6 }) }}</li></ul>
-        <div class="mt-5 flex gap-3"><UButton id="erase-go" size="xl" color="error" icon="i-lucide-trash-2" :loading="state.busy === 'delete_selected_objects'" @click="erase">{{ t.pilot_trash_erase }}</UButton><UButton id="erase-no" size="xl" color="neutral" variant="ghost" @click="erasing = false">{{ t.pilot_trash_keep }}</UButton></div>
+        <div class="mt-5 flex gap-3"><UButton id="erase-go" size="xl" color="error" icon="i-lucide-trash-2" :loading="['delete_selected_objects', 'purge_deleted_kbs'].includes(state.busy)" @click="erase">{{ t.pilot_trash_erase }}</UButton><UButton id="erase-no" size="xl" color="neutral" variant="ghost" @click="erasing = false">{{ t.pilot_trash_keep }}</UButton></div>
       </template>
     </UModal>
   </div>

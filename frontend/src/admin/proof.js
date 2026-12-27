@@ -165,10 +165,12 @@ export const csvOf = lines => lines.map(line => line.map(value => {
 // ---- logs
 
 /** Kinds of events, in the order they are offered. */
-export const LOGS = { seen: 'i-lucide-eye', changed: 'i-lucide-pencil', entry: 'i-lucide-log-in', refused: 'i-lucide-shield-alert', admin: 'i-lucide-settings' }
+export const LOGS = { seen: 'i-lucide-eye', changed: 'i-lucide-pencil', entry: 'i-lucide-log-in', refused: 'i-lucide-shield-alert', admin: 'i-lucide-settings', error: 'i-lucide-triangle-alert', sent: 'i-lucide-send', card: 'i-lucide-credit-card', article: 'i-lucide-book-open' }
+/** Those that many instances never have: they are only offered when there are some. */
+export const RARE = ['error', 'sent', 'card', 'article']
 
 /** @param {object} counts Kind => number @param {string} kind '' for all of them @returns {number} */
-export const eventsOf = (counts, kind) => kind === '' ? Object.values(counts).reduce((sum, n) => sum + n, 0) : counts[kind]
+export const eventsOf = (counts, kind) => kind === '' ? Object.values(counts).reduce((sum, n) => sum + n, 0) : counts[kind] ?? 0
 
 /**
  * @param {Array<{day: string}>} lines Events, the last ones first
