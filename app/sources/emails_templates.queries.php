@@ -437,8 +437,8 @@ switch ($post_type) {
         break;
 
     /*
-     * RESET one template for one language: the rows are deleted and the
-     * shipped strings apply again.
+     * RESET one template for one language. An English customization may
+     * still take precedence over the shipped text.
      */
     case 'reset_template':
         $dataReceived = prepareExchangedData($post_data, 'decode');
@@ -459,23 +459,31 @@ switch ($post_type) {
             $keys[] = (string) $template['subject_key'];
         }
 
-        DB::delete(
+        $deleted = DB::delete(
             prefixTable('emails_templates'),
             'language = %s AND template_key IN %ls',
             $language,
             $keys
         );
 
-        logEvents(
-            $SETTINGS,
-            'admin_action',
-            'at_email_template_reset:' . $templateId . ':' . $language,
-            (string) $userId,
-            (string) $session->get('user-login')
-        );
+        // A second tab may already have reset this template. Only the DELETE
+        // that actually removed a row should produce an audit entry.
+        if ($deleted > 0) {
+            logEvents(
+                $SETTINGS,
+                'admin_action',
+                'at_email_template_reset:' . $templateId . ':' . $language,
+                (string) $userId,
+                (string) $session->get('user-login')
+            );
+        }
 
         echo (string) prepareExchangedData(
-            ['error' => false, 'message' => $lang->get('done')],
+            [
+                'error' => false,
+                'changed' => $deleted > 0,
+                'message' => $lang->get($deleted > 0 ? 'done' : 'emails_templates_nothing_to_reset'),
+            ],
             'encode'
         );
         break;

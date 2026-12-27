@@ -535,11 +535,13 @@ $groupLabels = [
                             template: emailsTemplatesCurrent,
                             language: $('#emails-templates-language').val()
                         },
-                        function() {
+                        function(answer) {
                             toastr.remove();
-                            toastr.success('<?php echo $lang->get('done'); ?>', '', {
-                                timeOut: 1000
-                            });
+                            if (answer.changed === false) {
+                                toastr.info(htmlEncode(answer.message));
+                            } else {
+                                toastr.success(htmlEncode(answer.message), '', {timeOut: 1000});
+                            }
                             emailsTemplatesLoadList($('#emails-templates-language').val());
                             emailsTemplatesLoad(emailsTemplatesCurrent);
                         }

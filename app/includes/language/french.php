@@ -2970,6 +2970,7 @@ return array(
     'emails_templates_show_default' => 'Afficher le texte livré avec TeamPass',
     'emails_templates_reset' => 'Rétablir la valeur par défaut',
     'emails_templates_reset_confirm' => 'Supprimer la personnalisation de cet email pour la langue sélectionnée ?',
+    'emails_templates_nothing_to_reset' => 'Il n’y a aucune personnalisation à supprimer pour cette langue.',
     'emails_templates_customized_on' => 'Personnalisé le',
     'emails_templates_shared_subject' => 'Ce sujet est partagé, le modifier modifie également :',
     'emails_templates_inherited_from_english' => 'Cette langue n’a pas de personnalisation propre : c’est la personnalisation anglaise qui sera envoyée.',

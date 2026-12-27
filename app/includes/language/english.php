@@ -3987,6 +3987,7 @@ return array(
     'emails_templates_show_default' => 'Show the text shipped with TeamPass',
     'emails_templates_reset' => 'Reset to default',
     'emails_templates_reset_confirm' => 'Remove the customization of this email for the selected language?',
+    'emails_templates_nothing_to_reset' => 'There is no customization to remove for this language.',
     'emails_templates_customized_on' => 'Customized on',
     'emails_templates_shared_subject' => 'This subject is shared, changing it also changes:',
     'emails_templates_inherited_from_english' => 'This language has no customization of its own: the English customization is what will be sent.',
