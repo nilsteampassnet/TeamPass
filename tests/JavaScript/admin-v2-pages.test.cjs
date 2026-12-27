@@ -140,9 +140,8 @@ test('an address is an IPv4 one, or a range', async () => {
 })
 
 test('every page without a former one has its own view in the address, and former pages lead to a page', async () => {
-  const { FORMER, PAGES, REPLACED } = await load('pages.js')
+  const { PAGES, REPLACED } = await load('pages.js')
   for (const view of Object.values(REPLACED)) assert.ok(PAGES[view])
-  for (const page of Object.values(FORMER).flat()) assert.equal(REPLACED[page], undefined)
   for (const [view, { page }] of Object.entries(PAGES)) if (page !== 'admin') assert.equal(REPLACED[page], view)
 })
 

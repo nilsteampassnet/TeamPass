@@ -18,6 +18,7 @@ import Health from './Health.vue'
 import Identity from './Identity.vue'
 import Import from './Import.vue'
 import ItemFields from './ItemFields.vue'
+import Keys from './Keys.vue'
 import Linux from './Linux.vue'
 import Logs from './Logs.vue'
 import Palette from './Palette.vue'
@@ -48,7 +49,7 @@ const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
 
-const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api, health: Health, tasks: Tasks, backups: Backups, emails: Emails, linux: Linux, reviews: Reviews, reports: Reports, usage: Usage, logs: Logs, trash: Trash, sharing: Sharing, fields: ItemFields, identity: Identity, import: Import, settings: Settings }
+const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api, health: Health, keys: Keys, tasks: Tasks, backups: Backups, emails: Emails, linux: Linux, reviews: Reviews, reports: Reports, usage: Usage, logs: Logs, trash: Trash, sharing: Sharing, fields: ItemFields, identity: Identity, import: Import, settings: Settings }
 const about = computed(() => PAGES[state.view] || SUBJECTS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
 const main = ref(null)
 watch(() => state.view, () => main.value?.scrollTo(0, 0))

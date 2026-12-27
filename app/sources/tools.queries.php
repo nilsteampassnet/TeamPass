@@ -327,12 +327,41 @@ switch ($post_type) {
                 $sourceUserId
             );
 
+            // Objects neither the internal account nor the chosen one can open: the keys missing on them
+            // stay missing after this repair. Those nobody holds a key of are lost.
+            $stuck = max(0, $tpMissing - $adminSeedable);
+            $stuckKeys = 0;
+            $lost = 0;
+            if ($stuck > 0) {
+                $stuckKeys = (int) DB::queryFirstField(
+                    'SELECT COUNT(*) FROM ' . $def['from'] . '
+                    INNER JOIN ' . prefixTable($def['table']) . ' AS sk ON (sk.object_id = o.id AND sk.share_key != "")
+                    INNER JOIN ' . prefixTable('users') . ' AS u ON (u.id = sk.user_id AND u.public_key != "" AND u.id NOT IN %li)
+                    LEFT JOIN ' . prefixTable($def['table']) . ' AS tp ON (tp.object_id = o.id AND tp.user_id = ' . TP_USER_ID . ' AND tp.share_key != "")
+                    LEFT JOIN ' . prefixTable($def['table']) . ' AS src ON (src.object_id = o.id AND src.user_id = %i AND src.share_key != "")
+                    WHERE ' . $def['where'] . ' AND tp.increment_id IS NULL AND src.increment_id IS NULL',
+                    $specialUserIds,
+                    $sourceUserId
+                );
+                $lost = (int) DB::queryFirstField(
+                    'SELECT COUNT(*) FROM ' . $def['from'] . '
+                    WHERE ' . $def['where'] . ' AND NOT EXISTS (
+                        SELECT 1 FROM ' . prefixTable($def['table']) . ' AS sk
+                        INNER JOIN ' . prefixTable('users') . ' AS u ON u.id = sk.user_id
+                        WHERE sk.object_id = o.id AND sk.share_key != "" AND u.id NOT IN %li
+                    )',
+                    $specialUserIds
+                );
+            }
+
             $analysis[$scopeName] = [
                 'objects' => $objectsCount,
                 'missing_pairs' => max(0, $objectsCount * $eligibleUsersCount - $existingKeys),
                 'tp_missing' => $tpMissing,
                 'admin_seedable' => $adminSeedable,
-                'unrecoverable' => max(0, $tpMissing - $adminSeedable),
+                'unrecoverable' => $stuck,
+                'stuck_pairs' => max(0, $stuck * $eligibleUsersCount - $stuckKeys),
+                'lost' => $lost,
             ];
         }
 
@@ -429,6 +458,8 @@ switch ($post_type) {
 
         $specialUserIds = [OTV_USER_ID, SSH_USER_ID, API_USER_ID];
         $detailsLimit = 100;
+        // Stored escaped, and escaped again by the page that shows them
+        $plain = static fn (string $text): string => html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         // Per-scope label columns (object aliased "o", parent item aliased "i" when joined)
         $detailDefs = [
@@ -488,12 +519,12 @@ switch ($post_type) {
             $details[$scopeName] = [
                 'total' => $total,
                 'objects' => array_map(
-                    static function (array $row): array {
+                    static function (array $row) use ($plain): array {
                         return [
                             'id' => (int) $row['object_id'],
-                            'label' => (string) $row['label'],
-                            'extra' => (string) $row['extra'],
-                            'key_holders' => (string) ($row['key_holders'] ?? ''),
+                            'label' => $plain((string) $row['label']),
+                            'extra' => $plain((string) $row['extra']),
+                            'key_holders' => $plain((string) ($row['key_holders'] ?? '')),
                             'key_holders_count' => (int) $row['key_holders_count'],
                         ];
                     },
@@ -540,12 +571,12 @@ switch ($post_type) {
             $personalDetails[$scopeName] = [
                 'total' => $total,
                 'objects' => array_map(
-                    static function (array $row): array {
+                    static function (array $row) use ($plain): array {
                         return [
                             'id' => (int) $row['object_id'],
-                            'label' => (string) $row['label'],
-                            'extra' => (string) $row['extra'],
-                            'owner_login' => (string) $row['owner_login'],
+                            'label' => $plain((string) $row['label']),
+                            'extra' => $plain((string) $row['extra']),
+                            'owner_login' => $plain((string) $row['owner_login']),
                             'owner_can_read' => (int) $row['owner_can_read'],
                         ];
                     },

@@ -6,6 +6,8 @@
 
 It is only accessible to **administrators**.
 
+In the control centre of the new interface, it is replaced by **Server → Repair the keys**, which runs the same analysis and the same repair.
+
 ⚠️ These tools can have a direct impact on the database content. Always perform a database backup before using them.
 
 ## Restore missing sharekeys

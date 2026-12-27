@@ -3,7 +3,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { pageAddress } from '../frame/panorama.js'
 import { STATES, SUBJECTS, fill, figureOf, nameOf, worstOf } from './flow.js'
-import { FORMER, PAGES } from './pages.js'
+import { PAGES } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -31,13 +31,9 @@ const lines = computed(() => [
   ...SUBJECTS.map(({ id, icon }) => ({ id, icon, count: flow.waiting(id).length, ...about(id) })),
   { id: 'rules', icon: 'i-lucide-sliders-vertical', line: t.pilot_topic_rules_about, count: flow.waiting('rules').length }
 ])
-// Under the subject opened, its pages. The former ones leave the control centre: their sign says so
+// Under the subject opened, its pages
 const subject = computed(() => PAGES[state.view]?.topic ?? state.view)
-const labels = computed(() => Object.fromEntries(props.config.pages.flatMap(({ pages }) => pages.map(({ page, label }) => [page, label]))))
-const inside = id => [
-  ...Object.entries(PAGES).filter(([, { topic }]) => topic === id).map(([view, { icon }]) => ({ id: view, icon, name: nameOf(t, view), draft: isDraft(view), down: downOf(view) })),
-  ...(id === subject.value ? FORMER[id] ?? [] : []).map(page => ({ id: page, icon: 'i-lucide-arrow-up-right', name: labels.value[page], href: pageAddress(page) }))
-]
+const inside = id => Object.entries(PAGES).filter(([, { topic }]) => topic === id).map(([view, { icon }]) => ({ id: view, icon, name: nameOf(t, view), draft: isDraft(view), down: downOf(view) }))
 // A page whose part of the instance is broken says so, wherever one stands
 const PARTS = { directories: 'directory', tasks: 'tasks', backups: 'backup' }
 const downOf = view => {

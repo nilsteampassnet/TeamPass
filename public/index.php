@@ -442,7 +442,7 @@ if ($get['page'] === 'users' && empty($session->get('user-id')) === false && (in
 
 // New interface: the control centre of the administrators, whatever the setting.
 $uiV2AdminLink = false;
-if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders', 'ldap', 'oauth', '2fa', 'api', 'utilities.health', 'tasks', 'backups', 'utilities.database', 'emails', 'emails_templates', 'admin_lapr', 'reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion', 'uploads', 'fields', 'options'], true) === true) {
+if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders', 'ldap', 'oauth', '2fa', 'api', 'utilities.health', 'tools', 'tasks', 'backups', 'utilities.database', 'emails', 'emails_templates', 'admin_lapr', 'reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion', 'uploads', 'fields', 'options'], true) === true) {
     require_once TEAMPASS_APP . '/sources/pilot.functions.php';
     // The classic page stays the only one until the database is upgraded
     if (uiV2PageIsEnabled('admin', $uiV2IsOffered, __DIR__ . '/dist') === true
@@ -452,7 +452,7 @@ if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false
         if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
             $adminV2View = [
                 'users' => 'accounts', 'roles' => 'rights', 'folders' => 'rights', 'ldap' => 'directories', 'oauth' => 'directories',
-                '2fa' => 'signin', 'api' => 'api', 'utilities.health' => 'health', 'utilities.database' => 'health', 'tasks' => 'tasks', 'backups' => 'backups',
+                '2fa' => 'signin', 'api' => 'api', 'utilities.health' => 'health', 'utilities.database' => 'health', 'tools' => 'keys', 'tasks' => 'tasks', 'backups' => 'backups',
                 'emails' => 'emails', 'emails_templates' => 'emails', 'admin_lapr' => 'linux',
                 'reviews' => 'reviews', 'reports' => 'reports', 'statistics' => 'usage', 'utilities.logs' => 'logs', 'utilities.deletion' => 'trash', 'uploads' => 'sharing', 'fields' => 'fields', 'options' => 'settings',
             ][$get['page']] ?? '';

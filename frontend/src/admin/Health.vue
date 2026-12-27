@@ -4,7 +4,6 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Box from './Box.vue'
 import Command from './Command.vue'
-import Former from './Former.vue'
 import Rules from './Rules.vue'
 import { STATES, fill } from './flow.js'
 import { count } from './pages.js'
@@ -61,7 +60,7 @@ const open = async kind => {
   shown.value = kind
 }
 const FIXES = {
-  read: readItems, scan: scanFiles, files: () => open('files'), rights: () => open('rights'), items: () => open('items'), tasks: () => flow.go('tasks'), tools: () => window.location.assign('index.php?page=tools'),
+  read: readItems, scan: scanFiles, files: () => open('files'), rights: () => open('rights'), items: () => open('items'), tasks: () => flow.go('tasks'), tools: () => flow.go('keys'),
   crontab: () => flow.askFormer('handle_crontab_job', null, {}, HANDLER)
 }
 
@@ -127,7 +126,6 @@ const reopen = async () => {
       </template>
     </Box>
     <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
-    <Former page="tools" :name="t.pilot_former_tools">{{ t.pilot_former_health }}</Former>
 
     <USlideover v-model:open="isShown" :description="shown ? t['pilot_found_' + shown] : ''" :ui="{ content: 'max-w-xl' }">
       <template #title><DialogTitle :icon="shown === 'items' ? 'i-lucide-key-round' : 'i-lucide-file-warning'">{{ shown ? t['pilot_fix_' + shown] : '' }}</DialogTitle></template>

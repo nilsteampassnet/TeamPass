@@ -192,11 +192,11 @@ foreach ([
     'pilot_folder_help', 'pilot_folder_level', 'pilot_folder_renew', 'pilot_folder_renew_help',
     'pilot_folder_safe', 'pilot_folders_denied', 'pilot_folders_direct', 'pilot_folders_opened', 'pilot_former',
     'pilot_former_api', 'pilot_former_api_help', 'pilot_former_directories', 'pilot_former_factor',
-    'pilot_former_folders', 'pilot_former_health', 'pilot_former_iterations', 'pilot_former_iterations_help',
+    'pilot_former_folders', 'pilot_former_iterations', 'pilot_former_iterations_help',
     'pilot_former_lapr', 'pilot_former_lapr_help', 'pilot_former_ldap', 'pilot_former_logs',
     'pilot_former_logs_help', 'pilot_former_mail', 'pilot_former_mail_help', 'pilot_former_oauth',
     'pilot_former_options', 'pilot_former_rights', 'pilot_former_roles', 'pilot_former_secrets',
-    'pilot_former_signin', 'pilot_former_tools', 'pilot_former_trash', 'pilot_former_trash_help',
+    'pilot_former_signin', 'pilot_former_trash', 'pilot_former_trash_help',
     'pilot_found_files', 'pilot_found_items', 'pilot_found_many', 'pilot_found_one', 'pilot_found_rights',
     'pilot_free_and_leave', 'pilot_free_factor',
     'pilot_freed', 'pilot_fresh', 'pilot_fresh_help', 'pilot_fresh_no_mail', 'pilot_from',
@@ -209,6 +209,28 @@ foreach ([
     'pilot_hand', 'pilot_hand_done', 'pilot_hand_draw', 'pilot_hand_go', 'pilot_hand_help', 'pilot_hand_key',
     'pilot_hand_key_help', 'pilot_hand_note', 'pilot_hand_note_help', 'pilot_hand_open', 'pilot_hand_papers',
     'pilot_health_bad_many', 'pilot_health_bad_one', 'pilot_health_good', 'pilot_hello', 'pilot_here',
+    'pilot_topic_keys', 'pilot_topic_keys_about', 'pilot_keys_start', 'pilot_keys_start_help',
+    'pilot_keys_look', 'pilot_keys_look_again', 'pilot_keys_looking', 'pilot_keys_fine',
+    'pilot_keys_missing_one', 'pilot_keys_missing_many', 'pilot_keys_missing_help', 'pilot_keys_all_here',
+    'pilot_keys_none_here', 'pilot_keys_part_here_one', 'pilot_keys_part_here_many', 'pilot_keys_counted',
+    'pilot_keys_broken', 'pilot_keys_broken_help', 'pilot_keys_rebuild', 'pilot_keys_rebuild_sure',
+    'pilot_keys_rebuild_help', 'pilot_keys_rebuild_go', 'pilot_keys_rebuilt', 'pilot_keys_backup',
+    'pilot_keys_no_backup', 'pilot_keys_repairing', 'pilot_keys_repairing_help', 'pilot_keys_step_check',
+    'pilot_keys_step_check_help', 'pilot_keys_step_done', 'pilot_keys_step_next', 'pilot_keys_step_share',
+    'pilot_keys_step_share_help', 'pilot_keys_checked_one', 'pilot_keys_checked_many', 'pilot_keys_failed',
+    'pilot_keys_stuck_one', 'pilot_keys_stuck_many', 'pilot_keys_replaced_one', 'pilot_keys_replaced_many',
+    'pilot_keys_repair_now', 'pilot_keys_repair_help', 'pilot_keys_repair_go', 'pilot_keys_check_all',
+    'pilot_keys_check_all_help', 'pilot_keys_check_go', 'pilot_keys_with', 'pilot_keys_me',
+    'pilot_keys_held_one', 'pilot_keys_held_many', 'pilot_keys_password', 'pilot_keys_password_help',
+    'pilot_keys_causes', 'pilot_keys_here_one', 'pilot_keys_here_many', 'pilot_keys_here_help',
+    'pilot_keys_other_one', 'pilot_keys_other_many', 'pilot_keys_other_help', 'pilot_keys_owner_one',
+    'pilot_keys_owner_many', 'pilot_keys_owner_help', 'pilot_keys_lost_one', 'pilot_keys_lost_many',
+    'pilot_keys_lost_help', 'pilot_keys_see', 'pilot_keys_hide', 'pilot_keys_use',
+    'pilot_keys_can_open', 'pilot_keys_more', 'pilot_keys_nobody', 'pilot_keys_no_owner',
+    'pilot_keys_own_one', 'pilot_keys_own_many', 'pilot_keys_cut', 'pilot_keys_scope_items',
+    'pilot_keys_scope_fields', 'pilot_keys_scope_files', 'pilot_keys_scope_passkeys', 'pilot_keys_copies',
+    'pilot_keys_copies_help', 'pilot_keys_copy_back', 'pilot_keys_copy_sure', 'pilot_keys_copy_done',
+    'pilot_keys_copy_drop', 'pilot_keys_copy_drop_sure', 'pilot_keys_copy_dropped',
     'pilot_held', 'pilot_held_by', 'pilot_held_done', 'pilot_held_free', 'pilot_held_help', 'pilot_held_n_many',
     'pilot_held_n_one', 'pilot_held_none',
     'pilot_here_n_many', 'pilot_here_n_one', 'pilot_here_since', 'pilot_here_writing', 'pilot_here_you',
@@ -481,7 +503,7 @@ $adminV2Scripts = [
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
-        <a href="index.php?page=<?php echo ['accounts' => 'users', 'rights' => 'roles', 'directories' => 'ldap', 'signin' => '2fa', 'api' => 'api', 'health' => 'utilities.health', 'tasks' => 'tasks', 'backups' => 'backups', 'emails' => 'emails', 'linux' => 'admin_lapr', 'reviews' => 'reviews', 'reports' => 'reports', 'usage' => 'statistics', 'logs' => 'utilities.logs', 'trash' => 'utilities.deletion', 'sharing' => 'uploads', 'fields' => 'fields', 'identity' => 'options', 'settings' => 'options', 'import' => 'import'][$adminV2View] ?? 'admin'; ?>&amp;ui=classic"><?php echo $adminV2Escape((string) $lang->get('vault_classic_page')); ?></a>
+        <a href="index.php?page=<?php echo ['accounts' => 'users', 'rights' => 'roles', 'directories' => 'ldap', 'signin' => '2fa', 'api' => 'api', 'health' => 'utilities.health', 'keys' => 'tools', 'tasks' => 'tasks', 'backups' => 'backups', 'emails' => 'emails', 'linux' => 'admin_lapr', 'reviews' => 'reviews', 'reports' => 'reports', 'usage' => 'statistics', 'logs' => 'utilities.logs', 'trash' => 'utilities.deletion', 'sharing' => 'uploads', 'fields' => 'fields', 'identity' => 'options', 'settings' => 'options', 'import' => 'import'][$adminV2View] ?? 'admin'; ?>&amp;ui=classic"><?php echo $adminV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
     <script>
         // An application that does not start (old browser, blocked file) must never keep users from the page

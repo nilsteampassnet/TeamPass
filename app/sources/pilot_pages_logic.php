@@ -260,6 +260,8 @@ const PILOT_RULES = [
         'rhythm' => ['icon' => 'calendar-clock', 'switch' => 'rotation_tracking_enabled'],
         'labels' => ['icon' => 'layers', 'switch' => 'data_classification_enabled'],
     ],
+    // Repairs only, nothing to settle
+    'keys' => [],
     // The log it reads is settled by the page of the logs
     'usage' => [],
     'logs' => [

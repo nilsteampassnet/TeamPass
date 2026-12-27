@@ -13,6 +13,7 @@ export const PAGES = {
   secrets: { topic: 'security', page: 'admin', icon: 'i-lucide-key-round' },
   api: { topic: 'security', page: 'api', icon: 'i-lucide-puzzle' },
   health: { topic: 'server', page: 'utilities.health', icon: 'i-lucide-heart-pulse' },
+  keys: { topic: 'server', page: 'tools', icon: 'i-lucide-wrench' },
   tasks: { topic: 'server', page: 'tasks', icon: 'i-lucide-list-checks' },
   backups: { topic: 'server', page: 'backups', icon: 'i-lucide-archive' },
   emails: { topic: 'server', page: 'emails', icon: 'i-lucide-mail' },
@@ -30,12 +31,7 @@ export const PAGES = {
 }
 
 /** Former page => page of the control centre that takes its place. */
-export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', 'utilities.database': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', statistics: 'usage', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
-
-/** Former pages still to be redone, by subject. */
-export const FORMER = {
-  server: ['tools']
-}
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', 'utilities.database': 'health', tools: 'keys', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', statistics: 'usage', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
 
 /** @param {string} text @returns {string} Without case nor accents, to compare what is typed */
 export const plain = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
