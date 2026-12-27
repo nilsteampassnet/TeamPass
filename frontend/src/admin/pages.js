@@ -63,6 +63,14 @@ export const sentence = text => text.split(/(#[a-z]+#)/).filter(Boolean).map(par
  */
 export const applied = rule => ({ on: rule.on, knobs: Object.fromEntries(Object.entries(rule.knobs).map(([name, { value }]) => [name, value])) })
 
+/**
+ * @param {object} rule Rule from the server
+ * @param {{knobs: Object<string, string>}} value What is chosen
+ * @param {string} name One of its knobs
+ * @returns {boolean} It is said in the sentence: the day of the month is not, for a backup of every day
+ */
+export const isSaid = (rule, value, name) => Object.entries(rule.knobs[name]?.with ?? {}).every(([other, wanted]) => value.knobs[other] === wanted)
+
 const same = (one, other) => one.on === other.on && Object.keys(one.knobs).every(name => one.knobs[name] === other.knobs[name])
 
 /**

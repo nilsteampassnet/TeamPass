@@ -182,6 +182,51 @@ function pilotPlanSettings(array $plans, mixed $asked): ?array
 }
 
 /**
+ * How the copies elsewhere go. Trying the place writes the same status as a copy (externalized_test_destination,
+ * backups.queries.php): it says nothing of the copies.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings, from pilotSettings()
+ *
+ * @return array{state: string, at: int} `state`: 'fine', 'failed', 'moving', 'never', or 'tried' and 'refused' when the
+ *         last news is a try of the place
+ */
+function pilotCopyState(array $SETTINGS): array
+{
+    $at = static fn (string $what): int => (int) ($SETTINGS['bck_externalized_last_' . $what . '_at'] ?? 0);
+    $isTry = $at('test') > 0 && $at('test') >= max($at('run'), $at('completed'));
+
+    return match ((string) ($SETTINGS['bck_externalized_last_status'] ?? '')) {
+        'completed' => ['state' => 'fine', 'at' => $at('completed')],
+        'failed' => $isTry ? ['state' => 'refused', 'at' => $at('test')] : ['state' => 'failed', 'at' => max($at('completed'), $at('run'))],
+        'queued', 'running' => ['state' => 'moving', 'at' => $at('run')],
+        'ok' => ['state' => 'tried', 'at' => $at('test')],
+        default => ['state' => 'never', 'at' => 0],
+    };
+}
+
+/**
+ * Where the copies leave to, without anything secret.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings, from pilotSettings()
+ *
+ * @return array{type: string, where: string}
+ */
+function pilotCopyPlace(array $SETTINGS): array
+{
+    $of = static fn (string $what): string => trim((string) ($SETTINGS['bck_externalized_' . $what] ?? ''));
+    $type = in_array($of('destination_type'), ['sftp', 'webdav', 's3'], true) ? $of('destination_type') : 'local_directory';
+    $parts = match ($type) {
+        'sftp' => [ltrim($of('sftp_username') . '@' . $of('sftp_host'), '@'), $of('target_dir')],
+        // An address may hold a name and a password
+        'webdav' => [(string) parse_url($of('webdav_url'), PHP_URL_HOST), $of('target_dir')],
+        's3' => [$of('s3_bucket'), $of('target_dir')],
+        default => [$of('target_dir')],
+    };
+
+    return ['type' => $type, 'where' => implode(', ', array_filter($parts, static fn (string $part): bool => $part !== ''))];
+}
+
+/**
  * Name of a background task.
  *
  * @param string                                               $job Type of the task, or its name in the log

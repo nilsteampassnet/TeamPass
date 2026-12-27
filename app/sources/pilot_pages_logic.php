@@ -47,6 +47,11 @@ const PILOT_HOURS = [
     '12:00', '12:30', '13:00', '13:30', '14:00', '14:30', '15:00', '15:30', '16:00', '16:30', '17:00', '17:30',
     '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30', '22:00', '22:30', '23:00', '23:30',
 ];
+/** Days of the month offered to a task. */
+const PILOT_MONTH_DAYS = [
+    '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26',
+    '27', '28', '29', '30', '31',
+];
 /** What an account can be. */
 const PILOT_ACCOUNT_STATES = ['open', 'off', 'trash'];
 
@@ -56,7 +61,9 @@ const PILOT_ACCOUNT_STATES = ['open', 'off', 'trash'];
  * stored; a knob with a `unit` holds a number, and `none` is what 0 means; the value of a knob of `roles` is
  * a list of roles (an empty one means nobody with `nobody`, everybody without it), the one of a knob of `time`
  * an hour of the day, the one of a knob of `moment` a format, read as an example, and `per` is what one unit
- * weighs once stored. The values of a knob of `list` come with the settings, given by the page.
+ * weighs once stored. The values of a knob of `list` come with the settings, given by the page. A number between
+ * `least` and `most`, and an hour when it is `free`, are typed. A knob of `map` writes several settings at once, and
+ * one of `with` is only said when the other knobs named have these values.
  * `needs`: settings without which the rule does nothing; one of them is enough in `any`, and
  * `filled` lists the ones that only have to be filled in. A need starting with @ is a fact given by the page.
  */
@@ -184,13 +191,44 @@ const PILOT_RULES = [
     'backups' => [
         'nightly' => ['icon' => 'archive', 'switch' => 'bck_scheduled_enabled', 'knobs' => [
             'often' => ['setting' => 'bck_scheduled_frequency', 'values' => ['daily', 'weekly', 'monthly'], 'default' => 'daily'],
-            'hour' => ['setting' => 'bck_scheduled_time', 'values' => [], 'default' => '02:00', 'time' => true],
-            'keep' => ['setting' => 'bck_scheduled_retention_days', 'values' => ['7', '30', '90', '365'], 'default' => '30', 'unit' => 'days'],
+            'dow' => ['setting' => 'bck_scheduled_dow', 'values' => ['1', '2', '3', '4', '5', '6', '7'], 'default' => '1', 'with' => ['often' => 'weekly']],
+            'dom' => ['setting' => 'bck_scheduled_dom', 'values' => PILOT_MONTH_DAYS, 'default' => '1', 'day' => true, 'with' => ['often' => 'monthly']],
+            'hour' => ['setting' => 'bck_scheduled_time', 'values' => [], 'default' => '02:00', 'time' => true, 'free' => true],
+            'keep' => ['setting' => 'bck_scheduled_retention_days', 'values' => [], 'default' => '30', 'least' => 1, 'most' => 3650],
         ]],
-        'offsite' => ['icon' => 'cloud-upload', 'switch' => 'bck_externalized_run_after_scheduled', 'needs' => ['bck_externalized_enabled', 'bck_scheduled_enabled']],
         'papers' => ['icon' => 'file-check', 'switch' => 'bck_scheduled_include_documents', 'needs' => ['bck_scheduled_enabled']],
         'report' => ['icon' => 'mail', 'switch' => 'bck_scheduled_email_report_enabled', 'needs' => ['bck_scheduled_enabled'], 'knobs' => [
             'when' => ['setting' => 'bck_scheduled_email_report_only_failures', 'values' => ['0', '1'], 'default' => '0'],
+        ]],
+        'offsite' => ['at' => 'away', 'icon' => 'timer', 'needs' => ['bck_externalized_enabled'], 'knobs' => [
+            // The two settings never go together (externalized_save_settings): the copy that follows a backup wins
+            'trigger' => ['default' => 'after', 'map' => [
+                'after' => ['bck_externalized_run_after_scheduled' => '1', 'bck_externalized_schedule_enabled' => '0'],
+                'own' => ['bck_externalized_run_after_scheduled' => '0', 'bck_externalized_schedule_enabled' => '1'],
+                'hand' => ['bck_externalized_run_after_scheduled' => '0', 'bck_externalized_schedule_enabled' => '0'],
+            ]],
+        ]],
+        'offtime' => ['at' => 'away', 'icon' => 'calendar-clock', 'needs' => ['bck_externalized_enabled'], 'knobs' => [
+            'often' => ['setting' => 'bck_externalized_schedule_frequency', 'values' => ['daily', 'weekly', 'monthly'], 'default' => 'daily'],
+            'dow' => ['setting' => 'bck_externalized_schedule_dow', 'values' => ['1', '2', '3', '4', '5', '6', '7'], 'default' => '1', 'with' => ['often' => 'weekly']],
+            'dom' => ['setting' => 'bck_externalized_schedule_dom', 'values' => PILOT_MONTH_DAYS, 'default' => '1', 'day' => true, 'with' => ['often' => 'monthly']],
+            'hour' => ['setting' => 'bck_externalized_schedule_time', 'values' => [], 'default' => '02:00', 'time' => true, 'free' => true],
+        ]],
+        'offform' => ['at' => 'away', 'icon' => 'package', 'needs' => ['bck_externalized_enabled'], 'knobs' => [
+            // Only a package can hold the attached files
+            'form' => ['default' => 'light', 'map' => [
+                'full' => ['bck_externalized_format' => 'tpbackup', 'bck_externalized_include_documents' => '1'],
+                'light' => ['bck_externalized_format' => 'tpbackup', 'bck_externalized_include_documents' => '0'],
+                'sql' => ['bck_externalized_format' => 'sql', 'bck_externalized_include_documents' => '0'],
+            ]],
+        ]],
+        'offkeep' => ['at' => 'away', 'icon' => 'history', 'needs' => ['bck_externalized_enabled'], 'knobs' => [
+            'keep' => ['setting' => 'bck_externalized_retention_days', 'values' => [], 'default' => '30', 'least' => 1, 'most' => 3650],
+            'most' => ['setting' => 'bck_externalized_retention_count', 'values' => [], 'default' => '10', 'least' => 1, 'most' => 999],
+        ]],
+        'offtry' => ['at' => 'away', 'icon' => 'repeat', 'needs' => ['bck_externalized_enabled'], 'knobs' => [
+            'tries' => ['setting' => 'bck_externalized_retry_attempts', 'values' => [], 'default' => '3', 'least' => 1, 'most' => 5],
+            'gap' => ['setting' => 'bck_externalized_retry_delay_seconds', 'values' => [], 'default' => '5', 'least' => 0, 'most' => 60],
         ]],
     ],
     'emails' => [
@@ -284,6 +322,13 @@ const PILOT_RULES = [
  * offered reads as the text named by `words`. A secret is never sent to the browser nor written in the journal.
  */
 const PILOT_FIELDS = [
+    'backups' => [
+        'here' => [
+            'folder' => [
+                'bck_scheduled_output_dir' => ['kind' => 'text', 'label' => 'pilot_backup_folder', 'help' => 'pilot_backup_folder_help'],
+            ],
+        ],
+    ],
     'directories' => [
         'ldap' => [
             'host' => [
@@ -488,8 +533,11 @@ function pilotRulesOf(string $page): array
  */
 function pilotRuleWord(string $name, array $knob, string $value, callable $say): string
 {
-    if (isset($knob['time'])) {
+    if (isset($knob['time']) || isset($knob['least'])) {
         return $value;
+    }
+    if (isset($knob['day'])) {
+        return $say('pilot_plan_day', ['day' => $value]);
     }
     if (isset($knob['moment'])) {
         // The end of the year: no doubt between the day and the month
@@ -508,6 +556,53 @@ function pilotRuleWord(string $name, array $knob, string $value, callable $say):
     return $inHours !== '' && $number >= 60 && $number % 60 === 0
         ? pilotCount(intdiv($number, 60), $inHours, $say)
         : pilotCount($number, 'pilot_rule_' . $knob['unit'], $say);
+}
+
+/**
+ * Settings a knob writes.
+ *
+ * @param array<string, mixed> $knob Knob, in PILOT_RULES
+ *
+ * @return array<int, string>
+ */
+function pilotKnobSettings(array $knob): array
+{
+    return isset($knob['map']) ? array_keys(reset($knob['map'])) : [(string) $knob['setting']];
+}
+
+/**
+ * Value of a knob that writes several settings at once.
+ *
+ * @param array<string, mixed> $knob     Knob, in PILOT_RULES
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return string
+ */
+function pilotMappedValue(array $knob, array $SETTINGS): string
+{
+    foreach ($knob['map'] as $choice => $values) {
+        $stored = array_map(static fn (string $setting): string => trim((string) ($SETTINGS[$setting] ?? '')) ?: '0', array_keys($values));
+        if ($stored === array_values($values)) {
+            return (string) $choice;
+        }
+    }
+
+    return $knob['default'];
+}
+
+/**
+ * Tell whether a value typed fits a knob without a list.
+ *
+ * @param array<string, mixed> $knob  Knob, in PILOT_RULES
+ * @param string               $value Value typed
+ *
+ * @return bool
+ */
+function pilotKnobTakes(array $knob, string $value): bool
+{
+    return isset($knob['least'])
+        ? preg_match('/^(0|[1-9]\d{0,8})$/D', $value) === 1 && (int) $value >= $knob['least'] && (int) $value <= $knob['most']
+        : isset($knob['free']) && preg_match('/^([01]\d|2[0-3]):[0-5]\d$/D', $value) === 1;
 }
 
 /**
@@ -544,7 +639,18 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
     foreach (pilotRulesOf($page) as $id => $rule) {
         $knobs = [];
         foreach ($rule['knobs'] ?? [] as $name => $knob) {
+            // Said only when another knob of the sentence has this value
+            $with = isset($knob['with']) ? ['with' => $knob['with']] : [];
+            if (isset($knob['map'])) {
+                $knobs[$name] = ['value' => pilotMappedValue($knob, $SETTINGS), 'choices' => array_map(static fn (string $choice): array => ['id' => $choice, 'name' => $say('pilot_rule_' . $name . '_' . $choice)], array_keys($knob['map']))];
+                continue;
+            }
             $stored = trim((string) ($SETTINGS[$knob['setting']] ?? ''));
+            if (isset($knob['least']) || isset($knob['free'])) {
+                $value = pilotKnobTakes($knob, $stored) ? $stored : $knob['default'];
+                $knobs[$name] = ['value' => $value, 'choices' => [['id' => $value, 'name' => $value]], 'typed' => isset($knob['least']) ? 'number' : 'time', 'least' => $knob['least'] ?? null, 'most' => $knob['most'] ?? null];
+                continue;
+            }
             if (isset($knob['roles'])) {
                 $knobs[$name] = ['value' => implode(',', pilotRoleList($stored)), 'choices' => [], 'roles' => true, 'nobody' => $knob['nobody'] ?? false];
                 continue;
@@ -569,7 +675,7 @@ function pilotRules(string $page, array $SETTINGS, callable $say): array
             $knobs[$name] = [
                 'value' => in_array($value, $values, true) ? $value : $knob['default'],
                 'choices' => array_map(static fn (string $choice): array => ['id' => $choice, 'name' => pilotRuleWord((string) $name, $knob, $choice, $say)], $values),
-            ];
+            ] + $with;
         }
         $rules[] = [
             'id' => $id,
@@ -725,10 +831,12 @@ function pilotRuleSettings(string $page, array $rules, mixed $asked): ?array
                 continue;
             }
             $offered = array_column($rule['knobs'][$name]['choices'] ?? [], 'id');
-            if (is_string($value) === false || in_array($value, $offered, true) === false) {
+            if (is_string($value) === false || (in_array($value, $offered, true) === false && pilotKnobTakes($known['knobs'][$name] ?? [], $value) === false)) {
                 return null;
             }
-            if ($value !== $rule['knobs'][$name]['value']) {
+            if ($value !== $rule['knobs'][$name]['value'] && isset($known['knobs'][$name]['map'])) {
+                $settings = array_merge($settings, $known['knobs'][$name]['map'][$value]);
+            } elseif ($value !== $rule['knobs'][$name]['value']) {
                 $settings[$known['knobs'][$name]['setting']] = isset($known['knobs'][$name]['per']) ? (string) ((int) $value * $known['knobs'][$name]['per']) : $value;
             }
         }
@@ -865,9 +973,13 @@ function pilotHeldSettings(array $rules, array $fields, array $roles, callable $
     foreach ($rules as $page => $list) {
         foreach ($list as $rule) {
             $known = pilotRulesOf($page)[$rule['id']];
-            $settings = array_values(array_filter(array_merge([$known['switch'] ?? null], array_column($known['knobs'] ?? [], 'setting'))));
+            $settings = array_values(array_filter(array_merge([$known['switch'] ?? null], ...array_map('pilotKnobSettings', array_values($known['knobs'] ?? [])))));
             $words = [];
             foreach ($rule['knobs'] as $knob => $place) {
+                if (array_filter($place['with'] ?? [], static fn (string $value, string $other): bool => $rule['knobs'][$other]['value'] !== $value, ARRAY_FILTER_USE_BOTH) !== []) {
+                    $words['#' . $knob . '#'] = '';
+                    continue;
+                }
                 $titles = array_map(static fn (int $id): string => $roles[$id] ?? '#' . $id, isset($place['roles']) ? pilotRoleList($place['value']) : []);
                 $words['#' . $knob . '#'] = isset($place['roles'])
                     ? ($titles === [] ? $say($place['nobody'] ? 'pilot_seen_by_none' : 'pilot_all_roles') : implode(', ', $titles))
@@ -876,7 +988,7 @@ function pilotHeldSettings(array $rules, array $fields, array $roles, callable $
             $held[] = [
                 'page' => $page,
                 'id' => $rule['id'],
-                'text' => strtr($rule['text'], $words),
+                'text' => (string) preg_replace('/ {2,}/', ' ', strtr($rule['text'], $words)),
                 'value' => $rule['on'] === null ? '' : $say($rule['on'] ? 'pilot_settings_on' : 'pilot_settings_off'),
                 'names' => array_map($name, $settings),
                 'settings' => $settings,

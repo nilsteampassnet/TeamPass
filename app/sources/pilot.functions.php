@@ -728,6 +728,7 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
         'load' => $load === false ? '–' : $number((float) $load[0], 2),
         'memory' => $bytes((float) $memory['total_mb']),
         'disk' => $disk === null ? '–' : $bytes((float) $disk['free_gb'] * 1024),
+        'diskAll' => $disk === null ? '–' : $bytes((float) $disk['total_gb'] * 1024),
         'freeGb' => $disk === null || (float) $disk['total_gb'] <= 0 ? null : (float) $disk['free_gb'],
         'base' => (stripos($version, 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') . (preg_match('/^\d+\.\d+/', $version, $short) === 1 ? $short[0] : ''),
         'latency' => $number($latency, 1) . ' ms',

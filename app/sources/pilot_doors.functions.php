@@ -457,6 +457,16 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
         return ['refusal' => $shape['refusal'], 'batch' => null];
     }
     $fields['settings'] = $shape['settings'];
+    // The scheduler reads this path as it is stored
+    $paths = [];
+    if (isset($fields['settings']['bck_scheduled_output_dir'])) {
+        require_once __DIR__ . '/backup.functions.php';
+        $folder = tpBackupResolveScheduledOutputDir($fields['settings']['bck_scheduled_output_dir'], $SETTINGS);
+        if ($folder['success'] === false) {
+            return ['refusal' => 'bck_scheduled_output_dir_invalid', 'batch' => null];
+        }
+        $paths['bck_scheduled_output_dir'] = $folder['path'];
+    }
     $secrets = [];
     foreach ($fields['secrets'] as $field => $value) {
         $sealed = cryption($value, '', 'encrypt', $SETTINGS);
@@ -466,7 +476,7 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
         $secrets[$field] = (string) $sealed['string'];
     }
     $settings = array_filter(
-        array_map(static fn (string $value): string => (string) tpEncodeSettingValue($value), $fields['settings']),
+        $paths + array_map(static fn (string $value): string => (string) tpEncodeSettingValue($value), $fields['settings']),
         static fn (string $value, string $field): bool => $value !== (string) pilotStoredSetting($field),
         ARRAY_FILTER_USE_BOTH
     );

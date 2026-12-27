@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
 require_once __DIR__ . '/../../app/sources/install_security_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_logic.php';
+require_once __DIR__ . '/../../app/sources/pilot_pages_logic.php';
+require_once __DIR__ . '/../../app/sources/secret_settings_logic.php';
 
 /**
  * Control centre of the administrators: when it is served, what guards it, and the texts it uses.

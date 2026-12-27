@@ -265,6 +265,10 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, implode(', ', array_keys($settings)));
         break;
 
+    case 'pilot_here':
+        $more['here'] = pilotOthersConnected($userId);
+        break;
+
     case 'pilot_leave':
         $refusal = pilotDisconnect((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
         if ($refusal !== '') {
@@ -330,7 +334,7 @@ if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

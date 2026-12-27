@@ -28,7 +28,7 @@ final class PilotPagesLogicTest extends TestCase
         foreach (PILOT_RULES as $page => $rules) {
             self::assertContains($page, PILOT_STARTS);
             foreach ($rules as $rule) {
-                foreach (array_merge([$rule['switch'] ?? null], array_column($rule['knobs'] ?? [], 'setting')) as $setting) {
+                foreach (array_merge([$rule['switch'] ?? null], ...array_map('pilotKnobSettings', array_values($rule['knobs'] ?? []))) as $setting) {
                     if ($setting !== null) {
                         self::assertContains($setting, PILOT_SETTINGS);
                     }
@@ -51,7 +51,8 @@ final class PilotPagesLogicTest extends TestCase
                     preg_match_all('/#([a-z]+)#/', $texts['pilot_rule_' . $id] ?? '', $marks);
                     self::assertEqualsCanonicalizing(array_keys($rule['knobs'] ?? []), $marks[1], $language . ' ' . $id);
                     foreach ($rule['knobs'] ?? [] as $name => $knob) {
-                        foreach (isset($knob['unit']) || isset($knob['moment']) ? [] : $knob['values'] as $value) {
+                        $words = isset($knob['map']) ? array_keys($knob['map']) : (isset($knob['unit']) || isset($knob['moment']) || isset($knob['day']) ? [] : $knob['values'] ?? []);
+                        foreach ($words as $value) {
                             self::assertArrayHasKey('pilot_rule_' . $name . '_' . $value, $texts);
                         }
                         if (isset($knob['unit'])) {
@@ -96,6 +97,39 @@ final class PilotPagesLogicTest extends TestCase
         self::assertSame(['30', '45', '60', '90', '180', '365'], array_column($days['choices'], 'id'));
         self::assertSame('90', self::rules('accounts')['asleep']['knobs']['days']['value']);
         self::assertSame('restrictive', self::rules('rights', ['roles_access_resolution' => 'anything'])['several']['knobs']['winner']['value']);
+    }
+
+    public function testAValueTypedStaysBetweenItsBounds(): void
+    {
+        $keep = PILOT_RULES['backups']['nightly']['knobs']['keep'];
+        self::assertTrue(pilotKnobTakes($keep, '45'));
+        foreach (['', '0', '-1', '045', '3651', '1e2', "45\n"] as $value) {
+            self::assertFalse(pilotKnobTakes($keep, $value), $value);
+        }
+        $hour = PILOT_RULES['backups']['nightly']['knobs']['hour'];
+        self::assertTrue(pilotKnobTakes($hour, '23:59'));
+        foreach (['24:00', '7:00', '07:60', ''] as $value) {
+            self::assertFalse(pilotKnobTakes($hour, $value), $value);
+        }
+    }
+
+    public function testTheDayOfABackupIsOnlyAskedWhenItCounts(): void
+    {
+        $knobs = self::rules('backups', ['bck_scheduled_frequency' => 'weekly', 'bck_scheduled_dow' => '5'])['nightly']['knobs'];
+        self::assertSame('5', $knobs['dow']['value']);
+        self::assertSame(['often' => 'weekly'], $knobs['dow']['with']);
+        self::assertSame(['often' => 'monthly'], $knobs['dom']['with']);
+    }
+
+    public function testOneChoiceWritesSeveralSettings(): void
+    {
+        $stored = ['bck_externalized_enabled' => '1', 'bck_externalized_run_after_scheduled' => '1', 'bck_externalized_schedule_enabled' => '0'];
+        self::assertSame('after', self::rules('backups', $stored)['offsite']['knobs']['trigger']['value']);
+        self::assertSame('hand', self::rules('backups', ['bck_externalized_run_after_scheduled' => '0'] + $stored)['offsite']['knobs']['trigger']['value']);
+        self::assertEquals(
+            ['bck_externalized_run_after_scheduled' => '0', 'bck_externalized_schedule_enabled' => '1'],
+            pilotRuleSettings('backups', pilotRules('backups', $stored, self::say()), ['offsite' => ['knobs' => ['trigger' => 'own']]])
+        );
     }
 
     public function testARuleThatNeedsAnotherSaysSo(): void

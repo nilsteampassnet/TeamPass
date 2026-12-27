@@ -135,6 +135,29 @@ final class PilotServerLogicTest extends TestCase
         self::assertSame('google', $fields['email_google_client_id']['for']);
     }
 
+    public function testACopyHasOnlyArrivedWhenItIsOver(): void
+    {
+        $state = static fn (string $status, array $at = []): string => pilotCopyState(['bck_externalized_last_status' => $status] + $at)['state'];
+        self::assertSame('never', $state(''));
+        self::assertSame('moving', $state('queued'));
+        self::assertSame('moving', $state('running'));
+        self::assertSame('fine', $state('completed'));
+        self::assertSame('failed', $state('failed', ['bck_externalized_last_run_at' => '20', 'bck_externalized_last_test_at' => '10']));
+        // A try of the place says nothing of the copies
+        self::assertSame('tried', $state('ok', ['bck_externalized_last_test_at' => '30']));
+        self::assertSame('refused', $state('failed', ['bck_externalized_last_run_at' => '20', 'bck_externalized_last_test_at' => '30']));
+    }
+
+    public function testThePlaceOfTheCopiesTellsNothingSecret(): void
+    {
+        self::assertSame(
+            ['type' => 'webdav', 'where' => 'cloud.example.org, copies'],
+            pilotCopyPlace(['bck_externalized_destination_type' => 'webdav', 'bck_externalized_webdav_url' => 'https://me:secret@cloud.example.org/dav', 'bck_externalized_target_dir' => 'copies'])
+        );
+        self::assertSame('me@host', pilotCopyPlace(['bck_externalized_destination_type' => 'sftp', 'bck_externalized_sftp_host' => 'host', 'bck_externalized_sftp_username' => 'me'])['where']);
+        self::assertSame(['type' => 'local_directory', 'where' => ''], pilotCopyPlace([]));
+    }
+
     public function testEveryNameIsTranslated(): void
     {
         foreach (['english', 'french'] as $language) {

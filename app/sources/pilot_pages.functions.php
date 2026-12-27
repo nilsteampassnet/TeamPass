@@ -614,6 +614,11 @@ function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTING
     if ($refusal !== '') {
         return ['refusal' => $refusal, 'batch' => null];
     }
+    // A choice that writes several settings may leave some of them as they are
+    $settings = array_filter($settings, static fn (string $value, string $field): bool => $value !== pilotStoredSetting($field), ARRAY_FILTER_USE_BOTH);
+    if ($settings === []) {
+        return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];
+    }
     $batch = pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page);
 
     return $batch === '' ? ['refusal' => 'pilot_shut_out', 'batch' => null] : ['refusal' => '', 'batch' => $batch];

@@ -505,6 +505,47 @@ export function createPilotFlow (state, config, env) {
     /** @param {Object<string, {every: string, at: string, day: number}>} plans Task => when it starts */
     plan: plans => run('pilot_plan', { plans }),
     disconnect: id => run('pilot_leave', { id }),
+    /** @returns {Promise<Array<object>|null>} Everybody else who is connected, null when it is not known */
+    others: async () => {
+      try {
+        return (await client.ask('pilot_here')).here
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Signs everybody else out. @returns {Promise<boolean>} */
+    disconnectOthers: async () => {
+      if (state.busy !== '') return false
+      state.busy = 'pilot_leave'
+      try {
+        await client.ask('disconnect_users_logged_in', null, {}, 'sources/users.queries.php')
+        return true
+      } catch (error) {
+        client.report(error)
+        return false
+      } finally {
+        state.busy = ''
+      }
+    },
+    /** Sends a backup kept on the computer. @param {File} file @param {string} name Name it is sent with @returns {Promise<number|null>} Operation to restore it */
+    sendBackup: async (file, name) => {
+      if (state.busy !== '') return null
+      state.busy = 'restore_db'
+      try {
+        const given = await client.request(() => env.post('sources/main.queries.php', {
+          type: 'save_token', type_category: 'action_system', size: 25, capital: true, numeric: true, ambiguous: true, reason: 'restore_db', duration: 60, key: config.sessionKey
+        }))
+        const token = client.read(given, text => JSON.parse(text)[0].token)
+        const sent = await client.request(() => env.sendFile(file, name, { PHPSESSID: config.sessionKey, type_upload: 'restore_db', user_token: token }))
+        return Number(client.refuse(client.read(sent, text => env.codec.decode(text, config.sessionKey))).operation_id)
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
+    },
     /** Reads the page again, for what the background tasks do meanwhile. */
     refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view) : undefined,
     /** Reads something from a handler of the former pages, without touching the page. @returns {Promise<object|null>} */
@@ -551,9 +592,11 @@ export function createPilotFlow (state, config, env) {
       if (answer) state.painted = {}
       return answer
     },
-    applyRules: async view => {
-      const answer = await run('pilot_sentences', { view, rules: changedRules(state.pages[view].rules, state.rules[view]) })
-      if (answer) state.rules[view] = {}
+    /** @param {string} view Page @param {Array<string>|null} only The only rules to apply, null for all of them */
+    applyRules: async (view, only = null) => {
+      const rules = changedRules(state.pages[view].rules.filter(({ id }) => only === null || only.includes(id)), state.rules[view])
+      const answer = await run('pilot_sentences', { view, rules })
+      if (answer) state.rules[view] = only === null ? {} : Object.fromEntries(Object.entries(state.rules[view]).filter(([id]) => !rules[id]))
       return answer
     },
     /** Asks a handler of the former pages, then shows the page as it became. @returns {Promise<object|null>} */

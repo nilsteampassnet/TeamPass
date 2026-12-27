@@ -142,6 +142,36 @@ function pilotDisconnect(int $id, int $userId, string $login, array $SETTINGS): 
 }
 
 /**
+ * Who a backup or a restore would cut: everybody connected but the administrator, by the browser or by the API.
+ * Same people as check_connected_users (backups.queries.php).
+ *
+ * @param int $userId Administrator
+ *
+ * @return array<int, array{id: int, name: string, since: int, api: bool}>
+ */
+function pilotOthersConnected(int $userId): array
+{
+    $now = time();
+    $people = [];
+    foreach (DB::query(
+        'SELECT u.id, u.name, u.lastname, u.login, u.admin, u.last_connexion, u.session_end,
+            (SELECT COUNT(*) FROM ' . prefixTable('api_sessions') . ' AS s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at >= %i) AS tokens
+        FROM ' . prefixTable('users') . ' AS u
+        WHERE u.id != %i
+        HAVING session_end >= %i OR tokens > 0
+        ORDER BY name, lastname',
+        $now,
+        $userId,
+        $now
+    ) as $row) {
+        $isHere = (int) $row['session_end'] >= $now;
+        $people[] = ['id' => (int) $row['id'], 'name' => pilotPersonName($row), 'since' => $isHere ? (int) $row['last_connexion'] : 0, 'api' => (int) $row['tokens'] > 0];
+    }
+
+    return $people;
+}
+
+/**
  * What the page of the tasks shows.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -253,18 +283,33 @@ function pilotBackupsPage(array $SETTINGS, Language $lang): array
     }
     $kit = tpRecoveryPackageGetDisplayInformation($SETTINGS, $lang);
     $server = pilotServer($SETTINGS, $lang, $now);
+    $waiting = DB::queryFirstColumn(
+        'SELECT DISTINCT process_type FROM ' . prefixTable('background_tasks') . ' WHERE process_type IN %ls AND is_in_progress IN (0, 1) AND (finished_at IS NULL OR finished_at IN %ls)',
+        ['database_backup', 'externalized_backup'],
+        ['', '0']
+    );
+    $cleaned = static fn (string $what): ?array => (int) ($SETTINGS[$what . '_last_purge_at'] ?? 0) === 0 ? null : ['at' => (int) $SETTINGS[$what . '_last_purge_at'], 'files' => (int) ($SETTINGS[$what . '_last_purge_deleted'] ?? 0)];
 
     return [
         'nights' => $nights,
-        'pending' => (int) DB::queryFirstField(
-            'SELECT COUNT(*) FROM ' . prefixTable('background_tasks') . ' WHERE process_type = %s AND is_in_progress IN (0, 1) AND (finished_at IS NULL OR finished_at IN %ls)',
-            'database_backup',
-            ['', '0']
-        ) > 0,
+        'pending' => in_array('database_backup', $waiting, true),
+        'copying' => in_array('externalized_backup', $waiting, true),
         'failed' => ($SETTINGS['bck_scheduled_last_status'] ?? '') === 'failed' ? (string) ($SETTINGS['bck_scheduled_last_message'] ?? '') : null,
-        // Null when no other place is set, otherwise whether the last copy arrived
-        'away' => (int) ($SETTINGS['bck_externalized_enabled'] ?? 0) !== 1 ? null : ['fine' => ($SETTINGS['bck_externalized_last_status'] ?? '') !== 'failed', 'why' => (string) ($SETTINGS['bck_externalized_last_message'] ?? '')],
+        // When the next one starts, 0 until the scheduler has counted it
+        'next' => (int) ($SETTINGS['bck_scheduled_enabled'] ?? 0) === 1 ? (int) ($SETTINGS['bck_scheduled_next_run_at'] ?? 0) : 0,
+        'cleaned' => $cleaned('bck_scheduled'),
+        // Null when no other place is set
+        'away' => (int) ($SETTINGS['bck_externalized_enabled'] ?? 0) !== 1 ? null : pilotCopyState($SETTINGS) + pilotCopyPlace($SETTINGS) + [
+            'why' => (string) ($SETTINGS['bck_externalized_last_message'] ?? ''),
+            'size' => (int) ($SETTINGS['bck_externalized_last_size_bytes'] ?? 0),
+            'next' => (int) ($SETTINGS['bck_externalized_schedule_enabled'] ?? 0) === 1 ? (int) ($SETTINGS['bck_externalized_next_run_at'] ?? 0) : 0,
+            'cleaned' => $cleaned('bck_externalized'),
+        ],
+        // Empty when the folder set can no longer be used
+        'folder' => $directory['success'] ? (string) preg_replace('#^' . preg_quote((string) (realpath(TEAMPASS_ROOT) ?: TEAMPASS_ROOT), '#') . '/#', '', $directory['path']) : '',
+        'fields' => pilotFields('backups', 'here', ['bck_scheduled_output_dir' => $directory['success'] ? $directory['path'] : (string) ($SETTINGS['bck_scheduled_output_dir'] ?? '')] + $SETTINGS, $say),
         'free' => $server['disk'],
+        'all' => $server['diskAll'],
         'kit' => ['made' => $kit['downloaded_at'] > 0, 'fine' => $kit['state'] === 'current', 'line' => trim($kit['download_label'] . ' ' . $kit['status_label'])],
         'rules' => pilotRules('backups', $SETTINGS, $say),
     ];

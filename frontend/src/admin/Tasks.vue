@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Box from './Box.vue'
 import Rules from './Rules.vue'
+import StartBackup from './StartBackup.vue'
 import { fill } from './flow.js'
 import { isClashing, minutesOf, nextTime, spread, timeAt } from './server.js'
 
@@ -90,14 +91,14 @@ const save = async () => {
   if (await send({ [id]: { ...form.value } }, fill(t.pilot_saved, { name }))) chosen.value = null
 }
 const picking = ref(false)
+const backup = ref(null)
 const run = async plan => {
-  const answer = plan.id === 'backup'
-    ? await flow.askFormer('scheduled_run_now', null, {}, 'sources/backups.queries.php')
-    : await flow.askFormer('perform_task', null, { task: plan.former }, 'sources/tasks.queries.php')
-  if (!answer) return
+  if (plan.id !== 'backup' && !await flow.askFormer('perform_task', null, { task: plan.former }, 'sources/tasks.queries.php')) return
   picking.value = false
   chosen.value = null
-  props.done(fill(plan.id === 'backup' ? t.pilot_task_queued : t.pilot_task_run, { name: plan.name }), null)
+  // A backup signs everybody else out: it asks first
+  if (plan.id === 'backup') await backup.value.start()
+  else props.done(fill(t.pilot_task_run, { name: plan.name }), null)
 }
 
 const forget = async job => {
@@ -174,6 +175,8 @@ onMounted(wish)
         </form>
       </template>
     </USlideover>
+
+    <StartBackup ref="backup" :texts="t" :state="state" :flow="flow" @started="done(t.pilot_backup_queued, null)" />
 
     <UModal v-model:open="picking" :description="t.pilot_run_one_help">
       <template #title><DialogTitle icon="i-lucide-play">{{ t.pilot_run_one }}</DialogTitle></template>
