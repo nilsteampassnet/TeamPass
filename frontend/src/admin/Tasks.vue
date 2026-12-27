@@ -118,6 +118,8 @@ onBeforeUnmount(() => { window.clearInterval(look); window.clearTimeout(timer) }
 const wish = () => {
   if (!state.wish) return
   if (state.wish.run) picking.value = true
+  const plan = page.value.plans.find(({ id }) => id === state.wish.task)
+  if (plan) open(plan)
   state.wish = null
 }
 watch(() => state.wish, wish)

@@ -10,7 +10,9 @@ const props = defineProps({
   config: { type: Object, required: true },
   state: { type: Object, required: true },
   flow: { type: Object, required: true },
-  done: { type: Function, required: true }
+  done: { type: Function, required: true },
+  // Text to open: {id}, null for the first one
+  first: { type: Object, default: null }
 })
 const { state, flow } = props
 const t = props.config.texts
@@ -91,9 +93,10 @@ const cancel = () => { subject.value = text.value.subject; body.value = toLines(
 
 onMounted(async () => {
   await load()
-  const first = Object.values(list.value?.groups ?? {})[0]?.[0]
+  const first = props.first ?? Object.values(list.value?.groups ?? {})[0]?.[0]
   if (first) await open(first.id)
 })
+watch(() => props.first, first => { if (first) choose(first.id) })
 </script>
 
 <template>

@@ -71,10 +71,18 @@ const forget = async mail => {
   if (await flow.askFormer('task_delete', null, { id: mail.id }, 'sources/utilities.queries.php')) props.done(t.pilot_mail_forgotten, null)
 }
 
+// Text to open among the others
+const first = ref(null)
 const wish = () => {
   if (!state.wish) return
   if (state.wish.test) test()
-  if (state.wish.texts) tab.value = 'texts'
+  const { line, text } = state.wish
+  if (state.wish.texts || text) tab.value = 'texts'
+  if (text) first.value = { id: text }
+  if (line) {
+    tab.value = 'send'
+    chosen.value = Object.keys(page.value.fields).find(step => page.value.fields[step].some(({ id }) => id === line)) ?? chosen.value
+  }
   state.wish = null
 }
 watch(() => state.wish, wish)
@@ -110,6 +118,6 @@ onMounted(wish)
       <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
       <Former page="emails" :name="t.pilot_former_mail">{{ t.pilot_former_mail_help }}</Former>
     </template>
-    <MailTexts v-else :config="config" :state="state" :flow="flow" :done="done" />
+    <MailTexts v-else :first="first" :config="config" :state="state" :flow="flow" :done="done" />
   </div>
 </template>

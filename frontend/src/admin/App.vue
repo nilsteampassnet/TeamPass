@@ -35,8 +35,11 @@ import Today from './Today.vue'
 import Topic from './Topic.vue'
 import Trash from './Trash.vue'
 import Usage from './Usage.vue'
+import { findable } from './find.js'
 import { SUBJECTS, fill, nameOf } from './flow.js'
-import { PAGES, REPLACED } from './pages.js'
+import { goToLine } from './line.js'
+import { PAGES, REPLACED, count } from './pages.js'
+import { REPORTS } from './proof.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -80,13 +83,13 @@ const settle = async decision => {
   if (batch !== '') done(decision.title, decision.final ? '' : batch)
 }
 const send = async how => {
-  const count = flow.moved().length
+  const n = flow.moved().length
   const answer = await flow.send(how)
   if (answer === null) return
   if (how === 'watch') {
     toast.add({ title: t.pilot_watch_started, description: t.pilot_watch_started_help, icon: 'i-lucide-eye' })
   } else {
-    done(fill(count === 1 ? t.pilot_rules_done_one : t.pilot_rules_done_many, { n: count }), answer.batch)
+    done(count(t, 'pilot_rules_done', n), answer.batch)
   }
 }
 
@@ -139,15 +142,43 @@ const acts = [
   { label: t.pilot_review_start, icon: 'i-lucide-clipboard-check', onSelect: () => open('reviews', {}, { start: true }) },
   { label: t.pilot_field_add, icon: 'i-lucide-text-cursor-input', onSelect: () => open('fields', {}, { add: true }) }
 ]
-const groups = computed(() => [
-  { id: 'topics', label: t.pilot_menu, items: [{ id: 'today', icon: 'i-lucide-sun' }, ...SUBJECTS, ...Object.entries(PAGES).map(([id, { icon }]) => ({ id, icon })), { id: 'rules', icon: 'i-lucide-sliders-vertical' }].map(({ id, icon }) => ({ label: nameOf(t, id), icon, onSelect: () => open(id) })) },
-  { id: 'acts', label: t.pilot_acts, items: acts },
-  // The people already read are found by their name
-  { id: 'people', label: t.pilot_topic_accounts, items: (state.pages.accounts?.people ?? []).map(person => ({ label: person.name, suffix: person.login, icon: 'i-lucide-user', onSelect: () => open('accounts', {}, { person: person.id }) })) },
-  { id: 'decisions', label: t.pilot_decisions, items: flow.waiting().map(({ id, title, icon }) => ({ label: title, icon, onSelect: () => open('today', { open: id }) })) },
-  { id: 'gauges', label: t.pilot_dial, items: (state.page?.gauges ?? []).map(({ id, name, icon, topic }) => ({ label: name, icon, onSelect: () => open(topic, { gauge: id }) })) },
-  ...config.pages.map(group => ({ id: group.label, label: group.label, items: group.pages.map(({ page, label }) => ({ label, icon: PAGE_ICONS[page], onSelect: () => viewOf(page) ? open(viewOf(page)) : window.location.assign(pageAddress(page)) })) }))
+// What the server knows, read again each time the palette opens: what it had is searched meanwhile
+const known = ref(null)
+const isReading = ref(false)
+watch(palette, async on => {
+  if (!on || isReading.value) return
+  isReading.value = true
+  known.value = await flow.readFindable() ?? known.value
+  isReading.value = false
+})
+// A page is found by the name of the former ones it replaces too
+const formerOf = view => config.pages.flatMap(group => group.pages).filter(({ page }) => viewOf(page) === view).map(({ label }) => label)
+const views = [{ id: 'today', icon: 'i-lucide-sun' }, ...SUBJECTS, ...Object.entries(PAGES).map(([id, { icon }]) => ({ id, icon })), { id: 'rules', icon: 'i-lucide-sliders-vertical' }]
+const fixed = [
+  { id: 'topics', label: t.pilot_menu, first: true, rows: findable(views.map(({ id, icon }) => ({ label: nameOf(t, id), description: t[`pilot_topic_${id}_about`], aka: formerOf(id), icon, onSelect: () => open(id) }))) },
+  { id: 'acts', label: t.pilot_acts, first: true, rows: findable(acts) }
+]
+const moving = computed(() => [
+  { id: 'decisions', label: t.pilot_decisions, first: true, rows: findable(flow.waiting().map(({ id, title, icon }) => ({ label: title, icon, onSelect: () => open('today', { open: id }) }))) },
+  { id: 'gauges', label: t.pilot_dial, rows: findable((state.page?.gauges ?? []).map(({ id, name, icon, topic }) => ({ label: name, icon, onSelect: () => open(topic, { gauge: id }) }))) }
 ])
+const LISTS = { blacklist: ['i-lucide-ban', t.pilot_list_black], whitelist: ['i-lucide-shield-check', t.pilot_list_white] }
+const named = computed(() => {
+  const { people = [], roles = [], folders = [], settings = [], fields = [], texts: mails = [], tasks = [], addresses = [], hosts = [], searches = [] } = known.value ?? {}
+  return [
+    { id: 'people', label: t.pilot_topic_accounts, rows: people.map(({ id, name, login, mail, state: is }) => ({ label: name, suffix: login, description: [mail, is !== 'open' && t['pilot_sign_' + is]].filter(Boolean).join(' · '), icon: is === 'open' ? 'i-lucide-user' : 'i-lucide-user-x', onSelect: () => open('accounts', {}, is === 'trash' ? { test: 'trash' } : { person: id }) })) },
+    { id: 'roles', label: t.pilot_roles, rows: roles.map(({ id, name, people: n }) => ({ label: name, description: count(t, 'pilot_people', n), icon: 'i-lucide-id-card', onSelect: () => open('rights', {}, { role: id }) })) },
+    { id: 'folders', label: t.pilot_trash_folders, rows: folders.map(({ id, name, in: path }) => ({ label: name, description: path, icon: 'i-lucide-folder', onSelect: () => open('rights', {}, { folder: id }) })) },
+    { id: 'settings', label: t.pilot_find_settings, rows: settings.map(({ page, id, text, value, names, settings: keys }) => ({ label: text, suffix: value.length > 40 ? value.slice(0, 40) + '…' : value, description: [nameOf(t, page), ...keys].join(' · '), words: names.join(' '), icon: PAGES[page].icon, onSelect: () => { palette.value = false; goToLine(state, flow, { page, id }) } })) },
+    { id: 'fields', label: t.pilot_topic_fields, rows: fields.map(({ id, name, group, in: set }) => ({ label: name, description: set, icon: 'i-lucide-text-cursor-input', onSelect: () => open('fields', {}, { field: id, group }) })) },
+    { id: 'texts', label: t.pilot_find_texts, rows: mails.map(({ id, name, about: what }) => ({ label: name, description: what, icon: 'i-lucide-mail-open', onSelect: () => open('emails', {}, { text: id }) })) },
+    { id: 'reports', label: t.pilot_topic_reports, rows: [...searches.map(({ id, name }) => ({ label: name, description: t.pilot_searches, icon: 'i-lucide-search', onSelect: () => open('reports', {}, { report: id }) })), ...REPORTS.map(({ id, icon }) => ({ label: t['pilot_report_' + id], icon, onSelect: () => open('reports', {}, { report: id }) }))] },
+    { id: 'tasks', label: t.pilot_topic_tasks, rows: tasks.map(({ id, name, about: what }) => ({ label: name, description: what, icon: 'i-lucide-list-checks', onSelect: () => open('tasks', {}, { task: id }) })) },
+    { id: 'addresses', label: t.pilot_topic_blocks, rows: addresses.map(({ list, ip, note }) => ({ label: ip, suffix: LISTS[list][1], description: note, icon: LISTS[list][0], onSelect: () => open('blocks') })) },
+    { id: 'hosts', label: t.pilot_hosts, rows: hosts.map(({ name, address: host }) => ({ label: name, description: host, icon: 'i-lucide-server', onSelect: () => open('linux') })) }
+  ].map(group => ({ ...group, rows: findable(group.rows) }))
+})
+const groups = computed(() => [...fixed, ...moving.value, ...named.value])
 const onKey = event => {
   // Ctrl+F reaches the search of the page, when it has one
   const search = document.getElementById('page-search')
@@ -246,6 +277,6 @@ onBeforeUnmount(() => Object.entries(listeners).forEach(([name, listener]) => wi
       </template>
     </USlideover>
 
-    <Palette v-model:open="palette" :texts="t" :groups="groups" />
+    <Palette v-model:open="palette" :texts="t" :groups="groups" :loading="isReading" />
   </UApp>
 </template>

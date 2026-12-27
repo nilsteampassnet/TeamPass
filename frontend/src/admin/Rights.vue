@@ -205,6 +205,14 @@ const wish = () => {
     show([...new Set([...chosenRoles.value, state.wish.role])])
     sheet.value = { kind: 'role', entry: page.value.roles.find(({ id }) => id === state.wish.role) ?? null }
   }
+  const wanted = page.value.folders.find(({ id }) => id === state.wish.folder)
+  if (wanted) {
+    term.value = ''
+    const above = new Set(opened.value)
+    for (let up = wanted; up; up = page.value.folders.find(({ id }) => id === up.parent)) above.add(up.id)
+    opened.value = above
+    sheet.value = { kind: 'folder', entry: wanted }
+  }
   if (state.wish.create) sheet.value = { kind: state.wish.create, entry: null }
   state.wish = null
 }

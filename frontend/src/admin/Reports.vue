@@ -43,6 +43,12 @@ const kept = computed(() => page.value.searches.find(({ id }) => id === current.
 // Writes a new search from the start
 const turn = ref(0)
 const open = id => { current.value = id; if (id === NEW) turn.value++ }
+const wish = () => {
+  if (state.wish?.report) open(state.wish.report)
+  state.wish = null
+}
+watch(() => state.wish, now => { if (now) wish() })
+onMounted(wish)
 const lacks = computed(() => report.value?.needs && !ruleOf(report.value.needs).on ? report.value.needs : '')
 
 const answer = ref(null)

@@ -367,14 +367,15 @@ function pilotImportPage(array $SETTINGS, Language $lang): array
 }
 
 /**
- * What the list of all the settings shows: those without a page of their own, and where the others are.
+ * Settings held by the pages, with where each one is changed.
  *
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
+ * @param array<string, mixed>                                            $SETTINGS TeamPass settings
+ * @param Language                                                        $lang     Language
+ * @param array<string, array<string, array<int, array<string, mixed>>>> $more     Page => step => fields to add
  *
- * @return array<string, mixed>
+ * @return array<int, array{page: string, id: string, text: string, value: string, names: array<int, string>, settings: array<int, string>}>
  */
-function pilotSettingsPage(array $SETTINGS, Language $lang): array
+function pilotEverySetting(array $SETTINGS, Language $lang, array $more = []): array
 {
     $say = pilotSay($lang);
     $rules = $fields = [];
@@ -387,11 +388,29 @@ function pilotSettingsPage(array $SETTINGS, Language $lang): array
             $fields[$page] = array_merge($fields[$page], ...array_values(pilotFields($page, (string) $part, $SETTINGS, $say)));
         }
     }
+    foreach ($more as $page => $steps) {
+        $fields[$page] = array_merge($fields[$page] ?? [], ...array_values($steps));
+    }
+
+    return pilotHeldSettings($rules, $fields, array_column(pilotRoleSheets(), 'name', 'id'), static fn (string $field): string => pilotSettingName($field, $lang), $say);
+}
+
+/**
+ * What the list of all the settings shows: those without a page of their own, and where the others are.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotSettingsPage(array $SETTINGS, Language $lang): array
+{
+    $say = pilotSay($lang);
 
     return [
         'names' => array_map(static fn (string $step): string => $say('pilot_set_' . $step), array_combine(array_keys(PILOT_FIELDS['settings']['all']), array_keys(PILOT_FIELDS['settings']['all']))),
         'fields' => pilotFields('settings', 'all', $SETTINGS, $say),
-        'held' => pilotHeldSettings($rules, $fields, array_column(pilotRoleSheets(), 'name', 'id'), static fn (string $field): string => pilotSettingName($field, $lang), $say),
+        'held' => pilotEverySetting($SETTINGS, $lang),
     ];
 }
 

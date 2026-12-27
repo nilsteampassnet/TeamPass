@@ -35,7 +35,7 @@ Results are ranked by relevance: exact match, then prefix, then earliest substri
 - **Folder ACLs are enforced server-side**: the query is strictly scoped to the session user's accessible folders, and foreign personal folders are excluded with the same rule as the Find page.
 - **No secret is ever returned**: the endpoint reads only labels, logins, URLs, tags and folder titles — never a password value.
 - The typed term is escaped against `LIKE` wildcard injection (`%`, `_`).
-- Admin accounts don't load the palette (they have no item access in TeamPass).
+- Admin accounts don't load this palette (they have no item access in TeamPass). The [control centre](../manage/new-interface.md#control-centre-of-the-administrators) has its own, which searches the accounts, the settings and the rest of the administration.
 
 ---
 

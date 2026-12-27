@@ -1,6 +1,6 @@
 <script setup>
 // Where the accounts come from: the way of a sign-in, step by step, and somebody who tries it for real.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Fields from './Fields.vue'
 import Former from './Former.vue'
@@ -120,12 +120,22 @@ const copy = async () => {
   copied.value = true
 }
 
+// Opens the directory, then the step, that hold a setting
+const openLine = async line => {
+  const { fields, rules } = page.value
+  const way = rules.find(({ id }) => id === line)?.at ?? Object.keys(fields).find(id => Object.values(fields[id]).flat().some(field => field.id === line))
+  if (!way) return
+  kind.value = way
+  await nextTick()
+  chosen.value = Object.keys(fields[way]).find(step => fields[way][step].some(({ id }) => id === line)) ?? chosen.value
+}
 const wish = () => {
   const asked = state.wish
   if (!asked) return
   state.wish = null
   if (asked.kind) kind.value = asked.kind
   if (asked.test) trying.value = true
+  if (asked.line) openLine(asked.line)
 }
 watch(() => state.wish, wish)
 onMounted(wish)

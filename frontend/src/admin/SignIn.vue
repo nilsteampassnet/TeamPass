@@ -1,6 +1,6 @@
 <script setup>
 // The front door as people meet it: each step holds its rules, and shows what one person would live with the draft.
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import Former from './Former.vue'
 import Path from './Path.vue'
 import Rules from './Rules.vue'
@@ -24,6 +24,14 @@ const changed = computed(() => changedRules(page.value.rules, state.rules[VIEW])
 const names = computed(() => Object.fromEntries(page.value.roles.map(({ id, name }) => [id, name])))
 
 const chosen = ref('factor')
+// The step that holds the rule asked for
+const wish = () => {
+  const rule = page.value.rules.find(({ id }) => id === state.wish?.line)
+  if (rule) chosen.value = rule.at
+  state.wish = null
+}
+watch(() => state.wish, now => { if (now) wish() })
+onMounted(wish)
 const who = ref(undefined)
 // Somebody with several roles is found by any of them
 const options = computed(() => page.value.people.map(person => ({ value: person.id, label: person.name, description: person.admin ? t.pilot_admin : person.roles.map(id => names.value[id]).join(', ') || t.pilot_no_role })))

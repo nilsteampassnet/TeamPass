@@ -197,7 +197,7 @@ foreach ([
     'pilot_former_logs_help', 'pilot_former_mail', 'pilot_former_mail_help', 'pilot_former_oauth',
     'pilot_former_options', 'pilot_former_rights', 'pilot_former_roles', 'pilot_former_secrets',
     'pilot_former_signin', 'pilot_former_trash', 'pilot_former_trash_help',
-    'pilot_found_files', 'pilot_found_items', 'pilot_found_many', 'pilot_found_one', 'pilot_found_rights',
+    'pilot_found_files', 'pilot_find_settings', 'pilot_find_texts', 'pilot_found_items', 'pilot_found_many', 'pilot_found_one', 'pilot_found_rights',
     'pilot_free_and_leave', 'pilot_free_factor',
     'pilot_freed', 'pilot_fresh', 'pilot_fresh_help', 'pilot_fresh_no_mail', 'pilot_from',
     'pilot_from_directory', 'pilot_gain_many', 'pilot_gain_one', 'pilot_go_back', 'pilot_go_back_help',

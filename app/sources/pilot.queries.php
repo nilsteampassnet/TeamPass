@@ -38,6 +38,7 @@ use TeampassClasses\SessionManager\SessionManager;
 
 require_once 'main.functions.php';
 require_once __DIR__ . '/pilot.functions.php';
+require_once __DIR__ . '/pilot_find.functions.php';
 
 loadClasses('DB');
 $session = SessionManager::getSession();
@@ -183,6 +184,10 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_view':
+        break;
+
+    case 'pilot_find':
+        $more['findable'] = pilotFindable($SETTINGS, $lang, $userId);
         break;
 
     case 'pilot_account':
@@ -410,7 +415,7 @@ if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang, $userId);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_keys_task', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
+if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_keys_task', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

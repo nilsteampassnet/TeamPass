@@ -148,6 +148,8 @@ const downloaded = () => window.setTimeout(() => { making.value = false; flow.re
 const wish = () => {
   if (!state.wish) return
   if (state.wish.run) starter.value.start()
+  // The folder is typed in a window of its own
+  if (folder.value.some(({ id }) => id === state.wish.line)) choosing.value = true
   state.wish = null
 }
 watch(() => state.wish, wish)

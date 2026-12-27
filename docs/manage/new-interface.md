@@ -244,6 +244,17 @@ The control centre replaces the dashboard the administrators arrive on. The page
 - Others come from the use of the last 30 days: lifetime of the Secure Send links, time a password stays on screen, export, API, sleeping accounts, second factor. Nothing is deduced from a few events, nor from logs shorter than 14 days.
 - Others come from the server: number of tasks in parallel, Redis, AES-256-GCM encryption, WebSocket, syslog.
 
+**Going anywhere**: `Ctrl+K` opens one field that searches the whole administration.
+
+- It finds the pages, the actions, the decisions and the indicators, but also the accounts (name, login, address), the roles, the shared folders, the settings, the item fields, the texts of the emails, the reports and the searches you kept, the scheduled tasks, the blocked or allowed addresses, and the Linux servers.
+- A setting is found by its sentence, its name or its technical name, such as `pw_life_duration`. Its value is shown beside it, except for a secret: only whether one is stored is told.
+- Choosing a line opens the record, the role, the folder or the text itself. For a setting, the page opens on the right step and the line is outlined for a moment.
+- Case and accents do not matter, and several words can be typed in any order. A group shows its 8 best answers, with the total beside its name: one more word narrows it.
+- The former names of the pages still work: **LDAP** leads to **Directories**.
+- The items themselves are not searched: an administrator has no access to them. Personal folders are left out.
+
+This field is always there for the administrators: it does not depend on the **Command palette** setting.
+
 **Accounts**, in **People**, lists who comes in and with which roles. A person can hold several roles, everywhere a role is chosen.
 
 The page has three views.

@@ -508,6 +508,8 @@ export function createPilotFlow (state, config, env) {
     },
     // ---- pages that settle something
 
+    /** @returns {Promise<object|null>} Everything the palette finds by its name */
+    readFindable: async () => (await quietly('pilot_find'))?.findable ?? null,
     /** @param {number} id Account @returns {Promise<object|null>} Its passkeys, and the keys being prepared */
     readAccount: async id => (await quietly('pilot_account', { id }))?.sheet ?? null,
     /** @returns {Promise<object|null>} Folders, and rights of the roles on them */

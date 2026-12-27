@@ -1,6 +1,6 @@
 <script setup>
 // The fields added to the items, by group. On the right, the form as it is filled in.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Box from './Box.vue'
 import Chips from './Chips.vue'
@@ -119,9 +119,20 @@ const drop = async () => {
 }
 
 const add = () => group.value ? edit(newField()) : openSheet(null)
+const openField = async ({ group: set, field: id }) => {
+  chosen.value = String(set)
+  // Another group closes the field that was open
+  await nextTick()
+  const one = group.value?.fields.find(field => field.id === id)
+  if (one && open.value !== id) edit(one)
+  await nextTick()
+  document.getElementById('item-field-' + id)?.scrollIntoView({ block: 'center' })
+}
 const wish = () => {
-  if (state.wish?.add) add()
+  const asked = state.wish
   state.wish = null
+  if (asked?.add) add()
+  if (asked?.field) openField(asked)
 }
 watch(() => state.wish, wish)
 onMounted(wish)

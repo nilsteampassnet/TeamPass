@@ -1,12 +1,13 @@
 <script setup>
 // Every setting by its name. Those a page holds are changed there, the others here.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Box from './Box.vue'
 import Chips from './Chips.vue'
 import DraftBar from './DraftBar.vue'
 import Fields from './Fields.vue'
 import Former from './Former.vue'
 import { nameOf } from './flow.js'
+import { goToLine } from './line.js'
 import { PAGES, changedFields, count, fieldsOf } from './pages.js'
 import { findSettings } from './shape.js'
 import SearchInput from '../frame/SearchInput.vue'
@@ -47,17 +48,13 @@ const chips = computed(() => [
 ])
 const isEmpty = computed(() => !shown.value.length && !(isPlace(HELD) && held.value.length))
 
-// Goes to the page, then to the line once it is drawn
-const goTo = ({ page, id }) => {
-  flow.go(page)
-  let tries = 30
-  const look = () => {
-    const line = document.getElementById('rule-' + id) ?? document.getElementById('field-' + id)
-    if (line) line.scrollIntoView({ block: 'center' })
-    else if (tries-- > 0 && state.view === page) setTimeout(look, 100)
-  }
-  setTimeout(look, 100)
+const goTo = entry => goToLine(state, flow, entry)
+// A setting asked for is never hidden by what was searched before
+const wish = () => {
+  if (state.wish?.line) term.value = place.value = ''
+  state.wish = null
 }
+watch(() => state.wish, now => { if (now) wish() })
 
 const changed = computed(() => changedFields(fieldsOf(data.value), state.fields[VIEW]))
 const number = computed(() => Object.keys(changed.value).length)
