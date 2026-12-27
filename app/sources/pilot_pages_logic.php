@@ -260,6 +260,8 @@ const PILOT_RULES = [
         'rhythm' => ['icon' => 'calendar-clock', 'switch' => 'rotation_tracking_enabled'],
         'labels' => ['icon' => 'layers', 'switch' => 'data_classification_enabled'],
     ],
+    // The log it reads is settled by the page of the logs
+    'usage' => [],
     'logs' => [
         'log' => ['icon' => 'eye', 'switch' => 'log_accessed'],
         'syslog' => ['icon' => 'scroll-text', 'switch' => 'syslog_enable', 'filled' => ['syslog_host']],

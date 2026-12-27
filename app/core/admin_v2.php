@@ -378,7 +378,18 @@ foreach ([
     'pilot_topic_server', 'pilot_topic_server_about', 'pilot_topic_settings', 'pilot_topic_settings_about',
     'pilot_topic_shape', 'pilot_topic_shape_about', 'pilot_topic_sharing', 'pilot_topic_sharing_about',
     'pilot_topic_signin', 'pilot_topic_signin_about', 'pilot_topic_tasks', 'pilot_topic_tasks_about',
-    'pilot_topic_today', 'pilot_topic_trash', 'pilot_topic_trash_about', 'pilot_trash_back_many',
+    'pilot_topic_today', 'pilot_topic_trash', 'pilot_topic_trash_about', 'pilot_topic_usage', 'pilot_topic_usage_about', 'pilot_trash_back_many',
+    'pilot_usage_open', 'pilot_usage_copy', 'pilot_usage_show', 'pilot_usage_make', 'pilot_usage_n_open_one',
+    'pilot_usage_n_open_many', 'pilot_usage_n_copy_one', 'pilot_usage_n_copy_many', 'pilot_usage_n_show_one',
+    'pilot_usage_n_show_many', 'pilot_usage_n_make_one', 'pilot_usage_n_make_many', 'pilot_usage_answer_one',
+    'pilot_usage_answer_many', 'pilot_usage_answer_none', 'pilot_usage_with_api', 'pilot_usage_without_api',
+    'pilot_usage_more', 'pilot_usage_times', 'pilot_usage_former', 'pilot_usage_former_help', 'pilot_usage_less', 'pilot_usage_same', 'pilot_usage_no_before', 'pilot_usage_api',
+    'pilot_usage_personals', 'pilot_usage_personal_help', 'pilot_usage_unlogged', 'pilot_usage_items',
+    'pilot_usage_items_open', 'pilot_usage_items_copy', 'pilot_usage_items_show', 'pilot_usage_roles_open',
+    'pilot_usage_roles_copy', 'pilot_usage_roles_show', 'pilot_usage_roles_make', 'pilot_usage_people_open',
+    'pilot_usage_people_copy', 'pilot_usage_people_show', 'pilot_usage_people_make', 'pilot_usage_see_people',
+    'pilot_usage_see_roles', 'pilot_usage_open_person', 'pilot_usage_open_role', 'pilot_usage_open_item',
+    'pilot_usage_part', 'pilot_usage_detail', 'pilot_usage_counted', 'pilot_usage_number',
     'pilot_trash_back_one', 'pilot_trash_by_on', 'pilot_trash_delay', 'pilot_trash_empty', 'pilot_trash_erase',
     'pilot_trash_erase_help', 'pilot_trash_erase_what_many', 'pilot_trash_erase_what_one',
     'pilot_trash_erased_many', 'pilot_trash_erased_one', 'pilot_trash_find', 'pilot_trash_folders',
@@ -457,7 +468,7 @@ $adminV2Scripts = [
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
-        <a href="index.php?page=<?php echo ['accounts' => 'users', 'rights' => 'roles', 'directories' => 'ldap', 'signin' => '2fa', 'api' => 'api', 'health' => 'utilities.health', 'tasks' => 'tasks', 'backups' => 'backups', 'emails' => 'emails', 'linux' => 'admin_lapr', 'reviews' => 'reviews', 'reports' => 'reports', 'logs' => 'utilities.logs', 'trash' => 'utilities.deletion', 'sharing' => 'uploads', 'fields' => 'fields', 'identity' => 'options', 'settings' => 'options', 'import' => 'import'][$adminV2View] ?? 'admin'; ?>&amp;ui=classic"><?php echo $adminV2Escape((string) $lang->get('vault_classic_page')); ?></a>
+        <a href="index.php?page=<?php echo ['accounts' => 'users', 'rights' => 'roles', 'directories' => 'ldap', 'signin' => '2fa', 'api' => 'api', 'health' => 'utilities.health', 'tasks' => 'tasks', 'backups' => 'backups', 'emails' => 'emails', 'linux' => 'admin_lapr', 'reviews' => 'reviews', 'reports' => 'reports', 'usage' => 'statistics', 'logs' => 'utilities.logs', 'trash' => 'utilities.deletion', 'sharing' => 'uploads', 'fields' => 'fields', 'identity' => 'options', 'settings' => 'options', 'import' => 'import'][$adminV2View] ?? 'admin'; ?>&amp;ui=classic"><?php echo $adminV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
     <script>
         // An application that does not start (old browser, blocked file) must never keep users from the page

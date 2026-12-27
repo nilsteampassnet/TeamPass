@@ -318,6 +318,12 @@ switch ((string) $request->request->get('type', '')) {
         logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
         break;
 
+    case 'pilot_usage':
+        // A long log takes seconds: the other requests of the administrator do not wait for it
+        $session->save();
+        $more['usage'] = pilotUsage(pilotUsageAsked($data, time()), $lang);
+        break;
+
     case 'pilot_search':
     case 'pilot_search_keep':
         // Same switch as the reports
@@ -382,14 +388,14 @@ $pages = [
     'accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage', 'directories' => 'pilotDirectoriesPage', 'signin' => 'pilotSigninPage',
     'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
     'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
-    'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
+    'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'usage' => 'pilotUsagePage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
     'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage', 'settings' => 'pilotSettingsPage',
 ];
 if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang, $userId);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
+if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

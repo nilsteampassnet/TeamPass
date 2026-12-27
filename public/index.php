@@ -454,7 +454,7 @@ if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false
                 'users' => 'accounts', 'roles' => 'rights', 'folders' => 'rights', 'ldap' => 'directories', 'oauth' => 'directories',
                 '2fa' => 'signin', 'api' => 'api', 'utilities.health' => 'health', 'tasks' => 'tasks', 'backups' => 'backups',
                 'emails' => 'emails', 'emails_templates' => 'emails', 'admin_lapr' => 'linux',
-                'reviews' => 'reviews', 'reports' => 'reports', 'utilities.logs' => 'logs', 'utilities.deletion' => 'trash', 'uploads' => 'sharing', 'fields' => 'fields', 'options' => 'settings',
+                'reviews' => 'reviews', 'reports' => 'reports', 'statistics' => 'usage', 'utilities.logs' => 'logs', 'utilities.deletion' => 'trash', 'uploads' => 'sharing', 'fields' => 'fields', 'options' => 'settings',
             ][$get['page']] ?? '';
             // The pages without a former one
             if ($get['page'] === 'admin' && in_array($_GET['view'] ?? '', ['blocks', 'secrets', 'identity', 'import'], true) === true) {

@@ -72,7 +72,7 @@ const PILOT_TOPICS = [
 ];
 
 /** Pages of the control centre an administrator can start on. */
-const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'logs', 'trash', 'shape', 'sharing', 'fields', 'identity', 'import', 'settings', 'rules'];
+const PILOT_STARTS = ['today', 'people', 'accounts', 'rights', 'directories', 'security', 'signin', 'blocks', 'secrets', 'api', 'server', 'health', 'tasks', 'backups', 'emails', 'linux', 'proof', 'reviews', 'reports', 'usage', 'logs', 'trash', 'shape', 'sharing', 'fields', 'identity', 'import', 'settings', 'rules'];
 
 /** Settings the control centre writes, and can bring back. No secret here. */
 const PILOT_SETTINGS = [

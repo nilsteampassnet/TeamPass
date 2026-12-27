@@ -72,7 +72,21 @@ const again = () => { most.value = STEP; read() }
 watch([kind, span, period, chosen], again)
 let timer
 watch(term, () => { window.clearTimeout(timer); timer = window.setTimeout(again, 350) })
-onMounted(read)
+// Another page sends here with its period and what it looks for
+const wish = () => {
+  const asked = state.wish
+  state.wish = null
+  if (!asked?.log) return false
+  period.value = asked.log.period
+  span.value = asked.log.span
+  kind.value = asked.log.kind
+  term.value = asked.log.term
+  chosen.value = {}
+  return true
+}
+watch(() => state.wish, now => { if (now) wish() })
+// A period that changes is read by itself
+onMounted(() => { if (!wish()) read() })
 onBeforeUnmount(() => window.clearTimeout(timer))
 const more = () => { most.value = Math.min(MOST, most.value + STEP * 4); read() }
 

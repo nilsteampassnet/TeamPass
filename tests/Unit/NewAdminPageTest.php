@@ -18,7 +18,7 @@ require_once __DIR__ . '/../../app/sources/secret_settings_logic.php';
 final class NewAdminPageTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../..';
-    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot_gauges_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php', 'app/sources/pilot_pages_logic.php', 'app/sources/pilot_pages.functions.php', 'app/sources/pilot_doors.functions.php', 'app/sources/pilot_server_logic.php', 'app/sources/pilot_server.functions.php', 'app/sources/pilot_proof_logic.php', 'app/sources/pilot_proof.functions.php', 'app/sources/pilot_shape_logic.php', 'app/sources/pilot_shape.functions.php', 'app/sources/pilot_people_logic.php', 'app/sources/pilot_people.functions.php', 'app/sources/crew.queries.php'];
+    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot_gauges_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php', 'app/sources/pilot_pages_logic.php', 'app/sources/pilot_pages.functions.php', 'app/sources/pilot_doors.functions.php', 'app/sources/pilot_server_logic.php', 'app/sources/pilot_server.functions.php', 'app/sources/pilot_proof_logic.php', 'app/sources/pilot_proof.functions.php', 'app/sources/pilot_usage_logic.php', 'app/sources/pilot_usage.functions.php', 'app/sources/pilot_shape_logic.php', 'app/sources/pilot_shape.functions.php', 'app/sources/pilot_people_logic.php', 'app/sources/pilot_people.functions.php', 'app/sources/crew.queries.php'];
 
     private static function source(string $path): string
     {
@@ -139,7 +139,7 @@ final class NewAdminPageTest extends TestCase
             $has = static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) !== '';
             $missing = array_filter($keys, static fn (string $key): bool => $has($key) === false && ($has($key . '_one') && $has($key . '_many')) === false);
             // Types of requests and names of log entries, not texts
-            $missing = array_diff($missing, ['pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state', 'pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_leaver', 'pilot_rights', 'pilot_sentences', 'pilot_fields', 'pilot_address', 'pilot_free', 'pilot_group', 'pilot_try', 'pilot_plan', 'pilot_leave', 'pilot_log', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_directories']);
+            $missing = array_diff($missing, ['pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state', 'pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_leaver', 'pilot_rights', 'pilot_sentences', 'pilot_fields', 'pilot_address', 'pilot_free', 'pilot_group', 'pilot_try', 'pilot_plan', 'pilot_leave', 'pilot_log', 'pilot_usage', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_directories']);
             self::assertSame([], array_values($missing), $language);
         }
     }

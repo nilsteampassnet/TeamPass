@@ -683,6 +683,15 @@ export function createPilotFlow (state, config, env) {
         return null
       }
     },
+    /** Use of a period. @param {object} asked Period, bars and filters @returns {Promise<object|null>} */
+    readUsage: async asked => {
+      try {
+        return (await client.ask('pilot_usage', asked)).usage
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
     /** Answers a search. @param {object} asked Search, `write` for the file @returns {Promise<{total: number, rows: Array<object>, csv: string}|null>} */
     search: async asked => {
       try {

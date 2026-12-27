@@ -200,6 +200,11 @@ const sheet = ref(null)
 const wish = () => {
   if (!state.wish) return
   if (state.wish.eyes) eyes.value = state.wish.eyes
+  if (state.wish.role) {
+    eyes.value = undefined
+    show([...new Set([...chosenRoles.value, state.wish.role])])
+    sheet.value = { kind: 'role', entry: page.value.roles.find(({ id }) => id === state.wish.role) ?? null }
+  }
   if (state.wish.create) sheet.value = { kind: state.wish.create, entry: null }
   state.wish = null
 }

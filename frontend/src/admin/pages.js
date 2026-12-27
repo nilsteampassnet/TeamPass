@@ -19,6 +19,7 @@ export const PAGES = {
   linux: { topic: 'server', page: 'admin_lapr', icon: 'i-lucide-server-cog' },
   reviews: { topic: 'proof', page: 'reviews', icon: 'i-lucide-clipboard-check' },
   reports: { topic: 'proof', page: 'reports', icon: 'i-lucide-file-chart-column' },
+  usage: { topic: 'proof', page: 'statistics', icon: 'i-lucide-chart-no-axes-column' },
   logs: { topic: 'proof', page: 'utilities.logs', icon: 'i-lucide-scroll-text' },
   trash: { topic: 'proof', page: 'utilities.deletion', icon: 'i-lucide-trash-2' },
   sharing: { topic: 'shape', page: 'uploads', icon: 'i-lucide-send' },
@@ -29,12 +30,11 @@ export const PAGES = {
 }
 
 /** Former page => page of the control centre that takes its place. */
-export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
+export const REPLACED = { users: 'accounts', roles: 'rights', folders: 'rights', ldap: 'directories', oauth: 'directories', '2fa': 'signin', api: 'api', 'utilities.health': 'health', tasks: 'tasks', backups: 'backups', emails: 'emails', emails_templates: 'emails', admin_lapr: 'linux', reviews: 'reviews', reports: 'reports', statistics: 'usage', 'utilities.logs': 'logs', 'utilities.deletion': 'trash', uploads: 'sharing', fields: 'fields', import: 'import', options: 'settings' }
 
 /** Former pages still to be redone, by subject. */
 export const FORMER = {
-  server: ['utilities.database', 'tools'],
-  proof: ['statistics']
+  server: ['utilities.database', 'tools']
 }
 
 /** @param {string} text @returns {string} Without case nor accents, to compare what is typed */

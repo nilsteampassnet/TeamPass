@@ -38,6 +38,7 @@ require_once __DIR__ . '/pilot_pages_logic.php';
 require_once __DIR__ . '/pilot_doors.functions.php';
 require_once __DIR__ . '/pilot_server.functions.php';
 require_once __DIR__ . '/pilot_proof.functions.php';
+require_once __DIR__ . '/pilot_usage.functions.php';
 require_once __DIR__ . '/pilot_shape.functions.php';
 require_once __DIR__ . '/role_access_logic.php';
 require_once __DIR__ . '/leaver.functions.php';
