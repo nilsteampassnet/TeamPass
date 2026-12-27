@@ -4,13 +4,13 @@
 
 **Configuration → Email templates** lets an administrator rewrite the subject and the body of every email TeamPass sends, for each installed language, without touching the files shipped with the application.
 
-Only your changes are stored. An email you never open keeps the text delivered with TeamPass, and **Reset to default** puts it back. That also means an upgrade never overwrites your work, and your work never blocks an upgrade.
+TeamPass stores customizations separately from the language files. Upgrades preserve your changes and can update the text shipped with TeamPass.
 
 ---
 
 ## How resolution works
 
-When TeamPass needs the text of an email, it looks in this order and stops at the first hit:
+TeamPass looks up the subject and body independently. For each field, it stops at the first match.
 
 1. your customization **in the recipient's language**;
 2. your customization **in English**;
@@ -20,9 +20,15 @@ When TeamPass needs the text of an email, it looks in this order and stops at th
 Two consequences worth remembering:
 
 - **Customizing only English is enough to change every language.** Users who read TeamPass in German get your English text until you write a German version.
-- **Emptying a template does not blank the email.** A customization saved empty is deleted, and the shipped text applies again — the same result as **Reset to default**.
+- **Emptying a field removes its customization.** The next source in the list applies.
 
-> :bulb: When a language has no customization of its own but English does, the editor tells you so explicitly, because what will be sent is the English text and not the shipped translation.
+### Removing a customization
+
+Select the language and email, then choose **Remove customization**. The confirmation shows which source will supply each field after removal. It also warns you if removing a shared subject affects other emails. The button is disabled when the selected language has no customization for this email.
+
+For example, after removing a French backup report, you may still see an older report saved under English. The editor identifies which fields come from English. **Show the text shipped with TeamPass** lets you compare the current French translation with the active text.
+
+To restore the shipped translations for languages that inherit this report, select **English** and remove the customization for that report too. This affects all languages that use it. If other recipients still need that English customization, you can instead save a French copy of the shipped text. That copy becomes a customization and will keep its wording across upgrades.
 
 ---
 
@@ -52,7 +58,7 @@ Placeholders such as `#login#` or `#reset_url#` are replaced with real values wh
 
 Several emails share the same subject. Changing the subject of *Encryption keys ready* also changes it for *Password changed by an administrator* and *Account created by an administrator*, and the editor lists which ones when it happens.
 
-Some subjects ship with a prefix that is not part of the translation (`TEAMPASS - `, `[Teampass] `). The editor shows the complete line, prefix included, and the whole of it is yours to edit — remove the prefix and it disappears from the emails sent. Reset the template and the prefixed default comes back.
+Some subjects ship with a prefix that is not part of the translation (`TEAMPASS - `, `[Teampass] `). The editor shows the complete line, prefix included, and the whole of it is yours to edit — remove the prefix and it disappears from the emails sent. The prefix returns when TeamPass uses the shipped subject again.
 
 ---
 
@@ -64,7 +70,7 @@ Some subjects ship with a prefix that is not part of the translation (`TEAMPASS 
 | Body | Sanitized against XSS (scripts and event handlers removed), line breaks removed. The formatting tags emails rely on — `<p>`, `<b>`, `<i>`, `<u>`, `<br>`, `<ul>`, `<ol>`, `<li>`, `<a href>` — are kept. Inline styles are **not**: the same sanitizing runs when the email is sent, and it drops every `style` attribute. That is why the editor offers no colour, no highlighting and no alignment — they would look right in the editor and never reach the recipient. |
 | Both | Refused above 64 KB. |
 
-Every save and every reset is recorded in **Utilities → Logs**, administration tab, with the email and the language concerned.
+The administration tab in **Utilities → Logs** records each save and each removal that actually deleted a customization, with the email and language concerned.
 
 ---
 

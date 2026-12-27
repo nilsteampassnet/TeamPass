@@ -88,14 +88,33 @@ $groupLabels = [
     'maintenance' => $lang->get('emails_templates_group_maintenance'),
     'licence' => $lang->get('emails_templates_group_licence'),
 ];
+
+$resetLabels = [
+    'title' => $lang->get('emails_templates_reset'),
+    'question' => $lang->get('emails_templates_reset_confirm'),
+    'after' => $lang->get('emails_templates_after_reset'),
+    'subject' => $lang->get('emails_templates_subject'),
+    'body' => $lang->get('emails_templates_body'),
+    'english' => $lang->get('emails_templates_english_source'),
+    'shipped' => $lang->get('emails_templates_shipped_source'),
+    'otherLanguages' => $lang->get('emails_templates_reset_english'),
+    'shared' => $lang->get('emails_templates_shared_subject'),
+    'inheritedBoth' => $lang->get('emails_templates_inherited_from_english'),
+    'inheritedSubject' => $lang->get('emails_templates_inherited_subject'),
+    'inheritedBody' => $lang->get('emails_templates_inherited_body'),
+    'help' => $lang->get('emails_templates_inherited_help'),
+    'cancel' => $lang->get('cancel'),
+];
 ?>
 
 
 <script type='text/javascript'>
     //<![CDATA[
 
-    // Currently opened template, empty when the editor is closed
-    var emailsTemplatesCurrent = '',
+    // Keep the template and its language together, including while a request is pending.
+    var emailsTemplatesCurrent = null,
+        emailsTemplatesListRequest = 0,
+        emailsTemplatesResetLabels = <?php echo json_encode($resetLabels, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
         emailsTemplatesGroupLabels = <?php echo json_encode($groupLabels, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
 
     /**
@@ -111,7 +130,7 @@ $groupLabels = [
      * rendered preview, and the server runs xss_clean on every save.
      */
     function emailsTemplatesPost(type, data, onSuccess) {
-        $.post(
+        return $.post(
             'sources/emails_templates.queries.php', {
                 type: type,
                 data: prepareExchangedData(
@@ -236,11 +255,15 @@ $groupLabels = [
      * Refresh the language selector and the templates list.
      */
     function emailsTemplatesLoadList(language) {
+        var request = ++emailsTemplatesListRequest;
         emailsTemplatesPost(
             'load_templates_list', {
                 language: language
             },
             function(answer) {
+                if (request !== emailsTemplatesListRequest) {
+                    return;
+                }
                 // Language selector, built once
                 if ($('#emails-templates-language option').length === 0) {
                     $.each(answer.languages, function(index, item) {
@@ -278,7 +301,7 @@ $groupLabels = [
                         if (template.customized === true) {
                             $item.prepend('<i class="fas fa-circle text-primary mr-2" style="font-size:.6rem;"></i>');
                         }
-                        if (template.id === emailsTemplatesCurrent) {
+                        if (emailsTemplatesCurrent && template.id === emailsTemplatesCurrent.template) {
                             $item.addClass('active');
                         }
                         $items.append($item);
@@ -294,17 +317,22 @@ $groupLabels = [
      * Open one template in the editor.
      */
     function emailsTemplatesLoad(templateId) {
+        var selection = {template: templateId, language: $('#emails-templates-language').val()};
+        emailsTemplatesCurrent = selection;
+        $('#emails-templates-editor').addClass('hidden');
+        $('#emails-templates-reset').prop('disabled', true);
         emailsTemplatesPost(
-            'get_template', {
-                template: templateId,
-                language: $('#emails-templates-language').val()
-            },
+            'get_template', selection,
             function(answer) {
-                emailsTemplatesCurrent = answer.template;
+                if (emailsTemplatesCurrent !== selection) {
+                    return;
+                }
+                emailsTemplatesCurrent = answer;
 
                 $('#emails-templates-title').text(answer.label);
                 $('#emails-templates-description').text(answer.description);
                 $('#emails-templates-editor').removeClass('hidden');
+                $('#emails-templates-reset').prop('disabled', !answer.customized);
 
                 // Subject — absent on a fragment
                 if (answer.subject_key === '') {
@@ -317,21 +345,15 @@ $groupLabels = [
                 // Subject shared with other emails
                 if (answer.shared_subject_with.length > 0) {
                     $('#emails-templates-shared-subject')
-                        .text('<?php echo $lang->get('emails_templates_shared_subject'); ?> ' +
+                        .text(emailsTemplatesResetLabels.shared + ' ' +
                             answer.shared_subject_with.join(', '))
                         .removeClass('hidden');
                 } else {
                     $('#emails-templates-shared-subject').addClass('hidden');
                 }
 
-                // No row in this language, but an English customization applies
-                if (answer.inherited_from_english === true) {
-                    $('#emails-templates-inherited')
-                        .text('<?php echo $lang->get('emails_templates_inherited_from_english'); ?>')
-                        .removeClass('hidden');
-                } else {
-                    $('#emails-templates-inherited').addClass('hidden');
-                }
+                var notice = emailsTemplatesInheritanceNotice(answer.fields);
+                $('#emails-templates-inherited').text(notice).toggleClass('hidden', notice === '');
 
                 // Body editor
                 emailsTemplatesSetBody(answer.body);
@@ -375,12 +397,57 @@ $groupLabels = [
         );
     }
 
+    /** A locally customized field can hide an English fallback until reset. */
+    function emailsTemplatesInheritanceNotice(fields) {
+        var labels = emailsTemplatesResetLabels,
+            subject = fields.subject && !fields.subject.customized && fields.subject.english_after_reset,
+            body = !fields.body.customized && fields.body.english_after_reset;
+
+        if (!subject && !body) {
+            return '';
+        }
+        var message = subject && body ? labels.inheritedBoth
+            : (subject ? labels.inheritedSubject : labels.inheritedBody);
+        return message + ' ' + labels.help;
+    }
+
+    /** The shared confirmation dialog accepts HTML. Only display escaped, plain labels. */
+    function emailsTemplatesResetMessage(current, languageLabel) {
+        var labels = emailsTemplatesResetLabels,
+            message = '<p><strong>' + htmlEncode(current.label) + ' — ' + htmlEncode(languageLabel) + '</strong></p>'
+                + '<p>' + htmlEncode(labels.question) + '</p>'
+                + '<p class="mb-1">' + htmlEncode(labels.after) + '</p><ul>';
+
+        $.each(current.fields, function(name, field) {
+            message += '<li><strong>' + htmlEncode(labels[name]) + '</strong> — '
+                + htmlEncode(field.english_after_reset ? labels.english : labels.shipped) + '</li>';
+        });
+        message += '</ul>';
+        if (current.language === 'english') {
+            message += '<p>' + htmlEncode(labels.otherLanguages) + '</p>';
+        }
+        if (current.fields.subject && current.fields.subject.customized && current.shared_subject_with.length) {
+            message += '<p>' + htmlEncode(labels.shared + ' ' + current.shared_subject_with.join(', ')) + '</p>';
+        }
+        return message;
+    }
+
+    /** A delayed save or reset must not replace a different editor. */
+    function emailsTemplatesRefresh(current) {
+        if (current.language === $('#emails-templates-language').val()) {
+            emailsTemplatesLoadList(current.language);
+        }
+        if (current === emailsTemplatesCurrent) {
+            emailsTemplatesLoad(current.template);
+        }
+    }
+
     $(function() {
         emailsTemplatesLoadList('');
 
         // Change of language: the list and the editor both belong to a language
         $(document).on('change', '#emails-templates-language', function() {
-            emailsTemplatesCurrent = '';
+            emailsTemplatesCurrent = null;
             $('#emails-templates-editor').addClass('hidden');
             $('#emails-templates-title').text('<?php echo $lang->get('emails_templates_select_one'); ?>');
             emailsTemplatesLoadList($(this).val());
@@ -418,7 +485,8 @@ $groupLabels = [
         });
 
         $(document).on('click', '#emails-templates-save', function() {
-            var payload = emailsTemplatesCurrent === '' ? null : emailsTemplatesEditorPayload();
+            var current = emailsTemplatesCurrent,
+                payload = emailsTemplatesEditorPayload();
             if (payload === null) {
                 return;
             }
@@ -446,8 +514,7 @@ $groupLabels = [
                         );
                     }
 
-                    emailsTemplatesLoadList($('#emails-templates-language').val());
-                    emailsTemplatesLoad(emailsTemplatesCurrent);
+                    emailsTemplatesRefresh(current);
                 }
             );
         });
@@ -455,21 +522,24 @@ $groupLabels = [
         // Preview and test both render what is currently in the editor, unsaved
         // changes included, through the same normalization a save would apply.
         function emailsTemplatesEditorPayload() {
+            if (!emailsTemplatesCurrent || !emailsTemplatesCurrent.fields) {
+                return null;
+            }
             var body = emailsTemplatesGetBody();
             if (body === null) {
                 return null;
             }
 
             return {
-                template: emailsTemplatesCurrent,
-                language: $('#emails-templates-language').val(),
+                template: emailsTemplatesCurrent.template,
+                language: emailsTemplatesCurrent.language,
                 subject: $('#emails-templates-subject').val(),
                 body: body
             };
         }
 
         $(document).on('click', '#emails-templates-preview', function() {
-            var payload = emailsTemplatesCurrent === '' ? null : emailsTemplatesEditorPayload();
+            var payload = emailsTemplatesEditorPayload();
             if (payload === null) {
                 return;
             }
@@ -497,7 +567,7 @@ $groupLabels = [
         $(document).on('click', '#emails-templates-send-test', function() {
             // Build the payload BEFORE showing the progress toast, so a failure here
             // cannot leave it spinning for ever.
-            var payload = emailsTemplatesCurrent === '' ? null : emailsTemplatesEditorPayload();
+            var payload = emailsTemplatesEditorPayload();
             if (payload === null) {
                 return;
             }
@@ -522,18 +592,24 @@ $groupLabels = [
         });
 
         $(document).on('click', '#emails-templates-reset', function() {
-            if (emailsTemplatesCurrent === '') {
+            var current = emailsTemplatesCurrent,
+                $reset = $(this);
+            if (!current || !current.customized || $reset.prop('disabled')) {
                 return;
             }
 
             launchConfirmDialog(
-                <?php echo json_encode($lang->get('emails_templates_reset'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
-                <?php echo json_encode($lang->get('emails_templates_reset_confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
+                htmlEncode(emailsTemplatesResetLabels.title),
+                emailsTemplatesResetMessage(current, $('#emails-templates-language option:selected').text()),
                 function() {
+                    if (current !== emailsTemplatesCurrent || $reset.prop('disabled')) {
+                        return;
+                    }
+                    $reset.prop('disabled', true);
                     emailsTemplatesPost(
                         'reset_template', {
-                            template: emailsTemplatesCurrent,
-                            language: $('#emails-templates-language').val()
+                            template: current.template,
+                            language: current.language
                         },
                         function(answer) {
                             toastr.remove();
@@ -542,13 +618,16 @@ $groupLabels = [
                             } else {
                                 toastr.success(htmlEncode(answer.message), '', {timeOut: 1000});
                             }
-                            emailsTemplatesLoadList($('#emails-templates-language').val());
-                            emailsTemplatesLoad(emailsTemplatesCurrent);
+                            emailsTemplatesRefresh(current);
                         }
-                    );
+                    ).always(function() {
+                        if (current === emailsTemplatesCurrent) {
+                            $reset.prop('disabled', false);
+                        }
+                    });
                 },
-                <?php echo json_encode($lang->get('confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>,
-                <?php echo json_encode($lang->get('cancel'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>
+                htmlEncode(emailsTemplatesResetLabels.title),
+                htmlEncode(emailsTemplatesResetLabels.cancel)
             );
         });
     });

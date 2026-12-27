@@ -25,14 +25,20 @@ final class EmailTemplateResetTest extends TestCase
     {
         require_once __DIR__ . '/../Fixtures/php_source_structure.php';
         require_once __DIR__ . '/../Fixtures/email_templates_db.php';
-        $source = file_get_contents(__DIR__ . '/../../app/sources/emails_templates.queries.php');
+        define('TEAMPASS_APP', dirname(__DIR__, 2) . '/app');
+        $main = file_get_contents(TEAMPASS_APP . '/sources/main.functions.php');
+        eval(functionSource($main, 'emailTemplatesCatalog'));
+        eval(functionSource($main, 'getEmailTemplateSubject'));
+        $source = file_get_contents(TEAMPASS_APP . '/sources/emails_templates.queries.php');
         eval(functionSource($source, 'emailsTemplatesLanguageExists'));
+        eval(functionSource($source, 'emailsTemplatesStoredRows'));
         $this->actions = substr($source, strpos($source, 'switch ($post_type)'));
 
         DB::$connection = new SQLite3(':memory:');
         DB::$connection->enableExceptions(true);
         DB::$connection->exec("CREATE TABLE editor_languages (name TEXT);
             INSERT INTO editor_languages VALUES ('french'), ('english');
+            CREATE TABLE editor_users (id INTEGER, login TEXT);
             CREATE TABLE editor_misc (type TEXT, intitule TEXT, valeur TEXT);
             CREATE TABLE editor_emails_templates (template_key TEXT, language TEXT, content TEXT,
                 updated_at INTEGER, updated_by INTEGER, UNIQUE(template_key, language))");
@@ -46,7 +52,10 @@ final class EmailTemplateResetTest extends TestCase
         $userId = 1;
         $session = new class {
             /** Supply the audit actor. */
-            public function get(string $key): string { return 'admin'; }
+            public function get(string $key): string
+            {
+                return 'admin';
+            }
         };
         $SETTINGS = ['date_format' => 'Y-m-d', 'time_format' => 'H:i'];
         $lang = new Language('english');
@@ -77,5 +86,73 @@ final class EmailTemplateResetTest extends TestCase
         self::assertSame(['Inherited body', 'Separate block'], array_column(
             DB::query('SELECT content FROM editor_emails_templates ORDER BY content'), 'content'
         ));
+    }
+
+    /** A local override can mask an English body until reset. The subject resolves independently. */
+    public function testResetRevealsEnglishBodyAndShippedFrenchSubject(): void
+    {
+        DB::$connection->exec("INSERT INTO editor_emails_templates (template_key, language, content) VALUES
+            ('email_body_scheduled_backup_report', 'english', 'Older report'),
+            ('email_body_scheduled_backup_report', 'french', 'Local report'),
+            ('email_subject_scheduled_backup_report', 'french', 'Local subject')");
+        $before = $this->request('get_template', 'french');
+        self::assertTrue($before['customized']);
+        self::assertSame('Local report', $before['body']);
+        self::assertTrue($before['fields']['body']['english_after_reset']);
+        self::assertFalse($before['fields']['subject']['english_after_reset']);
+
+        $this->request('reset_template', 'french');
+        $after = $this->request('get_template', 'french');
+        self::assertFalse($after['customized']);
+        self::assertSame('Older report', $after['body']);
+        self::assertNotSame($after['body_shipped'], $after['body']);
+        self::assertSame($after['subject_shipped'], $after['subject']);
+        self::assertSame(['customized' => false, 'english_after_reset' => true], $after['fields']['body']);
+
+        $english = $this->request('get_template', 'english');
+        self::assertFalse($english['fields']['body']['english_after_reset']);
+        $this->request('reset_template', 'english');
+        $default = $this->request('get_template', 'french');
+        self::assertSame($default['body_shipped'], $default['body']);
+        self::assertFalse($default['fields']['body']['english_after_reset']);
+    }
+
+    /** An inherited shared subject and a local body can coexist. Blank rows are ignored. */
+    public function testSubjectOnlyInheritanceWithALocalBody(): void
+    {
+        $catalog = require TEAMPASS_APP . '/config/emails_templates.php';
+        $template = $catalog['user_keys_ready'];
+        $insert = DB::$connection->prepare('INSERT INTO editor_emails_templates
+            (template_key, language, content) VALUES (?, ?, ?)');
+        foreach ([
+            [$template['subject_key'], 'english', 'Shared subject'],
+            [$template['subject_key'], 'french', '   '],
+            [$template['body_key'], 'french', 'Local body'],
+        ] as $values) {
+            foreach ($values as $i => $value) {
+                $insert->bindValue($i + 1, $value);
+            }
+            $insert->execute();
+        }
+        $page = $this->request('get_template', 'french', 'user_keys_ready');
+        self::assertNotEmpty($page['shared_subject_with']);
+        self::assertSame('Shared subject', $page['subject']);
+        self::assertSame(['customized' => false, 'english_after_reset' => true], $page['fields']['subject']);
+        self::assertSame(['customized' => true, 'english_after_reset' => false], $page['fields']['body']);
+        self::assertTrue($page['customized']);
+    }
+
+    /** A fragment only has a body. Disabled customizations never appear as an active fallback. */
+    public function testDisabledOverridesAndSubjectlessFragment(): void
+    {
+        DB::$connection->exec("INSERT INTO editor_misc VALUES ('admin', 'emails_templates_enabled', '0');
+            INSERT INTO editor_emails_templates (template_key, language, content) VALUES
+            ('email_body_scheduled_backup_externalized_report', 'english', 'English block'),
+            ('email_body_scheduled_backup_externalized_report', 'french', 'Local block')");
+        $page = $this->request('get_template', 'french', 'scheduled_backup_externalized_block');
+        self::assertSame(['body' => ['customized' => true, 'english_after_reset' => false]], $page['fields']);
+        self::assertSame($page['body_shipped'], $page['body']);
+        self::assertTrue($this->request('reset_template', 'french', 'scheduled_backup_externalized_block')['changed']);
+        self::assertSame('English block', DB::queryFirstField('SELECT content FROM editor_emails_templates'));
     }
 }
