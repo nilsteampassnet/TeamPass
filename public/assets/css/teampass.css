@@ -823,6 +823,17 @@
     font-weight: 600;
     color: #087990;
 }
+#category-inheritance {
+    max-height: 14rem;
+    padding: .2rem;
+    margin: -.2rem 0;
+}
+#category-inheritance .custom-switch + .custom-switch {
+    margin-top: .5rem;
+}
+#category-inheritance .custom-control-label {
+    display: block;
+}
 .dark-mode #form-category .category-scope {
     border-color: #6c757d;
 }

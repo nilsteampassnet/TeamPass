@@ -144,13 +144,19 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     function renderInheritanceFolders(enabled) {
         const checked = new Set(enabled.map(String));
         const list = document.createDocumentFragment();
-        for (const option of document.getElementById('form-category-folders').selectedOptions) {
-            const id = 'category-inherit-' + Number(option.value);
-            const control = $('<div>', { class: 'custom-control custom-checkbox' });
-            $('<input>', { type: 'checkbox', id, class: 'custom-control-input', value: option.value })
-                .prop('checked', checked.has(option.value)).appendTo(control);
+        const names = new Map();
+        const folders = Array.from(document.getElementById('form-category-folders').selectedOptions, option => {
+            const name = option.textContent.replace(/^-*\u00a0/, '');
+            names.set(name, (names.get(name) || 0) + 1);
+            return { value: option.value, name };
+        });
+        for (const { value, name } of folders) {
+            const id = 'category-inherit-' + Number(value);
+            const control = $('<div>', { class: 'custom-control custom-switch' });
+            $('<input>', { type: 'checkbox', role: 'switch', id, class: 'custom-control-input', value })
+                .prop('checked', checked.has(value)).appendTo(control);
             $('<label>', { for: id, class: 'custom-control-label text-break' })
-                .text(option.textContent.replace(/^-*\u00a0/, '') + ' (#' + Number(option.value) + ')').appendTo(control);
+                .text(names.get(name) > 1 ? name + ' (#' + Number(value) + ')' : name).appendTo(control);
             list.appendChild(control[0]);
         }
         document.getElementById('category-inheritance').replaceChildren(list);
