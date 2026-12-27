@@ -36,6 +36,7 @@ use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_shape_logic.php';
 require_once __DIR__ . '/branding_logic.php';
+require_once __DIR__ . '/php_binary_logic.php';
 require_once __DIR__ . '/storage_folder_logic.php';
 
 /**
@@ -457,8 +458,7 @@ function pilotShapeFields(array $settings, array $SETTINGS): array
         }
     }
     $binary = $settings['cli_php_binary_path'] ?? '';
-    if ($binary !== '' && (preg_match('#^/.*/[^/]*php[^/]*$#', $binary) !== 1 || str_contains(basename($binary), 'fpm') || is_file($binary) === false || is_executable($binary) === false)) {
-        // Every task is run by it (getPHPBinary)
+    if ($binary !== '' && phpBinaryIsAcceptable($binary, phpBinaryFoldersKeptOut($SETTINGS, TEAMPASS_ROOT)) === false) {
         return ['refusal' => 'pilot_php_refused', 'settings' => []];
     }
     if (isset($settings['nb_items_by_query']) && $settings['nb_items_by_query'] !== 'auto' && (ctype_digit($settings['nb_items_by_query']) === false || (int) $settings['nb_items_by_query'] < 1)) {
