@@ -86,7 +86,7 @@ request_terminate_timeout = 300
 
 ### TeamPass FPM settings
 
-Two optional settings are available under **Administration > Tasks > Performance / PHP-FPM**:
+Two optional settings are available under **Administration > Tasks > Performance / PHP-FPM**, or in **Server > Tasks > How the tasks run** of the [control centre](../manage/new-interface.md#control-centre-of-the-administrators):
 
 | Setting | Default | Purpose |
 |---|---|---|

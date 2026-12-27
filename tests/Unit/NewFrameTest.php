@@ -66,10 +66,10 @@ final class NewFrameTest extends TestCase
         self::assertSame(['items', 'search', 'utilities.renewal'], self::pages($user));
         self::assertSame(['page' => 'items', 'label' => 'frame_passwords'], $user['menu'][0][0]);
 
-        $settings = ['lapr_enabled' => '1', 'enable_suggestion' => '1'];
+        $settings = ['lapr_enabled' => '1'];
         self::assertNotContains('users', self::pages($this->frame($settings)));
         $manager = self::pages($this->frame($settings, ['manager' => 1]));
-        foreach (['users', 'suggestion', 'utilities.logs'] as $page) {
+        foreach (['users', 'utilities.logs'] as $page) {
             self::assertContains($page, $manager);
         }
         self::assertNotContains('lapr_accounts', $manager);

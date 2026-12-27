@@ -323,7 +323,7 @@ const PILOT_RULES = [
 /**
  * What is written by hand on a page, by step: setting => {kind, label, help}. `kind` is 'text', 'number', 'secret',
  * 'switch' or the list of the values offered. A number goes from `least` to `most`, and is stored with its `suffix`. A value
- * offered reads as the text named by `words`. A secret is never sent to the browser nor written in the journal.
+ * offered reads as the text named by `words`. `default` is what TeamPass follows while nothing is stored. A secret is never sent to the browser nor written in the journal.
  */
 const PILOT_FIELDS = [
     'backups' => [
@@ -392,6 +392,16 @@ const PILOT_FIELDS = [
                 'lapr_allowlist' => ['kind' => 'text', 'label' => 'pilot_field_hosts_allowed'],
                 'lapr_alert_email_recipient' => ['kind' => 'text', 'label' => 'pilot_field_alert'],
                 'lapr_ssh_connect_timeout' => ['kind' => 'number', 'label' => 'lapr_ssh_connect_timeout_setting'],
+            ],
+        ],
+    ],
+    'tasks' => [
+        'engine' => [
+            'engine' => [
+                'cli_php_binary_path' => ['kind' => 'text', 'label' => 'cli_php_binary_path', 'help' => 'cli_php_binary_path_tip'],
+                'maximum_number_of_items_to_treat' => ['kind' => 'number', 'label' => 'pilot_field_batch', 'help' => 'pilot_field_batch_help', 'default' => '1000'],
+                'tasks_max_drain_time' => ['kind' => 'number', 'label' => 'tasks_max_drain_time', 'help' => 'tasks_max_drain_time_tip', 'least' => 10, 'most' => 3600, 'default' => '55'],
+                'enable_fastcgi_finish_request' => ['kind' => 'switch', 'label' => 'enable_fastcgi_finish_request', 'help' => 'enable_fastcgi_finish_request_tip', 'default' => '1'],
             ],
         ],
     ],
@@ -492,7 +502,6 @@ const PILOT_FIELDS = [
             ],
             'together' => [
                 'enable_kb' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_kb', 'help' => 'settings_kb_tip'],
-                'enable_suggestion' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_suggestion', 'help' => 'settings_suggestion_tip'],
                 'settings_offline_mode' => ['kind' => 'switch', 'label' => 'pilot_setting_settings_offline_mode', 'help' => 'settings_offline_mode_tip'],
                 'offline_key_level' => ['kind' => ['0', '20', '38', '48', '60'], 'label' => 'pilot_setting_offline_key_level', 'words' => 'pilot_strength_'],
                 'enable_server_password_change' => ['kind' => 'switch', 'label' => 'pilot_setting_enable_server_password_change', 'help' => 'server_password_change_enable_tip'],
@@ -746,7 +755,7 @@ function pilotFields(string $page, string $part, array $SETTINGS, callable $say)
     foreach (PILOT_FIELDS[$page][$part] ?? [] as $step => $fields) {
         $steps[$step] = [];
         foreach ($fields as $setting => $field) {
-            $steps[$step][] = pilotField($setting, $field, (string) ($SETTINGS[$setting] ?? ''), $say);
+            $steps[$step][] = pilotField($setting, $field, (string) ($SETTINGS[$setting] ?? $field['default'] ?? ''), $say);
         }
     }
 

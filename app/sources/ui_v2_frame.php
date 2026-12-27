@@ -86,7 +86,6 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
             $SETTINGS,
             explode(';', (string) $session->get('user-roles')),
             $isManager || (int) $session->get('user-can_manage_all_users') === 1,
-            $isManager,
             (int) $session->get('user-can_manage_lapr') === 1
         )
     );

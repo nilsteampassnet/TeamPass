@@ -456,6 +456,11 @@ function pilotShapeFields(array $settings, array $SETTINGS): array
             return ['refusal' => 'admin_storage_folder_inside_web_root', 'settings' => []];
         }
     }
+    $binary = $settings['cli_php_binary_path'] ?? '';
+    if ($binary !== '' && (preg_match('#^/.*/[^/]*php[^/]*$#', $binary) !== 1 || str_contains(basename($binary), 'fpm') || is_file($binary) === false || is_executable($binary) === false)) {
+        // Every task is run by it (getPHPBinary)
+        return ['refusal' => 'pilot_php_refused', 'settings' => []];
+    }
     if (isset($settings['nb_items_by_query']) && $settings['nb_items_by_query'] !== 'auto' && (ctype_digit($settings['nb_items_by_query']) === false || (int) $settings['nb_items_by_query'] < 1)) {
         return ['refusal' => 'pilot_field_refused', 'settings' => []];
     }

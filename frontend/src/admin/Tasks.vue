@@ -3,9 +3,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Box from './Box.vue'
+import Fields from './Fields.vue'
 import Rules from './Rules.vue'
 import StartBackup from './StartBackup.vue'
 import { fill } from './flow.js'
+import { changedFields, fieldsOf } from './pages.js'
 import { isClashing, minutesOf, nextTime, spread, timeAt } from './server.js'
 
 const props = defineProps({
@@ -101,6 +103,13 @@ const run = async plan => {
   else props.done(fill(t.pilot_task_run, { name: plan.name }), null)
 }
 
+const draft = computed({ get: () => state.fields[VIEW], set: value => { state.fields[VIEW] = value } })
+const changed = computed(() => changedFields(fieldsOf(page.value), draft.value))
+const write = async () => {
+  const answer = await flow.writeFields(VIEW, changed.value)
+  if (answer) props.done(t.pilot_fields_saved, answer.batch)
+}
+
 const forget = async job => {
   if (await flow.askFormer('task_delete', null, { id: job.id }, 'sources/utilities.queries.php')) props.done(fill(t.pilot_task_forgotten, { name: job.name }), null)
 }
@@ -146,7 +155,10 @@ onMounted(wish)
       <ul class="mt-4 pt-4 border-t border-default grid @2xl:grid-cols-3 gap-3"><li v-for="[id, icon] in [['keys', 'i-lucide-key-round'], ['mail', 'i-lucide-mail'], ['count', 'i-lucide-calculator']]" :key="id" class="flex items-center gap-3"><UIcon :name="icon" class="size-5 text-primary shrink-0" /><span><span class="block text-highlighted font-medium">{{ t['pilot_always_' + id] }}</span><span class="block text-sm text-muted">{{ t['pilot_always_' + id + '_when'] }}</span></span></li></ul>
     </Box>
     <div class="grid grid-cols-1 @4xl:grid-cols-2 gap-5 items-start">
-      <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
+      <div class="space-y-5 min-w-0">
+        <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
+        <Box :title="t.pilot_engine"><Fields v-model="draft" :texts="t" :fields="page.fields.engine" :changed="Object.keys(changed).length > 0" :busy="state.busy === 'pilot_fields'" @save="write" @cancel="draft = {}" /></Box>
+      </div>
       <Box :title="t.pilot_jobs">
         <div class="flex flex-wrap gap-2 mb-2" role="group" :aria-label="t.pilot_jobs">
           <button v-for="(look, id) in LISTS" :id="'jobs-' + id" :key="id" type="button" class="min-h-11 rounded-full border px-4 font-medium cursor-pointer" :class="list === id ? 'bg-primary border-primary text-inverted' : 'bg-default border-accented hover:border-primary text-highlighted'" :aria-pressed="list === id" @click="list = id">{{ t['pilot_jobs_' + id] }}<span v-if="id !== 'done'" class="ms-1.5" :class="list !== id && 'text-muted'">{{ page[id].length }}</span></button>

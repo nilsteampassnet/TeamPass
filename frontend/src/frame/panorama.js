@@ -26,7 +26,6 @@ export const ICONS = {
   favourites: 'i-lucide-star',
   'utilities.renewal': 'i-lucide-calendar-clock',
   kb: 'i-lucide-book-open',
-  suggestion: 'i-lucide-lightbulb',
   dashboard: 'i-lucide-shield-check',
   import: 'i-lucide-upload',
   export: 'i-lucide-download',

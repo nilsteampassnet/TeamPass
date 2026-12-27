@@ -321,6 +321,7 @@ function pilotTasksPage(array $SETTINGS, Language $lang): array
         'done' => array_slice($done, 0, PILOT_JOBS_SHOWN),
         'late' => $cron === null || $cron > 600,
         'rules' => pilotRules('tasks', $SETTINGS, $say),
+        'fields' => pilotFields('tasks', 'engine', $SETTINGS, $say),
     ];
 }
 

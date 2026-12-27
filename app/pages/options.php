@@ -2148,18 +2148,6 @@ if (isset($SETTINGS['show_description']) === true && (int) $SETTINGS['show_descr
                             </div>
                         </div>
 
-                        <div class='row mb-2 option' data-keywords="option">
-                            <div class='col-10'>
-                                <?php echo $lang->get('settings_suggestion'); ?>
-                                <small id='passwordHelpBlock' class='form-text text-muted'>
-                                    <?php echo $lang->get('settings_suggestion_tip'); ?>
-                                </small>
-                            </div>
-                            <div class='col-2'>
-                                <div class='toggle toggle-modern' id='enable_suggestion' data-toggle-on='<?php echo isset($SETTINGS['enable_suggestion']) === true && (int) $SETTINGS['enable_suggestion'] === 1 ? 'true' : 'false'; ?>'></div><input type='hidden' id='enable_suggestion_input' value='<?php echo isset($SETTINGS['enable_suggestion']) && (int) $SETTINGS['enable_suggestion'] === 1 ? 1 : 0; ?>' />
-                            </div>
-                        </div>
-
                         <div class='row settings-subgroup mt-2 mb-2'>
                             <div class='col-12'>
                                 <h6 class='text-info text-uppercase font-weight-bold mb-2 pb-2 border-bottom'><i class="fa-solid fa-wand-magic-sparkles mr-2"></i><?php echo $lang->get('settings_group_collab_interface'); ?></h6>

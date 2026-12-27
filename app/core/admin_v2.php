@@ -178,7 +178,7 @@ foreach ([
     'pilot_field_nowhere', 'pilot_field_open_to', 'pilot_field_pattern', 'pilot_field_pattern_help',
     'pilot_field_pattern_wrong', 'pilot_field_preview', 'pilot_field_saved', 'pilot_field_sealed',
     'pilot_field_sealed_help', 'pilot_field_sets', 'pilot_field_shown', 'pilot_field_up', 'pilot_fields_off',
-    'pilot_fields_save', 'pilot_fields_saved', 'pilot_file_base', 'pilot_file_both', 'pilot_file_content',
+    'pilot_engine', 'pilot_fields_save', 'pilot_fields_saved', 'pilot_file_base', 'pilot_file_both', 'pilot_file_content',
     'pilot_file_date', 'pilot_file_do', 'pilot_file_download', 'pilot_file_drop', 'pilot_file_drop_go',
     'pilot_file_drop_help', 'pilot_file_drop_what', 'pilot_file_gone', 'pilot_file_here', 'pilot_file_note',
     'pilot_file_own_key', 'pilot_file_papers', 'pilot_file_size', 'pilot_file_version', 'pilot_files',

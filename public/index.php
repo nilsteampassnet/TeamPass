@@ -934,22 +934,6 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                     </li>';
     }
 
-    // SUGGESTION menu
-    if (
-                                    isset($SETTINGS['enable_suggestion']) && (int) $SETTINGS['enable_suggestion'] === 1
-                                    && $session_user_manager === 1
-                                ) {
-        echo '
-                    <li class="nav-item">
-                        <a href="#" data-name="suggestion" class="nav-link', $get['page'] === 'suggestion' ? ' active' : '', '">
-                        <i class="nav-icon fa-solid fa-lightbulb"></i>
-                        <p>
-                            ' . $lang->get('suggestion_menu') . '
-                        </p>
-                        </a>
-                    </li>';
-    }
-
     // -------------------------------------------------------------------------
     // Management sidebar (grouped by domain).
     // Routing (data-name) and role visibility are unchanged; only the

@@ -124,10 +124,11 @@ const PILOT_SETTINGS = [
     'enable_massive_move_delete', 'disable_drag_drop', 'disable_user_edit_profile', 'disable_user_edit_language',
     'disable_user_edit_timezone', 'disable_user_edit_tree_load_strategy', 'show_only_accessible_folders', 'tree_counters',
     'show_description', 'show_item_data', 'copy_to_clipboard_small_icons', 'show_new_badge', 'highlight_selected', 'highlight_favorites',
-    'show_corrupted_items_in_list', 'limited_search_default', 'nb_items_by_query', 'enable_kb', 'enable_suggestion',
+    'show_corrupted_items_in_list', 'limited_search_default', 'nb_items_by_query', 'enable_kb',
     'settings_offline_mode', 'offline_key_level', 'enable_server_password_change', 'websocket_host', 'websocket_port', 'redis_host',
     'redis_port', 'redis_prefix', 'health_logs_mode', 'health_webserver_log_path', 'health_webserver_access_log_path',
-    'health_php_fpm_log_path', 'health_teampass_log_path',
+    'health_php_fpm_log_path', 'health_teampass_log_path', 'cli_php_binary_path', 'maximum_number_of_items_to_treat',
+    'tasks_max_drain_time', 'enable_fastcgi_finish_request',
 ];
 
 /** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
@@ -166,8 +167,8 @@ const PILOT_SWITCHES = [
     'enable_massive_move_delete', 'disable_drag_drop', 'disable_user_edit_profile', 'disable_user_edit_language',
     'disable_user_edit_timezone', 'disable_user_edit_tree_load_strategy', 'show_only_accessible_folders', 'tree_counters',
     'show_description', 'show_item_data', 'copy_to_clipboard_small_icons', 'show_new_badge', 'highlight_selected', 'highlight_favorites',
-    'show_corrupted_items_in_list', 'limited_search_default', 'enable_kb', 'enable_suggestion', 'settings_offline_mode',
-    'enable_server_password_change',
+    'show_corrupted_items_in_list', 'limited_search_default', 'enable_kb', 'settings_offline_mode',
+    'enable_server_password_change', 'enable_fastcgi_finish_request',
 ];
 
 /**

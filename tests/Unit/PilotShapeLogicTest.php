@@ -158,6 +158,15 @@ final class PilotShapeLogicTest extends TestCase
         self::assertNull(pilotFieldsAsked('settings', ['transparent_key_recovery_pbkdf2_iterations' => '1000']));
     }
 
+    public function testWhatIsNotStoredShowsWhatIsFollowed(): void
+    {
+        $values = static fn (array $settings): array => array_column(pilotFields('tasks', 'engine', $settings, self::say(...))['engine'], 'value', 'id');
+        self::assertSame(['cli_php_binary_path' => '', 'maximum_number_of_items_to_treat' => '1000', 'tasks_max_drain_time' => '55', 'enable_fastcgi_finish_request' => '1'], $values([]));
+        self::assertSame('0', $values(['enable_fastcgi_finish_request' => '0'])['enable_fastcgi_finish_request']);
+        self::assertNull(pilotFieldsAsked('tasks', ['tasks_max_drain_time' => '5']));
+        self::assertStringContainsString("define('NUMBER_ITEMS_IN_BATCH', 1000);", (string) file_get_contents(__DIR__ . '/../../app/config/include.php'));
+    }
+
     public function testASizeKeepsItsUnit(): void
     {
         self::assertSame('100', pilotFields('sharing', 'files', ['upload_maxfilesize' => '100mb'], self::say(...))['files'][0]['value']);

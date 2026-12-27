@@ -274,7 +274,6 @@ Sharing, export, and content features.
 | **Enable offline mode** | Users can export an encrypted HTML snapshot for offline consultation |
 | **Offline mode key complexity** | Minimum password complexity required to protect an offline export |
 | **Enable knowledge base** | Activates the built-in knowledge base feature. When enabled, the Knowledge Base entry appears in the navigation menu for all users (see [Knowledge Base](../features/knowledge-base.md)) |
-| **Enable suggestions** | Users can submit password change suggestions to administrators |
 
 ### Public sharing address
 
