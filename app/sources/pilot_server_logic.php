@@ -421,3 +421,25 @@ function pilotMailFields(array $SETTINGS, callable $say): array
 
     return $steps;
 }
+
+/**
+ * Changes of passwords of each bar, with the ones that failed.
+ *
+ * @param array<int, array<string, mixed>> $rows Rows bar (from 1, as INTERVAL() of the database counts), result, n
+ * @param int                              $bars Bars drawn
+ *
+ * @return array{bars: array<int, array{n: int, bad: int}>}
+ */
+function pilotRotationBars(array $rows, int $bars): array
+{
+    $counts = array_fill(0, max(1, $bars), ['n' => 0, 'bad' => 0]);
+    foreach ($rows as $row) {
+        $bar = (int) $row['bar'] - 1;
+        if (isset($counts[$bar])) {
+            $counts[$bar]['n'] += (int) $row['n'];
+            $counts[$bar]['bad'] += $row['result'] === 'failure' ? (int) $row['n'] : 0;
+        }
+    }
+
+    return ['bars' => $counts];
+}

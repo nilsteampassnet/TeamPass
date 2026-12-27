@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import Former from './Former.vue'
 import Rules from './Rules.vue'
+import Seats from './Seats.vue'
 import { fill } from './flow.js'
 import { ACCESS_TESTS, count, plain } from './pages.js'
 import SearchInput from '../frame/SearchInput.vue'
@@ -57,6 +58,7 @@ const change = async (list, on) => {
       <p v-if="!found.length" class="py-4 text-muted">{{ t.pilot_nobody }}</p>
       <button v-if="found.length > most" id="more-access" type="button" class="mt-2 min-h-11 font-medium text-primary cursor-pointer" @click="most += STEP * 4">{{ fill(t.pilot_see_all, { n: found.length - most }) }}</button>
     </section>
+    <Seats :texts="t" :flow="flow" />
     <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
     <Former page="api" :name="t.pilot_former_api">{{ t.pilot_former_api_help }}</Former>
   </div>

@@ -5,7 +5,6 @@ import { computed, onMounted, ref, watch } from 'vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import { saveFile } from '../shared/download.js'
 import Box from './Box.vue'
-import Former from './Former.vue'
 import Ranks from './Ranks.vue'
 import Timeline from './Timeline.vue'
 import TurnedOff from './TurnedOff.vue'
@@ -128,6 +127,5 @@ const write = () => {
         </Box>
       </div>
     </template>
-    <Former page="statistics" :name="t.pilot_usage_former">{{ t.pilot_usage_former_help }}</Former>
   </div>
 </template>

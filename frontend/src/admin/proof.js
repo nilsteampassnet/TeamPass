@@ -53,6 +53,31 @@ export function answerOf (texts, id, answer, period) {
 }
 
 /**
+ * How strong the passwords are and what is known of the leaks, as ranks.
+ *
+ * @param {object} texts Texts of the page
+ * @param {{strength: Array<{id: string, name: string, n: number}>, leaks: Object<string, number>, leaks_checked: boolean}} solidity From the server
+ * @param {string} [language] Language of the page
+ * @returns {Array<{id: string, title: string, lines: Array<object>, note: string}>} Without the leaks when nothing ever looked for them
+ */
+export function solidityOf (texts, { strength, leaks, leaks_checked: isChecked }, language) {
+  const all = strength.reduce((sum, { n }) => sum + n, 0)
+  if (!all) return []
+  // 0 is the line drawn in grey: what is not known
+  const line = (id, name, n) => ({ id: id === 'unknown' ? 0 : id, name, n, more: `${(n / all * 100).toLocaleString(language, { maximumFractionDigits: 1 })} %` })
+  const parts = [{ id: 'strength', title: texts.pilot_solid_strength, lines: strength.map(({ id, name, n }) => line(id, name || texts.pilot_issue_unassessed, n)), note: texts.pilot_solid_short }]
+  if (isChecked || leaks.safe + leaks.breached > 0) {
+    parts.push({
+      id: 'leaks',
+      title: texts.pilot_solid_leaks,
+      lines: ['breached', 'safe', 'unknown'].map(id => line(id, texts['pilot_solid_' + id], leaks[id])),
+      note: [leaks.stale ? count(texts, 'pilot_solid_stale', leaks.stale) : '', isChecked ? '' : texts.pilot_solid_unchecked].filter(Boolean).join(' ')
+    })
+  }
+  return parts
+}
+
+/**
  * A cell as it is read.
  *
  * @param {object} texts Texts of the page

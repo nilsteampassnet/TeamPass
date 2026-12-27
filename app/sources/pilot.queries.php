@@ -324,6 +324,10 @@ switch ((string) $request->request->get('type', '')) {
         $more['usage'] = pilotUsage(pilotUsageAsked($data, time()), $lang);
         break;
 
+    case 'pilot_rotations':
+        $more['rotations'] = pilotRotations(pilotLogAsked($data, time()), $lang);
+        break;
+
     case 'pilot_search':
     case 'pilot_search_keep':
         // Same switch as the reports
@@ -395,7 +399,7 @@ if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang, $userId);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
+if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import Box from './Box.vue'
 import Fields from './Fields.vue'
 import Former from './Former.vue'
+import Rotations from './Rotations.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
 import { changedFields, count, fieldsOf, plain } from './pages.js'
@@ -55,6 +56,7 @@ const save = async () => {
         </li>
       </ul>
     </Box>
+    <Rotations v-if="page.oldest" :texts="t" :flow="flow" :today="page.today" :oldest="page.oldest" />
     <div class="grid grid-cols-1 @4xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5 items-start">
       <div class="space-y-5 min-w-0">
         <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />

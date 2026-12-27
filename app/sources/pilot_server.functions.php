@@ -35,6 +35,7 @@ use TeampassClasses\Language\Language;
 use TeampassClasses\SessionManager\SessionManager;
 
 require_once __DIR__ . '/pilot_server_logic.php';
+require_once __DIR__ . '/pilot_proof_logic.php';
 
 /** Nights shown by the page of the backups. */
 const PILOT_NIGHTS = 30;
@@ -403,6 +404,9 @@ function pilotLinuxPage(array $SETTINGS, Language $lang): array
 
     return [
         'on' => (int) ($SETTINGS['lapr_enabled'] ?? 0) === 1,
+        'today' => date('Y-m-d'),
+        // Day of the first change logged, '' when there is none
+        'oldest' => (string) DB::queryFirstField('SELECT DATE(MIN(created_at)) FROM ' . prefixTable('lapr_audit_log') . ' WHERE action_type = %s', 'rotation'),
         'hosts' => array_map(static fn (array $row): array => [
             'id' => (int) $row['id'], 'name' => (string) $row['label'], 'address' => (string) $row['hostname'], 'state' => (string) $row['status'],
             'why' => mb_strimwidth((string) $row['last_error'], 0, 200, '…'), 'accounts' => (int) $row['accounts'], 'failed' => (int) $row['failed'],
@@ -428,5 +432,76 @@ function pilotLinuxPage(array $SETTINGS, Language $lang): array
         )),
         'fields' => pilotFields('linux', 'linux', $SETTINGS, $say),
         'rules' => pilotRules('linux', $SETTINGS, $say),
+    ];
+}
+
+/**
+ * Changes of the passwords of the Linux accounts over a period.
+ *
+ * @param array{from: int, to: int, bounds: array<int, int>} $asked From pilotLogAsked()
+ * @param Language                                           $lang  Language
+ *
+ * @return array{bars: array<int, array{n: int, bad: int}>, causes: array<int, array{id: string, name: string, n: int}>, hosts: array<int, array{id: string, name: string, n: int, all: int}>, policies: array<int, array{id: string, name: string, n: int}>}
+ */
+function pilotRotations(array $asked, Language $lang): array
+{
+    require_once __DIR__ . '/lapr.functions.php';
+    require_once __DIR__ . '/lapr.monitoring.functions.php';
+    $bounds = $asked['bounds'] === [] ? [$asked['from'], $asked['to']] : $asked['bounds'];
+    $table = prefixTable('lapr_audit_log');
+    // The journal holds dates, not timestamps: compared as the numbers they make
+    $moments = array_map(static fn (int $bound): string => date('YmdHis', $bound), $bounds);
+    $rows = DB::query(
+        'SELECT INTERVAL(created_at + 0, ' . implode(', ', $moments) . ') AS bar, result, COUNT(*) AS n
+        FROM ' . $table . ' WHERE action_type = %s AND created_at >= %s AND created_at < %s GROUP BY bar, result',
+        'rotation',
+        date('Y-m-d H:i:s', $bounds[0]),
+        date('Y-m-d H:i:s', (int) end($bounds))
+    );
+
+    // The rest is about the bars chosen
+    $during = ['rotation', 'failure', date('Y-m-d H:i:s', $asked['from']), date('Y-m-d H:i:s', $asked['to'])];
+    $causes = [];
+    foreach (DB::query(
+        'SELECT COALESCE(error_message, %s) AS code, COUNT(*) AS n FROM ' . $table . '
+        WHERE action_type = %s AND result = %s AND created_at >= %s AND created_at < %s GROUP BY code',
+        '',
+        ...$during
+    ) as $row) {
+        $cause = laprMonitoringFailureCategory((string) $row['code']);
+        $causes[$cause] = ($causes[$cause] ?? 0) + (int) $row['n'];
+    }
+    arsort($causes);
+    $hosts = DB::query(
+        'SELECT l.endpoint_id, e.label, SUM(CASE WHEN l.result = %s THEN 1 ELSE 0 END) AS n, COUNT(*) AS tries
+        FROM ' . $table . ' AS l LEFT JOIN ' . prefixTable('lapr_endpoints') . ' AS e ON e.id = l.endpoint_id
+        WHERE l.action_type = %s AND l.created_at >= %s AND l.created_at < %s
+        GROUP BY l.endpoint_id, e.label HAVING n > 0 ORDER BY n DESC, tries LIMIT 50',
+        'failure',
+        'rotation',
+        $during[2],
+        $during[3]
+    );
+    $policies = DB::query(
+        'SELECT a.policy_id, p.label, p.is_preset, COUNT(*) AS n FROM ' . prefixTable('lapr_accounts') . ' AS a
+        LEFT JOIN ' . prefixTable('lapr_policies') . ' AS p ON p.id = a.policy_id
+        WHERE a.status <> %s GROUP BY a.policy_id, p.label, p.is_preset ORDER BY n DESC',
+        'deleted'
+    );
+
+    return pilotRotationBars($rows, count($bounds) - 1) + [
+        'causes' => array_map(
+            static fn (string $cause, int $n): array => ['id' => $cause, 'name' => $lang->get('lapr_monitor_failure_' . $cause), 'n' => $n],
+            array_keys($causes),
+            $causes
+        ),
+        'hosts' => array_map(static fn (array $row): array => [
+            'id' => 'host-' . (int) $row['endpoint_id'], 'name' => (string) ($row['label'] ?? ''), 'n' => (int) $row['n'], 'all' => (int) $row['tries'],
+        ], $hosts),
+        'policies' => array_map(static fn (array $row): array => [
+            'id' => 'policy-' . (int) $row['policy_id'],
+            'name' => $row['label'] === null ? $lang->get('lapr_no_policy') : laprPolicyDisplayName((string) $row['label'], (int) $row['is_preset'] === 1, $lang),
+            'n' => (int) $row['n'],
+        ], $policies),
     ];
 }

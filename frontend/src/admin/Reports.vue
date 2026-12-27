@@ -6,15 +6,18 @@ import LoadingBones from '../frame/LoadingBones.vue'
 import SearchInput from '../frame/SearchInput.vue'
 import { saveFile } from '../shared/download.js'
 import { decodeEntities } from '../shared/text.js'
+import Box from './Box.vue'
 import Facets from './Facets.vue'
 import OwnSearch from './OwnSearch.vue'
+import Ranks from './Ranks.vue'
 import Rows from './Rows.vue'
 import Rules from './Rules.vue'
+import Senders from './Senders.vue'
 import Timeline from './Timeline.vue'
 import TurnedOff from './TurnedOff.vue'
 import { fill } from './flow.js'
 import { count } from './pages.js'
-import { REPORTS, ROWS, answerOf, cellOf, csvOf, dayOf, facetsOf, isNumber, narrow, sorted } from './proof.js'
+import { REPORTS, ROWS, answerOf, cellOf, csvOf, dayOf, facetsOf, isNumber, narrow, solidityOf, sorted } from './proof.js'
 import { SUBJECTS } from './search.js'
 import { NONE, barsOf, countIn, isIn, periodOf, tell } from './timeline.js'
 
@@ -87,6 +90,7 @@ const counts = computed(() => when.value ? countIn(barsOf(period.value), narrowe
 const list = computed(() => sorted(when.value ? narrowed.value.filter(row => isIn(row[when.value], span.value)) : narrowed.value, sort.value, cell))
 watch(list, () => { most.value = ROWS })
 const isWhole = computed(() => list.value.length === rows.value.length && sort.value.by === '')
+const solidity = computed(() => answer.value?.solidity ? solidityOf(t, answer.value.solidity, language) : [])
 const columns = computed(() => report.value.columns.map(id => ({ id, name: t['pilot_col_' + id], isNumber: isNumber(id), isDate: ['date', 'flagged_at', 'due_at'].includes(id) })))
 const told = computed(() => {
   const { from, to } = span.value.from ? span.value : period.value
@@ -146,6 +150,10 @@ const look = id => current.value === id ? 'bg-primary border-primary text-invert
             <UButton v-if="list.length > most" id="more-rows" class="mt-3" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" @click="most += ROWS * 4">{{ fill(t.pilot_see_all, { n: (list.length - most).toLocaleString(language) }) }}</UButton>
           </div>
         </section>
+        <div v-if="solidity.length" class="grid grid-cols-1 @3xl:grid-cols-2 gap-5 items-start">
+          <Box v-for="part in solidity" :key="part.id" :title="part.title"><Ranks :texts="t" :lines="part.lines" :prefix="'solid-' + part.id" /><p v-if="part.note" class="mt-3 text-sm text-muted">{{ part.note }}</p></Box>
+        </div>
+        <Senders v-if="current === 'secure_send' && answer" :key="period.from + period.to" :texts="t" :flow="flow" :period="period" />
       </div>
     </div>
     <Rules v-if="isOn" :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />

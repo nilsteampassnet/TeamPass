@@ -205,4 +205,10 @@ final class PilotServerLogicTest extends TestCase
             self::assertSame([], array_values(array_filter($keys, static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) === '')), $language);
         }
     }
+
+    public function testTheChangesOfPasswordsAreCountedByBarWithTheirFailures(): void
+    {
+        $rows = [['bar' => '1', 'result' => 'success', 'n' => '4'], ['bar' => '1', 'result' => 'failure', 'n' => '2'], ['bar' => '0', 'result' => 'failure', 'n' => '9']];
+        self::assertSame(['bars' => [['n' => 6, 'bad' => 2], ['n' => 0, 'bad' => 0]]], pilotRotationBars($rows, 2));
+    }
 }
