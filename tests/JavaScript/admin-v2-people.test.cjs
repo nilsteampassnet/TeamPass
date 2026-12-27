@@ -1,0 +1,105 @@
+const assert = require('node:assert/strict')
+const { join } = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { test } = require('node:test')
+
+// Run the real logic of the page of the accounts (frontend/src/admin/people.js, flow.js and people/flow.js).
+const load = name => import(pathToFileURL(join(__dirname, '../../frontend/src/' + name)).href)
+const account = change => ({
+  id: 1, first: 'Nora', last: 'Petit', name: 'Nora Petit', login: 'nora.petit', mail: 'nora@example.org', kind: 'user', by: 0, root: false, own: true,
+  direct: [], denied: [], roles: [2], given: [2], admin: false, state: 'open', auth: 'ldap', came: true, away: 1, ...change
+})
+const ACCESS = { folders: [{ id: 10, name: 'Servers', depth: 0 }, { id: 11, name: 'Bank', depth: 0 }], rights: { '2:10': 'W', '3:10': 'R', '3:11': 'W' }, mode: 'restrictive' }
+
+test('only what differs on a record is sent, whatever the order of the lists', async () => {
+  const { cardOf, changedCard } = await load('admin/people.js')
+  const person = account({ direct: [10, 11] })
+  assert.deepEqual(changedCard(person, { ...cardOf(person), direct: [11, 10] }), { card: {}, roles: {}, count: 0 })
+  const draft = { ...cardOf(person), kind: 'reader', direct: [11], roles: [3] }
+  assert.deepEqual(changedCard(person, draft), { card: { kind: 'reader', direct: [11] }, roles: { add: [3], remove: [2] }, count: 4 })
+  draft.direct.push(12)
+  assert.deepEqual(person.direct, [10, 11], 'the draft shares nothing with the account')
+})
+
+test('a draft tells what it opens, closes and changes', async () => {
+  const { cardOf, openedBy } = await load('admin/people.js')
+  const person = account()
+  const seen = change => openedBy(ACCESS, person, { ...cardOf(person), ...change }).map(({ id, was, right, by }) => [id, was, right, by])
+  assert.deepEqual(seen({}), [[10, 'W', 'W', [2]]])
+  assert.deepEqual(seen({ roles: [2, 3] }), [[10, 'W', 'R', [2, 3]], [11, '', 'W', [3]]])
+  assert.deepEqual(seen({ denied: [10] }), [[10, 'W', '', [2]]])
+  assert.deepEqual(seen({ direct: [11] })[1], [11, '', 'W', 'direct'])
+  assert.deepEqual(seen({ kind: 'reader' }), [[10, 'W', 'R', [2]]])
+  assert.deepEqual(seen({ kind: 'admin' }), [])
+  // A role of the directory is not in the hands of the page
+  const outside = account({ given: [] })
+  assert.deepEqual(openedBy(ACCESS, outside, cardOf(outside)).map(({ right }) => right), ['W'])
+})
+
+test('rights are copied within what the reader may give, and the identity never is', async () => {
+  const { copied, rightsOf } = await load('admin/people.js')
+  const from = account({ kind: 'manager', root: true, given: [3], roles: [3, 4], denied: [11] })
+  const all = rightsOf(from, { kinds: ['admin', 'manager', 'user'], root: true })
+  assert.deepEqual(Object.keys(all.card).sort(), ['by', 'denied', 'direct', 'kind', 'own', 'root'])
+  assert.deepEqual(all.roles, { set: [3] })
+  assert.deepEqual(Object.keys(rightsOf(from, { kinds: ['user'], root: false }).card).sort(), ['by', 'denied', 'direct', 'own'])
+  assert.deepEqual(copied(account(), all).map(({ name }) => name).sort(), ['denied', 'kind', 'roles', 'root'])
+  assert.deepEqual(copied(from, all), [])
+  // The role is already held through the directory
+  assert.deepEqual(copied(account({ given: [], roles: [3] }), { card: {}, roles: { set: [3] } }), [])
+})
+
+test('an account is asleep for as long as asked', async () => {
+  const { daysInTrash, isAsleep } = await load('admin/people.js')
+  assert.equal(isAsleep(account({ away: 91 }), '90'), true)
+  assert.equal(isAsleep(account({ away: 90 }), '90'), false)
+  assert.equal(isAsleep(account({ came: false }), 'never'), true)
+  assert.equal(isAsleep(account({ away: 400, state: 'off' }), '90'), false)
+  assert.equal(daysInTrash({ left: 1000 }, 1000 + 86400 * 3 + 5), 3)
+})
+
+test('the directory is compared, and only the differences are kept', async () => {
+  const { compareDirectory, groupsWithoutRole, readDirectory } = await load('admin/people.js')
+  const roles = [{ id: 2, name: 'Finance' }, { id: 3, name: 'Support' }]
+  const entry = (login, here, change = {}) => ({ samaccountname: { 0: login, count: 1 }, givenname: ['A'], sn: 'B', mail: ['a@b.org'], userInTeampass: here, ldapAccountDisabled: 0, ldap_user_groups: ['Finance', 'Else'], ...change })
+  const answer = {
+    entries: [entry('New', 0), entry('newoff', 0, { ldapAccountDisabled: 1 }), entry('NORA.petit', 1, { ldap_user_groups: ['Support'] }), entry('local', 5), entry('closed', 6, { ldapAccountDisabled: 1 }), entry('boss', 7), { sn: ['No login'] }],
+    ldap_groups: ['Finance', 'Else']
+  }
+  const directory = readDirectory('ldap', answer, 'samaccountname')
+  assert.equal(directory.length, 6)
+  const people = [account(), account({ id: 5, login: 'local', auth: 'local' }), account({ id: 6, login: 'closed' }), account({ id: 7, login: 'boss', admin: true, roles: [] }), account({ id: 8, login: 'left' }), account({ id: 9, login: 'new', state: 'trash' })]
+  const { fresh, late, apart, closed } = compareDirectory('ldap', directory, people, roles, [8, 5])
+  assert.deepEqual(fresh.map(({ login, roles: given }) => [login, given]), [['New', [2]]])
+  assert.deepEqual(late.map(({ person, roles: given }) => [person.id, given]), [[1, [3]]])
+  assert.deepEqual(apart.map(({ person }) => person.id), [5])
+  assert.deepEqual(closed.map(({ person, why }) => [person.id, why]), [[6, 'off'], [8, 'gone']])
+  assert.deepEqual(groupsWithoutRole('ldap', answer, roles), ['Else'])
+
+  const [user] = readDirectory('oauth2', { ad_users: [{ login: 'x@b.org', displayName: 'X', mail: 'x@b.org', userInTeampass: 0, groups: [{ id: '3', name: 'Support' }, { id: 'abc', name: 'Else' }] }] }, '')
+  assert.equal(user.name, 'X')
+  assert.deepEqual(compareDirectory('oauth2', [user], [], roles).fresh[0].roles, [3])
+})
+
+test('the page of the managers asks its own handler, and says when it cannot be read', async () => {
+  const { createPeopleFlow, createPeopleState } = await load('people/flow.js')
+  const config = { sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: { server_answer_error: 'No answer' } }
+  const asked = []
+  let answer = { error: false, view: { people: [], rules: [] } }
+  const env = {
+    now: () => 0, codec: { encode: JSON.stringify, decode: JSON.parse }, toText: text => text, notify: () => {}, navigate: () => {},
+    post: async (url, fields) => { asked.push([url, fields.type]); return JSON.stringify(answer) }
+  }
+  const state = createPeopleState(config)
+  const flow = createPeopleFlow(state, config, env)
+  await flow.start()
+  assert.deepEqual(asked, [['sources/crew.queries.php', 'pilot_view']])
+  assert.deepEqual(state.pages.accounts.people, [])
+  await flow.changePeople([4], { card: { own: true }, roles: {} })
+  assert.deepEqual(asked[1], ['sources/crew.queries.php', 'pilot_people'])
+
+  answer = { error: true, message: 'Refused' }
+  const other = createPeopleState(config)
+  await createPeopleFlow(other, config, env).start()
+  assert.equal(other.problem, 'No answer')
+})

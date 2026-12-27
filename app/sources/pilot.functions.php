@@ -1189,8 +1189,11 @@ function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): 
                 $refusal = 'pilot_undo_changed';
             } elseif (in_array($row['field'], PILOT_LISTS, true) === true) {
                 $written = (array) json_decode((string) $row['new_value'], true);
+                $now = pilotReadList((string) $row['field'], array_map('strval', array_keys($written)));
+                // Only a part of a card is written
+                $now = $row['field'] === '@people_card' ? pilotCardsLike($now, $written) : $now;
                 // Same pairs, whatever their order
-                $refusal = pilotReadList((string) $row['field'], array_map('strval', array_keys($written))) == $written ? $refusal : 'pilot_undo_changed';
+                $refusal = $now == $written ? $refusal : 'pilot_undo_changed';
             }
         }
         if ($refusal !== '') {

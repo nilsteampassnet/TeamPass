@@ -3,6 +3,7 @@
 import { computed } from 'vue'
 import DraftBar from './DraftBar.vue'
 import { applied, changedRules, count, isSaid, rolesOf, sentence } from './pages.js'
+import Knob from './Knob.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -79,9 +80,7 @@ const apply = async () => {
                   </template>
                 </UPopover>
                 <input v-else-if="rule.knobs[part.knob]?.typed" :id="`${rule.id}-${part.knob}`" :type="rule.knobs[part.knob].typed" :min="rule.knobs[part.knob].least" :max="rule.knobs[part.knob].most" :value="rule.value.knobs[part.knob]" class="knob tabular-nums h-7.5 py-0" :class="rule.value.knobs[part.knob] !== rule.now.knobs[part.knob] && 'new'" :disabled="!rule.active" :aria-label="read(rule)" required @change="type(rule, part.knob, $event.target)">
-                <select v-else-if="part.knob" :id="`${rule.id}-${part.knob}`" :value="rule.value.knobs[part.knob]" class="knob" :class="rule.value.knobs[part.knob] !== rule.now.knobs[part.knob] && 'new'" :disabled="!rule.active" :aria-label="read(rule)" @change="set(rule, part.knob, $event.target.value)">
-                  <option v-for="choice in rule.knobs[part.knob].choices" :key="choice.id" :value="choice.id">{{ choice.name }}</option>
-                </select>
+                <Knob v-else-if="part.knob" :id="`${rule.id}-${part.knob}`" :model-value="rule.value.knobs[part.knob]" :texts="t" :label="read(rule)" :choices="rule.knobs[part.knob].choices" :is-new="rule.value.knobs[part.knob] !== rule.now.knobs[part.knob]" :disabled="!rule.active" @update:model-value="value => set(rule, part.knob, value)" />
                 <template v-else>{{ part.text }}</template>
               </template>
             </p>

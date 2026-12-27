@@ -8,6 +8,7 @@ import Path from './Path.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
 import { changedFields, count, plain } from './pages.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -142,7 +143,7 @@ onMounted(wish)
         <template v-if="chosen === 'role'">
           <p>{{ t.pilot_groups_help }}</p>
           <div class="flex flex-wrap gap-3">
-            <UInput v-if="groups.length > 8 || term" id="page-search" v-model="term" size="lg" icon="i-lucide-search" class="flex-1 min-w-52" :placeholder="t.pilot_find_group" :aria-label="t.pilot_find_group" />
+            <SearchInput v-if="groups.length > 8 || term" id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_group" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_group" />
             <UButton id="read-groups" size="lg" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="state.busy === 'get_list_of_groups_in_ldap'" @click="readGroups">{{ t.pilot_read_groups }}</UButton>
           </div>
           <p v-if="!groups.length && !term" class="text-muted">{{ t.pilot_groups_none }}</p>

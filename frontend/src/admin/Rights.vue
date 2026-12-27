@@ -7,6 +7,7 @@ import Rules from './Rules.vue'
 import { pageAddress } from '../frame/panorama.js'
 import { fill } from './flow.js'
 import { RIGHTS, applied, count, effect, inside, rightOf, visibleFolders } from './pages.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -119,7 +120,7 @@ onMounted(wish)
           <USwitch id="deep" v-model="deep" :label="t.pilot_deep" />
         </div>
         <div class="flex flex-wrap items-center gap-3">
-          <UInput id="page-search" v-model="term" size="lg" icon="i-lucide-search" class="flex-1 min-w-48" :placeholder="t.pilot_find_folder" :aria-label="t.pilot_find_folder" />
+          <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-48" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
           <USelectMenu v-if="page.roles.length > MOST_ROLES && !watched" id="shown-roles" v-model="chosenRoles" value-key="value" :items="roleItems" multiple size="lg" class="w-56" :aria-label="t.pilot_roles_shown" :search-input="{ placeholder: t.pilot_find_role }"><span>{{ count(t, 'pilot_roles_shown', roles.length) }}</span></USelectMenu>
           <span class="flex items-center gap-2 max-sm:w-full"><UIcon name="i-lucide-glasses" class="size-5 text-primary" /><label for="eyes">{{ t.pilot_eyes }}</label><USelectMenu id="eyes" v-model="eyes" value-key="value" :items="peopleItems" clear :placeholder="t.pilot_eyes_nobody" size="lg" class="w-56 max-sm:flex-1" :search-input="{ placeholder: t.pilot_find_person }" /></span>
           <UButton id="add-folder" size="lg" color="neutral" variant="outline" icon="i-lucide-folder-plus" @click="sheet = { kind: 'folder', entry: null }">{{ t.pilot_add_folder }}</UButton>

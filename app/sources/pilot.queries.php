@@ -185,7 +185,31 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_account':
-        $more['sheet'] = pilotAccountSheet((int) ($data['id'] ?? 0), $SETTINGS);
+        $read = pilotAccountSheet((int) ($data['id'] ?? 0), $SETTINGS);
+        if ($read['refusal'] !== '') {
+            $refuse($read['refusal']);
+        }
+        $more['sheet'] = $read['sheet'];
+        break;
+
+    case 'pilot_access':
+        $more['access'] = pilotAccess($SETTINGS);
+        break;
+
+    case 'pilot_known':
+        $read = pilotKnownBy((int) ($data['id'] ?? 0), $SETTINGS);
+        if ($read['refusal'] !== '') {
+            $refuse($read['refusal']);
+        }
+        $more['known'] = $read['known'];
+        break;
+
+    case 'pilot_people':
+        $done = pilotChangePeople(pilotIds($data['ids'] ?? null), $data, $userId, $userLogin, $SETTINGS);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        $batch = $done['batch'];
         break;
 
     case 'pilot_accounts':
@@ -198,7 +222,7 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_leaver':
-        $more['marked'] = pilotLeaverMarked((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
+        $more['marked'] = pilotLeaverMarked((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS, isset($data['items']) ? pilotIds($data['items']) : null);
         break;
 
     case 'pilot_rights':
@@ -334,7 +358,7 @@ if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
+if (in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_try', 'pilot_log', 'pilot_shape', 'pilot_image'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

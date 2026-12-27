@@ -69,7 +69,7 @@ foreach ([
     'security_dashboard_load_more', 'security_dashboard_no_match', 'security_dashboard_showing',
     'security_dashboard_sort', 'security_dashboard_sort_folder', 'security_dashboard_sort_label',
     'select_date_showing_items_expiration', 'server_answer_error',
-    'vault_personal_folder', 'vault_session_extended',
+    'vault_clear_search', 'vault_personal_folder', 'vault_session_extended',
     'vault_try_again',
 ] as $renewalV2Key) {
     $renewalV2Texts[$renewalV2Key] = $lang->get($renewalV2Key);

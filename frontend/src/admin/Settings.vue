@@ -9,6 +9,7 @@ import Former from './Former.vue'
 import { nameOf } from './flow.js'
 import { PAGES, changedFields, count, fieldsOf } from './pages.js'
 import { findSettings } from './shape.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -68,7 +69,7 @@ const save = async () => {
 
 <template>
   <div class="space-y-5">
-    <UInput id="page-search" v-model="term" size="xl" icon="i-lucide-search" :placeholder="t.pilot_settings_find" :aria-label="t.pilot_settings_find_label" class="w-full" />
+    <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_settings_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_settings_find_label" class="w-full" />
     <Chips v-model="place" :items="chips" :label="t.pilot_topic_settings" prefix="set" />
     <p v-if="isEmpty" id="no-setting" class="rounded-2xl border border-default bg-default p-8 text-center text-lg text-highlighted" role="status">{{ t.pilot_settings_none }}</p>
     <template v-for="group in shown" :key="group.id">

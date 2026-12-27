@@ -165,6 +165,7 @@ export const ACCOUNT_TESTS = {
   asleep: person => person.state === 'open' && person.away > AWAY,
   factor: person => person.state === 'open' && !person.factor,
   norole: person => person.state === 'open' && !person.admin && person.roles.length === 0,
+  working: person => person.state === 'open' && person.working,
   off: person => person.state === 'off',
   trash: person => person.state === 'trash'
 }
@@ -178,6 +179,7 @@ export function accountSigns (person, hasFactor) {
   if (person.state !== 'open') return [{ id: person.state, color: 'neutral' }]
   return [
     person.locked && { id: 'locked', color: 'error' },
+    person.working && { id: 'working', color: 'warning' },
     ACCOUNT_TESTS.asleep(person) && { id: 'asleep', color: 'warning' },
     ACCOUNT_TESTS.norole(person) && { id: 'norole', color: 'warning' },
     hasFactor && !person.factor && { id: 'factor', color: 'warning' }
@@ -186,14 +188,14 @@ export function accountSigns (person, hasFactor) {
 
 /**
  * @param {Array<object>} people Accounts
- * @param {{test: string, role: number, term: string}} wanted List, role (0: any) and words looked for
+ * @param {{test: string, role: number, kind: string, term: string}} wanted List, role (0: any), kind ('': any) and words looked for
  * @param {Object<number, string>} roles Names of the roles
  * @returns {Array<object>} The locked ones first, then by name
  */
-export function findAccounts (people, { test, role, term }, roles) {
+export function findAccounts (people, { test, role, kind = '', term }, roles) {
   const words = plain(term).split(/\s+/).filter(Boolean)
   return people.filter(person => {
-    if (!ACCOUNT_TESTS[test](person) || (role && !person.roles.includes(role))) return false
+    if (!ACCOUNT_TESTS[test](person) || (role && !person.roles.includes(role)) || (kind && person.kind !== kind)) return false
     const text = plain([person.name, person.login, person.mail, ...person.roles.map(id => roles[id])].join(' '))
     return words.every(word => text.includes(word))
   }).sort((one, other) => other.locked - one.locked || one.name.localeCompare(other.name))

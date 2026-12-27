@@ -2,6 +2,7 @@
 // Roles of one or several people. Somebody can hold as many as needed: each one is ticked by itself.
 import { computed, ref, watch } from 'vue'
 import { count, heldBy, plain } from './pages.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   texts: { type: Object, required: true },
@@ -32,7 +33,7 @@ const apply = () => emit('apply', { add: pick(true), remove: pick(false) })
 
 <template>
   <div class="space-y-3">
-    <UInput v-if="roles.length > 8" id="find-role" v-model="term" icon="i-lucide-search" size="lg" class="w-full" :placeholder="t.pilot_find_role" :aria-label="t.pilot_find_role" />
+    <SearchInput v-if="roles.length > 8" id="find-role" v-model="term" size="lg" class="w-full" :placeholder="t.pilot_find_role" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_role" />
     <ul class="max-h-72 overflow-y-auto -mx-2">
       <li v-for="role in lines" :key="role.id" class="rounded-lg px-2" :class="role.changed && 'bg-(--tint)'">
         <UCheckbox :id="'role-pick-' + role.id" :model-value="role.value" size="xl" class="py-2" :label="role.name" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="on => turn(role, on === true)" />

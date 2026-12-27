@@ -53,7 +53,7 @@ const UI_V2_FRAME_TEXTS = [
     'theme_dark', 'theme_light', 'theme_mode', 'theme_neutral', 'theme_neutral_gray', 'theme_neutral_mauve',
     'theme_neutral_mist', 'theme_neutral_neutral', 'theme_neutral_olive', 'theme_neutral_slate',
     'theme_neutral_stone', 'theme_neutral_taupe', 'theme_neutral_zinc', 'theme_radius', 'theme_reset', 'theme_system',
-    'theme_title', 'ui_classic_design', 'ui_new_design', 'unable_to_clear_clipboard', 'vault_account', 'vault_copied',
+    'theme_title', 'ui_classic_design', 'ui_new_design', 'unable_to_clear_clipboard', 'vault_account', 'vault_clear_search', 'vault_copied',
     'vault_new_item', 'vault_session_ends', 'vault_session_extend', 'vault_session_left',
 ];
 

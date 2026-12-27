@@ -5,6 +5,7 @@ import { createClient, sessionLeft } from '../shared/client.js'
 import { PAGES, changedFields, changedRules, fieldsOf } from './pages.js'
 
 const HANDLER = 'sources/pilot.queries.php'
+const USERS = 'sources/users.queries.php'
 const DAY = 86400
 /** Days without a sign-in from which an account sleeps. */
 const AWAY = 90
@@ -297,6 +298,8 @@ export function createPilotState (config) {
     // Rules touched on each of them, and rights painted: kept while another page is open
     rules: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
     painted: {},
+    // Something is written on the record of an account, and not applied
+    writing: false,
     // Fields typed and not saved
     fields: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
     // What a page opens on: { filter, person, add, leave }
@@ -318,7 +321,7 @@ export function createPilotState (config) {
  */
 export function createPilotFlow (state, config, env) {
   const { texts } = config
-  const client = createClient(state, config, env, HANDLER)
+  const client = createClient(state, config, env, config.handler ?? HANDLER)
 
   /** @param {string} topic Only the decisions of this subject */
   const waiting = topic => (state.page?.decisions ?? []).filter(decision => topic === undefined || decision.topic === topic)
@@ -373,7 +376,8 @@ export function createPilotFlow (state, config, env) {
       if (answer.view) keepPage(data.view ?? view, answer.view)
       return answer
     } catch (error) {
-      if (state.page === null) {
+      // Nothing to show yet, neither the control centre nor a page alone
+      if (state.page === null && !state.pages[state.view]) {
         if (!client.isOver(error)) state.problem = error.message
       } else {
         client.report(error)
@@ -411,6 +415,16 @@ export function createPilotFlow (state, config, env) {
     }
     state.since = since
     go('rules')
+  }
+
+  // Reads something the page shows beside its data
+  const quietly = async (type, data = {}) => {
+    try {
+      return await client.ask(type, data)
+    } catch (error) {
+      client.report(error)
+      return null
+    }
   }
 
   const undo = async batch => {
@@ -467,13 +481,73 @@ export function createPilotFlow (state, config, env) {
     },
     // ---- pages that settle something
 
-    /** @param {number} id Account @returns {Promise<object|null>} What it opens and knows */
-    readAccount: async id => {
+    /** @param {number} id Account @returns {Promise<object|null>} Its passkeys, and the keys being prepared */
+    readAccount: async id => (await quietly('pilot_account', { id }))?.sheet ?? null,
+    /** @returns {Promise<object|null>} Folders, and rights of the roles on them */
+    readAccess: async () => (await quietly('pilot_access'))?.access ?? null,
+    /** @param {number} id Person who leaves @returns {Promise<object|null>} `known`: shared passwords it can read, null when the rule that lists them is off */
+    readKnown: id => quietly('pilot_known', { id }),
+    /** Card and roles of some accounts, together. @param {Array<number>} ids @param {{card: object, roles: object}} change */
+    changePeople: (ids, change) => run('pilot_people', { ids, ...change }),
+    /**
+     * What somebody did.
+     *
+     * @param {number} id Account
+     * @param {object} asked {period, from, to, activity, channel, term, start}
+     * @returns {Promise<{lines: Array<object>, total: number}|null>}
+     */
+    readActivity: async (id, { period, from, to, activity, channel, term, start }) => {
       try {
-        return (await client.ask('pilot_account', { id })).sheet
+        const answer = await client.request(() => env.post('sources/users.logs.datatable.php', {
+          userId: id, start, length: 50, period, activity, channel, 'search[value]': term, ...(period === 'custom' ? { date_from: from, date_to: to } : {})
+        }))
+        const { aaData, iTotalDisplayRecords } = client.read(answer, text => JSON.parse(text))
+        return {
+          total: Number(iTotalDisplayRecords),
+          lines: aaData.map(([at, what, on, by]) => ({ at: env.decodeEntities(at), what: env.decodeEntities(what), on: env.decodeEntities(on), api: by === 'api' }))
+        }
       } catch (error) {
         client.report(error)
         return null
+      }
+    },
+    /** @param {string} domain Domain of an address @returns {Promise<boolean>} No folder nor role has its name */
+    isDomainFree: async domain => {
+      try {
+        const answer = await client.request(() => env.post(USERS, { type: 'check_domain', domain }))
+        const { folder, role } = client.read(answer, text => JSON.parse(text))
+        return folder === 'not_exists' && role === 'not_exists'
+      } catch (error) {
+        client.report(error)
+        return false
+      }
+    },
+    /**
+     * Gives an account to people of the directory, one after the other.
+     *
+     * @param {string} authType 'ldap' or 'oauth2'
+     * @param {Array<object>} people {login, first, last, mail, roles}
+     * @returns {Promise<{added: number, refused: Array<string>}|null>}
+     */
+    addFromDirectory: async (authType, people) => {
+      if (state.busy !== '') return null
+      state.busy = 'add_user_from_ad'
+      const refused = []
+      try {
+        for (const { login, first, last, mail, roles, name } of people) {
+          try {
+            const answer = await client.ask('add_user_from_ad', { login, name: first, lastname: last, email: mail, roles, authType }, {}, USERS)
+            // The keys of an OAuth2 account are already being prepared
+            if (answer.user_code) await client.ask('create_new_user_tasks', { user_id: answer.user_id, user_code: answer.user_code }, {}, USERS)
+          } catch (error) {
+            if (client.isOver(error)) return null
+            refused.push(`${name}: ${error.message}`)
+          }
+        }
+        await openPage('accounts')
+        return { added: people.length - refused.length, refused }
+      } finally {
+        state.busy = ''
       }
     },
     /** @param {Array<number>} ids Accounts @param {string} act What to do @param {object} more Details of it */
@@ -586,7 +660,8 @@ export function createPilotFlow (state, config, env) {
     shape: change => run('pilot_shape', change),
     /** Keeps an image of the organisation. @param {string} kind 'logo' or 'background' @param {string} image Content, in base 64 */
     keepImage: (kind, image) => run('pilot_image', { kind, image }),
-    markLeaver: id => run('pilot_leaver', { id }),
+    /** @param {number} id Person who leaves @param {Array<number>} items The passwords to mark */
+    markLeaver: (id, items) => run('pilot_leaver', { id, items }),
     paint: async cells => {
       const answer = await run('pilot_rights', { cells })
       if (answer) state.painted = {}

@@ -5,6 +5,7 @@ import Former from './Former.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
 import { ACCESS_TESTS, count, plain } from './pages.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -43,7 +44,7 @@ const change = async (list, on) => {
     </div>
     <section class="rounded-2xl border border-default bg-default p-5">
       <div class="flex flex-wrap items-center gap-3">
-        <UInput id="page-search" v-model="term" size="lg" icon="i-lucide-search" class="flex-1 min-w-52" :placeholder="t.pilot_find_person" :aria-label="t.pilot_find_person" />
+        <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_person" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_person" />
         <UButton v-if="chosen === 'idle' && idle.length" id="close-idle" size="lg" icon="i-lucide-lock" :disabled="state.busy !== ''" @click="change(idle, false)">{{ count(t, 'pilot_close_idle', idle.length) }}</UButton>
       </div>
       <p class="mt-2 text-sm text-muted">{{ chosen === 'phone' ? t.pilot_use_phone_help : t.pilot_use_help }}</p>

@@ -74,4 +74,3 @@
 .knob:hover { background: color-mix(in oklab, var(--ui-primary) 18%, transparent); }
 .knob:disabled { color: var(--ui-text-muted); background: none; border-color: var(--ui-border-accented); cursor: not-allowed; }
 .knob.new { background: var(--ui-primary); color: var(--ui-bg); }
-.knob option { background: var(--ui-bg); color: var(--ui-text-highlighted); }

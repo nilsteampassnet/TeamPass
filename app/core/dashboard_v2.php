@@ -82,7 +82,7 @@ foreach ([
     'security_score_band_good', 'security_score_band_poor', 'security_score_calc_intro',
     'security_score_calc_not_counted', 'security_score_calc_scan_note', 'security_score_delta_since',
     'security_score_how_calculated', 'security_score_scan_hint', 'security_score_top3',
-    'server_answer_error', 'vault_edit', 'vault_personal_folder',
+    'server_answer_error', 'vault_clear_search', 'vault_edit', 'vault_personal_folder',
     'vault_search_folder',
     'vault_session_extended',
     'vault_try_again',

@@ -71,7 +71,7 @@ foreach ([
     'export_nothing', 'export_password_hint', 'export_plain_text_warning', 'export_selected_folders',
     'export_saved', 'exporting_items', 'file_protection_password', 'filename', 'html',
     'offline', 'password_cannot_be_empty', 'pdf', 'select_all', 'select_folders_to_export',
-    'server_answer_error', 'unselect_all', 'vault_folder_not_found',
+    'server_answer_error', 'unselect_all', 'vault_clear_search', 'vault_folder_not_found',
     'vault_hide', 'vault_no_folder', 'vault_search_folder',
     'vault_session_extended', 'vault_show', 'vault_strength',
 ] as $exportV2Key) {

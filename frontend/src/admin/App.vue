@@ -63,7 +63,7 @@ const onPop = event => {
   if (view !== state.view) flow.go(view)
 }
 // What is painted or written in a sentence is lost with the page
-const isDraft = () => Object.keys(state.painted).length > 0 || [state.rules, state.fields].some(drafts => Object.values(drafts).some(draft => Object.keys(draft).length > 0))
+const isDraft = () => state.writing || Object.keys(state.painted).length > 0 || [state.rules, state.fields].some(drafts => Object.values(drafts).some(draft => Object.keys(draft).length > 0))
 const onLeave = event => { if (isDraft()) event.preventDefault() }
 
 // ---- what is done can be undone, from here or from the journal

@@ -246,9 +246,22 @@ The control centre replaces the dashboard the administrators arrive on. The page
 
 **Accounts**, in **People**, lists who comes in and with which roles. A person can hold several roles, everywhere a role is chosen.
 
-- The sheet of a person shows the roles, the state of the account and what the roles open. It unlocks, disables, puts in the trash or restores the account. Several people can be changed at once.
-- **Prepare a departure** closes the account and, when the leaver rule is on, marks the shared passwords the person knew as to be changed.
-- The login, the address, the keys, the personal folder and the deletion for good stay on the former page, one click away.
+The page has three views.
+
+- **People** is the list. It is narrowed by what is wrong with an account (locked, asleep, without a role, keys being prepared), by kind, by role, or by a few words. Several people can be changed at once, and **Copy rights** gives them everything somebody else has: what each person loses and receives is shown first.
+- **Directory** reads the LDAP or OAuth2 directory and shows only what differs: people without an account, roles behind the groups, accounts closed or missing in the directory, groups without a role. Each difference is settled on its line. The connection itself is set in **Directories**.
+- **Trash** holds the accounts thrown away. They can be restored, or deleted for good with their personal folders and their keys. That deletion cannot be undone.
+
+The record of a person has four tabs.
+
+- **Access** tells what the account is, in a sentence whose underlined words can be changed, its roles, and the folders opened or closed for this person only. The list of what all this opens follows each change, and nothing is written before **Apply**. The name, the login and the address are changed with **Edit**.
+- **Sign-in** holds the origin of the password, a new password, new keys, the second factor, the passkeys and the API.
+- **Activity** is what the person did, on the site and through the API.
+- **Departure** lists the shared passwords the person can read, when the leaver rule is on. Those chosen are marked as to be changed, and the account is closed or put in the trash.
+
+Changes of the card, the roles and the state of an account are in the journal, where an administrator can undo them. A new password, new keys, a change of origin and a deletion for good cannot be undone.
+
+Managers have the same page, without the control centre: their own people only, the roles they may give, and neither the directory nor the trash. The server checks this scope for every account and every change.
 
 **Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. Copying and deleting a role or a folder, and the links with the groups of the directory, stay on the former pages.
 
@@ -260,7 +273,7 @@ The control centre replaces the dashboard the administrators arrive on. The page
 
 **Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** tells who uses their access and who does not, and closes the unused ones together.
 
-**Server** opens on five pages of its own. **Health** puts each finding beside its repair: damaged passwords, files that differ from the published version, rights, scheduler. It also lists who is connected, and can disconnect them. **Tasks** draws the 24 hours of the server: drag a task to change its hour, or use the arrows of the keyboard. Tasks that start almost together are shown, and **Spread them out** moves them. **Backups** puts the last 30 nights side by side, with what going back to one of them would lose. The same page holds the hour, the folder and the retention of the planned backups, the copies sent elsewhere (folder or network share, SFTP, WebDAV, S3), the backups made with a key of your own, and every file: download, note, deletion. A backup signs everybody else out, so the page first says who is connected. Going back is a command to run on the server; nothing is restored from the browser. **Emails** follows the way of an email, tries it for real, and changes the text of each email with what is received beside it. **Linux accounts** names the people in charge of the servers, and sets the rules they work by.
+**Server** opens on five pages of its own. **Health** puts each finding beside its repair: damaged passwords, files that differ from the published version, rights, scheduler. It also lists who is connected, and can disconnect them. **Tasks** draws the 24 hours of the server: drag a task to change its hour, or use the arrows of the keyboard. Tasks that start almost together are shown, and **Spread them out** moves them. What was done says whom each task was about: the person an email went to, or the account it worked for. An email that has not left yet is sealed, so its recipient shows only afterwards. **Backups** puts the last 30 nights side by side, with what going back to one of them would lose. The same page holds the hour, the folder and the retention of the planned backups, the copies sent elsewhere (folder or network share, SFTP, WebDAV, S3), the backups made with a key of your own, and every file: download, note, deletion. A backup signs everybody else out, so the page first says who is connected. Going back is a command to run on the server; nothing is restored from the browser. **Emails** follows the way of an email, tries it for real, and changes the text of each email with what is received beside it. **Linux accounts** names the people in charge of the servers, and sets the rules they work by.
 
 **Compliance** opens on four pages of its own. **Access reviews** asks one question a line: does this role keep this folder? Beside it stand the number of people who have the role, and how many of them opened something there in 90 days. An answer is final, and a right removed goes at once; closed, a review can be exported as an evidence. **Reports** answers eight questions on screen before they leave as a CSV file: who has access to what, what changed, what is late. **Logs** draws the last 30 days: touch a day, or go as far as another one with `Shift`, choose a kind of event, search, export. Somebody who has several roles counts in each of them. **Trash** puts items and folders back in place, one by one or together, or erases them for good. Errors, details of the Secure Sends, older events and the clean-up of the logs stay on the former page.
 

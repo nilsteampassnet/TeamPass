@@ -1,0 +1,124 @@
+<?php
+
+declare(strict_types=1);
+
+namespace TeampassTests\Unit;
+
+use PHPUnit\Framework\TestCase;
+
+require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
+
+/**
+ * Accounts for those who manage people without being administrators: when the page is served, what guards it, and
+ * the texts it uses.
+ */
+final class NewPeoplePageTest extends TestCase
+{
+    private const ROOT = __DIR__ . '/../..';
+
+    private static function source(string $path): string
+    {
+        return (string) file_get_contents(self::ROOT . '/' . $path);
+    }
+
+    /** Sources of the page and of what it takes from the control centre, without the set-up of the extension. */
+    private static function sources(): string
+    {
+        $files = [];
+        $next = [(string) realpath(self::ROOT . '/frontend/src/people/main.js')];
+        while (($file = array_pop($next)) !== null) {
+            if (isset($files[$file]) || basename($file) === 'extension.js') {
+                continue;
+            }
+            $files[$file] = (string) file_get_contents($file);
+            preg_match_all("/(?:from|import) '(\.[^']+\.(?:vue|js))'/", $files[$file], $found);
+            foreach ($found[1] as $path) {
+                $next[] = (string) realpath(dirname($file) . '/' . $path);
+            }
+        }
+
+        return implode("\n", $files);
+    }
+
+    public function testThePageIsServedToThoseWhoManagePeople(): void
+    {
+        self::assertTrue(uiV2PageIsEnabled('people', true, self::ROOT . '/public/dist'));
+        $index = self::source('public/index.php');
+        $hook = (int) strpos($index, "'/core/people_v2.php'");
+        self::assertGreaterThan(0, $hook);
+        self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
+
+        foreach (['app/core/people_v2.php', 'app/sources/crew.queries.php'] as $file) {
+            $guard = self::source($file);
+            foreach (["userAccessPage('users') === false", 'checkSession() === false', "(int) \$session->get('user-admin') === 1", "(int) \$session->get('user-manager') !== 1"] as $check) {
+                self::assertStringContainsString($check, $guard, $file);
+            }
+        }
+        foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
+            self::assertStringContainsString($flag, self::source('app/core/people_v2.php'));
+        }
+    }
+
+    public function testTheHandlerChecksBeforeItActs(): void
+    {
+        $handler = self::source('app/sources/crew.queries.php');
+        $switch = (int) strpos($handler, 'switch (');
+        foreach (["hash_equals((string) \$session->get('key')", "get('user-read_only')", 'pilotIsInstalled()'] as $check) {
+            self::assertLessThan($switch, (int) strpos($handler, $check), $check);
+        }
+        self::assertLessThan(strpos($handler, 'pilotChangeAccounts('), strpos($handler, 'callerMayManageUser($account) === false'));
+        // Neither the settings nor what the journal undoes are within reach
+        foreach (['pilotUndo', 'pilotApply', 'pilotPage('] as $kept) {
+            self::assertStringNotContainsString($kept, $handler);
+        }
+        self::assertStringContainsString("require_once TEAMPASS_ROOT . '/app/sources/crew.queries.php'", str_replace('"', "'", self::source('public/sources/crew.queries.php')));
+    }
+
+    public function testEveryTextOfThePageIsPassedToIt(): void
+    {
+        preg_match_all('/\b(?:texts|t)\.([a-z][a-z0-9_]+)\b/', self::sources(), $used);
+        self::assertGreaterThan(150, count(array_unique($used[1])));
+        preg_match('/foreach \(\[(.+?)\] as \$peopleV2Key\)/s', self::source('app/core/people_v2.php'), $list);
+        preg_match_all("/'([a-z0-9_]+)'/", $list[1], $passed);
+        // The keys the page completes with an id
+        $stems = [
+            'kind' => ['admin', 'hr', 'manager', 'user', 'reader'], 'tab' => ['access', 'signin', 'activity', 'leave'],
+            'did' => ['roles', 'factor_on', 'factor_off', 'unlock', 'trash', 'off', 'open', 'api_on', 'api_off'],
+            'list' => ['all', 'locked', 'asleep', 'factor', 'norole', 'working', 'off'], 'sign' => ['locked', 'working', 'norole', 'factor', 'off', 'trash'],
+            'end' => ['off', 'trash', 'keep', 'off_help', 'trash_help', 'keep_help'], 'right' => ['none', 'r', 'ndne', 'ne', 'nd', 'w'],
+            'origin' => ['local', 'ldap', 'oauth2', 'local_help', 'ldap_help', 'oauth2_help'], 'card' => ['root_yes', 'root_no', 'own_yes', 'own_no'],
+            'there' => ['off', 'expired', 'gone'],
+        ];
+        $keys = $used[1];
+        foreach ($stems as $stem => $ids) {
+            array_push($keys, ...array_map(static fn (string $id): string => 'pilot_' . $stem . '_' . $id, $ids));
+        }
+        // And the ones completed by count()
+        preg_match_all("/count\(t, '(pilot_[a-z_]+)'/", self::sources(), $counted);
+        foreach ($counted[1] as $key) {
+            array_push($keys, $key . '_one', $key . '_many');
+        }
+        self::assertSame([], array_values(array_diff(array_unique($keys), $passed[1])), 'used by the page but not passed to it');
+
+        // The control centre shows the same components
+        preg_match('/foreach \(\[(.+?)\] as \$adminV2Key\)/s', self::source('app/core/admin_v2.php'), $list);
+        preg_match_all("/'([a-z0-9_]+)'/", $list[1], $admin);
+        self::assertSame([], array_values(array_diff(array_unique($keys), $admin[1])), 'not passed to the control centre');
+
+        foreach (['english', 'french'] as $language) {
+            $texts = include self::ROOT . '/app/includes/language/' . $language . '.php';
+            self::assertSame([], array_values(array_filter($passed[1], static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) === '')), $language);
+        }
+    }
+
+    public function testTheBuildIsSelfContained(): void
+    {
+        $script = self::source('public/dist/people.js');
+        preg_match_all('/\bi-lucide-([a-z0-9-]+)/', self::sources(), $icons);
+        foreach (array_unique($icons[1]) as $icon) {
+            self::assertTrue(str_contains($script, '"' . $icon . '":{"width"'), $icon . ' is not in the build');
+        }
+        self::assertSame(0, preg_match('/\bimport\s*\(\s*["\'`]|\bfrom\s*["\'`]\.\//', $script), 'people.js loads a chunk');
+        self::assertDoesNotMatchRegularExpression('/url\(\s*["\']?(?:https?:)?\/\/|@import/i', self::source('public/dist/people.css'));
+    }
+}

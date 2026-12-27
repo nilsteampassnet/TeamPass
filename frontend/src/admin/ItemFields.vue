@@ -9,6 +9,8 @@ import TurnedOff from './TurnedOff.vue'
 import { fill } from './flow.js'
 import { count, plain } from './pages.js'
 import { branchOf, isPattern, isSameField, moved, newField } from './shape.js'
+import SearchInput from '../frame/SearchInput.vue'
+import Knob from './Knob.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -150,9 +152,9 @@ onMounted(wish)
             <form v-if="open === one.id && draft" class="p-4 space-y-4" :class="one.id && 'pt-1'" autocomplete="off" @submit.prevent="save">
               <UFormField :label="t.pilot_field_name"><UInput id="field-name" v-model="draft.name" size="xl" class="w-full" maxlength="200" :autofocus="open === 0" /></UFormField>
               <p id="field-sentence" class="text-lg leading-10 text-highlighted">{{ t.pilot_field_it_is }}
-                <select id="field-kind" v-model="draft.kind" class="knob" :aria-label="t.pilot_field_kind"><option v-for="(icon, kind) in KINDS" :key="kind" :value="kind">{{ t['pilot_field_kind_' + kind] }}</option></select>,
-                <select id="field-must" v-model="draft.must" class="knob" :aria-label="t.pilot_field_must"><option :value="false">{{ t.pilot_field_free }}</option><option :value="true">{{ t.pilot_field_must }}</option></select>,
-                <select id="field-hidden" v-model="draft.hidden" class="knob" :aria-label="t.pilot_field_hidden"><option :value="false">{{ t.pilot_field_shown }}</option><option :value="true">{{ t.pilot_field_hidden }}</option></select>{{ t.pilot_field_open_to }}
+                <Knob id="field-kind" v-model="draft.kind" :texts="t" :label="t.pilot_field_kind" :choices="Object.keys(KINDS).map(id => ({ id, name: t['pilot_field_kind_' + id] }))" />,
+                <Knob id="field-must" v-model="draft.must" :texts="t" :label="t.pilot_field_must" :choices="[{ id: false, name: t.pilot_field_free }, { id: true, name: t.pilot_field_must }]" />,
+                <Knob id="field-hidden" v-model="draft.hidden" :texts="t" :label="t.pilot_field_hidden" :choices="[{ id: false, name: t.pilot_field_shown }, { id: true, name: t.pilot_field_hidden }]" />{{ t.pilot_field_open_to }}
                 <UPopover>
                   <button id="field-roles" type="button" class="knob text-start leading-6">{{ seen(draft) }}</button>
                   <template #content>
@@ -197,7 +199,7 @@ onMounted(wish)
           <UFormField :label="t.pilot_name"><UInput id="group-name" v-model="sheet.name" size="xl" class="w-full" maxlength="200" autofocus /></UFormField>
           <fieldset>
             <legend class="font-medium text-highlighted">{{ t.pilot_field_folders }}</legend>
-            <UInput v-if="data.folders.length > 8" id="group-find" v-model="term" icon="i-lucide-search" size="lg" class="mt-2 w-full" :placeholder="t.pilot_find_folder" :aria-label="t.pilot_find_folder" />
+            <SearchInput v-if="data.folders.length > 8" id="group-find" v-model="term" size="lg" class="mt-2 w-full" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
             <ul id="group-folders" class="mt-2 max-h-[45dvh] overflow-y-auto">
               <li v-for="folder in folders" :key="folder.id" :style="{ paddingInlineStart: term ? 0 : folder.depth * 1.25 + 'rem' }"><UCheckbox :id="'group-folder-' + folder.id" :model-value="sheet.folders.includes(folder.id)" size="xl" class="py-2" :label="folder.name" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="on => turnFolder(folder.id, on === true)" /></li>
             </ul>

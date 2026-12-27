@@ -41,9 +41,10 @@ require_once __DIR__ . '/pilot_proof.functions.php';
 require_once __DIR__ . '/pilot_shape.functions.php';
 require_once __DIR__ . '/role_access_logic.php';
 require_once __DIR__ . '/leaver.functions.php';
+require_once __DIR__ . '/pilot_people.functions.php';
 
 /** Fields of the journal written by these pages: a list of values by account, by role and folder, by address or by group. */
-const PILOT_LISTS = ['@people_roles', '@people_state', '@people_factor', '@people_api', '@rights', '@network', '@ldap_groups', '@people_lapr'];
+const PILOT_LISTS = ['@people_card', '@people_roles', '@people_state', '@people_factor', '@people_api', '@rights', '@network', '@ldap_groups', '@people_lapr'];
 /** The ones pilot_doors.functions.php reads and writes. */
 const PILOT_DOORS = ['@people_api', '@people_lapr', '@network', '@ldap_groups'];
 
@@ -105,26 +106,6 @@ function pilotAccounts(array $SETTINGS): array
             'locked' => $person['state'] === 'open' && in_array(strtolower($person['login']), array_map('strtolower', $locked), true),
         ];
     }, $people));
-}
-
-/**
- * What the page of the accounts shows.
- *
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
- *
- * @return array<string, mixed>
- */
-function pilotAccountsPage(array $SETTINGS, Language $lang): array
-{
-    return [
-        'people' => pilotAccounts($SETTINGS),
-        'roles' => pilotRoleSheets(),
-        'rules' => pilotRules('accounts', $SETTINGS, pilotSay($lang)),
-        'hasFactor' => pilotHasFactorMethod($SETTINGS),
-        'ownFolder' => (int) ($SETTINGS['enable_pf_feature'] ?? 0) === 1,
-        'marksLeavers' => (int) ($SETTINGS['leaver_risk_enabled'] ?? 0) === 1 && (int) ($SETTINGS['leaver_risk_auto_flag'] ?? 0) === 1,
-    ];
 }
 
 /**
@@ -216,48 +197,20 @@ function pilotRightsPage(array $SETTINGS, Language $lang): array
 }
 
 /**
- * What is worth knowing before changing an account: what it opens, and the shared passwords it knows.
- *
- * @param int                  $userId   Account
- * @param array<string, mixed> $SETTINGS TeamPass settings
- *
- * @return array{folders: array<int, array{name: string, right: string}>, known: int|null} `known`: null when the
- *         rule that lists these passwords is off
- */
-function pilotAccountSheet(int $userId, array $SETTINGS): array
-{
-    $folders = array_column(pilotFolderSheets(), 'name', 'id');
-    $direct = array_map('intval', DB::queryFirstColumn('SELECT group_id FROM ' . prefixTable('users_groups') . ' WHERE user_id = %i', $userId));
-    $denied = array_map('intval', DB::queryFirstColumn('SELECT group_id FROM ' . prefixTable('users_groups_forbidden') . ' WHERE user_id = %i', $userId));
-    $readOnly = (int) DB::queryFirstField('SELECT read_only FROM ' . prefixTable('users') . ' WHERE id = %i', $userId) === 1;
-    $rights = resolveFolderAccessTypesByFolder(
-        array_keys($folders),
-        array_map('intval', getUserRoles($userId)),
-        $direct,
-        roleAccessNormalizeMode($SETTINGS['roles_access_resolution'] ?? null)
-    );
-    $opened = [];
-    foreach ($folders as $id => $name) {
-        if (($rights[$id] ?? '') !== '' && in_array($id, $denied, true) === false) {
-            $opened[] = ['name' => $name, 'right' => $readOnly ? 'R' : $rights[$id]];
-        }
-    }
-
-    return ['folders' => $opened, 'known' => (int) ($SETTINGS['leaver_risk_enabled'] ?? 0) === 1 ? count(leaverRiskSharedItems($userId)) : null];
-}
-
-/**
  * Values of a list of the journal as they are now.
  *
  * @param string             $field One of PILOT_LISTS
  * @param array<int, string> $keys  Accounts, or `role:folder`
  *
- * @return array<string, mixed> An account or a right that no longer exists is left out
+ * @return array<int|string, mixed> An account or a right that no longer exists is left out
  */
 function pilotReadList(string $field, array $keys): array
 {
     if (in_array($field, PILOT_DOORS, true)) {
         return pilotReadDoors($field, $keys);
+    }
+    if ($field === '@people_card') {
+        return pilotReadCards($keys);
     }
     $values = [];
     if ($field === '@rights') {
@@ -340,12 +293,14 @@ function pilotSetAccountState(int $id, string $state, int $userId, string $login
  * @param int                  $userId   Administrator
  * @param string               $login    Its login, for the log
  * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param array<int, int>|null $only     The only ones to mark, null for all of them
  *
  * @return int Passwords marked
  */
-function pilotMarkKnown(int $id, int $userId, string $login, array $SETTINGS): int
+function pilotMarkKnown(int $id, int $userId, string $login, array $SETTINGS, ?array $only = null): int
 {
-    $count = leaverRiskFlagItems(array_column(leaverRiskSharedItems($id), 'item_id'), $id, $userId);
+    $known = array_column(leaverRiskSharedItems($id), 'item_id');
+    $count = leaverRiskFlagItems($only === null ? $known : leaverRiskValidateItemIds($only, $known), $id, $userId);
     if ($count > 0) {
         logEvents($SETTINGS, 'user_mngt', 'at_leaver_items_flagged', (string) $userId, $login, (string) $id);
     }
@@ -368,6 +323,9 @@ function pilotWriteList(string $field, array $values, int $userId, string $login
 {
     if (in_array($field, PILOT_DOORS, true)) {
         return pilotWriteDoors($field, $values, $userId);
+    }
+    if ($field === '@people_card') {
+        return pilotWriteCards($values, $userId, $login, $SETTINGS);
     }
     if ($field === '@rights') {
         $byRole = [];
@@ -498,12 +456,13 @@ function pilotChangeAccounts(array $ids, string $do, array $data, int $userId, s
  * @param int                  $userId   Administrator
  * @param string               $login    Its login, for the log
  * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param array<int, int>|null $only     The only ones to mark, null for all of them
  *
  * @return int Passwords marked
  */
-function pilotLeaverMarked(int $id, int $userId, string $login, array $SETTINGS): int
+function pilotLeaverMarked(int $id, int $userId, string $login, array $SETTINGS, ?array $only = null): int
 {
-    $count = (int) ($SETTINGS['leaver_risk_enabled'] ?? 0) === 1 ? pilotMarkKnown($id, $userId, $login, $SETTINGS) : 0;
+    $count = (int) ($SETTINGS['leaver_risk_enabled'] ?? 0) === 1 ? pilotMarkKnown($id, $userId, $login, $SETTINGS, $only) : 0;
     if ($count > 0) {
         pilotJournal(bin2hex(random_bytes(16)), $userId, 'pilot', 'accounts', '@leaver', '', (string) $count);
     }
@@ -581,6 +540,9 @@ function pilotReadableList(array $row, array $roles, callable $say): array
     }
     $people = array_map(pilotPersonName(...), DB::query('SELECT name, lastname, login FROM ' . prefixTable('users') . ' WHERE id IN %li LIMIT 3', array_map('intval', array_keys($after)) ?: [0]));
     $who = count($after) > 3 ? pilotCount(count($after), 'pilot_people', $say) : implode(', ', $people);
+    if ($field === '@people_card') {
+        return ['name' => $say('pilot_change_people_card', ['who' => $who]), 'from' => pilotReadableCards($before, $roles, $say), 'to' => pilotReadableCards($after, $roles, $say)];
+    }
     $word = static fn (mixed $value): string => match ($field) {
         '@people_roles' => $value === [] ? $say('pilot_no_role') : implode(', ', array_map($title, array_map('intval', (array) $value))),
         '@people_state' => $say('pilot_account_' . $value),

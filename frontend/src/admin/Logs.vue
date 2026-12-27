@@ -11,6 +11,7 @@ import Rules from './Rules.vue'
 import { fill } from './flow.js'
 import { changedFields, count, fieldsOf, sentence } from './pages.js'
 import { LOGS, daysIn, eventsOf, pickDay } from './proof.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -107,7 +108,7 @@ const save = async () => {
       </Box>
       <div class="flex flex-wrap items-center gap-3">
         <Chips v-model="kind" :items="kinds" :label="t.pilot_logs_kind" prefix="kind" />
-        <UInput id="page-search" v-model="term" size="xl" icon="i-lucide-search" :placeholder="t.pilot_logs_find" :aria-label="t.pilot_logs_find" :loading="reading" class="flex-1 min-w-64" maxlength="100" />
+        <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_logs_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_logs_find" :loading="reading" class="flex-1 min-w-64" maxlength="100" />
       </div>
       <div class="grid grid-cols-1 @4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-5 items-start">
         <section class="rounded-2xl border border-default bg-default overflow-clip" :class="reading && 'opacity-70'" :aria-label="t.pilot_topic_logs">

@@ -14,6 +14,28 @@ require_once __DIR__ . '/../../app/sources/pilot_server_logic.php';
  */
 final class PilotServerLogicTest extends TestCase
 {
+    public function testATaskSaysWhomItIsAbout(): void
+    {
+        $byId = [7 => 'Zoé Martin', 8 => 'Bruno Petit'];
+        $byMail = ['zoe@example.org' => ['Zoé Martin'], 'desk@example.org' => ['Zoé Martin', 'Bruno Petit']];
+        foreach ([
+            '{"accepted":true,"email":"Zoe@example.org","login":"zoe"}' => 'Zoé Martin',
+            '{"failed":true,"email":"zoe@example.org","login":""}' => 'Zoé Martin',
+            '{"email":"desk@example.org","login":"L&eacute;a"}' => 'Léa',
+            '{"email":"out@example.com","login":""}' => 'out@example.com',
+            '{"receivers":"zoe@example.org","subject":"x"}' => 'Zoé Martin',
+            '{"new_user_id":7,"owner_id":8}' => 'Zoé Martin',
+            '{"item_id":7,"author":"8"}' => 'Bruno Petit',
+            '{"user_id":99}' => '',
+            // An email that waits is sealed
+            '{"email_payload_version":1,"ciphertext":"abc"}' => '',
+            '{"user_id":["7"]}' => '',
+            '' => '', 'null' => '',
+        ] as $arguments => $who) {
+            self::assertSame($who, pilotJobWho(pilotJobPerson((string) $arguments), $byId, $byMail), (string) $arguments);
+        }
+    }
+
     /** @return callable(string, array<string, string|int>=): string */
     private static function say(): callable
     {

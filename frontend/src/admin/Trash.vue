@@ -7,6 +7,7 @@ import Chips from './Chips.vue'
 import Former from './Former.vue'
 import { fill } from './flow.js'
 import { count, plain } from './pages.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -67,7 +68,7 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
     <template v-else>
       <div class="flex flex-wrap items-center gap-3">
         <Chips v-model="kind" :items="kinds" :label="t.pilot_logs_kind" prefix="trash" />
-        <UInput id="page-search" v-model="term" size="xl" icon="i-lucide-search" :placeholder="t.pilot_trash_find" :aria-label="t.pilot_trash_find" class="flex-1 min-w-64" />
+        <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_trash_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_trash_find" class="flex-1 min-w-64" />
       </div>
       <section class="rounded-2xl border border-default bg-default overflow-clip" :aria-label="t.pilot_topic_trash">
         <div v-if="list.length" class="sticky top-0 z-10 border-b border-default px-3 py-2 min-h-14 flex flex-wrap items-center gap-2" :class="chosen.length ? 'bg-[color-mix(in_oklab,var(--ui-primary)_12%,var(--ui-bg))]' : 'bg-default'">

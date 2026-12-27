@@ -153,7 +153,7 @@ onMounted(wish)
         <ul id="jobs" class="divide-y divide-default">
           <li v-for="job in page[list]" :key="job.id + job.name" class="py-2 flex items-start gap-3">
             <UIcon :name="LISTS[list][0]" class="size-5 mt-0.5 shrink-0" :class="[LISTS[list][1], list === 'running' && 'animate-spin']" />
-            <span class="flex-1 min-w-0"><span class="block text-highlighted">{{ job.name }}</span><span class="block text-sm text-muted break-words">{{ when(job.at) }}<template v-if="job.time">, {{ job.time }}</template></span><span v-if="job.why" class="block text-sm break-words">{{ job.why }}</span></span>
+            <span class="flex-1 min-w-0"><span class="block text-highlighted break-words">{{ job.name }}<b v-if="job.who" class="font-semibold"> · {{ job.who }}</b></span><span class="block text-sm text-muted break-words">{{ when(job.at) }}<template v-if="job.time">, {{ job.time }}</template></span><span v-if="job.why" class="block text-sm break-words">{{ job.why }}</span></span>
             <UButton v-if="list === 'failed' || list === 'waiting'" size="lg" color="neutral" variant="ghost" icon="i-lucide-trash-2" :disabled="state.busy !== ''" :aria-label="fill(t.pilot_task_forget, { name: job.name })" :title="fill(t.pilot_task_forget, { name: job.name })" @click="forget(job)" />
           </li>
         </ul>

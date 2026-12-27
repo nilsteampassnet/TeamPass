@@ -172,6 +172,31 @@ function pilotOthersConnected(int $userId): array
 }
 
 /**
+ * Adds to each background task the name of whom it is about. One query for all of them.
+ *
+ * @param array<int, array<string, mixed>> $rows Tasks, with their arguments
+ *
+ * @return array<int, array<string, mixed>> The same without the arguments, and with `who`
+ */
+function pilotJobsWithPeople(array $rows): array
+{
+    $people = array_map(static fn (array $row): array => pilotJobPerson((string) ($row['arguments'] ?? '')), $rows);
+    $byId = $byMail = [];
+    $ids = array_column($people, 'id');
+    foreach ($ids === [] ? [] : DB::query(
+        'SELECT id, name, lastname, login, email FROM ' . prefixTable('users') . ' WHERE (id IN %li OR (email IN %ls AND email != "" AND deleted_at IS NULL)) AND id NOT IN %li',
+        $ids,
+        array_column($people, 'mail'),
+        teampassGetSystemAccountIds()
+    ) as $row) {
+        $byId[(int) $row['id']] = pilotPersonName($row);
+        $byMail[mb_strtolower((string) $row['email'])][] = pilotPersonName($row);
+    }
+
+    return array_map(static fn (array $row, array $person): array => ['who' => pilotJobWho($person, $byId, $byMail)] + array_diff_key($row, ['arguments' => 0]), $rows, $people);
+}
+
+/**
  * What the page of the tasks shows.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -202,13 +227,14 @@ function pilotTasksPage(array $SETTINGS, Language $lang): array
         ];
     }
     $line = static fn (array $row, string $state): array => [
-        'id' => (int) $row['increment_id'], 'name' => pilotJobName((string) $row['job'], $say), 'state' => $state,
+        'id' => (int) $row['increment_id'], 'name' => pilotJobName((string) $row['job'], $say), 'who' => $row['who'], 'state' => $state,
         'at' => (int) ($row['finished_at'] ?: $row['created_at']),
         'time' => $state === 'done' ? pilotDuration(max(0, (int) $row['finished_at'] - (int) $row['started_at']), $say) : '',
         'why' => $state === 'done' ? '' : mb_strimwidth((string) $row['error_message'], 0, 300, '…'),
     ];
-    $select = 'SELECT increment_id, process_type AS job, created_at, started_at, finished_at, error_message FROM ' . prefixTable('background_tasks') . ' WHERE ';
-    $done = array_map(static fn (array $row): array => $line($row, 'done'), array_merge(
+    $lines = static fn (array $rows, string $state): array => array_map(static fn (array $row): array => $line($row, $state), pilotJobsWithPeople($rows));
+    $select = 'SELECT increment_id, process_type AS job, created_at, started_at, finished_at, error_message, arguments FROM ' . prefixTable('background_tasks') . ' WHERE ';
+    $done = $lines(array_merge(
         DB::query($select . 'status = %s ORDER BY CAST(finished_at AS UNSIGNED) DESC LIMIT %i', 'completed', PILOT_JOBS_SHOWN),
         DB::query(
             'SELECT increment_id, job, created_at, created_at AS started_at, finished_at, %s AS error_message FROM ' . prefixTable('background_tasks_logs') . '
@@ -218,19 +244,19 @@ function pilotTasksPage(array $SETTINGS, Language $lang): array
             'do_maintenance%',
             PILOT_JOBS_SHOWN
         )
-    ));
+    ), 'done');
     usort($done, static fn (array $one, array $other): int => $other['at'] <=> $one['at']);
     $cron = pilotServer($SETTINGS, $lang, time())['cronAge'];
 
     return [
         'plans' => $plans,
-        'running' => array_map(static fn (array $row): array => $line($row, 'running'), DB::query($select . 'is_in_progress = 1 ORDER BY increment_id LIMIT %i', PILOT_JOBS_SHOWN)),
-        'waiting' => array_map(static fn (array $row): array => $line($row, 'waiting'), DB::query(
+        'running' => $lines(DB::query($select . 'is_in_progress = 1 ORDER BY increment_id LIMIT %i', PILOT_JOBS_SHOWN), 'running'),
+        'waiting' => $lines(DB::query(
             $select . 'is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls) ORDER BY increment_id LIMIT %i',
             ['', '0'],
             PILOT_JOBS_SHOWN
-        )),
-        'failed' => array_map(static fn (array $row): array => $line($row, 'failed'), DB::query($select . 'status = %s ORDER BY CAST(finished_at AS UNSIGNED) DESC LIMIT %i', 'failed', PILOT_JOBS_SHOWN)),
+        ), 'waiting'),
+        'failed' => $lines(DB::query($select . 'status = %s ORDER BY CAST(finished_at AS UNSIGNED) DESC LIMIT %i', 'failed', PILOT_JOBS_SHOWN), 'failed'),
         'done' => array_slice($done, 0, PILOT_JOBS_SHOWN),
         'late' => $cron === null || $cron > 600,
         'rules' => pilotRules('tasks', $SETTINGS, $say),

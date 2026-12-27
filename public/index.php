@@ -418,6 +418,28 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
     }
 }
 
+// New interface: the accounts, for those who manage people without being administrators.
+if ($get['page'] === 'users' && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
+    && ((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
+    && (int) $session->get('ui-classic') !== 1
+    && uiV2PageIsEnabled('people', $uiV2IsOffered, __DIR__ . '/dist') === true
+) {
+    require_once TEAMPASS_APP . '/sources/pilot.functions.php';
+    if (uiV2AccountIsSettled(
+        DB::queryFirstRow(
+            'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+            (int) $session->get('user-id')
+        ) ?? [],
+        (int) $session->get('user-validite_pw') === 1,
+        $session->get('phpseclibv3_migration_started') === true
+            || $session->get('phpseclibv3_migration_in_progress') === true,
+        (string) $session->get('user-tree_load_strategy')
+    ) === true && pilotIsInstalled() === true) {
+        include TEAMPASS_APP . '/core/people_v2.php';
+        exit;
+    }
+}
+
 // New interface: the control centre of the administrators, whatever the setting.
 $uiV2AdminLink = false;
 if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders', 'ldap', 'oauth', '2fa', 'api', 'utilities.health', 'tasks', 'backups', 'emails', 'emails_templates', 'admin_lapr', 'reviews', 'reports', 'utilities.logs', 'utilities.deletion', 'uploads', 'fields', 'options'], true) === true) {

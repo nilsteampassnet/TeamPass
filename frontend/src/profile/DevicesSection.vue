@@ -7,6 +7,7 @@ import PasswordInput from './PasswordInput.vue'
 import { isFinished } from './devices.js'
 import { when } from './when.js'
 import LoadingBones from '../frame/LoadingBones.vue'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -46,7 +47,7 @@ const details = device => [
         <h3 class="font-medium text-highlighted">{{ t.device_pairing_inventory }}</h3>
         <UButton id="devices-refresh" size="lg" class="min-h-11" color="neutral" variant="ghost" icon="i-lucide-refresh-cw" @click="flow.load()">{{ t.device_pairing_refresh }}</UButton>
       </div>
-      <UInput v-if="state.list.length" id="devices-search" v-model="state.search" type="search" size="xl" class="w-full" icon="i-lucide-search" :placeholder="t.device_pairing_search" :aria-label="t.device_pairing_search" autocomplete="off" />
+      <SearchInput v-if="state.list.length" id="devices-search" v-model="state.search" size="xl" class="w-full" :placeholder="t.device_pairing_search" :clear-label="t.vault_clear_search" :aria-label="t.device_pairing_search" />
     </div>
     <ul id="devices-list" class="divide-y divide-default">
       <EntryRow v-for="device in shown" :key="device.id" :details="details(device)">

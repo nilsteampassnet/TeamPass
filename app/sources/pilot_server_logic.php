@@ -240,6 +240,54 @@ function pilotJobName(string $job, callable $say): string
 }
 
 /**
+ * Whom a background task is about: the account it works for, who asked for it, or who an email goes to.
+ *
+ * @param string $arguments Arguments of the task. An email not sent yet is sealed, and says nobody
+ *
+ * @return array{id: int, mail: string, name: string}
+ */
+function pilotJobPerson(string $arguments): array
+{
+    $given = json_decode($arguments, true);
+    $given = array_filter(is_array($given) ? $given : [], static fn (mixed $value): bool => is_scalar($value) && (string) $value !== '');
+    $first = static function (string ...$names) use ($given): string {
+        foreach ($names as $name) {
+            if (isset($given[$name])) {
+                return trim((string) $given[$name]);
+            }
+        }
+
+        return '';
+    };
+
+    return [
+        'id' => max(0, (int) $first('new_user_id', 'user_id', 'author', 'initiator_user_id')),
+        'mail' => $first('email', 'receivers'),
+        'name' => html_entity_decode($first('login', 'receiver_name'), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+    ];
+}
+
+/**
+ * How that person is written: their account when it is known, or else what the email says.
+ *
+ * @param array{id: int, mail: string, name: string} $person From pilotJobPerson()
+ * @param array<int, string>                         $byId   Account => name
+ * @param array<string, array<int, string>>          $byMail Address, in lower case => names of the accounts that hold it
+ *
+ * @return string Empty when nobody is concerned
+ */
+function pilotJobWho(array $person, array $byId, array $byMail): string
+{
+    if ($person['mail'] === '') {
+        return $byId[$person['id']] ?? '';
+    }
+    $names = $byMail[mb_strtolower($person['mail'])] ?? [];
+
+    // Several accounts may share an address
+    return count($names) === 1 ? $names[0] : ($person['name'] ?: $person['mail']);
+}
+
+/**
  * What was done since a backup, and would be lost by going back to it.
  *
  * @param array<int, array{hour: int, created: int, changed: int}> $hours What was done, hour by hour (seconds / 3600)

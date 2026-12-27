@@ -7,6 +7,7 @@ import Former from './Former.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
 import { changedFields, count, fieldsOf, plain } from './pages.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -61,7 +62,7 @@ const save = async () => {
       </div>
       <Box :title="t.pilot_crew">
         <p class="text-sm text-muted">{{ t.pilot_crew_help }}</p>
-        <UInput id="page-search" v-model="term" size="lg" icon="i-lucide-search" class="mt-3 w-full" :placeholder="t.pilot_crew_find" :aria-label="t.pilot_crew_find" />
+        <SearchInput id="page-search" v-model="term" size="lg" class="mt-3 w-full" :placeholder="t.pilot_crew_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_crew_find" />
         <ul id="crew" class="mt-1 divide-y divide-default"><li v-for="person in found" :key="person.id" class="py-3"><USwitch :id="'crew-' + person.id" :model-value="person.on" size="lg" :label="person.name" :ui="{ label: 'cursor-pointer' }" :disabled="state.busy !== ''" @update:model-value="on => turn(person, on)" /></li></ul>
         <p v-if="!found.length" class="py-3 text-muted">{{ term.trim() ? t.pilot_nobody : t.pilot_crew_none }}</p>
       </Box>
