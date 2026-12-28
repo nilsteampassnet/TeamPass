@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Requests of the pages of the accounts, of the reviews and of the trash for those who manage people without being administrators
+ * Requests of the pages of the accounts, of the reviews, of the trash and of the connections for those who manage people without being administrators
  * (app/core/people_v2.php). A short list of what the control centre can do: the types have the same names and the
  * same answers, and the functions check the scope of the caller for every account.
  *
@@ -150,6 +150,26 @@ switch ($type) {
         $more['marked'] = $done['marked'];
         break;
 
+    case 'pilot_leave':
+        if (callerMayManageUser($id) === false) {
+            $refuse('error_not_allowed_to');
+        }
+        $refusal = pilotDisconnect($id, $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
+    case 'pilot_free_item':
+        if (pilotCrewItems([$id], $SETTINGS) === []) {
+            $refuse('error_not_allowed_to');
+        }
+        $refusal = pilotFreeItem($id, $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
     case 'pilot_leaver':
         if (pilotMayPrepareDeparture($id) === false) {
             $refuse('error_not_allowed_to');
@@ -162,9 +182,10 @@ switch ($type) {
 }
 
 if (in_array($type, ['pilot_account', 'pilot_access', 'pilot_known'], true) === false) {
-    $more['view'] = match ($type === 'pilot_view' ? $data['view'] ?? '' : '') {
+    $more['view'] = match (in_array($type, ['pilot_view', 'pilot_leave', 'pilot_free_item'], true) ? $data['view'] ?? '' : '') {
         'reviews' => pilotCrewReviews($SETTINGS, $lang),
         'trash' => pilotCrewTrash(),
+        'now' => pilotCrewNow($SETTINGS, $lang),
         default => pilotCrewPage($SETTINGS),
     };
 }

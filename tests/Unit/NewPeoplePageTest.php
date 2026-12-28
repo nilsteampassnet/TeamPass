@@ -113,7 +113,7 @@ final class NewPeoplePageTest extends TestCase
 
     public function testTheReviewsAreTheOnesOfTheirReader(): void
     {
-        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews', 'utilities.deletion'], true)", self::source('public/index.php'));
+        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews', 'utilities.deletion', 'utilities.database'], true)", self::source('public/index.php'));
         self::assertStringContainsString('pilotCrewReviews($SETTINGS, $lang)', self::source('app/sources/crew.queries.php'));
         $proof = self::source('app/sources/pilot_proof.functions.php');
         // The reviews and their figures are narrowed by the server, not by the page
@@ -136,6 +136,34 @@ final class NewPeoplePageTest extends TestCase
         foreach (["'rules' => [],", "'articles' => false,", "(int) SessionManager::getSession()->get('user-read_only') === 1"] as $limit) {
             self::assertStringContainsString($limit, $trash);
         }
+    }
+
+    public function testTheConnectionsAreTheOnesOfTheTeamAndOfTheFolders(): void
+    {
+        $handler = self::source('app/sources/crew.queries.php');
+        self::assertStringContainsString("'now' => pilotCrewNow(\$SETTINGS, \$lang),", $handler);
+        // The target is checked before anything is closed or freed
+        self::assertMatchesRegularExpression('/callerMayManageUser\(\$id\) === false\) \{\s+\$refuse\([^)]+\);\s+\}\s+\$refusal = pilotDisconnect\(/', $handler);
+        self::assertMatchesRegularExpression('/pilotCrewItems\(\[\$id\], \$SETTINGS\) === \[\]\) \{\s+\$refuse\([^)]+\);\s+\}\s+\$refusal = pilotFreeItem\(/', $handler);
+
+        $people = self::source('app/sources/pilot_people.functions.php');
+        $clause = substr($people, (int) strpos($people, 'function pilotCrewItemsClause('), 1200);
+        foreach (['callerGrantableFolderIds()', "add('1 = 0')", 'itemRestrictionSqlPredicate('] as $limit) {
+            self::assertStringContainsString($limit, $clause);
+        }
+    }
+
+    /** What the new page does not show, the classic one does not give either. */
+    public function testTheClassicConnectionsHaveTheSameLimits(): void
+    {
+        $logs = self::source('app/sources/logs.datatables.php');
+        $items = (int) strpos($logs, "=== 'items_in_edition'");
+        $people = (int) strpos($logs, "=== 'users_logged_in'");
+        self::assertStringContainsString('$sWhere = pilotCrewItemsClause($SETTINGS);', substr($logs, $items, $people - $items));
+        self::assertStringContainsString("add('u.id IN %li', array_merge(pilotCrewIds()", substr($logs, $people, 2600));
+        $users = self::source('app/sources/users.queries.php');
+        $case = (int) strpos($users, "case 'disconnect_user':");
+        self::assertStringContainsString('callerMayManageUser($post_user_id) === true', substr($users, $case, 900));
     }
 
     /** The session keeps the column as the database gives it, "1": compared to a number, it let the account through. */

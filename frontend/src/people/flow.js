@@ -1,9 +1,9 @@
-// The pages of the accounts, of the reviews and of the trash, out of the control centre: for those who manage people without being administrators.
+// The pages of the accounts, of the reviews, of the trash and of the connections, out of the control centre: for those who manage people without being administrators.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createPilotFlow, createPilotState } from '../admin/flow.js'
 
-const VIEWS = ['accounts', 'reviews', 'trash']
+const VIEWS = ['accounts', 'reviews', 'trash', 'now']
 /** @param {string|undefined} view Asked by the server @returns {string} */
 const viewOf = view => VIEWS.includes(view) ? view : 'accounts'
 
@@ -11,7 +11,12 @@ const viewOf = view => VIEWS.includes(view) ? view : 'accounts'
  * @param {object} config Data written by the server for the page
  * @returns {object}
  */
-export const createPeopleState = config => ({ ...createPilotState(config), view: viewOf(config.view) })
+export const createPeopleState = config => {
+  const state = createPilotState(config)
+  // The connections are a page of their own here only: the control centre shows them with its health
+  for (const kept of ['pages', 'rules', 'fields']) state[kept].now = kept === 'pages' ? null : {}
+  return { ...state, view: viewOf(config.view) }
+}
 
 /**
  * @param {object} state From createPeopleState()

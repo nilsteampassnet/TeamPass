@@ -328,7 +328,7 @@ export function createPilotFlow (state, config, env) {
   /** @param {string} topic Only the decisions of this subject */
   const waiting = topic => (state.page?.decisions ?? []).filter(decision => topic === undefined || decision.topic === topic)
 
-  const isPage = view => PAGES[view] !== undefined
+  const isPage = view => state.pages[view] !== undefined
 
   const keepPage = (view, data) => {
     state.pages[view] = data

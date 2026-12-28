@@ -84,7 +84,29 @@ test('the directory is compared, and only the differences are kept', async () =>
 test('the page of the managers opens on the view the server names, and on no other', async () => {
   const { createPeopleState } = await load('people/flow.js')
   const viewOf = view => createPeopleState({ sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: {}, view }).view
-  assert.deepEqual(['accounts', 'reviews', 'trash', 'health', undefined].map(viewOf), ['accounts', 'reviews', 'trash', 'accounts', 'accounts'])
+  assert.deepEqual(['accounts', 'reviews', 'trash', 'now', 'health', undefined].map(viewOf), ['accounts', 'reviews', 'trash', 'now', 'accounts', 'accounts'])
+})
+
+test('the connections are read, and read again once somebody is disconnected', async () => {
+  const { createPeopleFlow, createPeopleState } = await load('people/flow.js')
+  const { PAGES } = await load('admin/pages.js')
+  assert.equal(PAGES.now, undefined)
+  const config = { sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: {}, view: 'now' }
+  const asked = []
+  let here = [{ id: 1 }, { id: 2 }]
+  const env = {
+    now: () => 0, codec: { encode: JSON.stringify, decode: JSON.parse }, toText: text => text, notify: () => {}, navigate: () => {},
+    post: async (url, { type, data }) => { asked.push([type, JSON.parse(data).view]); return JSON.stringify({ error: false, view: { here, held: [], readOnly: false } }) }
+  }
+  const state = createPeopleState(config)
+  const flow = createPeopleFlow(state, config, env)
+  await flow.start()
+  assert.equal(state.pages.now.here.length, 2)
+  here = [{ id: 1 }]
+  await flow.disconnect(2)
+  await flow.refresh()
+  assert.deepEqual(asked, [['pilot_view', 'now'], ['pilot_leave', 'now'], ['pilot_view', 'now']])
+  assert.equal(state.pages.now.here.length, 1)
 })
 
 test('the page of the managers asks its own handler, and says when it cannot be read', async () => {

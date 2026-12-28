@@ -220,6 +220,15 @@ A manager reviews the accesses to their own folders, one question a line, like t
 
 A manager finds in **Trash** the items and folders deleted from their own folders, with the same tools as the administrators: period, search, putting back in place, erasing for good. The deleted articles of the knowledge base stay with the administrators. When a folder holds something its manager does not see, it is not erased, and the page says so: only an administrator can erase it. A read-only account sees the list, and changes nothing.
 
+### Connections of the managers
+
+**Right now** shows a manager who is connected in their team, and which items of their folders are being edited. A human resources account sees everybody except the administrators and the managers. The page looks again every 30 seconds.
+
+- **Disconnect** closes a session, by the browser and by the API, after a confirmation: what is not saved is lost.
+- **Free** lets somebody else modify an item. Its editor stays connected but can no longer save.
+
+The items restricted to others and the personal items are not shown. The classic page follows the same limits, and a manager can no longer disconnect an administrator, a human resources account or another manager.
+
 ### Control centre of the administrators
 
 The control centre replaces the dashboard the administrators arrive on. The pages of **People**, **Security**, **Server**, **Compliance** and **Customise** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.

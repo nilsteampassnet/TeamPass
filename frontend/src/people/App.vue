@@ -5,6 +5,7 @@ import Reviews from '../admin/Reviews.vue'
 import Trash from '../admin/Trash.vue'
 import AppBar from '../frame/AppBar.vue'
 import LoadingBones from '../frame/LoadingBones.vue'
+import Now from './Now.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -20,7 +21,8 @@ const { view } = state
 const { show, page, title, about = '' } = {
   accounts: { show: Accounts, page: 'users', title: t.pilot_topic_accounts },
   reviews: { show: Reviews, page: 'reviews', title: t.pilot_reviews_title },
-  trash: { show: Trash, page: 'utilities.deletion', title: t.pilot_topic_trash, about: t.pilot_trash_yours }
+  trash: { show: Trash, page: 'utilities.deletion', title: t.pilot_topic_trash, about: t.pilot_trash_yours },
+  now: { show: Now, page: 'utilities.database', title: t.pilot_now, about: t.pilot_now_yours }
 }[view]
 
 // Only an administrator undoes, from the journal
@@ -37,7 +39,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', onLeave))
       <main class="flex-1 min-h-0 overflow-y-auto">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 @container">
           <div class="mb-5"><h1 class="text-3xl font-bold text-highlighted">{{ title }}</h1><p v-if="about">{{ about }}</p></div>
-          <p v-if="view === 'trash' && state.pages.trash?.readOnly" id="reads-only" class="mb-5 rounded-2xl bg-warning/12 px-4 py-3 text-highlighted">{{ t.pilot_reads_only }}</p>
+          <p v-if="['trash', 'now'].includes(view) && state.pages[view]?.readOnly" id="reads-only" class="mb-5 rounded-2xl bg-warning/12 px-4 py-3 text-highlighted">{{ t.pilot_reads_only }}</p>
           <component :is="show" v-if="state.pages[view]" :config="config" :state="state" :flow="flow" :done="done" />
           <div v-else-if="state.problem" class="px-8 py-14 text-center"><p id="problem" class="text-error mb-3">{{ state.problem }}</p><UButton size="lg" color="neutral" variant="outline" @click="flow.load()">{{ t.vault_try_again }}</UButton></div>
           <LoadingBones v-else shape="posture" :label="t.loading" />

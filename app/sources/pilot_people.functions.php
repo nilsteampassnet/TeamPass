@@ -149,6 +149,76 @@ function pilotPeopleSettings(array $SETTINGS): array
 }
 
 /**
+ * Accounts the caller manages without being an administrator. Same rule as callerMayManageUser(), for a list.
+ *
+ * @return array<int, int>
+ */
+function pilotCrewIds(): array
+{
+    $session = SessionManager::getSession();
+    $people = array_map(static fn (array $row): array => [
+        'id' => (int) $row['id'], 'kind' => pilotKindOf($row), 'by' => (int) $row['isAdministratedByRole'],
+        'state' => (string) $row['deleted_at'] === '' ? '' : 'trash',
+    ], DB::query(
+        'SELECT id, admin, gestionnaire, can_manage_all_users, read_only, isAdministratedByRole, deleted_at
+        FROM ' . prefixTable('users') . ' WHERE id NOT IN %li',
+        teampassGetSystemAccountIds()
+    ));
+
+    return array_column(pilotCrewOf($people, (int) $session->get('user-manager') === 1, rolesScopeNormalizeIds((array) $session->get('user-roles_array'))), 'id');
+}
+
+/**
+ * Items the caller manages without being an administrator: the ones of their folders, never a personal one, without
+ * those restricted to others. `i` is the table of the items.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return WhereClause
+ */
+function pilotCrewItemsClause(array $SETTINGS): WhereClause
+{
+    $session = SessionManager::getSession();
+    $where = new WhereClause('and');
+    $folders = callerGrantableFolderIds();
+    if ($folders === []) {
+        $where->add('1 = 0');
+
+        return $where;
+    }
+    $where->add('i.id_tree IN %li', $folders);
+    // An old item may still be marked personal in a shared folder
+    $where->add('i.perso = 0');
+    // The card of a restricted item opens to the managers with manager_edit
+    if ((int) $session->get('user-manager') !== 1 || (int) ($SETTINGS['manager_edit'] ?? 0) !== 1) {
+        $where->add('%l', itemRestrictionSqlPredicate(
+            (int) $session->get('user-id'),
+            rolesScopeNormalizeIds((array) $session->get('user-roles_array')),
+            'i',
+            prefixTable('restriction_to_roles')
+        ));
+    }
+
+    return $where;
+}
+
+/**
+ * @param array<int, int>      $ids      Items
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array<int, int> The ones the caller manages => their folder
+ */
+function pilotCrewItems(array $ids, array $SETTINGS): array
+{
+    if ($ids === []) {
+        return [];
+    }
+    $rows = DB::query('SELECT i.id, i.id_tree FROM ' . prefixTable('items') . ' AS i WHERE i.id IN %li AND %l', $ids, pilotCrewItemsClause($SETTINGS));
+
+    return array_map('intval', array_column($rows, 'id_tree', 'id'));
+}
+
+/**
  * What the page of the accounts shows to somebody who manages people without being an administrator.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings

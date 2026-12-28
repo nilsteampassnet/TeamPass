@@ -289,7 +289,7 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
     $management = $managesUsers
         ? [
             'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'pilot_reviews_title',
-            'utilities.database' => 'database', 'utilities.deletion' => 'pilot_topic_trash', 'utilities.logs' => 'logs',
+            'utilities.database' => 'pilot_now', 'utilities.deletion' => 'pilot_topic_trash', 'utilities.logs' => 'logs',
         ]
         : [];
 

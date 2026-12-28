@@ -83,6 +83,34 @@ function pilotHealthPage(array $SETTINGS, Language $lang): array
     $sealed = getAesV2MigrationStatus();
     $all = array_sum(array_column($sealed, 'total'));
     $held = pilotHeldItems(pilotEditionLeases($now), $now, $say);
+
+    return [
+        'checks' => pilotHealthChecks([
+            'server' => $server,
+            'files' => teampassGetSystemHealthOverview($SETTINGS, $lang)['file_integrity'],
+            'items' => teampassCorruptedItemsGetSummary(),
+            'sealed' => $all === 0 ? 100 : (int) floor(array_sum(array_column($sealed, 'v2')) / $all * 100),
+            'php' => PHP_VERSION,
+            'version' => TP_VERSION . '.' . TP_VERSION_MINOR,
+        ], $say),
+        // Null when TeamPass is open, otherwise whether it can be opened again
+        'pause' => $server['pause'] === null ? null : $server['pause'] === '',
+        'here' => pilotConnected($now, $held),
+        'held' => $held,
+        'rules' => pilotRules('health', $SETTINGS + ['@redis' => (int) in_array($server['redis'], ['ready', 'on'], true), '@gcm' => (int) $server['gcm']], $say),
+    ];
+}
+
+/**
+ * Everybody connected, by the browser or by the API.
+ *
+ * @param int                              $now  Current time
+ * @param array<int, array<string, mixed>> $held From pilotHeldItems(): who is editing something
+ *
+ * @return array<int, array{id: int, name: string, since: int, api: bool, writing: bool, me: bool}>
+ */
+function pilotConnected(int $now, array $held): array
+{
     $here = [];
     foreach (DB::query(
         'SELECT u.id, u.name, u.lastname, u.login, u.last_connexion, u.session_end,
@@ -104,28 +132,14 @@ function pilotHealthPage(array $SETTINGS, Language $lang): array
         ];
     }
 
-    return [
-        'checks' => pilotHealthChecks([
-            'server' => $server,
-            'files' => teampassGetSystemHealthOverview($SETTINGS, $lang)['file_integrity'],
-            'items' => teampassCorruptedItemsGetSummary(),
-            'sealed' => $all === 0 ? 100 : (int) floor(array_sum(array_column($sealed, 'v2')) / $all * 100),
-            'php' => PHP_VERSION,
-            'version' => TP_VERSION . '.' . TP_VERSION_MINOR,
-        ], $say),
-        // Null when TeamPass is open, otherwise whether it can be opened again
-        'pause' => $server['pause'] === null ? null : $server['pause'] === '',
-        'here' => $here,
-        'held' => $held,
-        'rules' => pilotRules('health', $SETTINGS + ['@redis' => (int) in_array($server['redis'], ['ready', 'on'], true), '@gcm' => (int) $server['gcm']], $say),
-    ];
+    return $here;
 }
 
 /**
  * Closes the session of somebody, as disconnect_user does (users.queries.php), and frees what was being edited.
  *
  * @param int                  $id       Account
- * @param int                  $userId   Administrator
+ * @param int                  $userId   Who asks for it
  * @param string               $login    Its login, for the log
  * @param array<string, mixed> $SETTINGS TeamPass settings
  *
@@ -177,7 +191,7 @@ function pilotEditionLeases(int $now): array
  * but can no longer save.
  *
  * @param int                  $itemId   Item
- * @param int                  $userId   Administrator
+ * @param int                  $userId   Who asks for it
  * @param string               $login    Its login, for the log
  * @param array<string, mixed> $SETTINGS TeamPass settings
  *
@@ -200,6 +214,45 @@ function pilotFreeItem(int $itemId, int $userId, string $login, array $SETTINGS)
     logEvents($SETTINGS, 'admin_action', 'pilot_item_freed', (string) $userId, $login, 'item_id=' . $itemId);
 
     return '';
+}
+
+/**
+ * What the page of the connections shows to somebody who manages people without being an administrator: their team,
+ * and the items of their folders.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array{here: array<int, array<string, mixed>>, held: array<int, array<string, mixed>>, readOnly: bool}
+ */
+function pilotCrewNow(array $SETTINGS, Language $lang): array
+{
+    $now = time();
+    $session = SessionManager::getSession();
+    $all = pilotHeldItems(pilotEditionLeases($now), $now, pilotSay($lang));
+    $theirs = pilotCrewItems(array_column($all, 'id'), $SETTINGS);
+    $crew = array_merge(pilotCrewIds(), [(int) $session->get('user-id')]);
+    // The name of a folder they cannot open stays unknown to them
+    $given = callerGrantableFolderIds();
+    $folders = [];
+    foreach ($theirs === [] ? [] : pilotFolderSheets() as $folder) {
+        if (in_array($folder['id'], $given, true)) {
+            $folders[$folder['id']] = (isset($folders[$folder['parent']]) ? $folders[$folder['parent']] . ' / ' : '') . $folder['name'];
+        }
+    }
+    $held = [];
+    foreach ($all as $item) {
+        if (isset($theirs[$item['id']])) {
+            $held[] = $item + ['place' => $folders[$theirs[$item['id']]] ?? ''];
+        }
+    }
+
+    return [
+        'here' => array_values(array_filter(pilotConnected($now, $all), static fn (array $person): bool => in_array($person['id'], $crew, true))),
+        'held' => $held,
+        // They look, and change nothing
+        'readOnly' => (int) $session->get('user-read_only') === 1,
+    ];
 }
 
 /**

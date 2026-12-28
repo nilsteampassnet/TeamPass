@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Accounts, reviews of the accesses, and trash, for those who manage people without being administrators, with the new interface. Included by
+ * Accounts, reviews of the accesses, trash and connections, for those who manage people without being administrators, with the new interface. Included by
  * index.php, which has already checked the setting and the account. This file only passes the account and the
  * texts to the application built from frontend/ into public/dist/people.js: the pages are the ones of the
  * control centre, and sources/crew.queries.php gives them only the people and the folders their reader manages.
@@ -47,7 +47,7 @@ require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
  */
 
 // Page asked => view of the application
-$peopleV2Views = ['users' => 'accounts', 'reviews' => 'reviews', 'utilities.deletion' => 'trash'];
+$peopleV2Views = ['users' => 'accounts', 'reviews' => 'reviews', 'utilities.deletion' => 'trash', 'utilities.database' => 'now'];
 $peopleV2Page = isset($peopleV2Views[$get['page']]) === true ? (string) $get['page'] : 'users';
 
 // Same checks as app/pages/users.php, and the ones of the page asked
@@ -174,6 +174,11 @@ foreach ([
     'pilot_trash_restore', 'pilot_trash_restore_many', 'pilot_trash_sort_name', 'pilot_trash_sort_old',
     'pilot_trash_sort_recent', 'pilot_trash_was_in', 'pilot_trash_was_root', 'pilot_trash_who',
     'pilot_trash_yours',
+    'pilot_disconnect', 'pilot_disconnect_effect', 'pilot_disconnect_sure', 'pilot_disconnect_writing',
+    'pilot_free_and_leave', 'pilot_held', 'pilot_held_by', 'pilot_held_done', 'pilot_held_free', 'pilot_held_help',
+    'pilot_held_n_many', 'pilot_held_n_one', 'pilot_held_none', 'pilot_here_n_many', 'pilot_here_n_one',
+    'pilot_here_since', 'pilot_here_writing', 'pilot_here_you', 'pilot_left', 'pilot_now', 'pilot_now_yours',
+    'pilot_others_api',
 ] as $peopleV2Key) {
     $peopleV2Texts[$peopleV2Key] = $lang->get($peopleV2Key);
 }

@@ -1327,20 +1327,8 @@ if (null !== $post_type) {
 
             $post_user_id = (int) filter_input(INPUT_POST, 'user_id', FILTER_SANITIZE_NUMBER_INT);
 
-            // Get info about user to delete
-            $data_user = DB::queryFirstRow(
-                'SELECT admin, isAdministratedByRole, gestionnaire
-                FROM ' . prefixTable('users') . '
-                WHERE id = %i',
-                $post_user_id
-            );
-
             // Is this user allowed to do this?
-            if (
-                (int) $session->get('user-admin') === 1
-                || (in_array($data_user['isAdministratedByRole'], $session->get('user-roles_array')))
-                || ((int) $session->get('user-can_manage_all_users') === 1 && (int) $data_user['admin'] !== 1)
-            ) {
+            if (callerMayManageUser($post_user_id) === true) {
                 // Do
                 DB::update(
                     prefixTable('users'),

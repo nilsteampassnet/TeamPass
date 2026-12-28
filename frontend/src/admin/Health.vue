@@ -4,8 +4,10 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Box from './Box.vue'
 import Command from './Command.vue'
+import Held from './Held.vue'
+import Here from './Here.vue'
 import Rules from './Rules.vue'
-import { STATES, fill } from './flow.js'
+import { STATES } from './flow.js'
 import { count } from './pages.js'
 
 const props = defineProps({
@@ -19,7 +21,6 @@ const t = props.config.texts
 const VIEW = 'health'
 const HANDLER = 'sources/utilities.queries.php'
 const GROUPS = ['vault', 'teampass', 'server']
-const language = document.documentElement.lang || undefined
 
 const page = computed(() => state.pages[VIEW])
 const broken = computed(() => page.value.checks.filter(check => check.state !== 'good'))
@@ -64,14 +65,6 @@ const FIXES = {
   crontab: () => flow.askFormer('handle_crontab_job', null, {}, HANDLER)
 }
 
-// ---- people
-const since = seconds => new Date(seconds * 1000).toLocaleString(language, { dateStyle: 'short', timeStyle: 'short' })
-const leave = async person => {
-  if (await flow.disconnect(person.id)) props.done(fill(t.pilot_left, { who: person.name }), null)
-}
-const free = async item => {
-  if (await flow.freeItem(item.id)) props.done(fill(t.pilot_held_done, { name: item.name }), null)
-}
 const reopen = async () => {
   state.rules[VIEW].pause = { on: false, knobs: {} }
   const answer = await flow.applyRules(VIEW)
@@ -104,27 +97,8 @@ const reopen = async () => {
         <ul class="divide-y divide-default"><li v-for="check in page.checks.filter(entry => entry.group === group)" :key="check.id" class="py-2.5 flex items-start gap-3"><UIcon :name="check.fix === 'wait' ? 'i-lucide-loader-circle' : STATES[check.state].icon" class="size-5 mt-0.5 shrink-0" :class="[STATES[check.state].text, check.fix === 'wait' && 'animate-spin']" /><span class="min-w-0"><span class="block font-medium text-highlighted">{{ check.name }}</span><span class="block text-sm text-muted break-words">{{ check.line }}</span></span></li></ul>
       </Box>
     </div>
-    <Box :title="t.pilot_here" :note="count(t, 'pilot_here_n', page.here.length)">
-      <ul id="here" class="divide-y divide-default">
-        <li v-for="person in page.here" :key="person.id" class="py-2 min-h-13 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <b class="w-44 text-highlighted">{{ person.name }}</b><span class="flex-1 basis-60">{{ fill(t.pilot_here_since, { at: since(person.since) }) }}<template v-if="person.api">, {{ t.pilot_others_api }}</template><template v-if="person.writing">{{ t.pilot_here_writing }}</template></span>
-          <span v-if="person.me" class="text-muted">{{ t.pilot_here_you }}</span>
-          <UButton v-else :id="'leave-' + person.id" size="lg" color="neutral" variant="outline" :disabled="state.busy !== ''" @click="leave(person)">{{ person.writing ? t.pilot_free_and_leave : t.pilot_disconnect }}</UButton>
-        </li>
-      </ul>
-    </Box>
-    <Box :title="t.pilot_held" :note="page.held.length ? count(t, 'pilot_held_n', page.held.length) : ''">
-      <p v-if="!page.held.length" id="held-none">{{ t.pilot_held_none }}</p>
-      <template v-else>
-        <p class="text-muted">{{ t.pilot_held_help }}</p>
-        <ul id="held" class="divide-y divide-default">
-          <li v-for="item in page.held" :key="item.id + '-' + item.user" class="py-2 min-h-13 flex flex-wrap items-center gap-x-4 gap-y-1">
-            <b class="flex-1 basis-60 min-w-0 text-highlighted break-words">{{ item.name }}</b><span class="flex-1 basis-60">{{ fill(t.pilot_held_by, { who: item.who, time: item.seen }) }}</span>
-            <UButton :id="'free-' + item.id + '-' + item.user" size="lg" color="neutral" variant="outline" icon="i-lucide-lock-open" :disabled="state.busy !== ''" @click="free(item)">{{ t.pilot_held_free }}</UButton>
-          </li>
-        </ul>
-      </template>
-    </Box>
+    <Here :config="config" :state="state" :flow="flow" :done="done" :people="page.here" />
+    <Held :config="config" :state="state" :flow="flow" :done="done" :items="page.held" />
     <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
 
     <USlideover v-model:open="isShown" :description="shown ? t['pilot_found_' + shown] : ''" :ui="{ content: 'max-w-xl' }">

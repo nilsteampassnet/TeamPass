@@ -490,7 +490,7 @@ foreach ([
     'pilot_review_revoked', 'pilot_review_start_yours', 'pilot_reviews_closed', 'pilot_reviews_title',
     'pilot_reviews_yours',
     'close', 'pilot_reads_only', 'pilot_trash_left_help', 'pilot_trash_left_many', 'pilot_trash_left_one',
-    'pilot_trash_yours',
+    'pilot_trash_yours', 'pilot_disconnect_effect', 'pilot_disconnect_sure', 'pilot_disconnect_writing', 'pilot_now', 'pilot_now_yours',
 ] as $adminV2Key) {
     $adminV2Texts[$adminV2Key] = $lang->get($adminV2Key);
 }

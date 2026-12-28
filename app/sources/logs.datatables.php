@@ -848,6 +848,14 @@ if (isset($params['action']) && $params['action'] === 'logs') {
         }
     }
 
+    // Out of the administrators, only the items of the caller's folders
+    if ((int) $session->get('user-admin') !== 1) {
+        require_once __DIR__ . '/pilot.functions.php';
+        $searched = $sWhere;
+        $sWhere = pilotCrewItemsClause($SETTINGS);
+        $sWhere->add($searched);
+    }
+
     // Get the total number of records
     $iTotal = DB::queryFirstField(
         'SELECT COUNT(*)
@@ -939,6 +947,12 @@ if (isset($params['action']) && $params['action'] === 'logs') {
         )',
         $nowTime
     );
+
+    // Out of the administrators, only the caller and the people they manage
+    if ((int) $session->get('user-admin') !== 1) {
+        require_once __DIR__ . '/pilot.functions.php';
+        $sWhere->add('u.id IN %li', array_merge(pilotCrewIds(), [(int) $session->get('user-id')]));
+    }
 
     // Get the total number of records - use alias 'u'
     $iTotal = DB::queryFirstField(

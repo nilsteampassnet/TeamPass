@@ -34,7 +34,7 @@ export const ICONS = {
   roles: 'i-lucide-id-card',
   folders: 'i-lucide-folder-cog',
   reviews: 'i-lucide-clipboard-check',
-  'utilities.database': 'i-lucide-database',
+  'utilities.database': 'i-lucide-radio',
   'utilities.deletion': 'i-lucide-trash-2',
   'utilities.logs': 'i-lucide-scroll-text'
 }
