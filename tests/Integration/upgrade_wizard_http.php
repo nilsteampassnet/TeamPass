@@ -165,6 +165,9 @@ try {
             'pwd' => base64_encode(aesctr::encrypt($password, 'cpm', 128))]);
         $result = json_decode($body, true)[0] ?? [];
         wizardTest($status === 200 && ($result['error'] ?? null) === '', 'Wizard sign-in failed');
+        // What the new assistant receives, without any other page
+        wizardTest($http('upgrade_scripts_manager.php', ['upgrade_csrf' => $result['csrf'], 'upgrade_status_proof' => $result['proof']])[0] === 200,
+            'The tokens given by the sign-in were refused');
         [$status, $body] = $http('upgrade.php', ['step' => '1', 'infotmp' => $result['info']]);
         wizardTest($status === 200 && preg_match('/id="upgrade_csrf" value="([a-f0-9]{64})"/', $body, $match) === 1, 'No wizard CSRF token');
         wizardTest(preg_match('/id="upgrade_status_proof" value="([0-9]+\.[a-f0-9]{64})"/', $body, $proofMatch) === 1,
@@ -175,7 +178,8 @@ try {
     };
     wizardTest($http('upgrade_scripts_manager.php', ['upgrade_csrf' => 'untrusted'])[0] === 403, 'Status accepted an unauthenticated request');
     [, $anonymousReview] = $http('upgrade.php?step=6');
-    wizardTest(!str_contains($anonymousReview, 'id="setup-permissions-data"'), 'An unauthenticated visitor reached the permission review');
+    wizardTest(!str_contains($anonymousReview, 'id="setup-permissions-data"') && str_contains($anonymousReview, '"finish":false,"permissionsCsrf":""'),
+        'An unauthenticated visitor reached the permission review');
     [$csrf, $info] = $login();
     $send = static function (string $file, array $post = [], int $expected = 200) use ($http, &$csrf, &$proof): array {
         if ($file === 'upgrade_scripts_manager.php') {
@@ -425,7 +429,17 @@ PHP);
     $completed = $saved();
     // A new wizard session has authorization but lacks the permission flag issued by step 5.
     [$csrf, $info] = $login();
-    [$reviewStatus, $review] = $http('upgrade.php?step=6');
+    // The assistant of the new interface is served by default, the former one on request
+    $assistant = static function (string $address) use ($http): array {
+        [$status, $body] = $http($address);
+        wizardTest($status === 200 && preg_match('~id="tp-data">(.*?)</script>~s', $body, $data) === 1, 'The new assistant was not served');
+
+        return json_decode($data[1], true, 512, JSON_THROW_ON_ERROR);
+    };
+    $newReview = $assistant('upgrade.php?step=6');
+    wizardTest($newReview['finish'] === true && preg_match('/^[a-f0-9]{64}$/', $newReview['permissionsCsrf']) === 1,
+        'The completed database checkpoint did not open the last step of the new assistant');
+    [$reviewStatus, $review] = $http('upgrade.php?step=6&ui=classic');
     wizardTest($reviewStatus === 200 && preg_match('~id="setup-permissions-data" type="application/json">(.*?)</script>~s', $review, $reviewData) === 1,
         'The completed database checkpoint did not open the permission review in a new session');
     $permissionToken = json_decode($reviewData[1], true, flags: JSON_THROW_ON_ERROR)['csrf'];

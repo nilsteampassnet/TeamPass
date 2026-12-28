@@ -180,6 +180,17 @@ if (version_compare(PHP_VERSION, MIN_PHP_VERSION, '>=')) {
     $phpVersionisOkay = false;
 }
 
+// The new assistant does everything from one page: a posted step comes from the classic one
+require_once TEAMPASS_ROOT . '/app/sources/ui_v2_logic.php';
+if ($post_step === null
+    && uiV2RequestedInterface($_GET['ui'] ?? '') !== 'classic'
+    && uiV2IsForcedClassic() === false
+    && uiV2IsBuilt('setup', TEAMPASS_ROOT . '/public/dist') === true
+) {
+    require TEAMPASS_ROOT . '/app/core/upgrade_v2.php';
+    exit;
+}
+
 ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en" lang="en">

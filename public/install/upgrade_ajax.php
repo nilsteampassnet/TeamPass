@@ -398,9 +398,13 @@ if (isset($post_type)) {
                     $superGlobal->put('user_granted', '1', 'SESSION');
                     $superGlobal->put('user_login', mysqli_escape_string($db_link, stripslashes($post_login)), 'SESSION');
                     $superGlobal->put('user_id', $user_info['id'], 'SESSION');
+                    // The new assistant stays on the same page: it receives its tokens here
+                    $_SESSION['upgrade_csrf'] = bin2hex(random_bytes(32));
                     echo '[{'.
                         '"error" : "",'.
                         '"index" : 1,'.
+                        '"csrf" : "' . $_SESSION['upgrade_csrf'] . '",'.
+                        '"proof" : "' . UpgradeWizardCheckpoint::statusProof() . '",'.
                         '"info" : "' . base64_encode(json_encode(
                             array(mysqli_escape_string($db_link, stripslashes($post_login)), $post_pwd, $user_info['id'])
                         )) . '"'.
