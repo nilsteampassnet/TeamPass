@@ -288,4 +288,19 @@ class WebItemRestrictionEnforcementTest extends TestCase
             $block
         );
     }
+
+    /** The manager_edit derogation opens the item card, not the TOTP seed. */
+    public function testManagerDerogationDoesNotReleaseTheOtpSecret(): void
+    {
+        $block = $this->block('items.queries.php', "case 'showDetailsStep2':", "\n    /*\n");
+        $decision = strpos($block, '$canReadOtpSecret = $restrictionActive === false;');
+        $derogation = strpos($block, "(int) \$SETTINGS['manager_edit'] === 1");
+        self::assertIsInt($decision);
+        self::assertIsInt($derogation);
+        self::assertLessThan($derogation, $decision);
+        self::assertMatchesRegularExpression(
+            '/if \(\$canReadOtpSecret === true\) \{\s*try \{\s*\$decryptedOtp = cryption\(/',
+            $block
+        );
+    }
 }
