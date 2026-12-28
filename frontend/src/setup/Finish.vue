@@ -3,19 +3,25 @@ import { onMounted, reactive } from 'vue'
 import Command from './Command.vue'
 import { createPermissionsFlow, createPermissionsState } from './permissions.js'
 
-const props = defineProps({ config: { type: Object, required: true } })
+const props = defineProps({
+  config: { type: Object, required: true },
+  // install or upgrade: also the name given to permissions.php
+  flow: { type: String, required: true }
+})
+const isInstall = props.flow === 'install'
 const state = reactive(createPermissionsState())
-const flow = createPermissionsFlow(state, props.config.permissionsCsrf, async (csrf, data) => {
+const review = createPermissionsFlow(state, props.flow, props.config.permissionsCsrf, async (csrf, data) => {
   const response = await fetch('permissions.php', { method: 'POST', headers: { 'X-CSRF-Token': csrf }, body: new URLSearchParams(data) })
   return response.json()
 })
-onMounted(flow.check)
+onMounted(review.check)
 </script>
 
 <template>
   <header>
-    <h1 class="text-3xl font-bold text-highlighted text-balance">TeamPass is now {{ config.to }}</h1>
-    <p class="mt-2">The database is up to date. Two things are left before you go back to work.</p>
+    <h1 class="text-3xl font-bold text-highlighted text-balance">{{ isInstall ? 'TeamPass is installed' : `TeamPass is now ${config.to}` }}</h1>
+    <p v-if="isInstall" class="mt-2">Two things are left before you open it. Your login is <strong class="text-highlighted">admin</strong>, with the password you have chosen.</p>
+    <p v-else class="mt-2">The database is up to date. Two things are left before you go back to work.</p>
   </header>
 
   <UCard as="section">
@@ -46,8 +52,8 @@ onMounted(flow.check)
       </UCollapsible>
       <UCheckbox v-if="state.status === 'manual'" id="reviewed" v-model="state.reviewed" class="mt-4" size="xl" label="I have reviewed the permissions myself" description="This is recorded as your own review, not as a successful check." />
       <div class="mt-4 flex flex-wrap gap-3">
-        <UButton v-if="['passed', 'manual'].includes(state.status)" id="finalize" size="xl" class="min-h-11" :disabled="!flow.canFinish()" @click="flow.finish()">Confirm</UButton>
-        <UButton id="check-permissions" size="xl" class="min-h-11" :color="state.status === 'issues' || state.status === '' ? 'primary' : 'neutral'" :variant="state.status === 'issues' || state.status === '' ? 'solid' : 'outline'" :disabled="state.busy" @click="flow.check()">Check again</UButton>
+        <UButton v-if="['passed', 'manual'].includes(state.status)" id="finalize" size="xl" class="min-h-11" :disabled="!review.canFinish()" @click="review.finish()">Confirm</UButton>
+        <UButton id="check-permissions" size="xl" class="min-h-11" :color="state.status === 'issues' || state.status === '' ? 'primary' : 'neutral'" :variant="state.status === 'issues' || state.status === '' ? 'solid' : 'outline'" :disabled="state.busy" @click="review.check()">Check again</UButton>
       </div>
     </template>
   </UCard>
@@ -65,7 +71,7 @@ onMounted(flow.check)
   <div>
     <UButton id="open-teampass" size="xl" class="min-h-11" :to="state.finished ? '../index.php' : undefined" target="_blank" :disabled="!state.finished">Open TeamPass</UButton>
   </div>
-  <p class="text-sm text-muted">
+  <p v-if="!isInstall" class="text-sm text-muted">
     Clear the cache of your browser before you sign in. For the next upgrade, put the assistant and its permissions back first.
     TeamPass is useful to you? <ULink href="https://github.com/nilsteampassnet/TeamPass" target="_blank" class="underline text-primary">A star on GitHub</ULink> or <ULink href="https://alternativeto.net/software/teampass/about/" target="_blank" class="underline text-primary">a review on AlternativeTo</ULink> helps other administrators find it. News are on <ULink href="https://teampass.net" target="_blank" class="underline text-primary">teampass.net</ULink>.
   </p>

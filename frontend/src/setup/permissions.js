@@ -45,10 +45,11 @@ export const createPermissionsState = () => ({
 
 /**
  * @param {object} state Reactive object of createPermissionsState()
+ * @param {string} flow install or upgrade
  * @param {string} csrf Token written by the server for this step
  * @param {function(string, object): Promise<object>} send Request with the token; the decoded answer
  */
-export function createPermissionsFlow (state, csrf, send) {
+export function createPermissionsFlow (state, flow, csrf, send) {
   const show = review => {
     const commands = Array.isArray(review.commands) ? review.commands : []
     Object.assign(state, {
@@ -69,7 +70,7 @@ export function createPermissionsFlow (state, csrf, send) {
     state.busy = true
     state.error = ''
     try {
-      const answer = await send(csrf, { flow: 'upgrade', action, acknowledge_manual: state.reviewed ? '1' : '0' })
+      const answer = await send(csrf, { flow, action, acknowledge_manual: state.reviewed ? '1' : '0' })
       if (answer.review) {
         show(answer.review)
       }

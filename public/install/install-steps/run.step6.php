@@ -72,6 +72,8 @@ $inputData = dataSanitizerForInstall(
     $inputData,
     $filters
 );
+// A password is used as typed: escaping it would change it
+$inputData['dbPw'] = (string) filter_input(INPUT_POST, 'dbPw');
 
 // Set the headers
 header('Content-type: text/html; charset=utf-8');

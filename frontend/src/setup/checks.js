@@ -1,4 +1,4 @@
-// What the server checks before an upgrade (upgrade_ajax.php, step1), in words.
+// What the server checks before an upgrade (upgrade_ajax.php, step1) or an installation, in words.
 // `command` tells that the fix sent by the server can be run as it is.
 
 const PHP_INI = 'Change it in the configuration of PHP, then restart PHP.'
@@ -8,9 +8,10 @@ const folder = (name, say) => ({ name, say, command: true })
 const extension = name => ({ name: `PHP extension ${name}`, say: EXTENSION })
 
 export const CHECKS = {
+  'setup-secrets': folder('secrets cannot be written', 'The encryption key is created there.'),
   'upg-chk-settings': folder('app/config/settings.php cannot be written', 'It holds the encrypted database credentials.'),
-  'upg-chk-config': folder('app/config cannot be written', 'The configuration is written there, during upgrades only.'),
-  'upg-chk-csrfp-libs': folder('app/includes/libraries/csrfp/libs cannot be written', 'The configuration of the CSRF protection may be rewritten.'),
+  'upg-chk-config': folder('app/config cannot be written', 'The configuration is written there, during installations and upgrades only.'),
+  'upg-chk-csrfp-libs': folder('app/includes/libraries/csrfp/libs cannot be written', 'The configuration of the CSRF protection is written there.'),
   'upg-chk-csrfp-log': folder('app/includes/libraries/csrfp/log cannot be written', 'The CSRF protection writes its log there.'),
   'upg-chk-avatars': folder('public/assets/avatars cannot be written', 'Only needed for the pictures of the users.'),
   'upg-chk-files': folder('storage/files cannot be written', 'Used by the background tasks and the backups.'),

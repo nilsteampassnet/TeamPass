@@ -200,7 +200,7 @@ test('the permissions are confirmed before the removal command is shown', async 
   const state = createPermissionsState()
   const sent = []
   const answers = [{ success: true, review: { status: 'manual' } }, { success: true, finalized: true, review: { status: 'manual' }, cleanup: 'rm x' }]
-  const flow = createPermissionsFlow(state, 'T', async (token, data) => { sent.push(data); return answers.shift() })
+  const flow = createPermissionsFlow(state, 'upgrade', 'T', async (token, data) => { sent.push(data); return answers.shift() })
   await flow.check()
   assert.equal(flow.canFinish(), false)
   state.reviewed = true

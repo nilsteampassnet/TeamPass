@@ -11,18 +11,21 @@ export const envelope = parsed => Array.isArray(parsed) && parsed.length === 1 &
 
 /**
  * @param {object} env Access to the browser: fetch, setTimeout, clearTimeout
+ * @param {object} options
+ * @param {function(*): object|null} options.read Finds the answer in the decoded text
+ * @param {object} options.headers Sent with each request
  * @returns {function(string, object, number=): Promise<{kind: string, status: number, body: object|null, text: string}>}
  *   kind: ok, http (refused), parse (not an answer of TeamPass), network, timeout
  */
-export const createPost = env => async (file, data, timeout = 0) => {
+export const createPost = (env, { read = envelope, headers = {} } = {}) => async (file, data, timeout = 0) => {
   const controller = new AbortController()
   const timer = timeout > 0 ? env.setTimeout(() => controller.abort(), timeout) : null
   try {
-    const response = await env.fetch(file, { method: 'POST', body: new URLSearchParams(data), credentials: 'same-origin', signal: controller.signal })
+    const response = await env.fetch(file, { method: 'POST', headers, body: new URLSearchParams(data), credentials: 'same-origin', signal: controller.signal })
     const text = await response.text()
     let body = null
     try {
-      body = envelope(JSON.parse(text))
+      body = read(JSON.parse(text))
     } catch {
       // PHP stopped before its answer: the text says why
     }
