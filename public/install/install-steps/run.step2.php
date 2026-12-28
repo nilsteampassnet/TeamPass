@@ -113,7 +113,9 @@ switch ($type) {
 
     case 'execution_time':
         $limit = (int) ($inputData['limit'] ?? 0);
-        if ($limit > 0 && ini_get('max_execution_time') >= $limit) {
+        // 0 means no limit
+        $current = (int) ini_get('max_execution_time');
+        if ($limit > 0 && ($current === 0 || $current >= $limit)) {
             $response['success'] = true;
         }
         break;

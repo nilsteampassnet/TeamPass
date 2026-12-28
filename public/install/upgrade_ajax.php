@@ -530,8 +530,9 @@ if (isset($post_type)) {
                 $checks[] = ['id' => 'upg-chk-' . $ext, 'status' => $ok ? 'ok' : 'error', 'fix' => ''];
             }
 
-            // max_execution_time
-            $ok = (int) ini_get('max_execution_time') >= 30;
+            // max_execution_time (0 means no limit)
+            $current = (int) ini_get('max_execution_time');
+            $ok = $current === 0 || $current >= 30;
             if (!$ok) {
                 $okExtensions = false;
             }
