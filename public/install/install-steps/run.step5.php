@@ -69,6 +69,8 @@ $inputData = dataSanitizerForInstall(
     $inputData,
     $filters
 );
+// A password is used as typed: escaping it would change it
+$inputData['dbPw'] = (string) filter_input(INPUT_POST, 'dbPw');
 
 header('Content-type: text/html; charset=utf-8');
 header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -666,16 +668,7 @@ class DatabaseInstaller
             array('admin', 'syslog_port', '514'),
             array('admin', 'manager_move_item', '0'),
             array('admin', 'roles_access_resolution', 'restrictive'),
-            array('admin', 'ui_v2_login', '0'),
-            array('admin', 'ui_v2_items', '0'),
-            array('admin', 'ui_v2_profile', '0'),
-            array('admin', 'ui_v2_search', '0'),
-            array('admin', 'ui_v2_favourites', '0'),
-            array('admin', 'ui_v2_kb', '0'),
-            array('admin', 'ui_v2_dashboard', '0'),
-            array('admin', 'ui_v2_renewal', '0'),
-            array('admin', 'ui_v2_export', '0'),
-            array('admin', 'ui_v2_import', '0'),
+            array('admin', 'ui_v2', '1'),
             array('admin', 'ui_v2_feedback', '1'),
             array('admin', 'create_item_without_password', '0'),
             array('admin', 'otv_is_enabled', '0'),
@@ -1001,6 +994,7 @@ class DatabaseInstaller
             `keys_recovery_time` VARCHAR(500) NULL DEFAULT NULL,
             `aes_iv` TEXT NULL DEFAULT NULL,
             `split_view_mode` tinyint(1) NOT null DEFAULT '0',
+            `new_design` tinyint(1) NOT NULL DEFAULT '1',
             `show_subfolders` tinyint(1) NOT NULL DEFAULT '0',
             `onboarding_completed` tinyint(1) NOT NULL DEFAULT '0' COMMENT 'First-run onboarding wizard completed (0=no, 1=done/skipped)',
             `encryption_version` TINYINT(1) NOT NULL DEFAULT 3 COMMENT '1=phpseclib v1 (SHA-1), 3=phpseclib v3 (SHA-256)',
@@ -2264,6 +2258,20 @@ class DatabaseInstaller
             `imported_at` INT(12) NULL DEFAULT NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );
+    }
+
+    // Create table settings_journal (what the settings held before each change)
+    private function settings_journal()
+    {
+        require_once __DIR__ . '/../../../app/sources/pilot.functions.php';
+        DB::query(pilotSchemaSql($this->inputData['tablePrefix'])['settings_journal']);
+    }
+
+    // Create table pilot_state (choices of the administrators in their control centre)
+    private function pilot_state()
+    {
+        require_once __DIR__ . '/../../../app/sources/pilot.functions.php';
+        DB::query(pilotSchemaSql($this->inputData['tablePrefix'])['pilot_state']);
     }
 
     // Create table import_tracking (per-operation import follow-up)

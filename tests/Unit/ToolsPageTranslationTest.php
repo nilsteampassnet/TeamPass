@@ -52,4 +52,15 @@ class ToolsPageTranslationTest extends TestCase
             self::assertStringNotContainsString($hardcodedText, $source);
         }
     }
+
+    /**
+     * The code of a backup of keys is a text: compared as a number, it could match the other backups.
+     */
+    public function testABackupOfKeysIsFoundByItsWholeCode(): void
+    {
+        $source = (string) file_get_contents(__DIR__ . '/../../app/sources/tools.queries.php');
+
+        self::assertStringContainsString('operation_code = %s', $source);
+        self::assertStringNotContainsString('operation_code = %i', $source);
+    }
 }

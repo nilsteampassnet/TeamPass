@@ -1052,6 +1052,24 @@ class OAuth2Controller
     }
 
     /**
+     * Ask the provider for a token of the application itself: nobody signs in, and nothing is read.
+     * It tells an expired secret or a provider that no longer answers. Throws when it is refused; a
+     * generic provider may also refuse because it does not offer this grant.
+     *
+     * @param int $timeout Seconds
+     * @return void
+     */
+    public function checkApplication(int $timeout): void
+    {
+        $this->provider->setHttpClient(new \GuzzleHttp\Client(['timeout' => $timeout, 'connect_timeout' => $timeout]));
+        if (self::isEntraEndpoint((string) $this->settings['oauth2_client_endpoint'])) {
+            $this->applicationToken();
+        } else {
+            $this->provider->getAccessToken('client_credentials');
+        }
+    }
+
+    /**
      * Access token of the application itself for Microsoft Graph (client credentials grant).
      *
      * @return string

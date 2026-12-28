@@ -248,7 +248,7 @@ function attachmentTables(): array
 {
     return [
         'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT,
-            updated_at INT, UNIQUE KEY (type, intitule)',
+            created_at INT, updated_at INT, UNIQUE KEY (type, intitule)',
         'users' => 'id INT PRIMARY KEY, login VARCHAR(100), auth_type VARCHAR(16) DEFAULT "local",
             admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
@@ -274,7 +274,7 @@ function attachmentTables(): array
             folders TEXT, timestamp INT, invalidated_at INT',
         'nested_tree' => 'id INT PRIMARY KEY, parent_id INT, title VARCHAR(100), nleft INT, nright INT, nlevel INT DEFAULT 1,
             renewal_period INT, personal_folder INT DEFAULT 0, deletion_protected INT DEFAULT 0,
-            bloquer_creation INT DEFAULT 0, bloquer_modification INT DEFAULT 0, fa_icon TEXT, fa_icon_selected TEXT, categories TEXT,
+            bloquer_creation INT DEFAULT 0, bloquer_modification INT DEFAULT 0, fa_icon TEXT, fa_icon_selected TEXT, color VARCHAR(20) NOT NULL DEFAULT \'\', categories TEXT,
             nb_items_in_folder INT DEFAULT 0, nb_subfolders INT DEFAULT 0, nb_items_in_subfolders INT DEFAULT 0',
         'categories' => 'id INT PRIMARY KEY, parent_id INT, title TEXT, level INT, type TEXT, masked INT, `order` INT,
             encrypted_data INT, role_visibility TEXT, is_mandatory INT',
@@ -468,10 +468,14 @@ try {
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';
+    require_once __DIR__ . '/api_deleted_item_otp_http.php';
+    checkDeletedItemOtp($base, $signingKey);
     require_once __DIR__ . '/api_extension_tokens_http.php';
     checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
     require_once __DIR__ . '/api_root_folder_right_http.php';
     checkRootFolderRight($base, $signingKey);
+    require_once __DIR__ . '/api_folder_deletion_http.php';
+    checkFolderDeletion($base, $signingKey);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);

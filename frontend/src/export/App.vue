@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PageShell from '../frame/PageShell.vue'
 import { PROTECTED, findFolders } from './flow.js'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -60,7 +61,7 @@ onBeforeUnmount(() => window.removeEventListener('beforeunload', warn))
           <p id="count" class="text-sm text-muted" aria-live="polite">{{ t.export_selected_folders.replace('#count#', state.selected.length) }}</p>
         </div>
         <div class="flex flex-wrap gap-2 mb-3">
-          <UInput id="search" v-model="state.term" size="lg" class="w-full sm:flex-1" icon="i-lucide-search" autocomplete="off" :placeholder="t.vault_search_folder" :aria-label="t.vault_search_folder" :ui="{ base: 'min-h-11 text-base' }" @keydown.enter.prevent />
+          <SearchInput id="search" v-model="state.term" size="lg" class="w-full sm:flex-1" :placeholder="t.vault_search_folder" :clear-label="t.vault_clear_search" :aria-label="t.vault_search_folder" :ui="{ base: 'min-h-11 text-base' }" @keydown.enter.prevent />
           <UButton id="all" size="lg" class="min-h-11 max-sm:flex-1 justify-center" color="neutral" variant="outline" icon="i-lucide-list-checks" :disabled="state.running" @click="flow.selectAll()">{{ t.select_all }}</UButton>
           <UButton id="none" size="lg" class="min-h-11 max-sm:flex-1 justify-center" color="neutral" variant="outline" icon="i-lucide-list-x" :disabled="state.running" @click="flow.selectNone()">{{ t.unselect_all }}</UButton>
         </div>

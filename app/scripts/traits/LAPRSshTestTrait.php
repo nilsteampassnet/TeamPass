@@ -241,7 +241,8 @@ trait LAPRSshTestTrait
                 $authorId,
                 $trigger,
                 $errorCode,
-                (string) ($connect['error_detail'] ?? '')
+                (string) ($connect['error_detail'] ?? ''),
+                (string) ($connect['presented_fingerprint'] ?? '')
             );
             return;
         }
@@ -350,6 +351,7 @@ trait LAPRSshTestTrait
      * @param string $trigger   manual|scheduler
      * @param string $errorCode LAPR error taxonomy code
      * @param string $detail    Secret-free diagnostic detail
+     * @param string $presented Fingerprint of the key the server showed, when it is not the known one
      * @return void
      */
     private function laprEndpointCheckFail(
@@ -357,7 +359,8 @@ trait LAPRSshTestTrait
         int $authorId,
         string $trigger,
         string $errorCode,
-        string $detail
+        string $detail,
+        string $presented = ''
     ): void {
         $endpointId = (int) $endpoint['id'];
         $commonUpdate = [
@@ -380,7 +383,7 @@ trait LAPRSshTestTrait
             'reachable' => false,
             'error_code' => $errorCode,
             'error_detail' => substr($detail, 0, 300),
-        ]);
+        ] + ($presented === '' ? [] : ['presented_fingerprint' => $presented, 'presented_at' => time()]));
         $this->updateTaskStatus('completed');
 
         laprAuditLog(

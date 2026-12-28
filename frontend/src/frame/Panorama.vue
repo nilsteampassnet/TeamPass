@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import CopyButton from '../shared/CopyButton.vue'
 import LoadingBones from './LoadingBones.vue'
 import { ICONS, TILES, findPages, pageAddress, scoreColor } from './panorama.js'
+import SearchInput from './SearchInput.vue'
 
 const props = defineProps({
   words: { type: Object, required: true },
@@ -88,7 +89,7 @@ const openFirst = () => scroller.value?.querySelector('#panorama-found a')?.clic
     <div id="panorama" ref="scroller" role="dialog" :aria-label="w.frame_pages" class="h-full overflow-y-auto overscroll-contain bg-muted text-default">
       <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
         <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <UInput id="panorama-search" :model-value="state.term" class="w-full sm:flex-1 sm:min-w-72 sm:w-auto" size="xl" icon="i-lucide-search" autocomplete="off" maxlength="100" :placeholder="w.frame_go_to" :aria-label="w.frame_go_to" :ui="{ base: 'min-h-12 text-base' }" @update:model-value="panorama.type" @keydown.enter="openFirst" />
+          <SearchInput id="panorama-search" :model-value="state.term" class="w-full sm:flex-1 sm:min-w-72 sm:w-auto" size="xl" maxlength="100" :placeholder="w.frame_go_to" :clear-label="w.vault_clear_search" :aria-label="w.frame_go_to" :ui="{ base: 'min-h-12 text-base' }" @update:model-value="panorama.type" @keydown.enter="openFirst" />
           <UButton v-if="settings.newItem" id="go-new-item" size="lg" class="min-h-11" color="neutral" variant="outline" icon="i-lucide-plus" :to="pageAddress('items', { action: 'new' })" @click="event => act(event, 'newItem')">{{ w.vault_new_item }}</UButton>
           <UButton v-if="settings.sendSecret" id="go-send-secret" size="lg" class="min-h-11" color="neutral" variant="outline" icon="i-lucide-send" :to="pageAddress('items', { action: 'send' })" @click="event => act(event, 'sendSecret')">{{ w.secure_send_send_a_secret }}</UButton>
           <UButton id="go-generate" size="lg" class="min-h-11" color="neutral" variant="outline" icon="i-lucide-dices" :loading="state.generating" @click="panorama.generate()">{{ w.frame_generate }}</UButton>

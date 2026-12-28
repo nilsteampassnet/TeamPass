@@ -31,15 +31,11 @@ final class NewImportPageTest extends TestCase
         return implode("\n", array_map('file_get_contents', $files));
     }
 
-    public function testThePageIsOffByDefaultAndIndependentOfTheOthers(): void
+    public function testThePageFollowsTheOffer(): void
     {
         $dist = self::ROOT . '/public/dist';
-        self::assertTrue(uiV2PageIsEnabled('import', ['ui_v2_import' => '1'], false, false, $dist));
-        self::assertFalse(uiV2PageIsEnabled('import', ['ui_v2_items' => '1', 'ui_v2_search' => '1'], false, false, $dist));
-
-        self::assertStringContainsString("array('admin', 'ui_v2_import', '0'),", self::source('public/install/install-steps/run.step5.php'));
-        self::assertStringContainsString("('admin', 'ui_v2_import', '0')", self::source('public/install/upgrade_run_3.2.5.php'));
-        self::assertStringContainsString("id='ui_v2_import'", self::source('app/pages/options.php'));
+        self::assertTrue(uiV2PageIsEnabled('import', true, $dist));
+        self::assertFalse(uiV2PageIsEnabled('import', false, $dist));
     }
 
     /**
@@ -53,13 +49,13 @@ final class NewImportPageTest extends TestCase
         self::assertGreaterThan(0, $hook);
         self::assertLessThan(strpos($index, '<!DOCTYPE'), $hook);
         self::assertStringContainsString(
-            "if (in_array(\$get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty(\$session->get('user-id')) === false && (int) \$session_user_admin !== 1)",
+            "if (in_array(\$get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty(\$session->get('user-id')) === false && ((int) \$session_user_admin !== 1 || \$get['page'] === 'import'))",
             $index
         );
 
         $page = self::source('app/core/import_v2.php');
         self::assertMatchesRegularExpression("/checkSession\(\) === false\s*\|\| \\\$\w+->userAccessPage\('import'\) === false/", $page);
-        self::assertStringContainsString("(int) (\$SETTINGS['allow_import'] ?? 0) !== 1", $page);
+        self::assertStringContainsString("((int) (\$SETTINGS['allow_import'] ?? 0) !== 1 && (int) \$session->get('user-admin') !== 1)", $page);
         foreach (['JSON_HEX_TAG', 'JSON_HEX_AMP', 'JSON_HEX_APOS', 'JSON_HEX_QUOT'] as $flag) {
             self::assertStringContainsString($flag, $page);
         }
@@ -80,7 +76,7 @@ final class NewImportPageTest extends TestCase
 
         $english = include self::ROOT . '/app/includes/language/english.php';
         $french = include self::ROOT . '/app/includes/language/french.php';
-        foreach (array_merge($passed[1], ['settings_ui_v2_import', 'settings_ui_v2_import_tip']) as $key) {
+        foreach (array_merge($passed[1], []) as $key) {
             self::assertNotSame('', trim((string) ($english[$key] ?? '')), $key . ' (english)');
             self::assertNotSame('', trim((string) ($french[$key] ?? '')), $key . ' (french)');
         }

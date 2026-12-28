@@ -339,6 +339,7 @@ if (empty($abspath) === false) {
 $session_url_path = $superGlobal->get('url_path', 'SESSION');
 
 require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+require_once TEAMPASS_ROOT . '/app/sources/install_security_logic.php';
 
 if (isset($post_type)) {
     switch ($post_type) {
@@ -398,9 +399,16 @@ if (isset($post_type)) {
                     $superGlobal->put('user_granted', '1', 'SESSION');
                     $superGlobal->put('user_login', mysqli_escape_string($db_link, stripslashes($post_login)), 'SESSION');
                     $superGlobal->put('user_id', $user_info['id'], 'SESSION');
+                    // The new assistant stays on the same page: it receives its tokens here
+                    $_SESSION['upgrade_csrf'] = bin2hex(random_bytes(32));
                     echo '[{'.
                         '"error" : "",'.
                         '"index" : 1,'.
+                        '"csrf" : "' . $_SESSION['upgrade_csrf'] . '",'.
+                        '"proof" : "' . UpgradeWizardCheckpoint::statusProof() . '",'.
+                        // Paths of the server: never in the page, which anyone can open
+                        '"root" : ' . json_encode(TEAMPASS_ROOT, JSON_INVALID_UTF8_SUBSTITUTE) . ','.
+                        '"secrets" : ' . json_encode(TEAMPASS_SECRETS, JSON_INVALID_UTF8_SUBSTITUTE) . ','.
                         '"info" : "' . base64_encode(json_encode(
                             array(mysqli_escape_string($db_link, stripslashes($post_login)), $post_pwd, $user_info['id'])
                         )) . '"'.
@@ -526,8 +534,9 @@ if (isset($post_type)) {
                 $checks[] = ['id' => 'upg-chk-' . $ext, 'status' => $ok ? 'ok' : 'error', 'fix' => ''];
             }
 
-            // max_execution_time
-            $ok = (int) ini_get('max_execution_time') >= 30;
+            // max_execution_time (0 means no limit)
+            $current = (int) ini_get('max_execution_time');
+            $ok = $current === 0 || $current >= 30;
             if (!$ok) {
                 $okExtensions = false;
             }
@@ -1015,7 +1024,8 @@ if (isset($post_type)) {
                 }
                 $newdata = str_replace('"CSRFP_TOKEN" => ""', '"CSRFP_TOKEN" => "' . bin2hex(openssl_random_pseudo_bytes(25)) . '"', $data);
                 $newdata = str_replace('"tokenLength" => "25"', '"tokenLength" => "50"', $newdata);
-                $jsUrl = $post_url_path . '/assets/lib/csrfp/csrfprotector.js';
+                // Written between double quotes in a PHP file: "${...}" would be executed
+                $jsUrl = installSanitizeSettingsValue($post_url_path . '/assets/lib/csrfp/csrfprotector.js');
                 $newdata = str_replace('"jsUrl" => ""', '"jsUrl" => "' . $jsUrl . '"', $newdata);
                 $newdata = str_replace('"verifyGetFor" => array()', '"verifyGetFor" => array("*page=items&type=duo_check*")', $newdata);
                 $csrfFile = $csrfDirectory . '/csrfp.config.php';
@@ -1173,6 +1183,7 @@ if (isset($post_type)) {
             break;
 
         case 'perform_database_dump':
+            UpgradeWizardCheckpoint::authorize();
             $filename = '../../app/config/settings.php';
 
             include_once '../../app/sources/main.functions.php';

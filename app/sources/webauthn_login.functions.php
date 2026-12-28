@@ -52,6 +52,39 @@ const TP_WEBAUTHN_LOGIN_PRELOGIN_KEY = 'webauthn_login_prelogin';
 const TP_WEBAUTHN_LOGIN_STEPUP_KEY = 'webauthn_login_stepup_at';
 
 /**
+ * Delete the copies of a private key the server opens alone. Their passkeys stay second factors, and only
+ * their owners can bring a copy back, from their profile.
+ *
+ * @param array<string, mixed> $SETTINGS Settings
+ *
+ * @return void
+ */
+function webauthnLoginDropServerCopies(array $SETTINGS): void
+{
+    $session = SessionManager::getSession();
+    foreach (DB::query(
+        'SELECT id, user_id FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE key_wrap_mode = %i',
+        TP_WEBAUTHN_LOGIN_WRAP_SERVER
+    ) as $serverWrap) {
+        DB::update(
+            prefixTable('user_webauthn_credentials'),
+            ['key_wrap_mode' => TP_WEBAUTHN_LOGIN_WRAP_NONE, 'wrapped_private_key' => null, 'wrap_salt' => null],
+            'id = %i AND key_wrap_mode = %i',
+            (int) $serverWrap['id'],
+            TP_WEBAUTHN_LOGIN_WRAP_SERVER
+        );
+        logEvents(
+            $SETTINGS,
+            'user_mngt',
+            'at_user_webauthn_passwordless_disabled',
+            (string) $session->get('user-id'),
+            (string) $session->get('user-login'),
+            (string) $serverWrap['user_id']
+        );
+    }
+}
+
+/**
  * Run a profile action on the caller's own passkeys.
  *
  * @param string               $type     webauthn_login_* profile action

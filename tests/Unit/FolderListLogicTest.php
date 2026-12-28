@@ -103,7 +103,7 @@ class FolderListLogicTest extends TestCase
             self::assertSame('', folderColor($value));
         }
         // Same names on both sides, and a palette of Tailwind CSS for each
-        $page = (string) file_get_contents(__DIR__ . '/../../frontend/src/items/folders.js');
+        $page = (string) file_get_contents(__DIR__ . '/../../frontend/src/items/look.js');
         preg_match('/FOLDER_COLORS = \[(.+?)\]/s', $page, $list);
         preg_match_all("/'([a-z]+)'/", $list[1], $names);
         self::assertSame(FOLDER_COLORS, $names[1]);

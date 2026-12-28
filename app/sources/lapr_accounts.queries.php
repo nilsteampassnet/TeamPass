@@ -162,12 +162,14 @@ function laprListAccounts(SessionInterface $session, Language $lang, array $sett
     $rows = DB::query(
         'SELECT a.id, a.username_cache, a.status, a.last_rotation_at, a.last_rotation_status,
                 a.last_rotation_error, a.next_rotation_at, a.retry_count, a.retry_at,
-                a.policy_id, a.item_id,
+                a.policy_id, a.item_id, a.endpoint_id, i.label AS item_label, i.id_tree,
+                CASE WHEN i.id IS NOT NULL AND ' . laprItemRestrictionSql($session) . ' THEN 1 ELSE 0 END AS item_open,
                 e.label AS ep_label, e.hostname, e.os_info, e.status AS ep_status,
                 p.label AS policy_label, p.frequency_days AS policy_frequency_days,
                 p.is_preset AS policy_is_preset
          FROM ' . prefixTable('lapr_accounts') . ' AS a
          INNER JOIN ' . prefixTable('lapr_endpoints') . ' AS e ON e.id = a.endpoint_id
+         LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = a.item_id
          LEFT JOIN ' . prefixTable('lapr_policies') . ' AS p ON p.id = a.policy_id
          WHERE a.status != %s AND a.endpoint_id IN %li
          ORDER BY e.label ASC, a.username_cache ASC',
@@ -207,11 +209,16 @@ function laprListAccounts(SessionInterface $session, Language $lang, array $sett
         $osInfo = json_decode((string) ($r['os_info'] ?? ''), true) ?: [];
         $storedSelfTarget = (bool) ($osInfo['lapr_self_target']['is_self'] ?? false);
         $runtimeSelfTarget = laprClassifySelfTarget((string) $r['hostname'], $settings);
+        // Reading the credential of the server does not give the right to read the item of each account
+        $canReadItem = laprListedItemIsReadable((int) $r['item_open'] === 1, (int) $r['id_tree'], $session);
 
         $data[] = [
             'id' => (int) $r['id'],
             'username' => $r['username_cache'],
             'item_id' => (int) $r['item_id'],
+            'item_label' => $canReadItem ? (string) $r['item_label'] : '',
+            'item_folder' => $canReadItem ? (int) $r['id_tree'] : 0,
+            'endpoint_id' => (int) $r['endpoint_id'],
             'endpoint' => $r['ep_label'] . ' (' . $r['hostname'] . ')',
             'policy' => $policyLabel,
             'policy_id' => $r['policy_id'] !== null ? (int) $r['policy_id'] : 0,

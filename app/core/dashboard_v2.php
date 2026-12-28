@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Security posture page of the new interface (setting ui_v2_dashboard). Included by index.php, which
+ * Security posture page of the new interface. Included by index.php, which
  * has already checked the setting and the account. This file only passes the account, the settings and
  * the texts to the application built from frontend/ into public/dist/dashboard.js: the score, the list
  * and the scan go through the same handler as on the classic page.
@@ -82,7 +82,7 @@ foreach ([
     'security_score_band_good', 'security_score_band_poor', 'security_score_calc_intro',
     'security_score_calc_not_counted', 'security_score_calc_scan_note', 'security_score_delta_since',
     'security_score_how_calculated', 'security_score_scan_hint', 'security_score_top3',
-    'server_answer_error', 'vault_edit', 'vault_personal_folder',
+    'server_answer_error', 'vault_clear_search', 'vault_edit', 'vault_personal_folder',
     'vault_search_folder',
     'vault_session_extended',
     'vault_try_again',

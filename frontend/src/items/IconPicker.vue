@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import ItemIcon from './ItemIcon.vue'
-import { tint } from './folders.js'
+import { tint } from './look.js'
 
 // `icon` is a FontAwesome class, '' for the default one
 const props = defineProps({

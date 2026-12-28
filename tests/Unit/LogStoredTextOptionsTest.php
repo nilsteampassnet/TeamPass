@@ -34,6 +34,9 @@ function prefixTable(string $table): string { return 'log_options_fixture_' . $t
 #[RequiresPhpExtension('sqlite3')]
 class LogStoredTextOptionsTest extends TestCase
 {
+    /** @var array<string, array<int, int>>|null What a manager may read, null for an administrator */
+    private ?array $own = null;
+
     protected function setUp(): void
     {
         DB::reset();
@@ -61,6 +64,7 @@ class LogStoredTextOptionsTest extends TestCase
     private function request(string $action, string $term, int $page = 1): array
     {
         $params = ['action' => $action];
+        $logsOwn = $this->own;
         $request = Request::create('/', 'GET', ['term' => $term, 'page' => $page]);
         $source = (string) file_get_contents(__DIR__ . '/../../app/sources/logs.datatables.php');
         $start = strpos($source, "} elseif (isset(\$params['action']) && \$params['action'] === 'user_options')");
@@ -97,6 +101,18 @@ class LogStoredTextOptionsTest extends TestCase
         self::assertSame(range(161, 165), array_column($last['results'], 'id'));
         self::assertFalse($last['pagination']['more']);
         self::assertSame([], $this->request('folder_options', 'quot')['results']);
+    }
+
+    /** Somebody who manages people is only offered their team and their folders, with or without a search. */
+    public function testTheOptionsOfAManagerStayInTheirScope(): void
+    {
+        $this->own = ['people' => [1, 102, 103], 'folders' => [2, 104]];
+        self::assertSame([102, 103], array_column($this->request('user_options', 'amp')['results'], 'id'));
+        self::assertEqualsCanonicalizing([1, 102, 103], array_column($this->request('user_options', '')['results'], 'id'));
+        self::assertSame([104], array_column($this->request('folder_options', 'amp')['results'], 'id'));
+        self::assertSame([2, 104], array_column($this->request('folder_options', '')['results'], 'id'));
+        $this->own = ['people' => [1], 'folders' => []];
+        self::assertSame([], $this->request('folder_options', '')['results']);
     }
 
     /** Matching does not change the HTML-escaped Select2 response contract. */

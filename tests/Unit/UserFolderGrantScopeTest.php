@@ -9,11 +9,15 @@ use PHPUnit\Framework\TestCase;
 // Real production set logic (DB-free): grantableFolderIds(), mergeGrantableRoleSets(),
 // rolesScopeNormalizeIds(). The evaluated wrappers below fall back to these global functions.
 require_once __DIR__ . '/../../app/sources/roles_scope.functions.php';
+// roleAccessIsWithin()
+require_once __DIR__ . '/../../app/sources/role_access_logic.php';
 
 /** Fixture session shared with the namespaced stubs below. */
 class Fixture
 {
     public static array $session = [];
+    /** Resolved access type of the caller by folder, full write when absent, null for none. */
+    public static array $types = [];
 }
 
 /** Stands in for TeampassClasses\SessionManager\SessionManager in the evaluated wrappers. */
@@ -29,6 +33,15 @@ class SessionManager
     }
 }
 
+/** The resolution over several roles is covered by RoleAccessResolutionTest. */
+function resolveFolderAccessTypesByFolder(array $folderIds, array $roleIds, array $directGrantFolders = []): array
+{
+    return array_filter(array_replace(
+        array_fill_keys($folderIds, 'W'),
+        Fixture::$types,
+        array_fill_keys(array_map('intval', $directGrantFolders), 'W')
+    ), 'is_string');
+}
 /** Folders 6 and 7 form a personal tree. */
 function getPersonalFolderIdsWithDescendants(): array { return [6, 7]; }
 
@@ -54,6 +67,7 @@ class UserFolderGrantScopeTest extends TestCase
         }
         $source = (string) file_get_contents(self::MAIN_FUNCTIONS);
         $code = self::extractFunction($source, 'callerGrantableFolderIds')
+            . "\n" . self::extractFunction($source, 'callerFolderIdsBelowRight')
             . "\n" . self::extractFunction($source, 'reconcileUserFolderSet');
 
         // Test-only: runs two functions of the shipped file (never user input) against the
@@ -101,6 +115,60 @@ class UserFolderGrantScopeTest extends TestCase
         $this->assertSame([4, 1], reconcileUserFolderSet(['2', '4'], ['1']));
         // An empty submission revokes the in-scope folder only.
         $this->assertSame([4], reconcileUserFolderSet(['2', '4'], []));
+    }
+
+    /** A direct grant gives write access: a folder the caller cannot fully write in is never newly granted. */
+    public function testFolderTheCallerCannotFullyWriteInIsNotNewlyGranted(): void
+    {
+        foreach (['R', 'ND', 'NE', 'NDNE', null] as $type) {
+            $this->asManager();
+            Fixture::$types = [2 => $type];
+
+            $this->assertSame([], reconcileUserFolderSet([], ['2']), (string) $type);
+            $this->assertSame([1], reconcileUserFolderSet([], ['1', '2']), (string) $type);
+            // Already granted, by an administrator for example: kept or withdrawn as submitted.
+            $this->assertSame([1, 2], reconcileUserFolderSet(['2'], ['1', '2']), (string) $type);
+            $this->assertSame([], reconcileUserFolderSet(['2'], []), (string) $type);
+            // Denying it gives nothing.
+            $this->assertSame([2], reconcileUserFolderSet([], ['2'], true), (string) $type);
+            // Granted to the caller directly: they fully write in it, whatever their roles.
+            $this->asManager(['user-allowed_folders_by_definition' => ['2']]);
+            Fixture::$types = [2 => $type];
+            $this->assertSame([2], reconcileUserFolderSet([], ['2']), (string) $type);
+            // An administrator is not limited.
+            $this->asManager(['user-admin' => 1]);
+            Fixture::$types = [2 => $type];
+            $this->assertSame([2], reconcileUserFolderSet([], ['2']), (string) $type);
+        }
+    }
+
+    /** Folders on which each type gives more than the caller has. */
+    public function testNobodyGivesMoreThanTheirOwnRight(): void
+    {
+        $this->asManager(['user-accessible_folders' => ['1', '2', '3', '4', '5', '8']]);
+        Fixture::$types = [1 => 'W', 2 => 'ND', 3 => 'NE', 4 => 'NDNE', 5 => 'R', 8 => null];
+
+        $this->assertSame([2, 3, 4, 5, 8], callerFolderIdsBelowRight('W'));
+        $this->assertSame([3, 4, 5, 8], callerFolderIdsBelowRight('ND'));
+        $this->assertSame([2, 4, 5, 8], callerFolderIdsBelowRight('NE'));
+        $this->assertSame([5, 8], callerFolderIdsBelowRight('NDNE'));
+        $this->assertSame([], callerFolderIdsBelowRight('R'));
+        $this->assertSame([], callerFolderIdsBelowRight(''));
+        Fixture::$session['user-admin'] = 1;
+        $this->assertSame([], callerFolderIdsBelowRight('W'));
+    }
+
+    /** Only the forbidden lists may skip the check of the caller's right. */
+    public function testOnlyForbiddenListsSkipTheRightCheck(): void
+    {
+        $source = (string) file_get_contents(__DIR__ . '/../../app/sources/users.queries.php');
+        $this->assertSame(3, preg_match_all('/setUserGroups\([^;]*reconcileUserFolderSet\([^;]*;/', $source, $grants));
+        foreach ($grants[0] as $grant) {
+            $this->assertStringNotContainsString(', true)', $grant);
+        }
+        $this->assertSame(3, preg_match_all('/setUserForbiddenGroups\([^;]*reconcileUserFolderSet\([^;]*, true\)/', $source));
+        $this->assertStringContainsString("\$foldersNotGranted = callerFolderIdsBelowRight('W');", $source);
+        $this->assertStringContainsString('(in_array((int) $t->id, $foldersNotGranted, true) === false', $source);
     }
 
     /** A manager with no accessible folder can neither grant nor revoke anything. */
@@ -176,8 +244,8 @@ class UserFolderGrantScopeTest extends TestCase
             }
         }
 
-        // add_new_user, store_user_changes, update_users_rights_sharing: two lists each
-        $this->assertSame(6, $callSites);
+        // add_new_user, store_user_changes, update_users_rights_sharing, pilotWriteCards(): two lists each
+        $this->assertSame(8, $callSites);
     }
 
     /** The scope is the caller's accessible folders minus personal and denied folders. */
@@ -198,6 +266,7 @@ class UserFolderGrantScopeTest extends TestCase
      */
     private function asManager(array $overrides = []): void
     {
+        Fixture::$types = [];
         Fixture::$session = array_merge([
             'user-admin' => 0,
             'user-manager' => 1,

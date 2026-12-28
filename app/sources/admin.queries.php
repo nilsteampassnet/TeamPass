@@ -45,6 +45,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 require_once 'main.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/licence.functions.php';
+require_once __DIR__ . '/pilot.functions.php';
 require_once __DIR__ . '/storage_folder_logic.php';
 $session = SessionManager::getSession();
 $request = SymfonyRequest::createFromGlobals();
@@ -533,6 +534,13 @@ switch ($post_type) {
             $post_data,
             'decode'
         );
+
+        // The keys are no longer sent to the browser: a blank one is the one stored
+        foreach (['duo_ikey', 'duo_skey'] as $duoKey) {
+            if (empty($dataReceived[$duoKey]) === true) {
+                $dataReceived[$duoKey] = tpGetSecretSetting($SETTINGS, $duoKey);
+            }
+        }
 
         // Check if we have what we need first
         if (empty($dataReceived['duo_ikey']) || empty($dataReceived['duo_skey']) || empty($dataReceived['duo_host'])) {
@@ -1552,6 +1560,14 @@ switch ($post_type) {
         if ($post_field === 'lapr_endpoint_check_interval_minutes') {
             $post_value = (string) min(525600, max(5, (int) $post_value));
         }
+        // Every background task is run by it, and the crontab holds it
+        if ($post_field === 'cli_php_binary_path') {
+            $post_value = trim($post_value);
+            if ($post_value !== '' && phpBinaryIsAcceptable($post_value, phpBinaryFoldersKeptOut($SETTINGS, TEAMPASS_ROOT)) === false) {
+                echo prepareExchangedData(['error' => true, 'message' => $lang->get('pilot_php_refused')], 'encode');
+                break;
+            }
+        }
         // Sign-in passkeys: 0 disabled, 1 second factor, 2 passwordless
         if ($post_field === 'webauthn_login_mode') {
             $post_value = (string) min(2, max(0, (int) $post_value));
@@ -1808,29 +1824,20 @@ switch ($post_type) {
         // Requiring PRF refuses the copies of a private key the server opens alone: those made
         // before are deleted, not merely refused. Their passkeys stay second factors.
         if ($post_field === 'webauthn_login_require_prf' && (int) $post_value === 1) {
-            require_once __DIR__ . '/webauthn_login_logic.php';
-            $serverWraps = DB::query(
-                'SELECT id, user_id FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE key_wrap_mode = %i',
-                TP_WEBAUTHN_LOGIN_WRAP_SERVER
-            );
-            foreach ($serverWraps as $serverWrap) {
-                DB::update(
-                    prefixTable('user_webauthn_credentials'),
-                    ['key_wrap_mode' => TP_WEBAUTHN_LOGIN_WRAP_NONE, 'wrapped_private_key' => null, 'wrap_salt' => null],
-                    'id = %i AND key_wrap_mode = %i',
-                    (int) $serverWrap['id'],
-                    TP_WEBAUTHN_LOGIN_WRAP_SERVER
-                );
-                logEvents(
-                    $SETTINGS,
-                    'user_mngt',
-                    'at_user_webauthn_passwordless_disabled',
-                    (string) $session->get('user-id'),
-                    (string) $session->get('user-login'),
-                    (string) $serverWrap['user_id']
-                );
-            }
+            require_once __DIR__ . '/webauthn_login.functions.php';
+            webauthnLoginDropServerCopies($SETTINGS);
         }
+
+        // What the setting held, so that an administrator can tell what changed
+        pilotJournal(
+            bin2hex(random_bytes(16)),
+            (int) $session->get('user-id'),
+            'settings',
+            '',
+            (string) $post_field,
+            isset($data[0]['valeur']) ? (string) $data[0]['valeur'] : null,
+            (string) $post_value
+        );
 
         // Keep local settings array aligned with the saved value
         $SETTINGS[$post_field] = $post_value;

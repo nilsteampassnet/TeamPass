@@ -53,7 +53,7 @@ const UI_V2_FRAME_TEXTS = [
     'theme_dark', 'theme_light', 'theme_mode', 'theme_neutral', 'theme_neutral_gray', 'theme_neutral_mauve',
     'theme_neutral_mist', 'theme_neutral_neutral', 'theme_neutral_olive', 'theme_neutral_slate',
     'theme_neutral_stone', 'theme_neutral_taupe', 'theme_neutral_zinc', 'theme_radius', 'theme_reset', 'theme_system',
-    'theme_title', 'unable_to_clear_clipboard', 'vault_account', 'vault_classic_page', 'vault_copied',
+    'theme_title', 'ui_classic_design', 'ui_new_design', 'unable_to_clear_clipboard', 'vault_account', 'vault_clear_search', 'vault_copied',
     'vault_new_item', 'vault_session_ends', 'vault_session_extend', 'vault_session_left',
 ];
 
@@ -86,12 +86,11 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
             $SETTINGS,
             explode(';', (string) $session->get('user-roles')),
             $isManager || (int) $session->get('user-can_manage_all_users') === 1,
-            $isManager,
             (int) $session->get('user-can_manage_lapr') === 1
         )
     );
     // Only the new passwords page opens on an action
-    $hasActions = (int) ($SETTINGS['ui_v2_items'] ?? 0) === 1;
+    $hasActions = uiV2IsOffered($SETTINGS);
     $longest = (int) ($SETTINGS['pwd_maximum_length'] ?? 0);
     $length = max(8, (int) ($SETTINGS['pwd_default_length'] ?? 14));
 

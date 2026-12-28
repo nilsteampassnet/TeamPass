@@ -57,7 +57,11 @@ class LaprSafetyWiringTest extends TestCase
         self::assertIsInt($restorePosition);
         $nextFunctionPosition = strpos($endpoints, 'function laprTrustHostkey(', $restorePosition);
         self::assertIsInt($nextFunctionPosition);
-        $body = substr($endpoints, $restorePosition, $nextFunctionPosition - $restorePosition);
+        // The part that decides, under the lock: the same two answers are also given before it
+        $lockPosition = strpos($endpoints, 'DB::startTransaction();', $restorePosition);
+        self::assertIsInt($lockPosition);
+        self::assertLessThan($nextFunctionPosition, $lockPosition);
+        $body = substr($endpoints, $lockPosition, $nextFunctionPosition - $lockPosition);
 
         $credentialStateGuard = strpos($body, 'if ($lockedCredential === null');
         $credentialStateMessage = strpos($body, "get('lapr_endpoint_credential_unavailable')");
@@ -77,6 +81,40 @@ class LaprSafetyWiringTest extends TestCase
                 $this->source('app/includes/language/' . $catalogue)
             );
         }
+    }
+
+    public function testRestoringAnEndpointChecksTheRightToReadItsCredentialFirst(): void
+    {
+        $endpoints = $this->source('app/sources/lapr_endpoints.queries.php');
+        $body = substr($endpoints, (int) strpos($endpoints, 'function laprRestoreEndpoint('));
+        $body = substr($body, 0, (int) strpos($body, 'function laprPresentedHostkey('));
+
+        // laprUserCanUseEndpoint() refuses every deleted endpoint: with it, nothing could be restored
+        self::assertStringNotContainsString('if (laprUserCanUseEndpoint(', $body);
+        $right = strpos($body, 'laprUserCanReadItem($credentialId');
+        self::assertIsInt($right);
+        self::assertLessThan(strpos($body, 'laprEndpointTargetExists('), $right);
+    }
+
+    public function testANewHostKeyIsShownWithoutSendingTheCredential(): void
+    {
+        $service = $this->source('app/includes/libraries/teampassclasses/lapr/src/LAPRSshService.php');
+        $presented = strpos($service, "'presented_fingerprint' => \$presentedFingerprint");
+        self::assertIsInt($presented);
+        self::assertLessThan(strpos($service, '$ssh->login('), $presented);
+
+        $endpoints = $this->source('app/sources/lapr_endpoints.queries.php');
+        $trust = substr($endpoints, (int) strpos($endpoints, 'function laprTrustHostkey('));
+        $write = strpos($trust, "'ssh_hostkey_verified' => 1");
+        self::assertIsInt($write);
+        // Only for the key it replaces, the endpoint it was shown by, and for a while
+        foreach (["!== 'hostkey'", "\$snapshot['endpoint_id']", "\$snapshot['known_fingerprint']", 'LAPR_HOSTKEY_ACCEPT_SECONDS', 'laprVerifySnapshot(', 'laprUserCanUseEndpoint('] as $check) {
+            $position = strpos($trust, $check);
+            self::assertIsInt($position, $check);
+            self::assertLessThan($write, $position, $check);
+        }
+        // A pause is not lifted by accepting a key
+        self::assertStringContainsString("['disabled', 'deleted']", substr($trust, $write));
     }
 
     public function testFolderDeletionAndLaprEnrollmentShareAnItemLockBoundary(): void

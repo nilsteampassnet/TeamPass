@@ -120,6 +120,59 @@ function secureSendAuditFailureLogContext(Throwable $error): string
 }
 
 /**
+ * Read the accounts that created the most links over a period.
+ *
+ * Same boundary as secureSendReadAuditPeriodSummary(): the caller checks the access.
+ *
+ * @param int $fromTs Inclusive period start
+ * @param int $toTs Inclusive period end
+ * @param array<int,int|string> $systemUserIds Internal accounts excluded by original sender id
+ * @return array<int,array<string,mixed>> Five senders at most, the first one having created the most
+ */
+function secureSendReadTopSenders(int $fromTs, int $toTs, array $systemUserIds): array
+{
+    [$where, $parameters] = secureSendAuditPeriodCondition($fromTs, $toTs, $systemUserIds);
+
+    // Rank the full sender population in SQL, not a pre-truncated activity sample.
+    // Join identity only after aggregation: deleted/missing accounts retain their history.
+    $rows = DB::query(
+        "SELECT s.originator, s.created, s.revealed, s.reveal_failed, s.last_created,
+            u.id AS account_id, u.login, u.name, u.lastname, u.disabled, u.deleted_at
+        FROM (
+            SELECT a.originator,
+                SUM(CASE WHEN a.event = 'created' THEN 1 ELSE 0 END) AS created,
+                SUM(CASE WHEN a.event = 'revealed' THEN 1 ELSE 0 END) AS revealed,
+                SUM(CASE WHEN a.event = 'reveal_failed' THEN 1 ELSE 0 END) AS reveal_failed,
+                MAX(CASE WHEN a.event = 'created' THEN a.occurred_at END) AS last_created
+            FROM " . prefixTable('secure_send_audit') . " a
+            WHERE a.event IN ('created', 'revealed', 'reveal_failed') AND {$where}
+            GROUP BY a.originator
+            HAVING created > 0
+        ) s
+        LEFT JOIN " . prefixTable('users') . " u ON u.id = s.originator
+        ORDER BY s.created DESC, s.last_created DESC, s.originator ASC
+        LIMIT 5",
+        ...$parameters
+    );
+    $senders = [];
+    foreach ($rows as $row) {
+        $deleted = !in_array($row['deleted_at'] ?? null, [null, '', 0, '0'], true);
+        $senders[] = [
+            'id' => (int) $row['originator'],
+            'login' => (string) ($row['login'] ?? ''),
+            'name' => trim((string) ($row['name'] ?? '') . ' ' . (string) ($row['lastname'] ?? '')),
+            'account_state' => empty($row['account_id']) ? 'missing' : ($deleted ? 'deleted' : ((int) $row['disabled'] === 1 ? 'disabled' : 'active')),
+            'created' => (int) $row['created'],
+            'revealed' => (int) $row['revealed'],
+            'reveal_failed' => (int) $row['reveal_failed'],
+            'last_created' => (int) $row['last_created'],
+        ];
+    }
+
+    return $senders;
+}
+
+/**
  * Aggregate observed Secure Send events for the administrator statistics dashboard.
  *
  * The caller must enforce the authenticated admin/session-key boundary. This helper
@@ -160,29 +213,7 @@ function secureSendBuildOperationalStatistics(int $fromTs, int $toTs, array $set
     ];
     try {
         $summary = secureSendReadAuditPeriodSummary($fromTs, $toTs, $systemUserIds);
-        [$where, $parameters] = secureSendAuditPeriodCondition($fromTs, $toTs, $systemUserIds);
-
-        // Rank the full sender population in SQL, not a pre-truncated activity sample.
-        // Join identity only after aggregation: deleted/missing accounts retain their history.
-        $rows = DB::query(
-            "SELECT s.originator, s.created, s.revealed, s.reveal_failed, s.last_created,
-                u.id AS account_id, u.login, u.name, u.lastname, u.disabled, u.deleted_at
-            FROM (
-                SELECT a.originator,
-                    SUM(CASE WHEN a.event = 'created' THEN 1 ELSE 0 END) AS created,
-                    SUM(CASE WHEN a.event = 'revealed' THEN 1 ELSE 0 END) AS revealed,
-                    SUM(CASE WHEN a.event = 'reveal_failed' THEN 1 ELSE 0 END) AS reveal_failed,
-                    MAX(CASE WHEN a.event = 'created' THEN a.occurred_at END) AS last_created
-                FROM " . prefixTable('secure_send_audit') . " a
-                WHERE a.event IN ('created', 'revealed', 'reveal_failed') AND {$where}
-                GROUP BY a.originator
-                HAVING created > 0
-            ) s
-            LEFT JOIN " . prefixTable('users') . " u ON u.id = s.originator
-            ORDER BY s.created DESC, s.last_created DESC, s.originator ASC
-            LIMIT 5",
-            ...$parameters
-        );
+        $senders = secureSendReadTopSenders($fromTs, $toTs, $systemUserIds);
 
         $totals = [];
         foreach (['created', 'revealed', 'reveal_failed', 'revoked', 'invalidated', 'expired', 'sends_revealed', 'senders'] as $key) {
@@ -203,21 +234,6 @@ function secureSendBuildOperationalStatistics(int $fromTs, int $toTs, array $set
         ] as $key) {
             $delivery[$key] = (int) ($summary[$key] ?? 0);
         }
-        $senders = [];
-        foreach ($rows as $row) {
-            $deleted = !in_array($row['deleted_at'] ?? null, [null, '', 0, '0'], true);
-            $senders[] = [
-                'id' => (int) $row['originator'],
-                'login' => (string) ($row['login'] ?? ''),
-                'name' => trim((string) ($row['name'] ?? '') . ' ' . (string) ($row['lastname'] ?? '')),
-                'account_state' => empty($row['account_id']) ? 'missing' : ($deleted ? 'deleted' : ((int) $row['disabled'] === 1 ? 'disabled' : 'active')),
-                'created' => (int) $row['created'],
-                'revealed' => (int) $row['revealed'],
-                'reveal_failed' => (int) $row['reveal_failed'],
-                'last_created' => (int) $row['last_created'],
-            ];
-        }
-
         $payload['available'] = true;
         $payload['error'] = false;
         $payload['reason'] = 'ok';

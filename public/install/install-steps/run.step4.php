@@ -71,6 +71,9 @@ $inputData = dataSanitizerForInstall(
     $inputData,
     $filters
 );
+// Passwords are used as typed: escaping them would change them
+$inputData['dbPw'] = (string) filter_input(INPUT_POST, 'dbPw');
+$inputData['adminPassword'] = (string) filter_input(INPUT_POST, 'adminPassword');
 
 header('Content-type: text/html; charset=utf-8');
 header('Cache-Control: no-cache, no-store, must-revalidate');
@@ -139,7 +142,7 @@ function checks($inputData)
 
         DB::insertUpdate('_install', [
             'key' => 'adminPassword',
-            'value' => filter_var($inputData['adminPassword'], FILTER_SANITIZE_FULL_SPECIAL_CHARS),
+            'value' => $inputData['adminPassword'],
         ]);
 
         DB::insertUpdate('_install', [

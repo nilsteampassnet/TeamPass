@@ -51,10 +51,21 @@ if (teampassConfigState(TEAMPASS_ROOT . '/app/config') === 'unreadable') {
 // The one exception is the final page (step 7), shown to the session that wrote settings.php:
 // it mints no grant, and its button removes the install directory.
 $installCompleted = false;
+// The new assistant does everything from one page: a posted step comes from the classic one
+require_once TEAMPASS_ROOT . '/app/sources/ui_v2_logic.php';
+$installNewDesign = isset($_POST['installStep']) === false
+    && uiV2RequestedInterface($_GET['ui'] ?? '') !== 'classic'
+    && uiV2IsForcedClassic() === false
+    && uiV2IsBuilt('setup', TEAMPASS_ROOT . '/public/dist') === true;
 if (teampassConfigState(TEAMPASS_ROOT . '/app/config') === 'installed') {
     require_once __DIR__ . '/install-steps/install.functions.php';
-    $postedStep = isset($_POST['installStep']) && is_string($_POST['installStep']) ? $_POST['installStep'] : '';
+    $postedStep = isset($_POST['installStep']) && is_string($_POST['installStep']) ? $_POST['installStep'] : ($_GET['step'] ?? '');
     if ($postedStep !== '7' || installSessionWroteCurrentSettings() === false) {
+        if ($installNewDesign === true) {
+            $installV2Closed = true;
+            require TEAMPASS_ROOT . '/app/core/install_v2.php';
+            exit;
+        }
         teampassSendErrorPage(teampassErrorPageShell(
             'TeamPass is already installed',
             '<p>TeamPass is already installed on this server, so the installation wizard is disabled.</p>'
@@ -94,7 +105,7 @@ function getPostValue($key, $defaultKey = null) {
 }
 
 // Récupère les valeurs POST
-$post_step = $superGlobal->get('installStep', 'POST');
+$post_step = $superGlobal->get('installStep', 'POST') ?? ($installCompleted === true ? '7' : null);
 $post_db_host = getPostValue('db_host', 'hid_db_host');
 $post_db_login = getPostValue('db_login', 'hid_db_login');
 $post_db_pwd = getPostValue('db_pwd', 'hid_db_pwd');
@@ -112,6 +123,12 @@ $post_sk_key = getPostValue('sk_key', 'hid_sk_key');
 // only by a client that first loaded this page — previously no session was ever started, so the
 // token stashed here never survived to the steps and the protection was dead end to end.
 $csrf_token = $installCompleted === true ? '' : installIssueCsrfToken();
+
+if ($installNewDesign === true) {
+    $installV2Closed = false;
+    require TEAMPASS_ROOT . '/app/core/install_v2.php';
+    exit;
+}
 
 ?>
 
@@ -175,7 +192,7 @@ $csrf_token = $installCompleted === true ? '' : installIssueCsrfToken();
 								<p class="card-text">This seems to be the 1st time Teampass will be installed on this server.<br>
 								It will proceed with installation of release <b><?php echo TP_VERSION;?></b>.</p>
 
-                                <a href="recovery.php" class="btn btn-outline-primary mt-2"><i class="fas fa-life-ring mr-2" aria-hidden="true"></i>Restore from a backup and Recovery Package</a>
+                                <a href="recovery.php?ui=classic" class="btn btn-outline-primary mt-2"><i class="fas fa-life-ring mr-2" aria-hidden="true"></i>Restore from a backup and Recovery Package</a>
 							</div>
 						</div>
 					</div>

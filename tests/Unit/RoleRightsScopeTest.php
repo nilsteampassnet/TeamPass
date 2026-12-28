@@ -17,6 +17,8 @@ class DB
 
     /** Record a read and return nothing. */
     public static function query(...$args): array { self::$calls[] = ['query', ...$args]; return []; }
+    /** The title of the role. */
+    public static function queryFirstField(...$args): string { self::$calls[] = ['queryFirstField', ...$args]; return 'Finance'; }
     /** Record a single-row read and return nothing. */
     public static function queryFirstRow(...$args): ?array { self::$calls[] = ['queryFirstRow', ...$args]; return null; }
     /** Users holding the role, none unless a test sets them. */
@@ -46,6 +48,8 @@ class Fixture
 {
     public static int $roleIdInput = 0;
     public static array $session = [];
+    /** Folders by access type that exceeds the caller's own right on them. */
+    public static array $below = [];
 }
 
 /** Use the default table prefix. */
@@ -57,12 +61,22 @@ function callerGrantableRoleIds(): array { return (int) (Fixture::$session['user
  * The shipped matrix logic resolves what remains: folders 1 and 2.
  */
 function getPersonalFolderIdsWithDescendants(): array { return [6, 7]; }
+/** Tested with its real rule in UserFolderGrantScopeTest. */
+function callerFolderIdsBelowRight(string $access): array { return Fixture::$below[$access] ?? []; }
 /** The exchange layer as plain JSON. */
 function prepareExchangedData($data, string $mode) { return $mode === 'decode' ? json_decode((string) $data, true) : json_encode($data); }
 /** Cache invalidation is outside these fixtures. */
 function invalidateCacheForFolderUsers(...$args): void {}
 /** Record whose folder tree is dropped. */
 function invalidateUserFolderCache(array $userIds): void { DB::$calls[] = ['invalidate', $userIds]; }
+/** Record the line of the log. */
+function logEvents(array $settings, string $type, string $label, string $who, ?string $login = null, ?string $field = null): void { DB::$calls[] = ['log', $type, $label, $field]; }
+/** Settings are not cached in these fixtures. */
+class ConfigManager
+{
+    /** Nothing to forget. */
+    public static function invalidateCache(): void {}
+}
 /** No WebSocket in these fixtures. */
 function emitWebSocketEvent(...$args): void {}
 /** Folder categories are outside these fixtures. */
@@ -128,6 +142,49 @@ class RoleRightsScopeTest extends TestCase
         $this->assertSame([1, 2], array_map('intval', array_column($response['matrix'], 'id')));
     }
 
+    /** A manager must not raise, through one of their roles, a folder they can only read. */
+    public function testFoldersTheCallerOnlyReadsAreNeitherListedNorWritten(): void
+    {
+        $readOnly = ['user-read_only_folders' => ['2']];
+        Fixture::$roleIdInput = 7;
+        [$response] = $this->handle('build_matrix', $readOnly, null);
+        $this->assertSame([1], array_map('intval', array_column($response['matrix'], 'id')));
+
+        foreach ([[2], [1, 2]] as $folders) {
+            [$response, $calls] = $this->handle('change_access_right_on_folder', $readOnly, $this->rights($folders, 0));
+            $this->assertTrue($response['error']);
+            $this->assertSame([], $this->writes($calls));
+        }
+
+        // Propagation skips it, and a writable folder inside a read-only one stays reachable.
+        [$response, $calls] = $this->handle('change_access_right_on_folder', $readOnly, $this->rights([1], 1));
+        $this->assertFalse($response['error']);
+        $this->assertSame([1], $calls[1][4]);
+        [$response, $calls] = $this->handle('change_access_right_on_folder', ['user-read_only_folders' => [1]], $this->rights([2], 0));
+        $this->assertFalse($response['error']);
+        $this->assertSame([2], $calls[1][4]);
+    }
+
+    /** A right above the caller's own is refused on a selected folder, and skipped by the propagation. */
+    public function testRightAboveTheCallersOwnIsNotWritten(): void
+    {
+        Fixture::$below = ['W' => [2]];
+        try {
+            [$refused, $refusedCalls] = $this->handle('change_access_right_on_folder', [], $this->rights([1, 2], 0));
+            [$spread, $spreadCalls] = $this->handle('change_access_right_on_folder', [], $this->rights([1], 1));
+            [$lower, $lowerCalls] = $this->handle('change_access_right_on_folder', [], ['access' => 'ND'] + $this->rights([2], 0));
+        } finally {
+            Fixture::$below = [];
+        }
+
+        $this->assertTrue($refused['error']);
+        $this->assertSame([], $this->writes($refusedCalls));
+        $this->assertFalse($spread['error']);
+        $this->assertSame([1], $spreadCalls[1][4]);
+        $this->assertFalse($lower['error']);
+        $this->assertSame([2], $lowerCalls[1][4]);
+    }
+
     public function testRoleOutsideScopeCannotBeEditedOrDeleted(): void
     {
         foreach (['edit_role', 'edit_folder'] as $action) {
@@ -144,7 +201,7 @@ class RoleRightsScopeTest extends TestCase
 
         [$response, $calls] = $this->handle('delete_role', [], ['roleId' => 7]);
         $this->assertFalse($response['error']);
-        $this->assertSame(['delete', 'teampass_roles_title', 'id = %i', 7], $calls[0]);
+        $this->assertSame(['delete', 'teampass_roles_title', 'id = %i', 7], $calls[1]);
     }
 
     /** #5497: the holders are read before the deletion, and lose the folders from their tree after it. */
@@ -168,6 +225,26 @@ class RoleRightsScopeTest extends TestCase
         }
         $this->assertSame(['queryFirstColumn', 'delete', 'invalidate'], array_keys($steps));
         $this->assertSame(['invalidate', ['12', '15']], $calls[$steps['invalidate']]);
+    }
+
+    /** Nothing names a deleted role any more: its accounts, and the next ones, go to the administrators. */
+    public function testDeletingARoleLeavesNoLinkToIt(): void
+    {
+        [, $calls] = $this->handle('delete_role', [], ['roleId' => 7]);
+
+        $this->assertContains(['delete', 'teampass_ldap_groups_roles', 'role_id = %i', 7], $calls);
+        $this->assertContains(['update', 'teampass_users', ['isAdministratedByRole' => 0], 'isAdministratedByRole = %i', 7], $calls);
+        $settings = array_values(array_filter($calls, fn ($call) => $call[0] === 'update' && $call[1] === 'teampass_misc'));
+        $this->assertCount(1, $settings);
+        $this->assertSame([['valeur' => '0'], '7'], [$settings[0][2], end($settings[0])]);
+        $this->assertSame(['log', 'admin_action', 'role_deleted', 'role_id=7; Finance'], end($calls));
+
+        // Refused, it leaves everything as it was and writes nothing in the log
+        foreach ([[[], 99], [['user-read_only' => '1'], 7]] as [$session, $role]) {
+            [$response, $calls] = $this->handle('delete_role', $session, ['roleId' => $role]);
+            $this->assertTrue($response['error']);
+            $this->assertSame([], $calls);
+        }
     }
 
     public function testAdGroupMappingIsReservedToAdministrators(): void

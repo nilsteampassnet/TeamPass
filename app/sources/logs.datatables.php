@@ -238,6 +238,13 @@ if (isset($params['search']['value'])) {
 $order = strtoupper((string) ($params['order'][0]['dir'] ?? ''));
 $orderDirection = in_array($order, $aSortTypes, true) ? $order : 'DESC';
     
+// Out of the administrators, the logs are the ones of the caller's folders and team, and so are their filters
+$logsOwn = null;
+if (in_array($params['action'] ?? '', ['logs', 'user_options', 'folder_options'], true) && (int) $session->get('user-admin') !== 1) {
+    require_once __DIR__ . '/pilot.functions.php';
+    $logsOwn = pilotCrewLogScope($SETTINGS);
+}
+
 // Start building the query and output depending on the action
 if (isset($params['action']) && $params['action'] === 'logs') {
     // One canonical payload drives the read query here and the purge in utilities.queries.php.
@@ -309,6 +316,9 @@ if (isset($params['action']) && $params['action'] === 'logs') {
 
     if ($filters['source'] === 'items') {
         $sWhere = buildItemLogFilter($filters, $lang);
+        if ($logsOwn !== null) {
+            $sWhere->add($logsOwn['items']);
+        }
 
         // The joins are mandatory, not decorative: the predicate reaches i.id_tree and
         // t.personal_folder, and an item hard-deleted since drops out of the view.
@@ -359,6 +369,9 @@ if (isset($params['action']) && $params['action'] === 'logs') {
         require_once __DIR__ . '/payment_card_logs.php';
 
         $sWhere = buildPaymentCardLogFilter($filters);
+        if ($logsOwn !== null) {
+            $sWhere->add($logsOwn['cards']);
+        }
         $from = prefixTable('log_system') . ' AS l
             LEFT JOIN ' . prefixTable('users') . ' AS u ON (l.qui = u.id)';
         $select = 'SELECT l.id, l.date, l.label, l.qui, l.field_1, u.login, u.name, u.lastname
@@ -452,6 +465,9 @@ if (isset($params['action']) && $params['action'] === 'logs') {
         }
     } else {
         $sWhere = buildSystemLogFilter($filters);
+        if ($logsOwn !== null) {
+            $sWhere->add($logsOwn['system']);
+        }
 
         // LEFT JOIN, never INNER: on a failed authentication qui holds an IP address, and any row
         // whose author has since been deleted must still be readable.
@@ -627,6 +643,10 @@ if (isset($params['action']) && $params['action'] === 'logs') {
     $selectSql = 'SELECT id, login, name, lastname FROM ' . prefixTable('users') . '
         WHERE id > 0 AND id NOT IN %li_logs_system_users';
     $queryParams = ['logs_system_users' => [(int) OTV_USER_ID, (int) TP_USER_ID, (int) SSH_USER_ID, (int) API_USER_ID]];
+    if ($logsOwn !== null) {
+        $selectSql .= ' AND id IN %li_logs_people';
+        $queryParams['logs_people'] = $logsOwn['people'];
+    }
     if ($terms === []) {
         $rows = DB::query($selectSql . ' ORDER BY login ASC, id ASC LIMIT %i_logs_offset, %i_logs_limit',
             $queryParams + ['logs_offset' => ($page - 1) * $perPage, 'logs_limit' => $perPage + 1]);
@@ -672,16 +692,17 @@ if (isset($params['action']) && $params['action'] === 'logs') {
     $terms = $term === '' ? [] : [$term];
     $candidate = storedTextSearchCandidates(['title'], $terms, 'logs_folder');
     $selectSql = 'SELECT id, title, nlevel FROM ' . prefixTable('nested_tree') . '
-        WHERE ' . $candidate['sql'] . ' ORDER BY nleft ASC, id ASC';
+        WHERE ' . $candidate['sql'] . ($logsOwn === null ? '' : ' AND id IN %li_logs_folders') . ' ORDER BY nleft ASC, id ASC';
+    $folderParams = $logsOwn === null ? [] : ['logs_folders' => $logsOwn['folders'] ?: [0]];
     if ($terms === []) {
         // Hierarchy order needs no text normalization; keep initial loads SQL-bounded.
         $rows = DB::query($selectSql . ' LIMIT %i_logs_offset, %i_logs_limit',
-            ['logs_offset' => ($page - 1) * $perPage, 'logs_limit' => $perPage + 1]);
+            $folderParams + ['logs_offset' => ($page - 1) * $perPage, 'logs_limit' => $perPage + 1]);
         $hasMore = count($rows) > $perPage;
         $rows = array_slice($rows, 0, $perPage);
     } else {
         $displayText = static fn (string $value, array $row = []): string => storedTextSearchDecode(normalizeLogDisplayValue($value));
-        $optionPage = storedTextSearchPage(DB::queryWalk($selectSql, $candidate['params']),
+        $optionPage = storedTextSearchPage(DB::queryWalk($selectSql, $candidate['params'] + $folderParams),
             $terms, ['title'], ($page - 1) * $perPage, $perPage, null, ['title' => $displayText]);
         $rows = $optionPage['rows'];
         $hasMore = $optionPage['more'];
@@ -848,6 +869,14 @@ if (isset($params['action']) && $params['action'] === 'logs') {
         }
     }
 
+    // Out of the administrators, only the items of the caller's folders
+    if ((int) $session->get('user-admin') !== 1) {
+        require_once __DIR__ . '/pilot.functions.php';
+        $searched = $sWhere;
+        $sWhere = pilotCrewItemsClause($SETTINGS);
+        $sWhere->add($searched);
+    }
+
     // Get the total number of records
     $iTotal = DB::queryFirstField(
         'SELECT COUNT(*)
@@ -939,6 +968,12 @@ if (isset($params['action']) && $params['action'] === 'logs') {
         )',
         $nowTime
     );
+
+    // Out of the administrators, only the caller and the people they manage
+    if ((int) $session->get('user-admin') !== 1) {
+        require_once __DIR__ . '/pilot.functions.php';
+        $sWhere->add('u.id IN %li', array_merge(pilotCrewIds(), [(int) $session->get('user-id')]));
+    }
 
     // Get the total number of records - use alias 'u'
     $iTotal = DB::queryFirstField(

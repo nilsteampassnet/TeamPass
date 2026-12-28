@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { FOLDER_COLORS, tint } from './folders.js'
+import { FOLDER_COLORS, tint } from './look.js'
 
 // `color` is a name of FOLDER_COLORS, '' for the usual one
 const props = defineProps({

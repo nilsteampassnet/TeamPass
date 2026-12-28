@@ -2,22 +2,19 @@
 
 ## Overview
 
-The interface of TeamPass is being replaced one page at a time. Each new page has its own setting, **off by default**, and the classic page stays available next to it.
+TeamPass has a new design. It is the display by default, and the former one stays available next to it.
 
-The settings are in **Settings → Options → System settings & maintenance**, in the **New design (beta)** block.
+| Who | How to choose |
+|-----|---------------|
+| Everyone, on the login page | The button under the form. The browser keeps the choice for a year |
+| A user | **New design**, in the menu of the account, on the new pages and on the former ones |
+| An administrator | The button at the top of the pages, or **New design** in the menu of the account |
 
-| Page | Setting |
-|------|-------------|
-| Login page | **New login page** |
-| Passwords page | **New passwords page** |
-| Profile page | **New profile page** |
-| Search page | **New search page** |
-| Favourites page | **New favourites page** |
-| Knowledge base page | **New knowledge base page** |
-| Security posture page | **New security posture page** |
-| Renewal page | **New renewal page** |
-| Export page | **New export page** |
-| Import page | **New import page** |
+The choice of a user or of an administrator is kept with the account, and found again on another computer. It also becomes the one of the login page in this browser.
+
+**New design for the users**, in **Settings → Options → System settings & maintenance**, **New design** block, is **on by default**. Turned off, the users and the login page have the former design, and the choice is no longer offered to them. Administrators keep their own choice.
+
+These pages exist in the new design: login, passwords, profile, search, favourites, knowledge base, security posture, renewal, export, import, and the home of the administrators. The others stay the former ones, whatever the choice.
 
 **Ask for opinions on the new pages**, in the same block, is on by default. It has an effect only on the new pages: see [Giving an opinion](#giving-an-opinion).
 
@@ -108,9 +105,9 @@ The new passwords page consults, creates and modifies items: folders, list, sear
 - **Send a secret**, above the folders, sends a note, a password or a file by Secure Send without creating an item, when the administrator allows the notes.
 - **Payment cards**, above the folders too, opens the cards of the user, under the same conditions as on the classic page: HTTPS, personal folder and registered passkey. The recovery code and the cards are the same on both pages. The vault locks after two minutes, or as soon as the panel is closed.
 - When the browser extension is installed but not set up, the page offers to do it once per browser session, or does it by itself on the managed computers, as the classic pages do.
-- Administrators keep the administration page. An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
+- Administrators have their own [control centre](#control-centre-of-the-administrators). An account with an action left to do (keys to generate, expired password, items to migrate) and an account that loads its folders level by level (**sequential** in the profile) keep the classic page.
 
-Each user can choose: **Open the classic page** in the account menu keeps the classic page until the end of the session, and **Use the new page**, at the top of the classic page, brings the new one back.
+Each user can choose with **New design**, in the menu of the account, on both pages. When the new page opens the classic one for a single action, **Use the new page** at its top leads back.
 
 ### Profile page
 
@@ -127,7 +124,7 @@ The new profile page is served to everyone, administrators included. It shows th
 
 Each section is shown under the same conditions as on the classic page, and the same server handlers answer both.
 
-The going back works as for the passwords page: **Open the classic page** in the account menu, and **Use the new page** at the top of the classic page. An account with an action left to do keeps the classic page.
+The going back works as for the passwords page. An account with an action left to do keeps the classic page.
 
 ### Search page
 
@@ -206,14 +203,182 @@ The new [import](../features/import.md) page accepts the same files as the class
 
 For these three pages too, the accounts that keep the classic passwords page keep the classic page, and the going back works as for the passwords page.
 
+### Linux servers page
+
+For the users who manage [LAPR](../features/lapr.md), one page takes the place of the three classic ones (endpoints, accounts, policies). The same handlers answer it, under the same conditions.
+
+- Each server says in one line what matters: its next change of password, or what stops it. The ones that need somebody come first, and **To look at** keeps only those. Open a server to see its accounts, then an account to see its policy, its item and its history.
+- Adding a server starts with a test of the connection. When it fails, the page gives the commands to run on the server.
+- When a server presents another key than the known one, nothing is sent to it and its passwords stop changing. The page shows both keys, and accepts the new one once you have checked with the person in charge of that server. These fingerprints are specific to TeamPass: they do not compare with those of `ssh-keygen`.
+- A server just deleted can be restored from the message that says so. Its accounts have to be added again.
+
+### Access reviews of the managers
+
+A manager reviews the accesses to their own folders, one question a line, like the administrators. Beside each question stand the number of people who have the role, and how many of them opened something there in 90 days: numbers only, never a name. In a folder that the manager can only read, the access can be kept, but only an administrator can remove it.
+
+### Rights and folders of the managers
+
+**Rights and folders** gives a manager one page for the two classic ones, the same as the administrators', for the roles they may give and the folders they open. Painting the rights tells who gains or loses an access in their team, and how many accounts hold the roles touched, team or not. When somebody of the team holds roles the manager may not give, those roles count in what the page tells, without being named.
+
+- A folder the manager can only read is shown, but neither the folder nor its rights can be changed.
+- A new folder takes the rights of the folder that holds it when the administrator chose so. Otherwise the manager chooses what their roles can do in it.
+- Creating a folder at the root asks for the right to do so. Protecting a folder from deletion, letting a role create folders at the root, and the rule that decides between several roles stay with the administrators.
+- When a subfolder is not open to the manager, or only for reading, nothing is deleted and the page says why.
+
+A read-only account sees the page, and changes nothing.
+
+### Trash of the managers
+
+A manager finds in **Trash** the items and folders deleted from their own folders, with the same tools as the administrators: period, search, putting back in place, erasing for good. The deleted articles of the knowledge base stay with the administrators. When a folder holds something its manager does not see, it is not erased, and the page says so: only an administrator can erase it. A read-only account sees the list, and changes nothing.
+
+### Connections of the managers
+
+**Right now** shows a manager who is connected in their team, and which items of their folders are being edited. A human resources account sees everybody except the administrators and the managers. The page looks again every 30 seconds.
+
+- **Disconnect** closes a session, by the browser and by the API, after a confirmation: what is not saved is lost.
+- **Free** lets somebody else modify an item. Its editor stays connected but can no longer save.
+
+The items restricted to others and the personal items are not shown. The classic page follows the same limits, and a manager can no longer disconnect an administrator, a human resources account or another manager.
+
+### Logs of the managers
+
+**Logs** gives a manager the same page as the administrators, with the strip of the days, the search, the filters and the CSV export, for what is theirs to read:
+
+- everything that happened to the items of their folders, whoever did it, except the personal items and the ones restricted to others,
+- the sign-ins, the refused sign-ins and the payment cards of their team, with their own,
+- what their team did on the accounts, and what was done to the accounts of the team.
+
+The errors, the Secure Sends and the knowledge base stay with the administrators, like the settings and the clean-up of the logs. An export is written in the log. The classic page follows the same limits.
+
+### Control centre of the administrators
+
+The control centre replaces the dashboard the administrators arrive on. The pages of **People**, **Security**, **Server**, **Compliance** and **Customise** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
+
+| Menu | What it holds |
+|------|---------------|
+| **Today** | A few sentences on the day, every decision waiting, the most urgent first, and the dial of the 16 indicators |
+| **People** | Accounts used, locked, asleep, and new accounts ready |
+| **Security** | Second factor, refused sign-ins, weak passwords, forgotten secret links |
+| **Server** | Last backup, wait of a task, free space, failed tasks, and the map of the instance |
+| **Compliance** | Accesses reviewed, expired passwords, roles able to export, logs kept |
+| **Rules on trial** | Other rules replayed on the last 30 days, before they are applied |
+
+**Open here from now on**, at the top of each page, makes it your opening page. It is kept for each administrator.
+
+**The indicators** have a goal each, and a colour: green when it is reached, orange when it can be improved, red when it needs somebody. On the dial, a full petal is a goal reached. Opening an indicator shows its last 30 days, what it counts, and the decision about it.
+
+| Indicator | Goal |
+|-----------|------|
+| Accounts used in the last 30 days | At least 80% of the accounts |
+| Locked accounts, sleeping accounts (90 days), forgotten secret links (not opened after 2 days), failed tasks, expired passwords | None |
+| New accounts ready | All those created in the last 7 days have their keys |
+| Second factor | 100% of the accounts |
+| Refused sign-ins | Fewer than 20 a day |
+| Weak passwords | At most 5% of the shared items |
+| Last backup | 24 hours at most |
+| Wait of a task | 90 seconds at most |
+| Free space | At least 20 GB |
+| Accesses reviewed | A complete review every year |
+| Roles able to export | Only the ones that use it |
+| Logs kept | 365 days, or since the installation |
+
+- The past of some indicators is read in the logs. For the others (locked and sleeping accounts, second factor, weak and expired passwords, free space), the background tasks keep one figure a day once the database is upgraded: their curve starts on that day.
+- No password is opened to count the weak ones: the strength recorded with each item is used.
+
+**The decisions** come one at a time. Each one tells what it rests on, what would change, and does it in one click, or leads to the page where it is done. A decision put off comes back after 7 days.
+
+- Some decisions come from the state of the instance: maintenance mode, tasks that no longer run, missing backup, modified files, address insisting on the login page, locked accounts.
+- Others come from the use of the last 30 days: lifetime of the Secure Send links, time a password stays on screen, export, API, sleeping accounts, second factor. Nothing is deduced from a few events, nor from logs shorter than 14 days.
+- Others come from the server: number of tasks in parallel, Redis, AES-256-GCM encryption, WebSocket, syslog.
+
+**Going anywhere**: `Ctrl+K` opens one field that searches the whole administration.
+
+- It finds the pages, the actions, the decisions and the indicators, but also the accounts (name, login, address), the roles, the shared folders, the settings, the item fields, the texts of the emails, the reports and the searches you kept, the scheduled tasks, the blocked or allowed addresses, and the Linux servers.
+- A setting is found by its sentence, its name or its technical name, such as `pw_life_duration`. Its value is shown beside it, except for a secret: only whether one is stored is told.
+- Choosing a line opens the record, the role, the folder or the text itself. For a setting, the page opens on the right step and the line is outlined for a moment.
+- Case and accents do not matter, and several words can be typed in any order. A group shows its 8 best answers, with the total beside its name: one more word narrows it.
+- The former names of the pages still work: **LDAP** leads to **Directories**.
+- The items themselves are not searched: an administrator has no access to them. Personal folders are left out.
+
+This field is always there for the administrators: it does not depend on the **Command palette** setting.
+
+**Accounts**, in **People**, lists who comes in and with which roles. A person can hold several roles, everywhere a role is chosen.
+
+The page has three views.
+
+- **People** is the list. It is narrowed by what is wrong with an account (locked, asleep, without a role, keys being prepared), by kind, by role, or by a few words. Several people can be changed at once, and **Copy rights** gives them everything somebody else has: what each person loses and receives is shown first.
+- **Directory** reads the LDAP or OAuth2 directory and shows only what differs: people without an account, roles behind the groups, accounts closed or missing in the directory, groups without a role. Each difference is settled on its line. The connection itself is set in **Directories**.
+- **Trash** holds the accounts thrown away. They can be restored, or deleted for good with their personal folders and their keys. That deletion cannot be undone.
+
+The record of a person has four tabs.
+
+- **Access** tells what the account is, in a sentence whose underlined words can be changed, its roles, and the folders opened or closed for this person only. The list of what all this opens follows each change, and nothing is written before **Apply**. The name, the login and the address are changed with **Edit**.
+- **Sign-in** holds the origin of the password, a new password, new keys, the second factor, the passkeys and the API.
+- **Activity** is what the person did, on the site and through the API.
+- **Departure** lists the shared passwords the person can read, when the leaver rule is on. Those chosen are marked as to be changed, and the account is closed or put in the trash.
+
+Changes of the card, the roles and the state of an account are in the journal, where an administrator can undo them. A new password, new keys, a change of origin and a deletion for good cannot be undone.
+
+Managers have the same page, without the control centre: their own people only, the roles they may give, and neither the directory nor the trash. The server checks this scope for every account and every change.
+
+**Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. The brushes and the names of the roles stay in place while the folders scroll. The cross of a column takes it away without touching the role, **+** brings others, and a column is moved by dragging it, or with the arrows of the keyboard on its handle; the browser remembers the choice. Three dots in a cell say that subfolders have other rights: pointing at the cell lists them, and says whether touching it replaces them. **Compare two roles** puts them side by side and marks the folders they do not open the same way. A new role can start from the rights of another one. Deleting a role tells first how many people lose it, and cannot be undone. The links with the groups of the directory are in **Directories**.
+
+The second tab, **Folders**, lists the shared folders with their items, the strength they ask for and their renewal, narrowed by name, strength and depth. Open one to rename, move, copy or delete it, change its icon and its colour, or let items be weaker than asked. Several folders can be deleted together: the page names everything that goes with them, and the trash keeps it. A folder protected from deletion, or one that holds items linked to LAPR, stops the whole deletion.
+
+**Directories**, in **People**, follows a sign-in through LDAP or OAuth2, step by step: touch a step to see what is set there. **Try a sign-in** makes a real one, and shows the step where it stops. The password typed is not kept. In LDAP, each group of the directory gives one role, and somebody in several groups gets all their roles.
+
+**Sign-in**, in **Security**, shows the front door: where from, password, second factor, session. **See as** tells what a person would live with the rules on the page, even before they are applied.
+
+**Blocks** lists the addresses that insist, the accounts and addresses locked, the block list and the allow list. Blocking an address turns the block list on. Your own address enters the allow list when you turn it on, and a change that would shut you out is refused.
+
+**Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** has three tabs. **Access** tells who uses their access, who does not and who has none. **Rights** says what each person can do through it, and whether the extension asks them for a PIN; tick several people to change them together. Opening the access of somebody creates their key. These rights never give more than the roles do. **Extension** tells where the licence stands and lets you request the trial, or prepare a link when the server has no access to the Internet. The address of the server can no longer change once the licence is requested, and its key is only created once. The files that install the extension by group policy are there too. **Phones** lists the devices paired with a QR code and removes their access. The rules of each tab are at the bottom of it.
+
+The control centre also asks each directory turned on whether it still accepts TeamPass, once an hour at most, without anybody signing in. One that no longer does (expired secret, refused login, no answer) is marked in the menu, on **Directories** with the reason and a button to check again, on the map of the server, and among the decisions of the day. An OAuth2 provider other than Microsoft Entra ID may refuse to tell: the page then says that only a real sign-in will.
+
+**Server** opens on six pages of its own. **Health** puts each finding beside its repair: damaged passwords, files that differ from the published version, rights, scheduler. It also lists who is connected, by the browser or through the API, and can disconnect them. The passwords being edited are listed with their editor: **Free** lets somebody else modify one without disconnecting anybody, but its editor can no longer save. An editor that gave no sign of life for five minutes holds nothing any more and is not listed. The name of a personal item is not shown. **Repair the keys** takes the place of the former Tools page: the analysis counts the missing encryption keys, says what is repaired here, by whom the rest can be repaired, and what is lost. The repair is the one described in [Tools](tools.md). **Tasks** draws the 24 hours of the server: drag a task to change its hour, or use the arrows of the keyboard. Tasks that start almost together are shown, and **Spread them out** moves them. What was done says whom each task was about: the person an email went to, or the account it worked for. An email that has not left yet is sealed, so its recipient shows only afterwards. **How the tasks run**, on the same page, holds the path of PHP, the size of a batch and the time a run keeps starting tasks. **Backups** puts the last 30 nights side by side, with what going back to one of them would lose. The same page holds the hour, the folder and the retention of the planned backups, the copies sent elsewhere (folder or network share, SFTP, WebDAV, S3), the backups made with a key of your own, and every file: download, note, deletion. A backup signs everybody else out, so the page first says who is connected. Going back is a command to run on the server; nothing is restored from the browser. **Emails** follows the way of an email, tries it for real, and changes the text of each email with what is received beside it. **Linux accounts** names the people in charge of the servers, and sets the rules they work by.
+
+**Compliance** opens on five pages of its own. **Access reviews** asks one question a line: does this role keep this folder? Beside it stand the number of people who have the role, and how many of them opened something there in 90 days. An answer is final, and a right removed goes at once; closed, a review can be exported as an evidence. **Reports** answers eight questions on screen before they leave as a CSV file: who has access to what, what changed, what is late. **Usage** tells what the vault is used for: how many people opened items, and how many items were opened, copied, displayed and created, against the period before. It ranks the roles and the items; the people are named on demand only, and the personal items are counted together, never named. The numbers follow the log of the items: without **Log password item views by users**, only the openings from the API are counted. Items erased for good are left out. **Logs** tells who did what, as far back as the logs go. Somebody who has several roles counts in each of them. **Trash** puts items and folders back in place, one by one or together, or erases them for good. Errors, details of the Secure Sends and the clean-up of the logs stay on the former page of the logs. The other figures of the former statistics stand where they are used: strength of the passwords and known leaks in the report **Is the vault solid?**, senders in the report of the Secure Sends, changes of passwords in **Linux accounts**, seats of the extension in **API and extension**.
+
+These three pages choose a period the same way:
+
+- The shortcuts draw today, 7, 30 or 90 days, a year, or everything. **Dates** takes any two days, and the arrows go to the period before or after.
+- A bar stands for an hour, a day, a week, a month or a year, depending on the length of the period. Touch one, or drag over several: the list follows. **Zoom in** draws what is selected in more detail. With the keyboard, the arrows move, `Shift` and the arrows select, `Escape` frees the selection.
+- The days are the ones of the server, set by its time zone.
+
+The logs are narrowed by kind of event, person, role, folder (the ones below it included), shared or personal folders, action, and origin (site or API). The errors, the Secure Sends, the payment cards and the knowledge base are offered as soon as the period holds some.
+
+**Clean up** erases exactly the lines the period and the filters keep, once their number is confirmed. Nothing written after the count is erased, and the clean-up leaves a line of its own. Erasing the changes of the items also erases their former passwords. The log of the Secure Sends is never cleaned up here: it follows its own delay, in the rules of the same page.
+
+Touching a name in **Who acts the most** keeps the events of this person or role. The trash is narrowed by who deleted, and by folder. It also holds the deleted articles of the knowledge base, when it is on. The export holds what is on screen.
+
+In **Reports**, an answer can be searched, narrowed by its columns, and sorted by the name of a column. A changed list is exported as it is shown; an unchanged one leaves with every column.
+
+**New search**, on the same page, answers the questions that are not ready-made. Choose what to look for (shared items, accounts, or rights given by the roles), then the conditions, such as a weak password unchanged for a year. The first 200 results are shown, and the file holds them all. A search with a name is kept for you alone, 30 at most. Passwords are never read, and personal items are left out. Exporting a search is written in the logs.
+
+**Customise** opens on four pages of its own. **Sharing and files** says what can leave TeamPass, and shows beside the rules what the person who receives a link will see. **Item fields** holds the groups of fields asked besides the password: a field is described in a sentence, dragged to its place, and the form is drawn as it will be filled in. A field can be seen by several roles. Whether its content is encrypted is chosen when it is created, and removing it erases for good what the items hold in it: the number of items is told first. **Identity** gives the name of the organisation, its words of welcome, its logo and its background, with the sign-in page drawn beside them. An image sent from there is made smaller, then kept in `public/assets/custom`, which the web server must be able to write in; otherwise the images are put there by hand. **Import** opens the import page, which administrators can use even when it is closed to the users.
+
+**All settings**, in the same subject, finds any setting by a word of its name or by its technical name. The ones without a page of their own are changed there. The others are shown with their value, and lead to the page that holds them. The number of iterations of the recovery key (PBKDF2) is among them. Changing it makes the copies of the keys already made unreadable, so the page tells how many there are and asks once more.
+
+These pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone. A password or a secret replaced is only told by its name, and cannot be brought back.
+
+What is set rarely is with the rest: the keys of Duo and the options of the passkeys in **Sign-in**, the role in charge of the new accounts and the unusual attributes in **Directories**, the address of the links in **Emails**. The keys of Duo are stored encrypted and never shown again; **Try Duo** uses the ones stored. A change that would put passkeys out of use is confirmed first.
+
+**The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
+
+**Rules on trial** tells how many people other rules would have stopped, and who would have noticed nothing. The rules can also be observed for 7 days without being imposed. The people are anonymous. Their names are shown on request, and asking for them is written in the logs.
+
+**Journal of the settings** keeps each change made here or in **Settings → Options**, with the value it replaced and who made it. Those made from the control centre can be undone, as long as the setting has not changed since. The passwords, secrets and keys are never written in it.
+
+The control centre needs two tables that come with the upgrade of the database: until then, the classic dashboard is served. The maintenance operations of the classic dashboard are still launched from it: **Back to the former design**, at the top of the page.
+
 ---
 
 ## Going back to the classic page
 
 An unusable login page must never lock you out:
 
-- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. The classic page is kept until the browser session ends; `index.php?ui=new` brings the new page back. Once signed in, `index.php?page=items&ui=classic` does the same for the passwords page, `index.php?page=profile&ui=classic` for the profile page, `index.php?page=search&ui=classic` for the search page, `index.php?page=favourites&ui=classic` for the favourites page, `index.php?page=kb&ui=classic` for the knowledge base page, `index.php?page=dashboard&ui=classic` for the security posture page, `index.php?page=utilities.renewal&ui=classic` for the renewal page, `index.php?page=export&ui=classic` for the export page, and `index.php?page=import&ui=classic` for the import page.
-- **For everyone, from the interface**, turn the setting off in **Settings → Options**.
+- **For one browser**, open `https://teampass.example.com/index.php?ui=classic`. No sign-in is needed. `index.php?ui=new` brings the new page back. Once signed in, the same parameter works on every page (`index.php?page=items&ui=classic`), and the choice is kept with the account.
+- **For every user, from the interface**, turn **New design for the users** off in **Settings → Options**.
 - **For everyone, from the server**, add this line to `app/config/settings.php`:
 
 ```php

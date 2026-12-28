@@ -192,6 +192,8 @@ const pagesTitle = computed(() => [
 const fullName = computed(() => props.name || config.user.name)
 const face = computed(() => props.picture ?? config.frame.picture)
 const initials = computed(() => fullName.value.split(/\s+/).filter(Boolean).map(word => word[0]).slice(0, 2).join('').toUpperCase())
+// Kept with the account
+const classicAddress = computed(() => pageAddress(props.page, { ...props.classic, ui: 'classic' }))
 const account = computed(() => [
   [{ label: fullName.value, type: 'label' }],
   [
@@ -200,7 +202,7 @@ const account = computed(() => [
     { label: words.a11y_toggle_theme, icon: theme.state.dark ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: theme.toggle },
     { label: words.theme_title, icon: 'i-lucide-palette', onSelect: () => { themeOpen.value = true } },
     ...(feedback ? [{ label: words.frame_feedback, icon: 'i-lucide-message-circle', onSelect: () => { feedbackOpen.value = true } }] : []),
-    { label: words.vault_classic_page, icon: 'i-lucide-undo-2', to: pageAddress(props.page, { ...props.classic, ui: 'classic' }) }
+    { label: words.ui_new_design, icon: 'i-lucide-wand-sparkles', type: 'checkbox', checked: true, onUpdateChecked: () => window.location.assign(classicAddress.value) }
   ],
   [{ label: words.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
 ])
@@ -229,6 +231,7 @@ watch(sessionEnds, () => nextTick(measure))
       <span class="flex-1" :class="slots.search && !state.open && 'max-lg:hidden'" />
       <UButton v-if="palette && !state.open" id="open-palette" icon="i-lucide-text-search" variant="ghost" color="neutral" class="max-sm:hidden size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="words.frame_keys_palette" :title="`${words.frame_keys_palette} (${commandText('K')})`" @click="search" />
       <slot name="tools" />
+      <UButton v-if="!config.frame.menu" id="former-design" icon="i-lucide-undo-2" variant="ghost" color="neutral" class="min-h-11 text-white hover:bg-white/15 active:bg-white/20" :to="classicAddress" :aria-label="words.ui_classic_design" :title="words.ui_classic_design"><span class="max-md:hidden">{{ words.ui_classic_design }}</span></UButton>
       <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
         <button id="account" type="button" class="size-11 shrink-0 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="words.vault_account.replace('#name#', () => fullName)">
           <img v-if="face" id="account-picture" :src="face" alt="" class="size-9 rounded-full object-cover bg-white">
