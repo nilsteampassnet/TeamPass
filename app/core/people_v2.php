@@ -210,7 +210,7 @@ foreach ([
     'pilot_paint_next', 'pilot_replaces', 'pilot_replaces_help', 'pilot_right_nd_short', 'pilot_right_ndne_short',
     'pilot_right_ne_short', 'pilot_right_r_short', 'pilot_right_w_short', 'pilot_rights_done',
     'pilot_rights_draft_many', 'pilot_rights_draft_one', 'pilot_rights_empty', 'pilot_rights_grid',
-    'pilot_rights_yours', 'pilot_role_all', 'pilot_role_copied', 'pilot_role_copied_none', 'pilot_role_copied_part', 'pilot_right_beyond', 'pilot_fold_all', 'pilot_unfold_all', 'pilot_now_find', 'pilot_role_created', 'pilot_role_drop',
+    'pilot_rights_yours', 'pilot_role_all', 'pilot_role_copied', 'pilot_role_copied_none', 'pilot_role_copied_part', 'pilot_right_beyond', 'pilot_role_drop_managed_one', 'pilot_role_drop_managed_many', 'pilot_fold_all', 'pilot_unfold_all', 'pilot_now_find', 'pilot_role_created', 'pilot_role_drop',
     'pilot_role_drop_effect_many', 'pilot_role_drop_effect_one', 'pilot_role_drop_final', 'pilot_role_drop_keep',
     'pilot_role_drop_sure', 'pilot_role_dropped', 'pilot_role_from', 'pilot_role_from_help', 'pilot_role_from_none',
     'pilot_role_held_many', 'pilot_role_held_none', 'pilot_role_held_one', 'pilot_role_help', 'pilot_role_hide',

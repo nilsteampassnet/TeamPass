@@ -81,7 +81,7 @@ const drop = async () => {
       </form>
       <div v-if="dropping" id="role-drop" class="mt-6 rounded-xl bg-error/10 p-4" role="alert">
         <p class="font-semibold text-highlighted">{{ fill(t.pilot_role_drop_sure, { name: entry.name }) }}</p>
-        <p class="mt-1 mb-4">{{ entry.people ? count(t, 'pilot_role_drop_effect', entry.people) : t.pilot_role_held_none }} {{ t.pilot_role_drop_final }}</p>
+        <p class="mt-1 mb-4">{{ entry.people ? count(t, 'pilot_role_drop_effect', entry.people) : t.pilot_role_held_none }} <template v-if="entry.manages">{{ count(t, 'pilot_role_drop_managed', entry.manages) }} </template>{{ t.pilot_role_drop_final }}</p>
         <div class="flex flex-wrap gap-3">
           <UButton id="role-drop-sure" size="lg" color="error" icon="i-lucide-trash-2" :loading="state.busy !== ''" @click="drop">{{ t.pilot_role_drop }}</UButton>
           <UButton id="role-drop-keep" size="lg" color="neutral" variant="ghost" @click="dropping = false">{{ t.pilot_role_drop_keep }}</UButton>

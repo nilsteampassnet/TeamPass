@@ -54,7 +54,7 @@ const PILOT_DOORS = ['@people_api', '@people_api_rights', '@people_lapr', '@netw
 /**
  * Roles of the instance.
  *
- * @return array<int, array<string, mixed>> In alphabetical order, with the number of accounts that hold each one
+ * @return array<int, array<string, mixed>> In alphabetical order, with the numbers of accounts that hold each one and that it manages
  */
 function pilotRoleSheets(): array
 {
@@ -67,12 +67,17 @@ function pilotRoleSheets(): array
     ) as $row) {
         $held[(int) $row['role_id']] = (int) $row['people'];
     }
+    $managed = [];
+    foreach (DB::query('SELECT isAdministratedByRole AS role_id, COUNT(*) AS people FROM ' . prefixTable('users') . ' WHERE deleted_at IS NULL AND isAdministratedByRole > 0 GROUP BY isAdministratedByRole') as $row) {
+        $managed[(int) $row['role_id']] = (int) $row['people'];
+    }
     $roles = [];
     foreach (DB::query('SELECT id, title, complexity, allow_pw_change, can_create_root_folder, allow_security_posture_fix FROM ' . prefixTable('roles_title') . ' ORDER BY title') as $row) {
         $roles[] = [
             'id' => (int) $row['id'],
             'name' => html_entity_decode((string) $row['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
             'people' => $held[(int) $row['id']] ?? 0,
+            'manages' => $managed[(int) $row['id']] ?? 0,
             'level' => (int) $row['complexity'],
             'editAll' => (int) $row['allow_pw_change'] === 1,
             'root' => (int) $row['can_create_root_folder'] === 1,

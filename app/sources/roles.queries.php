@@ -631,6 +631,12 @@ if (null !== $post_type) {
                 break;
             }
 
+            // Its name is gone afterwards
+            $roleTitle = (string) DB::queryFirstField(
+                'SELECT title FROM ' . prefixTable('roles_title') . ' WHERE id = %i',
+                $post_roleId
+            );
+
             // Delete roles
             DB::delete(
                 prefixTable('roles_title'),
@@ -666,6 +672,39 @@ if (null !== $post_type) {
                 prefixTable('restriction_to_roles'),
                 'role_id = %i',
                 $post_roleId
+            );
+
+            // No group of the directory gives it any more
+            DB::delete(
+                prefixTable('ldap_groups_roles'),
+                'role_id = %i',
+                $post_roleId
+            );
+
+            // The accounts it managed go back to the administrators, the next ones too
+            DB::update(
+                prefixTable('users'),
+                ['isAdministratedByRole' => 0],
+                'isAdministratedByRole = %i',
+                $post_roleId
+            );
+            DB::update(
+                prefixTable('misc'),
+                ['valeur' => '0'],
+                'type = %s AND intitule IN %ls AND valeur = %s',
+                'admin',
+                ['ldap_new_user_is_administrated_by', 'oauth_new_user_is_administrated_by', 'oauth_selfregistered_user_belongs_to_role'],
+                (string) $post_roleId
+            );
+            ConfigManager::invalidateCache();
+
+            logEvents(
+                $SETTINGS,
+                'admin_action',
+                'role_deleted',
+                (string) $session->get('user-id'),
+                (string) $session->get('user-login'),
+                'role_id=' . $post_roleId . '; ' . $roleTitle
             );
 
             // ensure categories are set
