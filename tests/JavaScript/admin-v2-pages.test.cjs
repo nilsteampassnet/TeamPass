@@ -22,6 +22,18 @@ test('a sentence is cut around its knobs, and only what differs is a change', as
   assert.deepEqual(Object.keys(changedRules(rules, { asleep: { on: false, knobs: { days: '30' } }, gone: { on: true, knobs: {} } })), ['asleep'])
 })
 
+test('a change nothing brings back is asked about, the others are not', async () => {
+  const { questionsOf } = await load('pages.js')
+  const sure = {
+    webauthn_rp_id: { text: 'Domain?', only: null, except: ['vault.example.org', ''] },
+    webauthn_login_require_prf: { text: 'Copies?', only: '1', except: [] }
+  }
+  assert.deepEqual(questionsOf({ webauthn_rp_id: 'example.org', webauthn_login_require_prf: '1' }, sure), ['Domain?', 'Copies?'])
+  assert.deepEqual(questionsOf({ webauthn_rp_id: ' Vault.example.org ', webauthn_login_require_prf: '0' }, sure), [])
+  assert.deepEqual(questionsOf({ webauthn_rp_id: '' }, sure), [])
+  assert.deepEqual(questionsOf({ duo_host: 'x' }, undefined), [])
+})
+
 test('accounts are found by role, without accents, the locked ones first', async () => {
   const { accountSigns, findAccounts, heldBy, proposeLogin } = await load('pages.js')
   const people = [account(), account({ id: 2, name: 'Zoé Blanc', roles: [2, 3], locked: true }), account({ id: 3, name: 'Old', state: 'trash' })]
@@ -105,4 +117,60 @@ test('a page opens, keeps its draft while another is shown, and forgets it once 
   assert.deepEqual(state.rules.accounts, {})
   assert.equal(state.pages.accounts.rules[0].on, true)
   assert.deepEqual(asked.at(-1), ['pilot_sentences', 'accounts'])
+})
+
+test('a second factor is asked by any role of somebody, and never without a method', async () => {
+  const { askedFactor, drafted, rolesOf } = await load('pages.js')
+  const on = (id, value) => ({ id, on: value, knobs: {} })
+  const rules = [on('admins', true), { id: 'asked', on: null, knobs: { roles: { value: '2,3', choices: [], roles: true } } }, on('totp', false), on('duo', false), on('yubico', false)]
+  const people = [{ id: 1, admin: true, mfa: false, roles: [] }, { id: 2, admin: false, mfa: true, roles: [1, 3] }, { id: 3, admin: false, mfa: true, roles: [1] }, { id: 4, admin: false, mfa: false, roles: [2] }]
+  const asked = draft => askedFactor(people, drafted(rules, draft)).map(({ id }) => id)
+  assert.deepEqual(asked({}), [])
+  assert.deepEqual(asked({ totp: { on: true, knobs: {} } }), [1, 2])
+  assert.deepEqual(asked({ totp: { on: true, knobs: {} }, asked: { on: null, knobs: { roles: '' } } }), [1, 2, 3])
+  assert.deepEqual([rolesOf(''), rolesOf('2,10')], [[], [2, 10]])
+})
+
+test('a draft reads as words', async () => {
+  const { drafted } = await load('pages.js')
+  assert.equal(drafted([rule()], {}).asleep.words.days, '90 days')
+  assert.deepEqual(drafted([rule()], { asleep: { on: true, knobs: { days: '30' } } }).asleep, { on: true, knobs: { days: '30' }, words: { days: '30 days' } })
+})
+
+test('only the fields that differ are sent, whatever the shape of the page', async () => {
+  const { changedFields, fieldsOf } = await load('pages.js')
+  const [host, secret] = [{ id: 'host', value: 'a' }, { id: 'secret', value: '' }]
+  assert.deepEqual(fieldsOf({ fields: { ldap: { one: [host], none: [] }, oauth: { two: [secret] } } }), [host, secret])
+  assert.deepEqual(fieldsOf({ fields: { proxy: [host] } }), [host])
+  assert.deepEqual(fieldsOf({}), [])
+  assert.deepEqual(changedFields([host, secret], { host: 'a', secret: 'x', gone: '1' }), { secret: 'x' })
+})
+
+test('an address is an IPv4 one, or a range', async () => {
+  const { isAddress } = await load('pages.js')
+  assert.deepEqual(['10.0.0.1', ' 10.0.0.0/24 ', '10.0.0.256', '10.0.0', '10.0.0.0/33', 'a'].map(isAddress), [true, true, false, false, false, false])
+})
+
+test('every page without a former one has its own view in the address, and former pages lead to a page', async () => {
+  const { PAGES, REPLACED } = await load('pages.js')
+  for (const view of Object.values(REPLACED)) assert.ok(PAGES[view])
+  for (const [view, { page }] of Object.entries(PAGES)) if (page !== 'admin') assert.equal(REPLACED[page], view)
+})
+
+test('a folded folder tells the other rights of its subfolders, and the ones a draft replaces', async () => {
+  const { below } = await load('pages.js')
+  const inner = FOLDERS.slice(1, 3)
+  const stored = { 10: 'W', 11: 'W', 12: 'R' }
+  const look = draft => below(10, inner, id => ({ ...stored, ...draft })[id], id => stored[id])
+  assert.deepEqual(look({}), { kind: 'hides', list: [{ id: 12, name: 'Été', right: 'R' }] })
+  assert.deepEqual(look({ 10: 'ND', 11: 'ND', 12: 'ND' }), { kind: 'replaces', list: [{ id: 12, name: 'Été', right: 'R' }] })
+  assert.equal(below(10, inner, () => 'ND', () => 'W'), null)
+})
+
+test('columns come back as they were left, without the roles that are gone', async () => {
+  const { firstColumns, moveColumn } = await load('pages.js')
+  const roles = [{ id: 1, people: 0 }, { id: 2, people: 5 }, { id: 3, people: 9 }]
+  assert.deepEqual(firstColumns('[3,1,9,3]', roles, 2), [3, 1])
+  for (const saved of [null, '{', '{}', '[]', '[9]']) assert.deepEqual(firstColumns(saved, roles, 2), [2, 3])
+  assert.deepEqual([moveColumn([1, 2, 3], 1, 2), moveColumn([1, 2, 3], 3, 0), moveColumn([1, 2, 3], 1, -1), moveColumn([1, 2, 3], 3, 3)], [[2, 3, 1], [3, 1, 2], [1, 2, 3], [1, 2, 3]])
 })

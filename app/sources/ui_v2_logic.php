@@ -255,12 +255,11 @@ function uiV2SecureSendIdentity(bool $showsName, string $name, string $entity): 
  * @param array<string, mixed> $SETTINGS      TeamPass settings
  * @param array<int, string>   $roles         Role ids of the user
  * @param bool                 $managesUsers  Manager or human resources
- * @param bool                 $isManager     Manager
  * @param bool                 $canManageLapr Allowed to manage the accounts of servers
  *
  * @return array<int, array<string, string>> Groups of entries, page => language key
  */
-function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $isManager, bool $canManageLapr): array
+function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $canManageLapr): array
 {
     $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
     $exportRoles = explode(',', str_replace(['"', '[', ']'], '', (string) ($SETTINGS['roles_allowed_to_print_select'] ?? '')));
@@ -273,9 +272,6 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
     if ($isOn('enable_kb')) {
         $pages['kb'] = 'kb_menu';
     }
-    if ($isOn('enable_suggestion') && $isManager) {
-        $pages['suggestion'] = 'suggestion_menu';
-    }
     if ($isOn('security_dashboard_enabled')) {
         $pages['dashboard'] = 'security_dashboard';
     }
@@ -286,12 +282,13 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
     }
 
     $lapr = $isOn('lapr_enabled') && $canManageLapr
-        ? ['lapr_endpoints' => 'lapr_endpoints', 'lapr_accounts' => 'lapr_accounts', 'lapr_policies' => 'lapr_policies']
+        // The accounts and the policies are on the same page
+        ? ['lapr_endpoints' => 'linux_title']
         : [];
 
     $management = $managesUsers
         ? [
-            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'access_reviews',
+            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'pilot_reviews_title',
             'utilities.database' => 'database', 'utilities.deletion' => 'deletion', 'utilities.logs' => 'logs',
         ]
         : [];

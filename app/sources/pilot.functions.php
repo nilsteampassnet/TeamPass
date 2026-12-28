@@ -47,7 +47,7 @@ const PILOT_USE_LIFETIME = 900;
 /** Displays of passwords read at most. */
 const PILOT_MOST_SHOWN = 20000;
 /** Settings the journal never holds, besides tpSecretSettingNames(). */
-const PILOT_KEPT_OUT = ['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey', 'oauth2_client_token'];
+const PILOT_KEPT_OUT = ['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey'];
 /** Pages of the administration by group, as in the menu of public/index.php: page => language key. */
 const PILOT_PAGES = [
     'menu_access' => ['users' => 'users', 'roles' => 'roles', 'folders' => 'folders'],
@@ -206,7 +206,7 @@ function pilotSettings(): array
     $settings = (new ConfigManager())->getAllSettings();
     // The installer also stores some of them with the others, where nothing reads them
     $settings = array_filter($settings, static fn (int|string $field): bool => pilotSettingType((string) $field) === 'admin', ARRAY_FILTER_USE_KEY);
-    foreach (DB::query('SELECT intitule, valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule IN %ls', 'settings', PILOT_SETTINGS) as $row) {
+    foreach (DB::query('SELECT intitule, valeur FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule IN %ls', 'settings', array_merge(PILOT_SETTINGS, PILOT_ONLY_READ)) as $row) {
         $settings[(string) $row['intitule']] = (string) $row['valeur'];
     }
 
@@ -231,9 +231,30 @@ function pilotStoreSetting(string $field, ?string $value): void
     } else {
         DB::update(prefixTable('misc'), ['valeur' => $value, 'updated_at' => time()], 'type = %s AND intitule = %s', pilotSettingType($field), $field);
     }
-    if (str_starts_with($field, 'inactive_users_mgmt_') === true) {
+    if (preg_match('/^(inactive_users_mgmt|bck_scheduled|bck_externalized)_/', $field, $schedule) === 1) {
         // The scheduler computes its next run again
-        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'settings', 'inactive_users_mgmt_next_run_at');
+        DB::update(prefixTable('misc'), ['valeur' => '0', 'updated_at' => time()], 'type = %s AND intitule = %s', 'settings', $schedule[1] . '_next_run_at');
+    }
+    if ($field === 'lapr_enabled' && $value !== '1') {
+        // Nothing waits to run once the module is off, as in save_option_change (admin.queries.php)
+        DB::update(prefixTable('background_tasks'), [
+            'is_in_progress' => -1, 'finished_at' => time(), 'updated_at' => time(), 'status' => 'cancelled',
+            'output' => (string) json_encode(['success' => false, 'error_code' => 'ERR_LAPR_DISABLED', 'message' => 'LAPR_DISABLED']),
+        ], 'process_type IN %ls AND is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls)', ['lapr_ssh_test', 'lapr_discover', 'lapr_rotation'], ['', '0']);
+    }
+    if ($field === 'browser_extension_fqdn') {
+        // What the licence server said was about the former name
+        teampassSaveAdminSetting('extension_licence_cache_at', '0');
+    }
+    if ($field === 'webauthn_login_require_prf' && $value === '1') {
+        // The copies the server opens alone are deleted, not merely refused (save_option_change, admin.queries.php)
+        require_once __DIR__ . '/webauthn_login.functions.php';
+        webauthnLoginDropServerCopies(pilotSettings());
+    }
+    if (in_array($field, ['cpassman_url', 'cpassman_dir', 'path_to_files_folder', 'path_to_upload_folder'], true)) {
+        // The recovery package holds them (save_option_change, admin.queries.php)
+        require_once __DIR__ . '/recovery_package_state.functions.php';
+        tpRecoveryPackageSettingsChanged([$field => $value] + pilotSettings());
     }
     if ($field === 'roles_access_resolution') {
         // The cached trees hold the rights resolved with the former rule (save_option_change, admin.queries.php)
@@ -694,6 +715,7 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
     }
 
     $files = $health['file_integrity'];
+    $directories = pilotDirectoryStates($SETTINGS);
     $pause = adminDashboardMaintenanceState();
 
     return [
@@ -705,6 +727,8 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
             : 0,
         'online' => (int) $health['sessions']['count'],
         'keyIsFine' => $health['encryption']['status'] !== 'danger',
+        // What keeps the internal account from opening its own key, '' when it opens
+        'innerKey' => str_starts_with($health['encryption']['reason'], 'tp_key_') ? substr($health['encryption']['reason'], 7) : '',
         'cronAge' => $cron > 0 ? max(0, $now - $cron) : null,
         'backupAt' => $backup,
         'backupDays' => adminDashboardBackupAge($backup, $now)['days'],
@@ -714,6 +738,7 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
         'load' => $load === false ? '–' : $number((float) $load[0], 2),
         'memory' => $bytes((float) $memory['total_mb']),
         'disk' => $disk === null ? '–' : $bytes((float) $disk['free_gb'] * 1024),
+        'diskAll' => $disk === null ? '–' : $bytes((float) $disk['total_gb'] * 1024),
         'freeGb' => $disk === null || (float) $disk['total_gb'] <= 0 ? null : (float) $disk['free_gb'],
         'base' => (stripos($version, 'mariadb') !== false ? 'MariaDB ' : 'MySQL ') . (preg_match('/^\d+\.\d+/', $version, $short) === 1 ? $short[0] : ''),
         'latency' => $number($latency, 1) . ' ms',
@@ -725,6 +750,8 @@ function pilotServer(array $SETTINGS, Language $lang, int $now): array
         'mail' => emailTransportIsConfigured($SETTINGS) ? (['smtp' => 'SMTP', 'microsoft_graph' => 'Microsoft Graph', 'gmail_api' => 'Gmail'][(string) ($SETTINGS['email_transport'] ?? 'smtp')] ?? '') : '',
         'mailWaiting' => (int) ($tasks['mails'] ?? 0),
         'directory' => implode(', ', array_filter([$isOn('ldap_mode') ? 'LDAP' : '', $isOn('oauth2_enabled') ? 'OAuth2' : ''])),
+        // Those that no longer accept TeamPass => why
+        'directoryDown' => array_column(array_filter(array_map(static fn (string $kind, array $state): array => ['kind' => $kind] + $state, array_keys($directories), $directories), static fn (array $state): bool => $state['state'] === 'down'), 'why', 'kind'),
         'api' => $isOn('api'),
         'apiHttps' => $isOn('api_require_https'),
         'linux' => $linux,
@@ -1045,13 +1072,23 @@ function pilotFacts(array $SETTINGS, Language $lang): array
  * @param int                                 $userId  Administrator
  * @param string                              $subject Decision it comes from, 'bench' otherwise
  *
- * @return string Batch in the journal
+ * @return string Batch in the journal, '' when the lists of addresses would shut the administrator out
  */
 function pilotApplySteps(array $steps, array $facts, int $userId, string $subject): string
 {
     $batch = bin2hex(random_bytes(16));
     DB::startTransaction();
     try {
+        // Nobody closes the door behind them: the address in use enters the white list first
+        if (($steps['blocks']['settings']['network_whitelist_enabled'] ?? '') === '1') {
+            $mine = (string) (teampassGetClientIpForSecurity($steps['blocks']['settings'] + pilotNetworkSettings())['detected_ip'] ?? '');
+            $before = pilotReadDoors('@network', ['whitelist:' . $mine]);
+            if ($mine !== '' && ($before['whitelist:' . $mine]['on'] ?? 0) !== 1) {
+                $after = ['whitelist:' . $mine => ['note' => $before['whitelist:' . $mine]['note'] ?? '', 'on' => 1]];
+                pilotWriteDoors('@network', $after, $userId);
+                pilotJournal($batch, $userId, 'pilot', $subject, '@network', (string) json_encode($before), (string) json_encode($after));
+            }
+        }
         foreach ($steps as $rule => $step) {
             foreach ($step['settings'] as $field => $value) {
                 $old = pilotStoredSetting((string) $field);
@@ -1068,6 +1105,11 @@ function pilotApplySteps(array $steps, array $facts, int $userId, string $subjec
                     pilotJournal($batch, $userId, 'pilot', $subject, '@api_access', (string) json_encode($unused), '');
                 }
             }
+        }
+        if (isset($steps['blocks']) && pilotIsShutOut()) {
+            DB::rollback();
+
+            return '';
         }
         DB::commit();
     } catch (Throwable $error) {
@@ -1157,10 +1199,15 @@ function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): 
                 $refusal = 'pilot_undo_never';
             } elseif ($row['field'][0] !== '@' && pilotStoredSetting((string) $row['field']) !== $row['new_value']) {
                 $refusal = 'pilot_undo_changed';
+            } elseif ($row['field'] === 'browser_extension_fqdn' && pilotServerNameIsFixed($SETTINGS)) {
+                $refusal = 'pilot_server_name_fixed';
             } elseif (in_array($row['field'], PILOT_LISTS, true) === true) {
                 $written = (array) json_decode((string) $row['new_value'], true);
+                $now = pilotReadList((string) $row['field'], array_map('strval', array_keys($written)));
+                // Only a part of a card is written
+                $now = $row['field'] === '@people_card' ? pilotCardsLike($now, $written) : $now;
                 // Same pairs, whatever their order
-                $refusal = pilotReadList((string) $row['field'], array_map('strval', array_keys($written))) == $written ? $refusal : 'pilot_undo_changed';
+                $refusal = $now == $written ? $refusal : 'pilot_undo_changed';
             }
         }
         if ($refusal !== '') {
@@ -1182,6 +1229,10 @@ function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): 
             } else {
                 pilotStoreSetting((string) $row['field'], $row['old_value'] === null ? null : (string) $row['old_value']);
             }
+        }
+        if (array_filter($rows, static fn (array $row): bool => $row['field'] === '@network' || str_starts_with((string) $row['field'], 'network_')) !== [] && pilotIsShutOut()) {
+            DB::rollback();
+            return 'pilot_shut_out';
         }
         DB::update(prefixTable('settings_journal'), ['undone_at' => time(), 'undone_by' => $userId], 'batch = %s', $batch);
         DB::commit();
@@ -1234,24 +1285,43 @@ function pilotJournalEntries(Language $lang): array
             $entries[$batch]['changes'][] = pilotReadableList($row, $roles, $say);
             continue;
         }
+        if ($field === '@secret') {
+            $entries[$batch]['changes'][] = ['name' => $say('pilot_change_secret'), 'from' => '', 'to' => $say('pilot_secret_' . $row['new_value'])];
+            continue;
+        }
         if ($field[0] === '@') {
             $entries[$batch]['changes'][] = ['name' => $say('pilot_change_' . substr($field, 1)), 'from' => '', 'to' => $field === '@api_access' ? (string) count(json_decode((string) $row['old_value'], true) ?: []) : (string) $row['new_value']];
             continue;
         }
-        $name = '';
-        foreach (['pilot_setting_' . $field, $field, 'settings_' . $field] as $key) {
-            $text = trim(strip_tags((string) $lang->get($key)));
-            // A key without a text is given back as it is
-            $name = $name === '' && $text !== $key ? $text : $name;
-        }
         $entries[$batch]['changes'][] = [
-            'name' => $name === '' ? $field : $name,
+            'name' => pilotSettingName($field, $lang),
             'from' => pilotReadableValue($field, (string) $row['old_value'], $roles, $say),
             'to' => pilotReadableValue($field, (string) $row['new_value'], $roles, $say),
         ];
     }
 
     return array_values($entries);
+}
+
+/**
+ * Name of a setting, as an administrator reads it.
+ *
+ * @param string   $field Setting
+ * @param Language $lang  Language
+ *
+ * @return string
+ */
+function pilotSettingName(string $field, Language $lang): string
+{
+    foreach (['pilot_setting_' . $field, $field, 'settings_' . $field] as $key) {
+        $text = trim(strip_tags((string) $lang->get($key)));
+        // A key without a text is given back as it is
+        if ($text !== '' && $text !== $key) {
+            return $text;
+        }
+    }
+
+    return $field;
 }
 
 /**
@@ -1359,6 +1429,7 @@ function pilotPage(array $SETTINGS, Language $lang, int $userId, bool $withNames
         'hours' => $facts['hours'],
         'items' => $facts['items'],
         'organs' => pilotOrgans($facts, $titles, $say),
+        'directories' => pilotDirectoryStates($SETTINGS),
         'bench' => [
             'people' => $crowd,
             'roles' => $facts['roles'],

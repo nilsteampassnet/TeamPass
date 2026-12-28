@@ -203,9 +203,22 @@ The new [import](../features/import.md) page accepts the same files as the class
 
 For these three pages too, the accounts that keep the classic passwords page keep the classic page, and the going back works as for the passwords page.
 
+### Linux servers page
+
+For the users who manage [LAPR](../features/lapr.md), one page takes the place of the three classic ones (endpoints, accounts, policies). The same handlers answer it, under the same conditions.
+
+- Each server says in one line what matters: its next change of password, or what stops it. The ones that need somebody come first, and **To look at** keeps only those. Open a server to see its accounts, then an account to see its policy, its item and its history.
+- Adding a server starts with a test of the connection. When it fails, the page gives the commands to run on the server.
+- When a server presents another key than the known one, nothing is sent to it and its passwords stop changing. The page shows both keys, and accepts the new one once you have checked with the person in charge of that server. These fingerprints are specific to TeamPass: they do not compare with those of `ssh-keygen`.
+- A server just deleted can be restored from the message that says so. Its accounts have to be added again.
+
+### Access reviews of the managers
+
+A manager reviews the accesses to their own folders, one question a line, like the administrators. Beside each question stand the number of people who have the role, and how many of them opened something there in 90 days: numbers only, never a name. In a folder that the manager can only read, the access can be kept, but only an administrator can remove it.
+
 ### Control centre of the administrators
 
-The control centre replaces the dashboard the administrators arrive on. **Accounts** and **Rights and folders** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
+The control centre replaces the dashboard the administrators arrive on. The pages of **People**, **Security**, **Server**, **Compliance** and **Customise** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.
 
 | Menu | What it holds |
 |------|---------------|
@@ -244,15 +257,77 @@ The control centre replaces the dashboard the administrators arrive on. **Accoun
 - Others come from the use of the last 30 days: lifetime of the Secure Send links, time a password stays on screen, export, API, sleeping accounts, second factor. Nothing is deduced from a few events, nor from logs shorter than 14 days.
 - Others come from the server: number of tasks in parallel, Redis, AES-256-GCM encryption, WebSocket, syslog.
 
+**Going anywhere**: `Ctrl+K` opens one field that searches the whole administration.
+
+- It finds the pages, the actions, the decisions and the indicators, but also the accounts (name, login, address), the roles, the shared folders, the settings, the item fields, the texts of the emails, the reports and the searches you kept, the scheduled tasks, the blocked or allowed addresses, and the Linux servers.
+- A setting is found by its sentence, its name or its technical name, such as `pw_life_duration`. Its value is shown beside it, except for a secret: only whether one is stored is told.
+- Choosing a line opens the record, the role, the folder or the text itself. For a setting, the page opens on the right step and the line is outlined for a moment.
+- Case and accents do not matter, and several words can be typed in any order. A group shows its 8 best answers, with the total beside its name: one more word narrows it.
+- The former names of the pages still work: **LDAP** leads to **Directories**.
+- The items themselves are not searched: an administrator has no access to them. Personal folders are left out.
+
+This field is always there for the administrators: it does not depend on the **Command palette** setting.
+
 **Accounts**, in **People**, lists who comes in and with which roles. A person can hold several roles, everywhere a role is chosen.
 
-- The sheet of a person shows the roles, the state of the account and what the roles open. It unlocks, disables, puts in the trash or restores the account. Several people can be changed at once.
-- **Prepare a departure** closes the account and, when the leaver rule is on, marks the shared passwords the person knew as to be changed.
-- The login, the address, the keys, the personal folder and the deletion for good stay on the former page, one click away.
+The page has three views.
 
-**Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. Copying and deleting a role or a folder, and the links with the groups of the directory, stay on the former pages.
+- **People** is the list. It is narrowed by what is wrong with an account (locked, asleep, without a role, keys being prepared), by kind, by role, or by a few words. Several people can be changed at once, and **Copy rights** gives them everything somebody else has: what each person loses and receives is shown first.
+- **Directory** reads the LDAP or OAuth2 directory and shows only what differs: people without an account, roles behind the groups, accounts closed or missing in the directory, groups without a role. Each difference is settled on its line. The connection itself is set in **Directories**.
+- **Trash** holds the accounts thrown away. They can be restored, or deleted for good with their personal folders and their keys. That deletion cannot be undone.
 
-Both pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone.
+The record of a person has four tabs.
+
+- **Access** tells what the account is, in a sentence whose underlined words can be changed, its roles, and the folders opened or closed for this person only. The list of what all this opens follows each change, and nothing is written before **Apply**. The name, the login and the address are changed with **Edit**.
+- **Sign-in** holds the origin of the password, a new password, new keys, the second factor, the passkeys and the API.
+- **Activity** is what the person did, on the site and through the API.
+- **Departure** lists the shared passwords the person can read, when the leaver rule is on. Those chosen are marked as to be changed, and the account is closed or put in the trash.
+
+Changes of the card, the roles and the state of an account are in the journal, where an administrator can undo them. A new password, new keys, a change of origin and a deletion for good cannot be undone.
+
+Managers have the same page, without the control centre: their own people only, the roles they may give, and neither the directory nor the trash. The server checks this scope for every account and every change.
+
+**Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. The brushes and the names of the roles stay in place while the folders scroll. The cross of a column takes it away without touching the role, **+** brings others, and a column is moved by dragging it, or with the arrows of the keyboard on its handle; the browser remembers the choice. Three dots in a cell say that subfolders have other rights: pointing at the cell lists them, and says whether touching it replaces them. Copying and deleting a role or a folder, and the links with the groups of the directory, stay on the former pages.
+
+**Directories**, in **People**, follows a sign-in through LDAP or OAuth2, step by step: touch a step to see what is set there. **Try a sign-in** makes a real one, and shows the step where it stops. The password typed is not kept. In LDAP, each group of the directory gives one role, and somebody in several groups gets all their roles.
+
+**Sign-in**, in **Security**, shows the front door: where from, password, second factor, session. **See as** tells what a person would live with the rules on the page, even before they are applied.
+
+**Blocks** lists the addresses that insist, the accounts and addresses locked, the block list and the allow list. Blocking an address turns the block list on. Your own address enters the allow list when you turn it on, and a change that would shut you out is refused.
+
+**Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** has three tabs. **Access** tells who uses their access, who does not and who has none. **Rights** says what each person can do through it, and whether the extension asks them for a PIN; tick several people to change them together. Opening the access of somebody creates their key. These rights never give more than the roles do. **Extension** tells where the licence stands and lets you request the trial, or prepare a link when the server has no access to the Internet. The address of the server can no longer change once the licence is requested, and its key is only created once. The files that install the extension by group policy are there too. **Phones** lists the devices paired with a QR code and removes their access. The rules of each tab are at the bottom of it.
+
+The control centre also asks each directory turned on whether it still accepts TeamPass, once an hour at most, without anybody signing in. One that no longer does (expired secret, refused login, no answer) is marked in the menu, on **Directories** with the reason and a button to check again, on the map of the server, and among the decisions of the day. An OAuth2 provider other than Microsoft Entra ID may refuse to tell: the page then says that only a real sign-in will.
+
+**Server** opens on six pages of its own. **Health** puts each finding beside its repair: damaged passwords, files that differ from the published version, rights, scheduler. It also lists who is connected, by the browser or through the API, and can disconnect them. The passwords being edited are listed with their editor: **Free** lets somebody else modify one without disconnecting anybody, but its editor can no longer save. An editor that gave no sign of life for five minutes holds nothing any more and is not listed. The name of a personal item is not shown. **Repair the keys** takes the place of the former Tools page: the analysis counts the missing encryption keys, says what is repaired here, by whom the rest can be repaired, and what is lost. The repair is the one described in [Tools](tools.md). **Tasks** draws the 24 hours of the server: drag a task to change its hour, or use the arrows of the keyboard. Tasks that start almost together are shown, and **Spread them out** moves them. What was done says whom each task was about: the person an email went to, or the account it worked for. An email that has not left yet is sealed, so its recipient shows only afterwards. **How the tasks run**, on the same page, holds the path of PHP, the size of a batch and the time a run keeps starting tasks. **Backups** puts the last 30 nights side by side, with what going back to one of them would lose. The same page holds the hour, the folder and the retention of the planned backups, the copies sent elsewhere (folder or network share, SFTP, WebDAV, S3), the backups made with a key of your own, and every file: download, note, deletion. A backup signs everybody else out, so the page first says who is connected. Going back is a command to run on the server; nothing is restored from the browser. **Emails** follows the way of an email, tries it for real, and changes the text of each email with what is received beside it. **Linux accounts** names the people in charge of the servers, and sets the rules they work by.
+
+**Compliance** opens on five pages of its own. **Access reviews** asks one question a line: does this role keep this folder? Beside it stand the number of people who have the role, and how many of them opened something there in 90 days. An answer is final, and a right removed goes at once; closed, a review can be exported as an evidence. **Reports** answers eight questions on screen before they leave as a CSV file: who has access to what, what changed, what is late. **Usage** tells what the vault is used for: how many people opened items, and how many items were opened, copied, displayed and created, against the period before. It ranks the roles and the items; the people are named on demand only, and the personal items are counted together, never named. The numbers follow the log of the items: without **Log password item views by users**, only the openings from the API are counted. Items erased for good are left out. **Logs** tells who did what, as far back as the logs go. Somebody who has several roles counts in each of them. **Trash** puts items and folders back in place, one by one or together, or erases them for good. Errors, details of the Secure Sends and the clean-up of the logs stay on the former page of the logs. The other figures of the former statistics stand where they are used: strength of the passwords and known leaks in the report **Is the vault solid?**, senders in the report of the Secure Sends, changes of passwords in **Linux accounts**, seats of the extension in **API and extension**.
+
+These three pages choose a period the same way:
+
+- The shortcuts draw today, 7, 30 or 90 days, a year, or everything. **Dates** takes any two days, and the arrows go to the period before or after.
+- A bar stands for an hour, a day, a week, a month or a year, depending on the length of the period. Touch one, or drag over several: the list follows. **Zoom in** draws what is selected in more detail. With the keyboard, the arrows move, `Shift` and the arrows select, `Escape` frees the selection.
+- The days are the ones of the server, set by its time zone.
+
+The logs are narrowed by kind of event, person, role, folder (the ones below it included), shared or personal folders, action, and origin (site or API). The errors, the Secure Sends, the payment cards and the knowledge base are offered as soon as the period holds some.
+
+**Clean up** erases exactly the lines the period and the filters keep, once their number is confirmed. Nothing written after the count is erased, and the clean-up leaves a line of its own. Erasing the changes of the items also erases their former passwords. The log of the Secure Sends is never cleaned up here: it follows its own delay, in the rules of the same page.
+
+Touching a name in **Who acts the most** keeps the events of this person or role. The trash is narrowed by who deleted, and by folder. It also holds the deleted articles of the knowledge base, when it is on. The export holds what is on screen.
+
+In **Reports**, an answer can be searched, narrowed by its columns, and sorted by the name of a column. A changed list is exported as it is shown; an unchanged one leaves with every column.
+
+**New search**, on the same page, answers the questions that are not ready-made. Choose what to look for (shared items, accounts, or rights given by the roles), then the conditions, such as a weak password unchanged for a year. The first 200 results are shown, and the file holds them all. A search with a name is kept for you alone, 30 at most. Passwords are never read, and personal items are left out. Exporting a search is written in the logs.
+
+**Customise** opens on four pages of its own. **Sharing and files** says what can leave TeamPass, and shows beside the rules what the person who receives a link will see. **Item fields** holds the groups of fields asked besides the password: a field is described in a sentence, dragged to its place, and the form is drawn as it will be filled in. A field can be seen by several roles. Whether its content is encrypted is chosen when it is created, and removing it erases for good what the items hold in it: the number of items is told first. **Identity** gives the name of the organisation, its words of welcome, its logo and its background, with the sign-in page drawn beside them. An image sent from there is made smaller, then kept in `public/assets/custom`, which the web server must be able to write in; otherwise the images are put there by hand. **Import** opens the import page, which administrators can use even when it is closed to the users.
+
+**All settings**, in the same subject, finds any setting by a word of its name or by its technical name. The ones without a page of their own are changed there. The others are shown with their value, and lead to the page that holds them. The number of iterations of the recovery key (PBKDF2) is among them. Changing it makes the copies of the keys already made unreadable, so the page tells how many there are and asks once more.
+
+These pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone. A password or a secret replaced is only told by its name, and cannot be brought back.
+
+What is set rarely is with the rest: the keys of Duo and the options of the passkeys in **Sign-in**, the role in charge of the new accounts and the unusual attributes in **Directories**, the address of the links in **Emails**. The keys of Duo are stored encrypted and never shown again; **Try Duo** uses the ones stored. A change that would put passkeys out of use is confirmed first.
+
+The former pages keep, one click away: the copy, the comparison and the deletion of roles and folders.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

@@ -2,9 +2,10 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient, sessionLeft } from '../shared/client.js'
-import { PAGES, changedRules } from './pages.js'
+import { PAGES, changedFields, changedRules, fieldsOf } from './pages.js'
 
 const HANDLER = 'sources/pilot.queries.php'
+const USERS = 'sources/users.queries.php'
 const DAY = 86400
 /** Days without a sign-in from which an account sleeps. */
 const AWAY = 90
@@ -16,6 +17,8 @@ export const TOPICS = [
   { id: 'server', icon: 'i-lucide-server' },
   { id: 'proof', icon: 'i-lucide-clipboard-check' }
 ]
+/** Subjects of the menu. The last one is a matter of taste: it has no indicator. */
+export const SUBJECTS = [...TOPICS, { id: 'shape', icon: 'i-lucide-palette' }]
 /** How an indicator is, the worst last. */
 export const STATES = {
   good: { icon: 'i-lucide-check', text: 'text-success', dot: 'bg-success', stroke: 'var(--ui-success)' },
@@ -150,7 +153,8 @@ export const inPlace = bench => Object.fromEntries(bench.faders.filter(({ locked
 const stepOf = (bench, key, levels) => bench.faders.find(fader => fader.key === key)?.steps.find(({ id }) => id === levels[key])
 
 // Same rules as pilotFactorIsAsked() and pilotDisplaysNeeded(), pilot_logic.php
-const isAsked = (person, step) => person.admin ? step.admins : person.mfa && (step.roles.length === 0 || step.roles.some(role => person.roles.includes(role)))
+/** @param {object} person Somebody @param {{admins: boolean, roles: Array<number>}} step Whom it is asked to @returns {boolean} */
+export const isAsked = (person, step) => person.admin ? step.admins : person.mfa && (step.roles.length === 0 || step.roles.some(role => person.roles.includes(role)))
 const displays = (times, seconds, longer) => Math.max(1, Math.ceil(times * seconds / Math.max(1, longer)))
 const isClosed = (person, days) => days > 0 && !person.admin && person.away > days
 const canPrint = (person, step) => !person.admin && step.roles.some(role => person.roles.includes(role))
@@ -294,11 +298,17 @@ export function createPilotState (config) {
     // Rules touched on each of them, and rights painted: kept while another page is open
     rules: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
     painted: {},
+    // Something is written on the record of an account, and not applied
+    writing: false,
+    // Fields typed and not saved
+    fields: Object.fromEntries(Object.keys(PAGES).map(id => [id, {}])),
     // What a page opens on: { filter, person, add, leave }
     wish: null,
     // The bench replays an observation from this moment, in seconds
     since: 0,
     named: false,
+    // The directories are being asked whether they work
+    checking: false,
     // Newer version of TeamPass, null when there is none
     release: null,
     sessionLeft: sessionLeft(config)
@@ -313,7 +323,7 @@ export function createPilotState (config) {
  */
 export function createPilotFlow (state, config, env) {
   const { texts } = config
-  const client = createClient(state, config, env, HANDLER)
+  const client = createClient(state, config, env, config.handler ?? HANDLER)
 
   /** @param {string} topic Only the decisions of this subject */
   const waiting = topic => (state.page?.decisions ?? []).filter(decision => topic === undefined || decision.topic === topic)
@@ -323,7 +333,8 @@ export function createPilotFlow (state, config, env) {
   const keepPage = (view, data) => {
     state.pages[view] = data
     // What was applied meanwhile, here or elsewhere, is no longer a draft
-    state.rules[view] = changedRules(data.rules, state.rules[view])
+    state.rules[view] = changedRules(data.rules ?? [], state.rules[view])
+    state.fields[view] = changedFields(fieldsOf(data), state.fields[view])
   }
 
   // Opened again, a page shows what it had until the server answers
@@ -363,11 +374,12 @@ export function createPilotFlow (state, config, env) {
     try {
       const { view } = state
       const answer = await client.ask(type, { names: state.named, ...(isPage(view) ? { view } : {}), ...data })
-      show(answer.page)
+      if (answer.page) show(answer.page)
       if (answer.view) keepPage(data.view ?? view, answer.view)
       return answer
     } catch (error) {
-      if (state.page === null) {
+      // Nothing to show yet, neither the control centre nor a page alone
+      if (state.page === null && !state.pages[state.view]) {
         if (!client.isOver(error)) state.problem = error.message
       } else {
         client.report(error)
@@ -397,6 +409,31 @@ export function createPilotFlow (state, config, env) {
     }
   }
 
+  /**
+   * Asks the directories whether they still accept TeamPass. The server asks each one once an hour at most, unless
+   * it is wanted now. What they say goes to the menu, the map and their page.
+   *
+   * @param {{now?: boolean, from?: string}} asked
+   */
+  let asking = null
+  const askDirectories = async (asked = {}) => {
+    // One question at a time: the answer on its way is enough, unless it is wanted now
+    if (asking) {
+      await asking
+      if (!asked.now) return
+    }
+    state.checking = true
+    asking = client.ask('pilot_directories', { names: state.named, ...asked }).then(answer => {
+      if (answer.page) show(answer.page)
+    }).catch(error => {
+      if (client.isOver(error) || asked.now) client.report(error)
+    }).finally(() => {
+      state.checking = false
+      asking = null
+    })
+    await asking
+  }
+
   /** Puts the bench on some notches, the others where they are. */
   const prepare = (chosen, since = 0) => {
     state.draft = { ...inPlace(state.page.bench) }
@@ -405,6 +442,16 @@ export function createPilotFlow (state, config, env) {
     }
     state.since = since
     go('rules')
+  }
+
+  // Reads something the page shows beside its data
+  const quietly = async (type, data = {}) => {
+    try {
+      return await client.ask(type, data)
+    } catch (error) {
+      client.report(error)
+      return null
+    }
   }
 
   const undo = async batch => {
@@ -417,7 +464,7 @@ export function createPilotFlow (state, config, env) {
   return {
     start: async () => {
       await load()
-      if (state.page !== null) await askRelease()
+      if (state.page !== null) await Promise.all([askRelease(), askDirectories()])
     },
     load,
     waiting,
@@ -461,26 +508,251 @@ export function createPilotFlow (state, config, env) {
     },
     // ---- pages that settle something
 
-    /** @param {number} id Account @returns {Promise<object|null>} What it opens and knows */
-    readAccount: async id => {
+    /** @returns {Promise<object|null>} Everything the palette finds by its name */
+    readFindable: async () => (await quietly('pilot_find'))?.findable ?? null,
+    /** @param {number} id Account @returns {Promise<object|null>} Its passkeys, and the keys being prepared */
+    readAccount: async id => (await quietly('pilot_account', { id }))?.sheet ?? null,
+    /** @returns {Promise<object|null>} Folders, and rights of the roles on them */
+    readAccess: async () => (await quietly('pilot_access'))?.access ?? null,
+    /** @param {number} id Person who leaves @returns {Promise<object|null>} `known`: shared passwords it can read, null when the rule that lists them is off */
+    readKnown: id => quietly('pilot_known', { id }),
+    /** Card and roles of some accounts, together. @param {Array<number>} ids @param {{card: object, roles: object}} change */
+    changePeople: (ids, change) => run('pilot_people', { ids, ...change }),
+    /**
+     * What somebody did.
+     *
+     * @param {number} id Account
+     * @param {object} asked {period, from, to, activity, channel, term, start}
+     * @returns {Promise<{lines: Array<object>, total: number}|null>}
+     */
+    readActivity: async (id, { period, from, to, activity, channel, term, start }) => {
       try {
-        return (await client.ask('pilot_account', { id })).sheet
+        const answer = await client.request(() => env.post('sources/users.logs.datatable.php', {
+          userId: id, start, length: 50, period, activity, channel, 'search[value]': term, ...(period === 'custom' ? { date_from: from, date_to: to } : {})
+        }))
+        const { aaData, iTotalDisplayRecords } = client.read(answer, text => JSON.parse(text))
+        return {
+          total: Number(iTotalDisplayRecords),
+          lines: aaData.map(([at, what, on, by]) => ({ at: env.decodeEntities(at), what: env.decodeEntities(what), on: env.decodeEntities(on), api: by === 'api' }))
+        }
       } catch (error) {
         client.report(error)
         return null
       }
     },
+    /** @param {string} domain Domain of an address @returns {Promise<boolean>} No folder nor role has its name */
+    isDomainFree: async domain => {
+      try {
+        const answer = await client.request(() => env.post(USERS, { type: 'check_domain', domain }))
+        const { folder, role } = client.read(answer, text => JSON.parse(text))
+        return folder === 'not_exists' && role === 'not_exists'
+      } catch (error) {
+        client.report(error)
+        return false
+      }
+    },
+    /**
+     * Gives an account to people of the directory, one after the other.
+     *
+     * @param {string} authType 'ldap' or 'oauth2'
+     * @param {Array<object>} people {login, first, last, mail, roles}
+     * @returns {Promise<{added: number, refused: Array<string>}|null>}
+     */
+    addFromDirectory: async (authType, people) => {
+      if (state.busy !== '') return null
+      state.busy = 'add_user_from_ad'
+      const refused = []
+      try {
+        for (const { login, first, last, mail, roles, name } of people) {
+          try {
+            const answer = await client.ask('add_user_from_ad', { login, name: first, lastname: last, email: mail, roles, authType }, {}, USERS)
+            // The keys of an OAuth2 account are already being prepared
+            if (answer.user_code) await client.ask('create_new_user_tasks', { user_id: answer.user_id, user_code: answer.user_code }, {}, USERS)
+          } catch (error) {
+            if (client.isOver(error)) return null
+            refused.push(`${name}: ${error.message}`)
+          }
+        }
+        await openPage('accounts')
+        return { added: people.length - refused.length, refused }
+      } finally {
+        state.busy = ''
+      }
+    },
     /** @param {Array<number>} ids Accounts @param {string} act What to do @param {object} more Details of it */
     changeAccounts: (ids, act, more = {}) => run('pilot_accounts', { ids, do: act, ...more }),
-    markLeaver: id => run('pilot_leaver', { id }),
+    /** @param {string} view Page @param {object} fields Setting => value */
+    writeFields: async (view, fields) => {
+      const answer = await run('pilot_fields', { view, fields })
+      if (answer) state.fields[view] = {}
+      return answer
+    },
+    /** @param {{list: string, ip: string, note: string, keep: boolean}} address Address to put in a list, or to take out */
+    changeAddress: address => run('pilot_address', address),
+    free: ({ source, value }) => run('pilot_free', { source, value }),
+    /** @param {{id: string, name: string}} group Group of the directory @param {number} role Role it gives, 0 for none */
+    linkGroup: ({ id, name }, role) => run('pilot_group', { group: id, name, role }),
+    /** Signs somebody in to the directory, for nothing else than seeing it. @returns {Promise<object|null>} */
+    tryDirectory: async (login, password) => {
+      if (state.busy !== '') return null
+      state.busy = 'pilot_try'
+      try {
+        return (await client.ask('pilot_try', { login, password })).walk
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
+    },
+    /** @param {Object<string, {every: string, at: string, day: number}>} plans Task => when it starts */
+    plan: plans => run('pilot_plan', { plans }),
+    disconnect: id => run('pilot_leave', { id }),
+    /** Devices paired, thirty at a time. @param {string} term @param {number} from @returns {Promise<{devices: Array<object>, has_more: boolean}|null>} */
+    readDevices: (term, from) => quietly('pilot_devices', { term, from }),
+    /** Closes the access of a device. @param {number} person Its owner @param {number} id */
+    removeDevice: (person, id) => run('pilot_device_remove', { person, id }),
+    /** Key of the server, only read when it is asked for. @param {boolean} make Make it: there is none @returns {Promise<string>} */
+    serverKey: async make => (await (make ? run : quietly)('pilot_server_key', { make }))?.key ?? '',
+    /** Lets an item be modified again: what its editor is typing cannot be saved any more. */
+    freeItem: id => run('pilot_free_item', { id }),
+    /** @returns {Promise<Array<object>|null>} Everybody else who is connected, null when it is not known */
+    others: async () => {
+      try {
+        return (await client.ask('pilot_here')).here
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Signs everybody else out. @returns {Promise<boolean>} */
+    disconnectOthers: async () => {
+      if (state.busy !== '') return false
+      state.busy = 'pilot_leave'
+      try {
+        await client.ask('disconnect_users_logged_in', null, {}, 'sources/users.queries.php')
+        return true
+      } catch (error) {
+        client.report(error)
+        return false
+      } finally {
+        state.busy = ''
+      }
+    },
+    /** Sends a backup kept on the computer. @param {File} file @param {string} name Name it is sent with @returns {Promise<number|null>} Operation to restore it */
+    sendBackup: async (file, name) => {
+      if (state.busy !== '') return null
+      state.busy = 'restore_db'
+      try {
+        const given = await client.request(() => env.post('sources/main.queries.php', {
+          type: 'save_token', type_category: 'action_system', size: 25, capital: true, numeric: true, ambiguous: true, reason: 'restore_db', duration: 60, key: config.sessionKey
+        }))
+        const token = client.read(given, text => JSON.parse(text)[0].token)
+        const sent = await client.request(() => env.sendFile(file, name, { PHPSESSID: config.sessionKey, type_upload: 'restore_db', user_token: token }))
+        return Number(client.refuse(client.read(sent, text => env.codec.decode(text, config.sessionKey))).operation_id)
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
+    },
+    /** Reads the page again, for what the background tasks do meanwhile. */
+    refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view) : undefined,
+    /** Reads something from a handler of the former pages, without touching the page. @returns {Promise<object|null>} */
+    read: async (type, data, url, fields = {}, onError = client.report) => {
+      try {
+        return await client.ask(type, data, fields, url)
+      } catch (error) {
+        if (client.isOver(error)) client.report(error)
+        else onError(error)
+        return null
+      }
+    },
+    askDirectories,
+    /** Sends an email to the administrator. A refusal is the answer looked for. @returns {Promise<object|null>} */
+    tryMail: async () => {
+      if (state.busy !== '') return null
+      state.busy = 'admin_email_test_configuration'
+      try {
+        const { email, debug } = await client.ask(state.busy, null, {}, 'sources/admin.queries.php')
+        return { fine: true, mail: email, why: '', trace: debug ?? '' }
+      } catch (error) {
+        if (!error.answer) client.report(error)
+        return error.answer ? { fine: false, mail: '', why: error.message, trace: error.answer.debug ?? '' } : null
+      } finally {
+        state.busy = ''
+      }
+    },
+    /** Events of the last days. @param {{from: string, to: string, kind: string, term: string, most: number, write: boolean}} asked @returns {Promise<object|null>} */
+    readLog: async asked => {
+      try {
+        return await client.ask('pilot_log', asked)
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Counts the events asked, or erases them. @param {object} asked Period and filters, with `erase` and the `at` of the count @returns {Promise<object|null>} */
+    cleanLog: async asked => {
+      if (state.busy !== '') return null
+      state.busy = 'pilot_log_clean'
+      try {
+        return await client.ask('pilot_log_clean', asked)
+      } catch (error) {
+        client.report(error)
+        return null
+      } finally {
+        state.busy = ''
+      }
+    },
+    /** Use of a period. @param {object} asked Period, bars and filters @returns {Promise<object|null>} */
+    readUsage: async asked => {
+      try {
+        return (await client.ask('pilot_usage', asked)).usage
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Changes of the Linux passwords. @param {object} asked Days, bars @returns {Promise<object|null>} */
+    readRotations: async asked => {
+      try {
+        return (await client.ask('pilot_rotations', asked)).rotations
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Answers a search. @param {object} asked Search, `write` for the file @returns {Promise<{total: number, rows: Array<object>, csv: string}|null>} */
+    search: async asked => {
+      try {
+        return (await client.ask('pilot_search', asked)).found
+      } catch (error) {
+        client.report(error)
+        return null
+      }
+    },
+    /** Keeps a search, or forgets it. @param {object} search Search with its name, its id once kept, `forget` */
+    keepSearch: search => run('pilot_search_keep', search),
+    /** Turns a rule on, without waiting for the bar at the bottom. */
+    turnOn: (view, id) => run('pilot_sentences', { view, rules: { [id]: { on: true, knobs: {} } } }),
+    /** Changes the fields of the items: a group, a field, their order. @param {{do: string}} change */
+    shape: change => run('pilot_shape', change),
+    /** Keeps an image of the organisation. @param {string} kind 'logo' or 'background' @param {string} image Content, in base 64 */
+    keepImage: (kind, image) => run('pilot_image', { kind, image }),
+    /** @param {number} id Person who leaves @param {Array<number>} items The passwords to mark */
+    markLeaver: (id, items) => run('pilot_leaver', { id, items }),
     paint: async cells => {
       const answer = await run('pilot_rights', { cells })
       if (answer) state.painted = {}
       return answer
     },
-    applyRules: async view => {
-      const answer = await run('pilot_sentences', { view, rules: changedRules(state.pages[view].rules, state.rules[view]) })
-      if (answer) state.rules[view] = {}
+    /** @param {string} view Page @param {Array<string>|null} only The only rules to apply, null for all of them */
+    applyRules: async (view, only = null) => {
+      const rules = changedRules(state.pages[view].rules.filter(({ id }) => only === null || only.includes(id)), state.rules[view])
+      const answer = await run('pilot_sentences', { view, rules })
+      if (answer) state.rules[view] = only === null ? {} : Object.fromEntries(Object.entries(state.rules[view]).filter(([id]) => !rules[id]))
       return answer
     },
     /** Asks a handler of the former pages, then shows the page as it became. @returns {Promise<object|null>} */

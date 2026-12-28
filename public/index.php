@@ -397,7 +397,7 @@ if ($get['page'] === 'items' && empty($session->get('user-id')) === false && (in
 
 // New interface: the search, favourites, knowledge base, security posture (dashboard), renewal, export and
 // import pages.
-if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1) {
+if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilities.renewal', 'export', 'import'], true) === true && empty($session->get('user-id')) === false && ((int) $session_user_admin !== 1 || $get['page'] === 'import')) {
     $uiV2UserPage = $get['page'] === 'utilities.renewal' ? 'renewal' : $get['page'];
     if (uiV2PageIsEnabled($uiV2UserPage, $uiV2IsOffered, __DIR__ . '/dist') === true
         && uiV2AccountIsSettled(
@@ -418,9 +418,52 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
     }
 }
 
+// New interface: the accounts and the reviews of the accesses, for those who manage people without being administrators.
+if (in_array($get['page'], ['users', 'reviews'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
+    && ((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
+    && (int) $session->get('ui-classic') !== 1
+    && uiV2PageIsEnabled('people', $uiV2IsOffered, __DIR__ . '/dist') === true
+) {
+    require_once TEAMPASS_APP . '/sources/pilot.functions.php';
+    if (uiV2AccountIsSettled(
+        DB::queryFirstRow(
+            'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+            (int) $session->get('user-id')
+        ) ?? [],
+        (int) $session->get('user-validite_pw') === 1,
+        $session->get('phpseclibv3_migration_started') === true
+            || $session->get('phpseclibv3_migration_in_progress') === true,
+        (string) $session->get('user-tree_load_strategy')
+    ) === true && pilotIsInstalled() === true) {
+        include TEAMPASS_APP . '/core/people_v2.php';
+        exit;
+    }
+}
+
+// New interface: the Linux servers. One page for the three classic ones.
+if (in_array($get['page'], ['lapr_endpoints', 'lapr_accounts', 'lapr_policies'], true) === true
+    && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
+    && (int) ($SETTINGS['lapr_enabled'] ?? 0) === 1 && (int) $session->get('user-can_manage_lapr') === 1
+    && (int) $session->get('ui-classic') !== 1
+    && uiV2PageIsEnabled('linux', $uiV2IsOffered, __DIR__ . '/dist') === true
+    && uiV2AccountIsSettled(
+        DB::queryFirstRow(
+            'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+            (int) $session->get('user-id')
+        ) ?? [],
+        (int) $session->get('user-validite_pw') === 1,
+        $session->get('phpseclibv3_migration_started') === true
+            || $session->get('phpseclibv3_migration_in_progress') === true,
+        (string) $session->get('user-tree_load_strategy')
+    ) === true
+) {
+    include TEAMPASS_APP . '/core/linux_v2.php';
+    exit;
+}
+
 // New interface: the control centre of the administrators, whatever the setting.
 $uiV2AdminLink = false;
-if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders'], true) === true) {
+if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false && in_array($get['page'], ['admin', 'users', 'roles', 'folders', 'ldap', 'oauth', '2fa', 'api', 'utilities.health', 'tools', 'tasks', 'backups', 'utilities.database', 'emails', 'emails_templates', 'admin_lapr', 'reviews', 'reports', 'statistics', 'utilities.logs', 'utilities.deletion', 'uploads', 'fields', 'options'], true) === true) {
     require_once TEAMPASS_APP . '/sources/pilot.functions.php';
     // The classic page stays the only one until the database is upgraded
     if (uiV2PageIsEnabled('admin', $uiV2IsOffered, __DIR__ . '/dist') === true
@@ -428,7 +471,16 @@ if ((int) $session_user_admin === 1 && empty($session->get('user-id')) === false
         && pilotIsInstalled() === true
     ) {
         if ((int) $session->get('ui-classic') !== 1 && ($_GET['ui'] ?? '') !== 'classic-once') {
-            $adminV2View = ['users' => 'accounts', 'roles' => 'rights', 'folders' => 'rights'][$get['page']] ?? '';
+            $adminV2View = [
+                'users' => 'accounts', 'roles' => 'rights', 'folders' => 'rights', 'ldap' => 'directories', 'oauth' => 'directories',
+                '2fa' => 'signin', 'api' => 'api', 'utilities.health' => 'health', 'utilities.database' => 'health', 'tools' => 'keys', 'tasks' => 'tasks', 'backups' => 'backups',
+                'emails' => 'emails', 'emails_templates' => 'emails', 'admin_lapr' => 'linux',
+                'reviews' => 'reviews', 'reports' => 'reports', 'statistics' => 'usage', 'utilities.logs' => 'logs', 'utilities.deletion' => 'trash', 'uploads' => 'sharing', 'fields' => 'fields', 'options' => 'settings',
+            ][$get['page']] ?? '';
+            // The pages without a former one
+            if ($get['page'] === 'admin' && in_array($_GET['view'] ?? '', ['blocks', 'secrets', 'identity', 'import'], true) === true) {
+                $adminV2View = $_GET['view'];
+            }
             include TEAMPASS_APP . '/core/admin_v2.php';
             exit;
         }
@@ -898,22 +950,6 @@ if ((null === $session->get('user-validite_pw') || empty($session->get('user-val
                         <i class="nav-icon fa-solid fa-file-export"></i>
                         <p>
                             ' . $lang->get('export') . '
-                        </p>
-                        </a>
-                    </li>';
-    }
-
-    // SUGGESTION menu
-    if (
-                                    isset($SETTINGS['enable_suggestion']) && (int) $SETTINGS['enable_suggestion'] === 1
-                                    && $session_user_manager === 1
-                                ) {
-        echo '
-                    <li class="nav-item">
-                        <a href="#" data-name="suggestion" class="nav-link', $get['page'] === 'suggestion' ? ' active' : '', '">
-                        <i class="nav-icon fa-solid fa-lightbulb"></i>
-                        <p>
-                            ' . $lang->get('suggestion_menu') . '
                         </p>
                         </a>
                     </li>';

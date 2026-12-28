@@ -9,6 +9,8 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__ . '/../../app/sources/ui_v2_logic.php';
 require_once __DIR__ . '/../../app/sources/install_security_logic.php';
 require_once __DIR__ . '/../../app/sources/pilot_logic.php';
+require_once __DIR__ . '/../../app/sources/pilot_pages_logic.php';
+require_once __DIR__ . '/../../app/sources/secret_settings_logic.php';
 
 /**
  * Control centre of the administrators: when it is served, what guards it, and the texts it uses.
@@ -16,7 +18,7 @@ require_once __DIR__ . '/../../app/sources/pilot_logic.php';
 final class NewAdminPageTest extends TestCase
 {
     private const ROOT = __DIR__ . '/../..';
-    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot_gauges_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php', 'app/sources/pilot_pages_logic.php', 'app/sources/pilot_pages.functions.php'];
+    private const SERVER = ['app/sources/pilot_logic.php', 'app/sources/pilot_views_logic.php', 'app/sources/pilot_gauges_logic.php', 'app/sources/pilot.functions.php', 'app/sources/pilot.queries.php', 'app/sources/pilot_pages_logic.php', 'app/sources/pilot_pages.functions.php', 'app/sources/pilot_doors.functions.php', 'app/sources/pilot_server_logic.php', 'app/sources/pilot_server.functions.php', 'app/sources/pilot_keys.functions.php', 'app/sources/pilot_proof_logic.php', 'app/sources/pilot_proof.functions.php', 'app/sources/pilot_usage_logic.php', 'app/sources/pilot_usage.functions.php', 'app/sources/pilot_shape_logic.php', 'app/sources/pilot_shape.functions.php', 'app/sources/pilot_people_logic.php', 'app/sources/pilot_people.functions.php', 'app/sources/pilot_find.functions.php', 'app/sources/crew.queries.php'];
 
     private static function source(string $path): string
     {
@@ -100,11 +102,46 @@ final class NewAdminPageTest extends TestCase
         $functions = self::source('app/sources/pilot.functions.php');
         self::assertStringContainsString('array_merge(tpSecretSettingNames(), PILOT_KEPT_OUT)', $functions);
         preg_match('/const PILOT_KEPT_OUT = \[(.+?)\];/', $functions, $kept);
-        foreach (['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey', 'oauth2_client_token'] as $secret) {
+        foreach (['bck_script_passkey', 'browser_extension_key', 'duo_ikey', 'duo_skey'] as $secret) {
             self::assertStringContainsString("'" . $secret . "'", $kept[1] ?? '');
             self::assertNotContains($secret, PILOT_SETTINGS);
         }
         self::assertStringContainsString("in_array(\$field, PILOT_SETTINGS, true) === false", $functions);
+        foreach (PILOT_FIELDS as $parts) {
+            foreach (array_merge(...array_map('array_values', array_values($parts))) as $fields) {
+                foreach ($fields as $setting => $field) {
+                    // A secret goes its own way, encrypted, and only its name is told
+                    self::assertSame($field['kind'] === 'secret', in_array($setting, tpSecretSettingNames(), true), $setting);
+                    self::assertSame($field['kind'] !== 'secret', in_array($setting, PILOT_SETTINGS, true), $setting);
+                }
+            }
+        }
+    }
+
+    /** What the former pages of the sign-in, the directories, the emails and the Linux accounts set is set here too. */
+    public function testNothingIsLeftOnTheFormerPagesThatAreNoLongerLinked(): void
+    {
+        require_once __DIR__ . '/../../app/sources/pilot_server_logic.php';
+        $held = array_merge(PILOT_SETTINGS, tpSecretSettingNames());
+        foreach (PILOT_MAIL as $fields) {
+            $held = array_merge($held, array_keys($fields));
+        }
+        // Widgets of the pages that are not settings
+        // The key of the server has its own request: it is made once, and never goes to the journal
+        $others = ['browser_extension_key', 'passwordHelpBlock', 'oauth2_callback_url', 'email_test_dest'];
+        foreach (['2fa', 'ldap', 'oauth', 'emails', 'emails_transport_form', 'admin_lapr', 'api'] as $page) {
+            preg_match_all('/\bid=[\'"]([a-z][a-z0-9]*(?:_[a-zA-Z0-9]+)+)[\'"]|laprAdminToggle\(\'([a-z_]+)\'/', self::source('app/pages/' . $page . '.php'), $ids);
+            $ids = array_filter(array_merge($ids[1], $ids[2]), static fn (string $id): bool => $id !== '' && str_ends_with($id, '_input') === false);
+            self::assertNotSame([], $ids, $page);
+            self::assertSame([], array_values(array_diff($ids, $held, $others)), $page);
+        }
+    }
+
+    public function testTheCodeOfTheTrialCanBeDrawn(): void
+    {
+        self::assertStringContainsString('<QrCode', self::sources('admin/*'));
+        // Without this script, QrCode.vue writes the link in place of the code
+        self::assertStringContainsString("'plugins/qrcodejs/qrcode.min.js'", self::source('app/core/admin_v2.php'));
     }
 
     public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
@@ -128,7 +165,7 @@ final class NewAdminPageTest extends TestCase
             $has = static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) !== '';
             $missing = array_filter($keys, static fn (string $key): bool => $has($key) === false && ($has($key . '_one') && $has($key . '_many')) === false);
             // Types of requests and names of log entries, not texts
-            $missing = array_diff($missing, ['pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state', 'pilot_view', 'pilot_account', 'pilot_leaver', 'pilot_rights', 'pilot_sentences']);
+            $missing = array_diff($missing, ['pilot_devices', 'pilot_device_remove', 'pilot_server_key', 'pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state', 'pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_leaver', 'pilot_rights', 'pilot_sentences', 'pilot_fields', 'pilot_address', 'pilot_free', 'pilot_group', 'pilot_try', 'pilot_plan', 'pilot_leave', 'pilot_free_item', 'pilot_keys_task', 'pilot_log', 'pilot_log_clean', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_directories']);
             self::assertSame([], array_values($missing), $language);
         }
     }

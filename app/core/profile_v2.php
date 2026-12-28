@@ -102,7 +102,7 @@ foreach ([
     'profile_section_advanced', 'profile_section_extension', 'profile_section_extension_tip',
     'profile_section_overview', 'profile_section_preferences', 'profile_section_security',
     'profile_technical_details', 'save', 'server_answer_error', 'show_subfolders_in_main_view',
-    'timezone_selection', 'tree_load_strategy', 'vault_hide', 'vault_login',
+    'timezone_selection', 'tree_load_strategy', 'vault_clear_search', 'vault_hide', 'vault_login',
     'vault_other_actions', 'vault_saved', 'vault_session_extended',
     'vault_show', 'vault_strength', 'webauthn_created', 'webauthn_last_used',
     'webauthn_login_add', 'webauthn_login_added', 'webauthn_login_already_registered',

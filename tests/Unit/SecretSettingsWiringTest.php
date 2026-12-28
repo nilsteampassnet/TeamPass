@@ -69,6 +69,18 @@ class SecretSettingsWiringTest extends TestCase
         self::assertStringNotContainsString("=> \$settings['oauth2_client_secret']", $controller);
     }
 
+    public function testDuoIsAskedWithTheKeysDecrypted(): void
+    {
+        $sign = $this->section($this->source('app/sources/identify.php'), 'function duoMFAPerform(', 'healthCheck()');
+        $check = $this->section($this->source('app/sources/admin.queries.php'), "case 'run_duo_config_check':", 'new Client(');
+        foreach (['duo_ikey', 'duo_skey'] as $key) {
+            self::assertStringContainsString("tpGetSecretSetting(\$SETTINGS, '" . $key . "')", $sign);
+            self::assertStringNotContainsString("\$SETTINGS['" . $key . "']", $sign);
+        }
+        self::assertStringContainsString('tpGetSecretSetting($SETTINGS, $duoKey)', $check);
+        self::assertStringNotContainsString('console.log', $this->source('app/pages/2fa.js.php'), 'the keys typed are not written in the console');
+    }
+
     public function testTheMailerDecryptsTheSmtpPassword(): void
     {
         foreach (['app/vendor', 'app/includes/libraries'] as $root) {
@@ -80,7 +92,7 @@ class SecretSettingsWiringTest extends TestCase
 
     public function testSettingsPagesNeverRenderTheCredentials(): void
     {
-        foreach (['app/pages/ldap.php' => 'ldap_password', 'app/pages/oauth.php' => 'oauth2_client_secret'] as $page => $id) {
+        foreach (['ldap_password' => 'app/pages/ldap.php', 'oauth2_client_secret' => 'app/pages/oauth.php', 'duo_ikey' => 'app/pages/2fa.php', 'duo_skey' => 'app/pages/2fa.php'] as $id => $page) {
             $tag = $this->inputTag($this->source($page), $id);
             self::assertStringContainsString("value=''", $tag, $page . ' must not send the stored value to the browser');
             self::assertStringContainsString('setting-secret', $tag, 'The save handler must send it as typed');

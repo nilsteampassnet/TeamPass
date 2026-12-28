@@ -378,6 +378,8 @@ final class WebauthnLoginWiringTest extends TestCase
 
         // Requiring PRF deletes the server copies already registered
         $purge = $this->between($admin, "if (\$post_field === 'webauthn_login_require_prf' && (int) \$post_value === 1) {", '// Keep local settings array aligned');
+        $this->assertStringContainsString('webauthnLoginDropServerCopies($SETTINGS);', $purge);
+        $purge = $this->between((string) file_get_contents(__DIR__ . '/../../app/sources/webauthn_login.functions.php'), 'function webauthnLoginDropServerCopies(', "\n}\n");
         $this->assertStringContainsString('TP_WEBAUTHN_LOGIN_WRAP_SERVER', $purge);
         $this->assertStringContainsString("'wrapped_private_key' => null", $purge);
 

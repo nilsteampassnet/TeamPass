@@ -40,6 +40,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 require_once 'main.functions.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/kb_dates.php';
+require_once __DIR__ . '/kb_logs.php';
 require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/search.functions.php';
 
@@ -178,13 +179,6 @@ function kbInsertMiscRow(string $type, string $intitulePrefix, array $payload, i
 function kbMiscEncode(array $payload): string
 {
     return json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
-}
-
-function kbMiscDecode(string $payload): array
-{
-    $decoded = json_decode($payload, true);
-
-    return is_array($decoded) ? $decoded : [];
 }
 
 function kbAttachmentBaseDirectory(array $SETTINGS): string
@@ -1289,38 +1283,12 @@ function kbLoadDeletedEntries(string $dateFormat): array
             'label' => $asDisplayText((string) ($payload['label'] ?? '')),
             'category' => $asDisplayText((string) ($payload['category'] ?? '')),
             'date' => $deletedAt === null ? '' : date($dateFormat, $deletedAt),
+            'moment' => $deletedAt === null ? '' : date('Y-m-d H:i', $deletedAt),
             'deleted_by' => $asDisplayText($author),
         ];
     }
 
     return $entries;
-}
-
-function kbLoadLogRows(): array
-{
-    $rows = DB::query(
-        'SELECT increment_id, intitule, valeur, created_at
-        FROM ' . prefixTable('misc') . '
-        WHERE type = %s
-        ORDER BY created_at DESC, increment_id DESC',
-        'kb_log'
-    );
-
-    $decodedRows = [];
-    foreach ($rows as $row) {
-        $payload = kbMiscDecode((string) ($row['valeur'] ?? ''));
-        $decodedRows[] = [
-            'increment_id' => (int) $row['increment_id'],
-            'date' => (int) ($payload['date'] ?? $row['created_at'] ?? 0),
-            'label' => (string) ($payload['label'] ?? ''),
-            'user_login' => (string) ($payload['user_login'] ?? ''),
-            'action' => (string) ($payload['action'] ?? $row['intitule'] ?? ''),
-            'reason' => (string) ($payload['reason'] ?? ''),
-            'user_id' => (int) ($payload['user_id'] ?? 0),
-        ];
-    }
-
-    return $decodedRows;
 }
 
 $type = (string) $request->request->get('type', $request->query->get('type', ''));

@@ -6,6 +6,8 @@
 
 It is only accessible to **administrators**.
 
+In the control centre of the new interface, it is replaced by **Server → Repair the keys**, which runs the same analysis and the same repair.
+
 ⚠️ These tools can have a direct impact on the database content. Always perform a database backup before using them.
 
 ## Restore missing sharekeys
@@ -95,5 +97,4 @@ Personal items, their custom fields and their attachments are analysed in a sepa
 
 ## Other tools
 
-* **Fix personal items are empty** — repairs personal items after a legacy migration issue (per-user pass, requires the user's old PSK).
 * **Restore keys saved before an OTP repair** — restores the `TP` account keys saved by the former *Fix items are empty after user OTP change* tool. That tool rebuilt the `TP` keys from a reference user's keys; it is replaced since 3.2.2.8 by the reference user option of *Restore missing sharekeys*, which also creates the missing keys, covers custom fields and attachments, and checks every key against the encrypted content.

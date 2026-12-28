@@ -545,7 +545,6 @@ function userHandler(string $post_type, array $dataReceived, array $SETTINGS, st
                         'error' => '',
                         'scope' => 'recent',
                         'starred_available' => false,
-                        'existing_suggestions' => 0,
                         'html_json' => '',
                     ),
                     JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP
@@ -2021,21 +2020,11 @@ function refreshUserItemsSeenList(
         );
     }
 
-    // get wainting suggestions
-    $nb_suggestions_waiting = 0;
-    if (isKeyExistingAndEqual('enable_suggestion', 1, $SETTINGS) === true
-        && ((int) $session->get('user-admin') === 1 || (int) $session->get('user-manager') === 1)
-    ) {
-        DB::query('SELECT * FROM ' . prefixTable('suggestion'));
-        $nb_suggestions_waiting = DB::count();
-    }
-
     return json_encode(
         array(
             'error' => '',
             'scope' => $scope,
             'starred_available' => quickAccessStarredIsAvailable($SETTINGS),
-            'existing_suggestions' => $nb_suggestions_waiting,
             'html_json' => $arr_html,
         ),
         JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP

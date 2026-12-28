@@ -183,11 +183,11 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
         // Prepare data
         var data = {
-            'duo_ikey': sanitizeString($('#duo_ikey').val()),
-            'duo_skey': sanitizeString($('#duo_skey').val()),
+            // Blank: the server uses the ones stored
+            'duo_ikey': $('#duo_ikey').val(),
+            'duo_skey': $('#duo_skey').val(),
             'duo_host': sanitizeString($('#duo_host').val())
         }
-        console.log(data);
 
         // Launch action
         $.post(

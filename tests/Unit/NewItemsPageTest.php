@@ -185,24 +185,24 @@ final class NewItemsPageTest extends TestCase
     {
         self::assertSame(
             [['search' => 'find', 'utilities.renewal' => 'renewal']],
-            uiV2ItemsMenu([], [''], false, false, true)
+            uiV2ItemsMenu([], [''], false, true)
         );
 
         $settings = [
-            'enable_favourites' => '1', 'enable_kb' => '1', 'enable_suggestion' => '1', 'allow_import' => '1',
+            'enable_favourites' => '1', 'enable_kb' => '1', 'allow_import' => '1',
             'allow_print' => '1', 'roles_allowed_to_print_select' => '["2","5"]', 'lapr_enabled' => '1',
         ];
-        $user = array_merge(...uiV2ItemsMenu($settings, ['1', '3'], false, false, false));
+        $user = array_merge(...uiV2ItemsMenu($settings, ['1', '3'], false, false));
         self::assertArrayHasKey('import', $user);
-        foreach (['export', 'suggestion', 'lapr_accounts', 'users', 'utilities.logs'] as $page) {
+        foreach (['export', 'lapr_endpoints', 'users', 'utilities.logs'] as $page) {
             self::assertArrayNotHasKey($page, $user);
         }
-        $manager = array_merge(...uiV2ItemsMenu($settings, ['5'], true, true, true));
-        foreach (['export', 'suggestion', 'lapr_accounts', 'users', 'utilities.logs'] as $page) {
+        $manager = array_merge(...uiV2ItemsMenu($settings, ['5'], true, true));
+        foreach (['export', 'lapr_endpoints', 'users', 'utilities.logs'] as $page) {
             self::assertArrayHasKey($page, $manager);
         }
         // Without a role list, an empty role must not match an empty setting
-        self::assertArrayNotHasKey('export', array_merge(...uiV2ItemsMenu(['allow_print' => '1'], [''], false, false, false)));
+        self::assertArrayNotHasKey('export', array_merge(...uiV2ItemsMenu(['allow_print' => '1'], [''], false, false)));
     }
 
     /**

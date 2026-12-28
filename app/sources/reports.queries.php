@@ -175,6 +175,23 @@ switch ($post_type) {
             $post_end !== '' ? $post_end : null,
             time()
         );
+        // Days are read where the server is, whatever the time zone of the browser
+        if ($request->request->getString('start_date') !== '') {
+            try {
+                $bounds = reportsSecureSendPeriod(
+                    $request->request->getString('start_date'),
+                    $request->request->getString('end_date'),
+                    new DateTimeZone(date_default_timezone_get()),
+                    time()
+                );
+            } catch (InvalidArgumentException) {
+                echo (string) prepareExchangedData(
+                    ['error' => true, 'message' => $lang->get('compliance_report_secure_send_invalid_dates')],
+                    'encode'
+                );
+                break;
+            }
+        }
 
         $records = DB::query(
             'SELECT ls.date, ls.label, ls.qui, ls.field_1,
@@ -300,6 +317,29 @@ switch ($post_type) {
             (int) ($scan['last_scan'] ?? 0)
         );
 
+        // Same items, by strength and by what is known of the leaks
+        $hibpStaleBefore = $nowTs - max(1, (int) ($SETTINGS['hibp_check_interval_days'] ?? 7)) * (int) TP_ONE_DAY_SECONDS;
+        $solidity = reportsSolidity(
+            DB::query(
+                'SELECT CASE WHEN ' . $passwordHealthSql['unassessed'] . ' = 1 THEN -1
+                        WHEN CAST(i.pw_len AS SIGNED) > 0 THEN CAST(i.complexity_level AS SIGNED) END AS level,
+                    COALESCE(i.hibp_status, 0) AS leak, COUNT(*) AS items,
+                    SUM(CASE WHEN i.hibp_status IN (1, 2) AND COALESCE(CAST(i.hibp_checked_at AS UNSIGNED), 0) < ' . $hibpStaleBefore . ' THEN 1 ELSE 0 END) AS stale
+                FROM ' . prefixTable('items') . ' AS i
+                INNER JOIN ' . prefixTable('nested_tree') . ' AS n ON (n.id = i.id_tree)
+                WHERE i.inactif = 0 AND i.deleted_at IS NULL AND i.perso = 0 AND n.personal_folder = 0' . $renewalSharedFoldersSql . '
+                GROUP BY level, leak',
+                ...$renewalSharedFolderArgs
+            ),
+            [
+                (int) TP_PW_STRENGTH_1 => $lang->get('complex_level1'),
+                (int) TP_PW_STRENGTH_2 => $lang->get('complex_level2'),
+                (int) TP_PW_STRENGTH_3 => $lang->get('complex_level3'),
+                (int) TP_PW_STRENGTH_4 => $lang->get('complex_level4'),
+                (int) TP_PW_STRENGTH_5 => $lang->get('complex_level5'),
+            ]
+        );
+
         echo (string) prepareExchangedData(
             [
                 'error' => false,
@@ -307,6 +347,7 @@ switch ($post_type) {
                 'scanned_items' => $summary['scanned_items'],
                 'last_scan_at' => $summary['last_scan_at'],
                 'rows' => $summary['issues'],
+                'solidity' => $solidity + ['leaks_checked' => (int) ($SETTINGS['hibp_enabled'] ?? 0) === 1],
                 'csv' => reportsBuildCsv(
                     ['Issue', 'Items', 'Percent', 'Source'],
                     $summary['issues'],
@@ -607,6 +648,22 @@ switch ($post_type) {
                 ['error' => true, 'message' => $lang->get('compliance_report_secure_send_unavailable')],
                 'encode'
             );
+            break;
+        }
+
+        // The people are named on demand only
+        if ($request->request->getString('senders') === '1') {
+            try {
+                $senders = secureSendReadTopSenders($period['start'], $period['end'], [TP_USER_ID, OTV_USER_ID, API_USER_ID, SSH_USER_ID]);
+            } catch (Throwable $error) {
+                error_log('TEAMPASS Secure Send senders failed ' . secureSendAuditFailureLogContext($error));
+                echo (string) prepareExchangedData(
+                    ['error' => true, 'message' => $lang->get('compliance_report_secure_send_unavailable')],
+                    'encode'
+                );
+                break;
+            }
+            echo (string) prepareExchangedData(['error' => false, 'senders' => $senders], 'encode');
             break;
         }
 

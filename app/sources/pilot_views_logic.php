@@ -146,9 +146,10 @@ function pilotOrgans(array $facts, array $pages, callable $say): array
     ]);
     if ($server['directory'] !== '') {
         $away = $count(static fn (array $person): bool => $person['auth'] !== 'local');
-        $add('directory', 'book-user', $server['directory'] === 'LDAP' ? 'ldap' : 'oauth', pilotCount($away, 'pilot_accounts', $say), [
-            $row('kind', $server['directory']), $row('local', count($facts['people']) - $away),
-        ]);
+        $down = array_keys($server['directoryDown'] ?? []);
+        $add('directory', 'book-user', $down[0] ?? ($server['directory'] === 'LDAP' ? 'ldap' : 'oauth'), $down === [] ? pilotCount($away, 'pilot_accounts', $say) : $say('pilot_directory_down', ['name' => pilotDirectoryNames($down)]), [
+            $row('kind', $server['directory']), $row('outside', $away), $row('local', count($facts['people']) - $away),
+        ], $down === [] ? 'on' : 'down');
     }
     if ($server['api']) {
         $using = $count(static fn (array $person): bool => $person['api']);
@@ -182,7 +183,7 @@ function pilotOrgans(array $facts, array $pages, callable $say): array
     if (in_array($server['redis'], ['ready', 'on', 'down'], true)) {
         $add('redis', 'zap', 'options', $say('pilot_redis_' . $server['redis'] . '_value'), [$row('address', $server['redisAddress'])], ['ready' => 'free', 'on' => 'on', 'down' => 'down'][$server['redis']]);
     }
-    $add('syslog', 'scroll-text', 'options', $say($server['syslog'] ? 'pilot_syslog_on_value' : 'pilot_syslog_off_value'), [$row('logged', $facts['covered'])], $server['syslog'] ? 'on' : 'free');
+    $add('syslog', 'scroll-text', 'utilities.logs', $say($server['syslog'] ? 'pilot_syslog_on_value' : 'pilot_syslog_off_value'), [$row('logged', $facts['covered'])], $server['syslog'] ? 'on' : 'free');
 
     // What stops with each part. The database holds everything.
     $hits = [

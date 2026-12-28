@@ -176,8 +176,8 @@ class UserFolderGrantScopeTest extends TestCase
             }
         }
 
-        // add_new_user, store_user_changes, update_users_rights_sharing: two lists each
-        $this->assertSame(6, $callSites);
+        // add_new_user, store_user_changes, update_users_rights_sharing, pilotWriteCards(): two lists each
+        $this->assertSame(8, $callSites);
     }
 
     /** The scope is the caller's accessible folders minus personal and denied folders. */

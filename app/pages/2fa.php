@@ -235,7 +235,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                                         <?php echo $lang->get('admin_duo_ikey'); ?>
                                     </div>
                                     <div class="col-7">
-                                        <input type="text" class="form-control form-control-sm purify" data-field="label" id="duo_ikey" value="<?php echo isset($SETTINGS['duo_ikey']) === true ? $SETTINGS['duo_ikey'] : ''; ?>">
+                                        <input type='password' class='form-control form-control-sm setting-secret' id='duo_ikey' value='' autocomplete='new-password' placeholder='<?php echo empty($SETTINGS['duo_ikey']) === true ? '' : $lang->get('bck_externalized_secret_keep_existing'); ?>'>
                                     </div>
                                 </div>
                                 <div class="row mb-2">
@@ -243,7 +243,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                                         <?php echo $lang->get('admin_duo_skey'); ?>
                                     </div>
                                     <div class="col-7">
-                                        <input type="password" class="form-control form-control-sm purify" data-field="label" id="duo_skey" value="<?php echo isset($SETTINGS['duo_skey']) === true ? $SETTINGS['duo_skey'] : ''; ?>">
+                                        <input type='password' class='form-control form-control-sm setting-secret' id='duo_skey' value='' autocomplete='new-password' placeholder='<?php echo empty($SETTINGS['duo_skey']) === true ? '' : $lang->get('bck_externalized_secret_keep_existing'); ?>'>
                                     </div>
                                 </div>
                                 <div class="row mb-2">
@@ -251,7 +251,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                                         <?php echo $lang->get('admin_duo_host'); ?>
                                     </div>
                                     <div class="col-7">
-                                        <input type="text" class="form-control form-control-sm purify" data-field="label" id="duo_host" value="<?php echo isset($SETTINGS['duo_host']) === true ? $SETTINGS['duo_host'] : ''; ?>">
+                                        <input type="text" class="form-control form-control-sm purify" data-field="label" id="duo_host" value="<?php echo htmlspecialchars(html_entity_decode((string) ($SETTINGS['duo_host'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'), ENT_QUOTES, 'UTF-8'); ?>">
                                     </div>
                                 </div>
 

@@ -2,6 +2,7 @@
 import PageShell from '../frame/PageShell.vue'
 import { SORTS, urgency } from './flow.js'
 import LoadingBones from '../frame/LoadingBones.vue'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -41,7 +42,7 @@ const distance = seconds => {
     <p class="text-muted mb-4">{{ t.renewal_page_info }}</p>
 
     <div class="flex flex-wrap items-end gap-2 mb-3">
-      <UInput id="search" :model-value="state.term" size="lg" class="w-full sm:flex-1 sm:min-w-60" icon="i-lucide-search" autocomplete="off" maxlength="100" :placeholder="t.renewal_search" :aria-label="t.renewal_search" :ui="{ base: 'min-h-11 text-base' }" @update:model-value="flow.type" @keydown.enter="flow.load()" />
+      <SearchInput id="search" :model-value="state.term" size="lg" class="w-full sm:flex-1 sm:min-w-60" maxlength="100" :placeholder="t.renewal_search" :clear-label="t.vault_clear_search" :aria-label="t.renewal_search" :ui="{ base: 'min-h-11 text-base' }" @update:model-value="flow.type" @keydown.enter="flow.load()" />
       <UFormField :label="t.select_date_showing_items_expiration" class="max-sm:flex-1 max-sm:min-w-36">
         <UInput id="until" type="date" :model-value="state.until" size="lg" class="w-full sm:w-44" :ui="{ base: 'min-h-11 text-base' }" @update:model-value="until => flow.setFilters({ until })" />
       </UFormField>

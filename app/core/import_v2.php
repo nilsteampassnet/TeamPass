@@ -56,7 +56,7 @@ $importV2Access = new PerformChecks(
     ]
 );
 if ($importV2Access->checkSession() === false || $importV2Access->userAccessPage('import') === false
-    || (int) ($SETTINGS['allow_import'] ?? 0) !== 1) {
+    || ((int) ($SETTINGS['allow_import'] ?? 0) !== 1 && (int) $session->get('user-admin') !== 1)) {
     $session->set('system-error_code', ERR_NOT_ALLOWED);
     include TEAMPASS_ROOT . '/public/error.php';
     exit;

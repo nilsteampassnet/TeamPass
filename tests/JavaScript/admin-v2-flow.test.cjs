@@ -204,3 +204,23 @@ test('nothing waits while the first answer is missing', async () => {
   assert.equal(page.state.problem, 'Refused')
   assert.deepEqual(page.flow.waiting(), [])
 })
+
+test('the directories are asked once at a time, quietly unless it is wanted now', async () => {
+  let refuse = false
+  const page = await createPage(type => type === 'pilot_directories' && refuse
+    ? { error: true, message: 'Broken' }
+    : { error: false, page: { ...createPageData(), directories: { oauth: { state: 'down' } } } })
+  const asked = () => page.sent.filter(([type]) => type === 'pilot_directories').length
+  // The control centre asks as it opens
+  assert.equal(asked(), 1)
+  await Promise.all([page.flow.askDirectories(), page.flow.askDirectories()])
+  assert.equal(asked(), 2)
+  assert.equal(page.state.page.directories.oauth.state, 'down')
+  await Promise.all([page.flow.askDirectories(), page.flow.askDirectories({ now: true })])
+  assert.equal(asked(), 4)
+  refuse = true
+  await page.flow.askDirectories()
+  assert.equal(page.notices.length, 0)
+  await page.flow.askDirectories({ now: true })
+  assert.deepEqual([page.notices.length, page.state.checking], [1, false])
+})
