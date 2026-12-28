@@ -249,4 +249,52 @@ final class PilotPagesLogicTest extends TestCase
             self::assertSame([$state, $why], [$found['state'], $found['why']], $message);
         }
     }
+
+    public function testTheRightsOnTheApiOnlyChangeWhereTheyAreAsked(): void
+    {
+        self::assertSame('10101', pilotApiRightsAfter('10001', ['update' => true]));
+        self::assertSame('01000', pilotApiRightsAfter('11001', ['read' => false, 'pin' => false, 'admin' => true]));
+        // Anything but true or false is not an answer
+        self::assertSame('10000', pilotApiRightsAfter('10000', ['create' => '1', 'delete' => 1]));
+        self::assertSame('10000', pilotApiRightsAfter('10000', 'all'));
+    }
+
+    public function testTheOriginsAreWrittenAsTheApiComparesThem(): void
+    {
+        self::assertSame('', pilotOrigins(' '));
+        self::assertSame(
+            'chrome-extension://abcdef,https://portal.example.com:8443',
+            pilotOrigins("chrome-extension://ABCDEF ;\nhttps://portal.example.com:8443/, https://portal.example.com:8443")
+        );
+        foreach (['*', 'portal.example.com', 'https://portal.example.com/path', 'https://a b', "https://x.example\"><i>", 'https://user@x.example'] as $wrong) {
+            self::assertNull(pilotOrigins($wrong), $wrong);
+        }
+    }
+
+    public function testTheNameOfTheServerIsTakenFromWhatIsPasted(): void
+    {
+        self::assertSame('teampass.example.com', pilotServerName(' https://TeamPass.example.com:8443/teampass/index.php '));
+        self::assertSame('localhost', pilotServerName('localhost'));
+        self::assertSame('', pilotServerName(' '));
+        foreach (['team pass', 'exa"mple.com', '-a.example', 'a/b'] as $wrong) {
+            self::assertNull(pilotServerName($wrong), $wrong);
+        }
+        self::assertSame('teampass.example.com', pilotServerNameOf('https://teampass.example.com/x'));
+        self::assertSame('teampass', pilotServerNameOf('http://localhost/teampass'));
+        self::assertSame('localhost', pilotServerNameOf('http://localhost/index.php'));
+        self::assertSame('localhost', pilotServerNameOf(''));
+    }
+
+    public function testTheAccessOfTheNewAccountsHoldsTwoSettings(): void
+    {
+        $settings = ['api' => '1', 'api_enabled_for_new_users' => '1', 'api_new_users_can_create' => '1', 'api_new_users_can_update' => '0'];
+        $say = static fn (string $key): string => $key;
+        $rules = pilotRules('api', $settings, $say);
+        self::assertSame('create', array_column($rules, null, 'id')['fresh']['knobs']['may']['value']);
+        $asked = pilotRuleSettings('api', $rules, ['fresh' => ['on' => true, 'knobs' => ['may' => 'both']]]);
+        self::assertSame('1', $asked['api_new_users_can_update'] ?? null);
+        // A phone cannot be paired as long as the database is not up to date
+        self::assertNotSame('', array_column($rules, null, 'id')['phone']['idle']);
+        self::assertSame('', array_column(pilotRules('api', $settings + ['@pairing' => 1], $say), null, 'id')['phone']['idle']);
+    }
 }

@@ -135,7 +135,9 @@ const PILOT_SETTINGS = [
     'webauthn_email_on_add', 'webauthn_rp_name', 'webauthn_rp_id', 'ga_website_name', 'duo_host', 'email_server_url',
     'enable_local_password_recovery', 'email_debug_level', 'lapr_retry_delay_minutes', 'lapr_rate_limit_max_attempts',
     'lapr_rate_limit_window_seconds', 'lapr_rate_limit_block_seconds', 'transparent_key_recovery_pbkdf2_iterations',
-    'lapr_allow_self_management',
+    'lapr_allow_self_management', 'api_cors_origins', 'secure_send_api_enabled', 'offline_sync_window_days', 'browser_extension_fqdn',
+    'extension_token_all_auth_types', 'webauthn_provider_enabled', 'offline_vault_roles', 'offline_vault_min_sync_minutes',
+    'offline_vault_personal_folders', 'offline_vault_totp_allowed', 'device_pairing_token_lifetime_days',
 ];
 
 /** Settings of the background tasks it only reads: they are set on a former page, or by the tasks themselves. */
@@ -177,6 +179,8 @@ const PILOT_SWITCHES = [
     'show_corrupted_items_in_list', 'limited_search_default', 'enable_kb', 'settings_offline_mode',
     'enable_server_password_change', 'enable_fastcgi_finish_request', 'oauth2_api_enabled', 'webauthn_passwordless_satisfies_mfa',
     'webauthn_login_require_prf', 'webauthn_email_on_add', 'enable_local_password_recovery', 'lapr_allow_self_management',
+    'secure_send_api_enabled', 'extension_token_all_auth_types', 'webauthn_provider_enabled', 'offline_vault_personal_folders',
+    'offline_vault_totp_allowed',
 ];
 
 /**

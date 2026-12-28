@@ -154,7 +154,6 @@ export function isAddress (text) {
 export const ACCESS_TESTS = {
   used: person => person.open && person.used,
   idle: person => person.open && !person.used,
-  phone: person => person.phone,
   closed: person => !person.open
 }
 

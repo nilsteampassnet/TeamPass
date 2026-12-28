@@ -242,6 +242,10 @@ function pilotStoreSetting(string $field, ?string $value): void
             'output' => (string) json_encode(['success' => false, 'error_code' => 'ERR_LAPR_DISABLED', 'message' => 'LAPR_DISABLED']),
         ], 'process_type IN %ls AND is_in_progress = 0 AND (finished_at IS NULL OR finished_at IN %ls)', ['lapr_ssh_test', 'lapr_discover', 'lapr_rotation'], ['', '0']);
     }
+    if ($field === 'browser_extension_fqdn') {
+        // What the licence server said was about the former name
+        teampassSaveAdminSetting('extension_licence_cache_at', '0');
+    }
     if ($field === 'webauthn_login_require_prf' && $value === '1') {
         // The copies the server opens alone are deleted, not merely refused (save_option_change, admin.queries.php)
         require_once __DIR__ . '/webauthn_login.functions.php';
@@ -1195,6 +1199,8 @@ function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): 
                 $refusal = 'pilot_undo_never';
             } elseif ($row['field'][0] !== '@' && pilotStoredSetting((string) $row['field']) !== $row['new_value']) {
                 $refusal = 'pilot_undo_changed';
+            } elseif ($row['field'] === 'browser_extension_fqdn' && pilotServerNameIsFixed($SETTINGS)) {
+                $refusal = 'pilot_server_name_fixed';
             } elseif (in_array($row['field'], PILOT_LISTS, true) === true) {
                 $written = (array) json_decode((string) $row['new_value'], true);
                 $now = pilotReadList((string) $row['field'], array_map('strval', array_keys($written)));

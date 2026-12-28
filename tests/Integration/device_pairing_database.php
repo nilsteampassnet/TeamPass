@@ -160,7 +160,7 @@ try {
     foreach (['api', 'api_tokens', 'api_sessions', 'api_rate_limit', 'device_pairings'] as $method) {
         (new ReflectionMethod($installer, $method))->invoke($installer);
     }
-    DB::query('CREATE TABLE ' . prefixTable('users') . ' (id INT PRIMARY KEY, login VARCHAR(255), auth_type VARCHAR(32),
+    DB::query('CREATE TABLE ' . prefixTable('users') . ' (id INT PRIMARY KEY, login VARCHAR(255), name VARCHAR(100), lastname VARCHAR(100), auth_type VARCHAR(32),
         disabled INT DEFAULT 0, admin INT DEFAULT 0, deleted_at INT NULL, is_ready_for_usage INT DEFAULT 1, public_key TEXT,
         key_tempo VARCHAR(64), key_tempo_created_at INT DEFAULT 0, session_end BIGINT) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('misc') . ' (type VARCHAR(32), intitule VARCHAR(64), valeur TEXT, UNIQUE KEY setting(type,intitule)) ENGINE=InnoDB');
@@ -328,6 +328,11 @@ try {
         pairingCheck(count($matches['devices']) === 30 && $matches['has_more'], 'Search did not match the decoded account name');
         pairingCheck(count(apiDeviceAdminList(45, 0, 30, $search)['devices']) === 1, 'Filtered next page is incomplete');
     }
+    DB::update(prefixTable('users'), ['name' => 'Ada', 'lastname' => 'L&#039;Heureux'], 'id = %i', 46);
+    foreach (['ada l', "L'Heureux Ada"] as $search) {
+        pairingCheck(count(apiDeviceAdminList(45, 0, 0, $search)['devices']) === 30, 'Search did not match the name of the person');
+    }
+    DB::update(prefixTable('users'), ['name' => null, 'lastname' => null], 'id = %i', 46);
     foreach (['amp', 'quot', '039', 'no matching account or device', "' OR 1=1 --"] as $search) {
         $matches = apiDeviceAdminList(45, 0, 0, $search);
         pairingCheck($matches['devices'] === [] && !$matches['has_more'], 'Search matched stored entities or treated literal text as a query');

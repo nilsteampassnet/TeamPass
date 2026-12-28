@@ -269,7 +269,7 @@ function apiDeviceAdminList(int $actorId, int $ownerId = 0, int $offset = 0, str
         throw new DevicePairingException('invalid_request');
     }
     $search = trim($search);
-    $query = 'SELECT t.id, t.user_id, t.label, t.created_at, t.last_used_at, t.expires_at, u.login
+    $query = 'SELECT t.id, t.user_id, t.label, t.created_at, t.last_used_at, t.expires_at, u.login, u.name, u.lastname
         FROM ' . prefixTable('api_tokens') . ' t INNER JOIN ' . prefixTable('users') . ' u ON u.id = t.user_id
         WHERE t.purpose = %s AND t.pairing_id IS NULL AND t.revoked_at IS NULL';
     $parameters = ['external_device'];
@@ -279,9 +279,9 @@ function apiDeviceAdminList(int $actorId, int $ownerId = 0, int $offset = 0, str
     }
     if ($search !== '') {
         $matchingOwners = [];
-        foreach (DB::query('SELECT id, login FROM ' . prefixTable('users')) as $owner) {
-            $login = html_entity_decode((string) $owner['login'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            if (mb_stripos($login, $search, 0, 'UTF-8') !== false) {
+        foreach (DB::query('SELECT id, login, name, lastname FROM ' . prefixTable('users')) as $owner) {
+            $names = html_entity_decode(implode("\n", [$owner['login'], $owner['name'] . ' ' . $owner['lastname'], $owner['lastname'] . ' ' . $owner['name']]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if (mb_stripos($names, $search, 0, 'UTF-8') !== false) {
                 $matchingOwners[] = (int) $owner['id'];
             }
         }
@@ -302,7 +302,9 @@ function apiDeviceAdminList(int $actorId, int $ownerId = 0, int $offset = 0, str
         array_pop($rows);
     }
     foreach ($rows as &$row) {
-        $row['login'] = html_entity_decode((string) $row['login'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        foreach (['login', 'name', 'lastname'] as $field) {
+            $row[$field] = html_entity_decode((string) $row[$field], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        }
     }
     unset($row);
     return ['devices' => $rows, 'has_more' => $hasMore];

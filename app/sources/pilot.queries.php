@@ -413,6 +413,29 @@ switch ((string) $request->request->get('type', '')) {
         $withPage = pilotAskDirectories($SETTINGS, ($data['now'] ?? false) === true ? 0 : ($text('from') === 'directories' ? PILOT_DIRECTORY_FRESH_PAGE : PILOT_DIRECTORY_FRESH));
         break;
 
+    case 'pilot_devices':
+    case 'pilot_device_remove':
+        require_once __DIR__ . '/api_device_credentials.php';
+        if (pilotCanPair($SETTINGS) === false) {
+            $refuse('device_pairing_upgrade_needed');
+        }
+        try {
+            if ($request->request->get('type') === 'pilot_device_remove') {
+                if (apiDeviceRevokeCredential((int) ($data['person'] ?? 0), (int) ($data['id'] ?? 0), $userId) === false) {
+                    $refuse('pilot_device_gone');
+                }
+            } else {
+                $more += apiDeviceAdminList($userId, 0, (int) ($data['from'] ?? 0), $text('term'));
+            }
+        } catch (DevicePairingException $error) {
+            $refuse('device_pairing_error_' . $error->reason);
+        }
+        break;
+
+    case 'pilot_server_key':
+        $more['key'] = pilotServerKey(($data['make'] ?? false) === true, $userId, $userLogin, $SETTINGS);
+        break;
+
     case 'pilot_image':
         $done = pilotKeepImage($text('kind'), $text('image'));
         if ($done['refusal'] !== '') {
@@ -439,7 +462,7 @@ if (isset($pages[$text('view')])) {
     $more['view'] = $pages[$text('view')]($SETTINGS, $lang, $userId);
 }
 // A page only opened, or a sheet, changes nothing to the rest
-if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_keys_task', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image'], true) === false) {
+if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_keys_task', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_devices', 'pilot_device_remove', 'pilot_server_key'], true) === false) {
     $more['page'] = pilotPage($SETTINGS, $lang, $userId, $withNames);
 }
 echo (string) prepareExchangedData(['error' => false, 'batch' => $batch] + $more, 'encode');

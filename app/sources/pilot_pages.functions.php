@@ -46,9 +46,9 @@ require_once __DIR__ . '/leaver.functions.php';
 require_once __DIR__ . '/pilot_people.functions.php';
 
 /** Fields of the journal written by these pages: a list of values by account, by role and folder, by address or by group. */
-const PILOT_LISTS = ['@people_card', '@people_roles', '@people_state', '@people_factor', '@people_api', '@rights', '@network', '@ldap_groups', '@people_lapr'];
+const PILOT_LISTS = ['@people_card', '@people_roles', '@people_state', '@people_factor', '@people_api', '@people_api_rights', '@rights', '@network', '@ldap_groups', '@people_lapr'];
 /** The ones pilot_doors.functions.php reads and writes. */
-const PILOT_DOORS = ['@people_api', '@people_lapr', '@network', '@ldap_groups'];
+const PILOT_DOORS = ['@people_api', '@people_api_rights', '@people_lapr', '@network', '@ldap_groups'];
 
 /**
  * Roles of the instance.
@@ -381,8 +381,8 @@ function pilotWriteList(string $field, array $values, int $userId, string $login
  * Changes accounts together.
  *
  * @param array<int, int>      $ids      Accounts
- * @param string               $do       'roles', 'factor', 'api', 'lapr', 'unlock', or one of PILOT_ACCOUNT_STATES
- * @param array<string, mixed> $data     `add` and `remove` for the roles, `on` for the second factor, the API and the Linux accounts, `mark` to mark
+ * @param string               $do       'roles', 'factor', 'api', 'rights', 'lapr', 'unlock', or one of PILOT_ACCOUNT_STATES
+ * @param array<string, mixed> $data     `add` and `remove` for the roles, `on` for the second factor, the API and the Linux accounts, `rights` on the API, `mark` to mark
  *                                       the passwords known by the people who leave
  * @param int                  $userId   Administrator
  * @param string               $login    Its login, for the log
@@ -394,7 +394,7 @@ function pilotChangeAccounts(array $ids, string $do, array $data, int $userId, s
 {
     $refuse = static fn (string $key): array => ['refusal' => $key, 'batch' => null, 'marked' => 0];
     $ids = array_values(array_diff($ids, teampassGetSystemAccountIds()));
-    $field = in_array($do, PILOT_ACCOUNT_STATES, true) ? '@people_state' : ['roles' => '@people_roles', 'factor' => '@people_factor', 'api' => '@people_api', 'lapr' => '@people_lapr'][$do] ?? '';
+    $field = in_array($do, PILOT_ACCOUNT_STATES, true) ? '@people_state' : ['roles' => '@people_roles', 'factor' => '@people_factor', 'api' => '@people_api', 'rights' => '@people_api_rights', 'lapr' => '@people_lapr'][$do] ?? '';
     $batch = bin2hex(random_bytes(16));
     if ($do === 'unlock') {
         $logins = $ids === [] ? [] : DB::queryFirstColumn('SELECT login FROM ' . prefixTable('users') . ' WHERE id IN %li', $ids);
@@ -419,6 +419,7 @@ function pilotChangeAccounts(array $ids, string $do, array $data, int $userId, s
     $after = array_map(static fn (mixed $value): mixed => match ($field) {
         '@people_roles' => pilotRolesAfter($value, $add, $remove),
         '@people_state' => $do,
+        '@people_api_rights' => pilotApiRightsAfter((string) $value, $data['rights'] ?? null),
         default => (int) (($data['on'] ?? false) === true),
     }, $before);
     $after = array_filter($after, static fn (mixed $value, int|string $id): bool => $value !== $before[$id], ARRAY_FILTER_USE_BOTH);
@@ -548,6 +549,7 @@ function pilotReadableList(array $row, array $roles, callable $say): array
     $word = static fn (mixed $value): string => match ($field) {
         '@people_roles' => $value === [] ? $say('pilot_no_role') : implode(', ', array_map($title, array_map('intval', (array) $value))),
         '@people_state' => $say('pilot_account_' . $value),
+        '@people_api_rights' => pilotReadableApiRights((string) $value, $say),
         '@people_api', '@people_lapr' => $say((int) $value === 1 ? 'pilot_api_on' : 'pilot_api_off'),
         default => $say((int) $value === 1 ? 'pilot_factor_on' : 'pilot_factor_off'),
     };
@@ -573,6 +575,13 @@ function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTING
     $settings = pilotRuleSettings($page, pilotRules($page, pilotWithLists($page, $SETTINGS), pilotSay($lang)), $asked);
     if ($settings === null || $settings === []) {
         return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];
+    }
+    if (($settings['device_pairing_enabled'] ?? '') === '1' && pilotCanPair($SETTINGS) === false) {
+        return ['refusal' => 'device_pairing_upgrade_needed', 'batch' => null];
+    }
+    if (($settings['api'] ?? '') === '1' && trim((string) ($SETTINGS['browser_extension_fqdn'] ?? '')) === '') {
+        // The extension needs a name for this server, as in save_api_status (admin.queries.php)
+        $settings['browser_extension_fqdn'] = pilotServerNameOf((string) ($SETTINGS['cpassman_url'] ?? ''));
     }
     $refusal = pilotServerRefusal($settings, $SETTINGS);
     if ($refusal !== '') {

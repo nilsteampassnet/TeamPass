@@ -23,7 +23,7 @@ declare(strict_types=1);
  * details, see the `licenses` directory or individual file headers.
  * ---
  * Pages of the control centre that hold the doors of TeamPass: the directories, the sign-in, the addresses, the
- * life of a password, the API. Every change goes to the journal of the settings.
+ * life of a password. Every change goes to the journal of the settings.
  *
  * @file      pilot_doors.functions.php
  * @author    Nils Laumaillé (nils@teampass.net)
@@ -39,6 +39,7 @@ use TeampassClasses\LdapExtra\LdapExtra;
 use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 require_once __DIR__ . '/pilot_pages_logic.php';
+require_once __DIR__ . '/pilot_api.functions.php';
 require_once __DIR__ . '/secret_settings_logic.php';
 require_once __DIR__ . '/setting_value_logic.php';
 require_once __DIR__ . '/webauthn_login_logic.php';
@@ -332,33 +333,6 @@ function pilotSecretsPage(array $SETTINGS, Language $lang): array
 }
 
 /**
- * What the page of the API shows. The administrators have no item, so no access.
- *
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
- *
- * @return array<string, mixed>
- */
-function pilotApiPage(array $SETTINGS, Language $lang): array
-{
-    $phones = array_map('intval', DB::queryFirstColumn(
-        'SELECT DISTINCT user_id FROM ' . prefixTable('api_tokens') . ' WHERE pairing_id IS NOT NULL AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > %i)',
-        time()
-    ));
-    $people = array_filter(pilotAccounts($SETTINGS), static fn (array $person): bool => $person['state'] === 'open' && $person['admin'] === false);
-
-    return [
-        'rules' => pilotRules('api', $SETTINGS, pilotSay($lang)),
-        'on' => (int) ($SETTINGS['api'] ?? 0) === 1,
-        'roles' => array_map(static fn (array $role): array => ['id' => $role['id'], 'name' => $role['name']], pilotRoleSheets()),
-        'people' => array_values(array_map(static fn (array $person): array => [
-            'id' => $person['id'], 'name' => $person['name'], 'login' => $person['login'], 'roles' => $person['roles'],
-            'open' => $person['apiAllowed'], 'used' => $person['api'], 'phone' => in_array($person['id'], $phones, true),
-        ], $people)),
-    ];
-}
-
-/**
  * Settings of the lists of addresses as they are stored, not as they are cached.
  *
  * @return array<string, string>
@@ -388,20 +362,19 @@ function pilotIsShutOut(): bool
 /**
  * Values of a list of addresses, groups or accesses as they are now.
  *
- * @param string             $field '@network', '@ldap_groups' or '@people_api'
+ * @param string             $field '@network', '@ldap_groups', '@people_api', '@people_api_rights' or '@people_lapr'
  * @param array<int, string> $keys  `list:address`, groups or accounts
  *
- * @return array<string, mixed> null for an address or a group that is not there
+ * @return array<int|string, mixed> null for an address or a group that is not there
  */
 function pilotReadDoors(string $field, array $keys): array
 {
     $values = [];
     if ($field === '@people_api') {
-        foreach (DB::query('SELECT user_id, MAX(enabled) AS enabled FROM ' . prefixTable('api') . ' WHERE type = %s AND user_id IN %li GROUP BY user_id', 'user', array_map('intval', $keys) ?: [0]) as $row) {
-            $values[(string) $row['user_id']] = (int) $row['enabled'];
-        }
-
-        return $values;
+        return array_map(static fn (string $rights): int => (int) $rights[0], pilotApiAccesses($keys));
+    }
+    if ($field === '@people_api_rights') {
+        return array_map(static fn (string $rights): string => substr($rights, 1), pilotApiAccesses($keys));
     }
     if ($field === '@people_lapr') {
         // An administrator settles this module, and never works with it
@@ -427,7 +400,7 @@ function pilotReadDoors(string $field, array $keys): array
 /**
  * Writes a list read by pilotReadDoors(). The caller holds the transaction.
  *
- * @param string               $field  '@network', '@ldap_groups' or '@people_api'
+ * @param string               $field  '@network', '@ldap_groups', '@people_api', '@people_api_rights' or '@people_lapr'
  * @param array<string, mixed> $values Value of each key, null to remove it
  * @param int                  $userId Administrator
  *
@@ -438,7 +411,9 @@ function pilotWriteDoors(string $field, array $values, int $userId): string
     foreach ($values as $key => $value) {
         $key = (string) $key;
         if ($field === '@people_api') {
-            DB::update(prefixTable('api'), ['enabled' => (int) $value], 'type = %s AND user_id = %i', 'user', (int) $key);
+            pilotWriteApiAccess((int) $key, ['enabled' => (int) $value]);
+        } elseif ($field === '@people_api_rights') {
+            pilotWriteApiAccess((int) $key, array_combine(PILOT_API_RIGHTS, array_map('intval', str_split((string) $value))));
         } elseif ($field === '@people_lapr') {
             DB::update(prefixTable('users'), ['can_manage_lapr' => (int) $value], 'id = %i AND admin = 0', (int) $key);
         } elseif ($field === '@network') {
@@ -611,7 +586,8 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
     if (($fields['settings']['lapr_alert_email_recipient'] ?? '') !== '' && filter_var($fields['settings']['lapr_alert_email_recipient'], FILTER_VALIDATE_EMAIL) === false) {
         return ['refusal' => 'pilot_field_refused', 'batch' => null];
     }
-    $shape = pilotShapeFields($fields['settings'], $SETTINGS);
+    $shape = pilotApiFields($fields['settings'], $SETTINGS);
+    $shape = $shape['refusal'] === '' ? pilotShapeFields($shape['settings'], $SETTINGS) : $shape;
     if ($shape['refusal'] !== '') {
         return ['refusal' => $shape['refusal'], 'batch' => null];
     }

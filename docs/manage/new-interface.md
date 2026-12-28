@@ -282,7 +282,7 @@ Managers have the same page, without the control centre: their own people only, 
 
 **Blocks** lists the addresses that insist, the accounts and addresses locked, the block list and the allow list. Blocking an address turns the block list on. Your own address enters the allow list when you turn it on, and a change that would shut you out is refused.
 
-**Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** tells who uses their access and who does not, and closes the unused ones together.
+**Life of a password** draws a password from its creation to its renewal, by your rules. **API and extension** has three tabs. **Access** tells who uses their access, who does not and who has none. **Rights** says what each person can do through it, and whether the extension asks them for a PIN; tick several people to change them together. Opening the access of somebody creates their key. These rights never give more than the roles do. **Extension** tells where the licence stands and lets you request the trial, or prepare a link when the server has no access to the Internet. The address of the server can no longer change once the licence is requested, and its key is only created once. The files that install the extension by group policy are there too. **Phones** lists the devices paired with a QR code and removes their access. The rules of each tab are at the bottom of it.
 
 The control centre also asks each directory turned on whether it still accepts TeamPass, once an hour at most, without anybody signing in. One that no longer does (expired secret, refused login, no answer) is marked in the menu, on **Directories** with the reason and a button to check again, on the map of the server, and among the decisions of the day. An OAuth2 provider other than Microsoft Entra ID may refuse to tell: the page then says that only a real sign-in will.
 
@@ -314,7 +314,7 @@ These pages end with their rules, written as sentences: change the underlined wo
 
 What is set rarely is with the rest: the keys of Duo and the options of the passkeys in **Sign-in**, the role in charge of the new accounts and the unusual attributes in **Directories**, the address of the links in **Emails**. The keys of Duo are stored encrypted and never shown again; **Try Duo** uses the ones stored. A change that would put passkeys out of use is confirmed first.
 
-The former pages keep, one click away: the licence, the deployment of the extension and the devices (**API**), and the copy, the comparison and the deletion of roles and folders.
+The former pages keep, one click away: the copy, the comparison and the deletion of roles and folders.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

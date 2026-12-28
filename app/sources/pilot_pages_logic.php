@@ -40,6 +40,11 @@ const PILOT_RIGHTS = ['', 'R', 'NDNE', 'NE', 'ND', 'W'];
 const PILOT_RIGHTS_AT_ONCE = 5000;
 /** Settings of the methods a second factor can be asked with. */
 const PILOT_METHODS = ['google_authentication', 'duo', 'yubico_authentication'];
+/** What an account can do through the API, in the order it is written in the journal: name => column of the api table. */
+const PILOT_API_RIGHTS = [
+    'read' => 'allowed_to_read', 'create' => 'allowed_to_create', 'update' => 'allowed_to_update', 'delete' => 'allowed_to_delete',
+    'pin' => 'extension_pin_required',
+];
 /** Hours of the day offered to a task. */
 const PILOT_HOURS = [
     '00:00', '00:30', '01:00', '01:30', '02:00', '02:30', '03:00', '03:30', '04:00', '04:30', '05:00', '05:30',
@@ -151,20 +156,39 @@ const PILOT_RULES = [
         'once' => ['icon' => 'send', 'switch' => 'enable_delete_after_consultation'],
     ],
     'api' => [
-        'open' => ['icon' => 'puzzle', 'switch' => 'api'],
-        'fresh' => ['icon' => 'user-check', 'switch' => 'api_enabled_for_new_users', 'needs' => ['api']],
-        'create' => ['icon' => 'file-check', 'switch' => 'api_new_users_can_create', 'needs' => ['api', 'api_enabled_for_new_users']],
-        'update' => ['icon' => 'wrench', 'switch' => 'api_new_users_can_update', 'needs' => ['api', 'api_enabled_for_new_users']],
-        'pin' => ['icon' => 'lock-keyhole', 'switch' => 'api_new_users_pin_required', 'needs' => ['api']],
-        'offline' => ['icon' => 'hard-drive', 'switch' => 'offline_vault_enabled', 'needs' => ['api'], 'knobs' => [
-            'keep' => ['setting' => 'offline_vault_max_retention_days', 'values' => ['1', '7', '14', '30'], 'default' => '14', 'unit' => 'days'],
+        'open' => ['at' => 'access', 'icon' => 'puzzle', 'switch' => 'api'],
+        'fresh' => ['at' => 'access', 'icon' => 'user-check', 'switch' => 'api_enabled_for_new_users', 'needs' => ['api'], 'knobs' => [
+            'may' => ['default' => 'read', 'map' => [
+                'read' => ['api_new_users_can_create' => '0', 'api_new_users_can_update' => '0'],
+                'create' => ['api_new_users_can_create' => '1', 'api_new_users_can_update' => '0'],
+                'update' => ['api_new_users_can_create' => '0', 'api_new_users_can_update' => '1'],
+                'both' => ['api_new_users_can_create' => '1', 'api_new_users_can_update' => '1'],
+            ]],
         ]],
-        'phone' => ['icon' => 'smartphone', 'switch' => 'device_pairing_enabled', 'needs' => ['api']],
-        'rate' => ['icon' => 'cpu', 'needs' => ['api'], 'knobs' => [
+        'rate' => ['at' => 'access', 'icon' => 'cpu', 'needs' => ['api'], 'knobs' => [
             'rate' => ['setting' => 'api_rate_limit_per_minute', 'values' => ['0', '30', '60', '300'], 'default' => '0', 'unit' => 'requests', 'none' => 'no_limit'],
             'token' => ['setting' => 'api_token_duration', 'values' => ['15', '60', '240', '480'], 'default' => '60', 'unit' => 'minutes'],
         ]],
-        'safe' => ['icon' => 'lock', 'switch' => 'api_require_https', 'needs' => ['api']],
+        'safe' => ['at' => 'access', 'icon' => 'lock', 'switch' => 'api_require_https', 'needs' => ['api']],
+        'apisend' => ['at' => 'access', 'icon' => 'send', 'switch' => 'secure_send_api_enabled', 'needs' => ['api', 'otv_is_enabled']],
+        'auto' => ['at' => 'extension', 'icon' => 'plug-zap', 'switch' => 'extension_token_all_auth_types', 'needs' => ['api']],
+        'pin' => ['at' => 'extension', 'icon' => 'lock-keyhole', 'switch' => 'api_new_users_pin_required', 'needs' => ['api']],
+        'passkeys' => ['at' => 'extension', 'icon' => 'key-round', 'switch' => 'webauthn_provider_enabled', 'needs' => ['api'], 'knobs' => [
+            'warn' => ['setting' => 'webauthn_email_on_add', 'values' => ['1', '0'], 'default' => '1'],
+        ]],
+        'offline' => ['at' => 'extension', 'icon' => 'hard-drive', 'switch' => 'offline_vault_enabled', 'needs' => ['api'], 'knobs' => [
+            'keep' => ['setting' => 'offline_vault_max_retention_days', 'least' => 1, 'most' => 365, 'default' => '14'],
+            'vaulted' => ['setting' => 'offline_vault_roles', 'roles' => true],
+            'fetch' => ['setting' => 'offline_vault_min_sync_minutes', 'least' => 15, 'most' => 1440, 'default' => '60'],
+        ]],
+        'privates' => ['at' => 'extension', 'icon' => 'folder-lock', 'switch' => 'offline_vault_personal_folders', 'needs' => ['api', 'offline_vault_enabled']],
+        'codes' => ['at' => 'extension', 'icon' => 'smartphone', 'switch' => 'offline_vault_totp_allowed', 'needs' => ['api', 'offline_vault_enabled']],
+        'phone' => ['at' => 'phones', 'icon' => 'smartphone', 'switch' => 'device_pairing_enabled', 'needs' => ['api', '@pairing'], 'knobs' => [
+            'life' => ['setting' => 'device_pairing_token_lifetime_days', 'least' => 1, 'most' => 3650, 'default' => '90'],
+        ]],
+        'catchup' => ['at' => 'phones', 'icon' => 'refresh-cw', 'needs' => ['api'], 'knobs' => [
+            'window' => ['setting' => 'offline_sync_window_days', 'values' => ['0', '30', '90', '180', '365'], 'default' => '90', 'unit' => 'days', 'none' => 'no_end'],
+        ]],
     ],
     'health' => [
         'pause' => ['icon' => 'construction', 'switch' => 'maintenance_mode'],
@@ -326,6 +350,18 @@ const PILOT_RULES = [
  * offered reads as the text named by `words`. `default` is what TeamPass follows while nothing is stored. A secret is never sent to the browser nor written in the journal.
  */
 const PILOT_FIELDS = [
+    'api' => [
+        'access' => [
+            'origins' => [
+                'api_cors_origins' => ['kind' => 'text', 'label' => 'pilot_field_origins', 'help' => 'pilot_field_origins_help'],
+            ],
+        ],
+        'extension' => [
+            'address' => [
+                'browser_extension_fqdn' => ['kind' => 'text', 'label' => 'pilot_field_server_name', 'help' => 'pilot_field_server_name_help'],
+            ],
+        ],
+    ],
     'backups' => [
         'here' => [
             'folder' => [
@@ -906,6 +942,81 @@ function pilotRuleSettings(string $page, array $rules, mixed $asked): ?array
     }
 
     return $settings;
+}
+
+/**
+ * Rights of an account on the API once some of them are changed.
+ *
+ * @param string $held  A figure for each of PILOT_API_RIGHTS, 1 when it is given
+ * @param mixed  $asked Right => true or false, from the browser. The others stay as they are
+ *
+ * @return string
+ */
+function pilotApiRightsAfter(string $held, mixed $asked): string
+{
+    $asked = is_array($asked) ? $asked : [];
+    foreach (array_keys(PILOT_API_RIGHTS) as $at => $right) {
+        if (is_bool($asked[$right] ?? null)) {
+            $held[$at] = $asked[$right] ? '1' : '0';
+        }
+    }
+
+    return $held;
+}
+
+/**
+ * Origins the API answers to, as api/index.php compares them.
+ *
+ * @param string $typed Origins, however they are separated
+ *
+ * @return string|null Separated by commas, '' for all of them, null when one is not an origin
+ */
+function pilotOrigins(string $typed): ?string
+{
+    $origins = [];
+    foreach (preg_split('/[\s,;]+/', $typed, -1, PREG_SPLIT_NO_EMPTY) ?: [] as $origin) {
+        $origin = strtolower(rtrim($origin, '/'));
+        // The browser extensions have a scheme of their own
+        if (preg_match('#^[a-z][a-z0-9+.-]*://[a-z0-9._-]+(:\d{1,5})?$#D', $origin) !== 1) {
+            return null;
+        }
+        $origins[] = $origin;
+    }
+
+    return implode(',', array_unique($origins));
+}
+
+/**
+ * Name of the server that identifies its licence, from what is typed: a whole address may be pasted.
+ *
+ * @param string $typed Name or address
+ *
+ * @return string|null null when it is not a name. A name good for a local test only is accepted: the page says it
+ */
+function pilotServerName(string $typed): ?string
+{
+    $name = strtolower(trim((string) preg_replace('#^https?://([^/:?\#]+).*$#i', '$1', trim($typed)), " ."));
+
+    return $name === '' || preg_match('/^(?=.{1,255}$)[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/D', $name) === 1 ? $name : null;
+}
+
+/**
+ * Name of the server proposed as long as there is none: the one of its address, or its folder on a local one.
+ *
+ * @param string $address Address of TeamPass
+ *
+ * @return string
+ */
+function pilotServerNameOf(string $address): string
+{
+    $parts = parse_url(preg_match('#^(https?:)?//#i', $address) === 1 ? $address : 'http://' . $address) ?: [];
+    $host = strtolower(trim((string) ($parts['host'] ?? ''), '.[]'));
+    $folder = explode('/', trim((string) ($parts['path'] ?? ''), '/'))[0];
+    if (in_array($host, ['', 'localhost', '127.0.0.1', '::1'], true)) {
+        return $folder !== '' && str_contains($folder, '.php') === false ? $folder : 'localhost';
+    }
+
+    return $host;
 }
 
 /**

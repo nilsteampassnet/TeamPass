@@ -127,13 +127,21 @@ final class NewAdminPageTest extends TestCase
             $held = array_merge($held, array_keys($fields));
         }
         // Widgets of the pages that are not settings
-        $others = ['passwordHelpBlock', 'oauth2_callback_url', 'email_test_dest'];
-        foreach (['2fa', 'ldap', 'oauth', 'emails', 'emails_transport_form', 'admin_lapr'] as $page) {
+        // The key of the server has its own request: it is made once, and never goes to the journal
+        $others = ['browser_extension_key', 'passwordHelpBlock', 'oauth2_callback_url', 'email_test_dest'];
+        foreach (['2fa', 'ldap', 'oauth', 'emails', 'emails_transport_form', 'admin_lapr', 'api'] as $page) {
             preg_match_all('/\bid=[\'"]([a-z][a-z0-9]*(?:_[a-zA-Z0-9]+)+)[\'"]|laprAdminToggle\(\'([a-z_]+)\'/', self::source('app/pages/' . $page . '.php'), $ids);
             $ids = array_filter(array_merge($ids[1], $ids[2]), static fn (string $id): bool => $id !== '' && str_ends_with($id, '_input') === false);
             self::assertNotSame([], $ids, $page);
             self::assertSame([], array_values(array_diff($ids, $held, $others)), $page);
         }
+    }
+
+    public function testTheCodeOfTheTrialCanBeDrawn(): void
+    {
+        self::assertStringContainsString('<QrCode', self::sources('admin/*'));
+        // Without this script, QrCode.vue writes the link in place of the code
+        self::assertStringContainsString("'plugins/qrcodejs/qrcode.min.js'", self::source('app/core/admin_v2.php'));
     }
 
     public function testEveryTextOfThePageIsPassedToItAndTranslated(): void
@@ -157,7 +165,7 @@ final class NewAdminPageTest extends TestCase
             $has = static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) !== '';
             $missing = array_filter($keys, static fn (string $key): bool => $has($key) === false && ($has($key . '_one') && $has($key . '_many')) === false);
             // Types of requests and names of log entries, not texts
-            $missing = array_diff($missing, ['pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state', 'pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_leaver', 'pilot_rights', 'pilot_sentences', 'pilot_fields', 'pilot_address', 'pilot_free', 'pilot_group', 'pilot_try', 'pilot_plan', 'pilot_leave', 'pilot_free_item', 'pilot_keys_task', 'pilot_log', 'pilot_log_clean', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_directories']);
+            $missing = array_diff($missing, ['pilot_devices', 'pilot_device_remove', 'pilot_server_key', 'pilot_get', 'pilot_start', 'pilot_later_forget', 'pilot_settle', 'pilot_bench', 'pilot_state', 'pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_leaver', 'pilot_rights', 'pilot_sentences', 'pilot_fields', 'pilot_address', 'pilot_free', 'pilot_group', 'pilot_try', 'pilot_plan', 'pilot_leave', 'pilot_free_item', 'pilot_keys_task', 'pilot_log', 'pilot_log_clean', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_directories']);
             self::assertSame([], array_values($missing), $language);
         }
     }

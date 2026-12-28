@@ -1,12 +1,12 @@
 <script setup>
-// The other ways in: who uses its access, who has one for nothing.
-import { computed, ref, watch } from 'vue'
-import Former from './Former.vue'
+// The other ways in: who may use them, the extension on the computers, the phones paired.
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import ApiAccess from './ApiAccess.vue'
+import ApiExtension from './ApiExtension.vue'
+import ApiPhones from './ApiPhones.vue'
+import Fields from './Fields.vue'
 import Rules from './Rules.vue'
-import Seats from './Seats.vue'
-import { fill } from './flow.js'
-import { ACCESS_TESTS, count, plain } from './pages.js'
-import SearchInput from '../frame/SearchInput.vue'
+import { count, changedFields } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -17,49 +17,75 @@ const props = defineProps({
 const { state, flow } = props
 const t = props.config.texts
 const VIEW = 'api'
-const STEP = 30
-const ICONS = { used: 'i-lucide-puzzle', idle: 'i-lucide-moon', phone: 'i-lucide-smartphone', closed: 'i-lucide-lock' }
+const TABS = ['access', 'extension', 'phones']
 
 const page = computed(() => state.pages[VIEW])
-const names = computed(() => Object.fromEntries(page.value.roles.map(({ id, name }) => [id, name])))
-const people = id => page.value.people.filter(ACCESS_TESTS[id])
-const groups = computed(() => Object.keys(ACCESS_TESTS).map(id => ({ id, icon: ICONS[id], count: people(id).length })))
-const chosen = ref(people('idle').length ? 'idle' : 'used')
-const term = ref('')
-const most = ref(STEP)
-watch([chosen, term], () => { most.value = STEP })
-const roles = person => person.roles.map(id => names.value[id]).join(', ') || t.pilot_no_role
-const found = computed(() => people(chosen.value).filter(person => plain([person.name, person.login, roles(person)].join(' ')).includes(plain(term.value.trim()))))
-const idle = computed(() => people('idle'))
-const change = async (list, on) => {
-  const answer = await flow.changeAccounts(list.map(({ id }) => id), 'api', { on })
-  if (answer) props.done(fill(on ? t.pilot_did_api_on : t.pilot_did_api_off, { who: list.length > 3 ? count(t, 'pilot_people', list.length) : list.map(({ name }) => name).join(', ') }), answer.batch)
+const tab = ref('access')
+// Group of people the first part opens on
+const group = ref('')
+const goTo = (id, use = '') => {
+  tab.value = id
+  group.value = use
+}
+
+// ---- origins, typed among the rules
+const origins = computed(() => page.value.fields.access.origins)
+const listed = computed(() => origins.value[0].value.split(',').filter(Boolean).length)
+const draft = computed({ get: () => state.fields[VIEW], set: value => { state.fields[VIEW] = value } })
+const typed = computed(() => changedFields(origins.value, draft.value))
+const isTyping = ref(false)
+const cancel = () => {
+  delete state.fields[VIEW].api_cors_origins
+  isTyping.value = false
+}
+const save = async () => {
+  const answer = await flow.writeFields(VIEW, typed.value)
+  if (!answer) return
+  isTyping.value = false
+  props.done(t.pilot_fields_saved, answer.batch)
+}
+
+// The part that holds the setting asked for
+const wish = () => {
+  const line = state.wish?.line
+  state.wish = null
+  const { rules, fields } = page.value
+  const step = rules.find(({ id }) => id === line)?.at ?? Object.keys(fields).find(id => Object.values(fields[id]).flat().some(field => field.id === line))
+  if (step) tab.value = step
+  if (line === 'api_cors_origins') isTyping.value = true
+}
+watch(() => state.wish, now => { if (now) wish() })
+onMounted(wish)
+
+const step = async (event, by) => {
+  tab.value = TABS[(TABS.indexOf(tab.value) + by + TABS.length) % TABS.length]
+  await nextTick()
+  document.getElementById('api-tab-' + tab.value)?.focus()
 }
 </script>
 
 <template>
   <div class="space-y-5">
     <p v-if="!page.on" id="api-off" class="rounded-xl bg-warning/15 p-4 text-highlighted flex gap-3"><UIcon name="i-lucide-triangle-alert" class="size-6 shrink-0 text-warning" />{{ t.pilot_api_is_off }}</p>
-    <div class="grid grid-cols-2 @4xl:grid-cols-4 gap-3" role="group" :aria-label="t.pilot_lists">
-      <button v-for="group in groups" :id="'use-' + group.id" :key="group.id" type="button" class="rounded-2xl border-2 bg-default p-4 text-start cursor-pointer" :class="chosen === group.id ? 'border-primary' : 'border-default hover:border-primary'" :aria-pressed="chosen === group.id" @click="chosen = group.id"><span class="flex items-center gap-2 font-semibold text-highlighted"><UIcon :name="group.icon" class="size-6 shrink-0 text-primary" />{{ t['pilot_use_' + group.id] }}</span><b class="mt-1 block text-4xl text-highlighted tabular-nums">{{ group.count }}</b></button>
+    <div role="tablist" :aria-label="t.pilot_topic_api" class="flex gap-1 overflow-x-auto border-b border-default" @keydown.right.prevent="step($event, 1)" @keydown.left.prevent="step($event, -1)">
+      <button v-for="id in TABS" :id="'api-tab-' + id" :key="id" type="button" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" aria-controls="api-panel" class="min-h-12 px-3 border-b-3 font-semibold whitespace-nowrap cursor-pointer" :class="tab === id ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-highlighted'" @click="goTo(id)">{{ t['pilot_api_tab_' + id] }}</button>
     </div>
-    <section class="rounded-2xl border border-default bg-default p-5">
-      <div class="flex flex-wrap items-center gap-3">
-        <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_person" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_person" />
-        <UButton v-if="chosen === 'idle' && idle.length" id="close-idle" size="lg" icon="i-lucide-lock" :disabled="state.busy !== ''" @click="change(idle, false)">{{ count(t, 'pilot_close_idle', idle.length) }}</UButton>
-      </div>
-      <p class="mt-2 text-sm text-muted">{{ chosen === 'phone' ? t.pilot_use_phone_help : t.pilot_use_help }}</p>
-      <ul id="access" class="mt-2 grid grid-cols-1 @4xl:grid-cols-2 gap-x-8">
-        <li v-for="person in found.slice(0, most)" :key="person.id" class="py-2 flex items-center gap-3 border-b border-default">
-          <span class="flex-1 min-w-0"><b class="block text-highlighted truncate">{{ person.name }}</b><span class="block text-sm text-muted">{{ roles(person) }}</span></span>
-          <USwitch :id="'access-' + person.id" :model-value="person.open" size="lg" :disabled="state.busy !== ''" :aria-label="fill(t.pilot_access_of, { who: person.name })" @update:model-value="on => change([person], on)" />
-        </li>
-      </ul>
-      <p v-if="!found.length" class="py-4 text-muted">{{ t.pilot_nobody }}</p>
-      <button v-if="found.length > most" id="more-access" type="button" class="mt-2 min-h-11 font-medium text-primary cursor-pointer" @click="most += STEP * 4">{{ fill(t.pilot_see_all, { n: found.length - most }) }}</button>
-    </section>
-    <Seats :texts="t" :flow="flow" />
-    <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
-    <Former page="api" :name="t.pilot_former_api">{{ t.pilot_former_api_help }}</Former>
+    <div id="api-panel" role="tabpanel" :aria-labelledby="'api-tab-' + tab" class="space-y-5">
+      <ApiAccess v-if="tab === 'access'" :key="group" :config="config" :state="state" :flow="flow" :done="done" :group="group" />
+      <ApiExtension v-else-if="tab === 'extension'" :config="config" :state="state" :flow="flow" :done="done" @go="goTo" />
+      <ApiPhones v-else :config="config" :state="state" :flow="flow" :done="done" />
+      <Rules :key="tab" own :view="VIEW" :at="tab" :config="config" :state="state" :flow="flow" :done="done">
+        <template v-if="tab === 'access'" #more>
+          <li id="rule-origins" class="py-3 flex items-start gap-3">
+            <UIcon name="i-lucide-globe" class="size-5 mt-1.5 shrink-0" :class="page.on ? 'text-primary' : 'text-dimmed'" />
+            <div class="flex-1 min-w-0">
+              <p class="leading-8 text-highlighted">{{ t.pilot_origins }} <button id="origins" type="button" class="knob text-start leading-6" :aria-expanded="isTyping" @click="isTyping = !isTyping">{{ listed ? count(t, 'pilot_origins_some', listed) : t.pilot_origins_all }}</button></p>
+              <p class="text-sm text-muted">{{ t.pilot_origins_help }}</p>
+              <Fields v-if="isTyping" v-model="draft" class="mt-3" :texts="t" :fields="origins" :changed="Object.keys(typed).length > 0" :busy="state.busy === 'pilot_fields'" @save="save" @cancel="cancel" />
+            </div>
+          </li>
+        </template>
+      </Rules>
+    </div>
   </div>
 </template>

@@ -608,6 +608,12 @@ export function createPilotFlow (state, config, env) {
     /** @param {Object<string, {every: string, at: string, day: number}>} plans Task => when it starts */
     plan: plans => run('pilot_plan', { plans }),
     disconnect: id => run('pilot_leave', { id }),
+    /** Devices paired, thirty at a time. @param {string} term @param {number} from @returns {Promise<{devices: Array<object>, has_more: boolean}|null>} */
+    readDevices: (term, from) => quietly('pilot_devices', { term, from }),
+    /** Closes the access of a device. @param {number} person Its owner @param {number} id */
+    removeDevice: (person, id) => run('pilot_device_remove', { person, id }),
+    /** Key of the server, only read when it is asked for. @param {boolean} make Make it: there is none @returns {Promise<string>} */
+    serverKey: async make => (await (make ? run : quietly)('pilot_server_key', { make }))?.key ?? '',
     /** Lets an item be modified again: what its editor is typing cannot be saved any more. */
     freeItem: id => run('pilot_free_item', { id }),
     /** @returns {Promise<Array<object>|null>} Everybody else who is connected, null when it is not known */
