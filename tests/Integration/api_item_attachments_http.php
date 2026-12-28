@@ -468,6 +468,8 @@ try {
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';
+    require_once __DIR__ . '/api_deleted_item_otp_http.php';
+    checkDeletedItemOtp($base, $signingKey);
     require_once __DIR__ . '/api_extension_tokens_http.php';
     checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
     require_once __DIR__ . '/api_root_folder_right_http.php';

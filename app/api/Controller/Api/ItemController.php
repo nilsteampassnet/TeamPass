@@ -1289,8 +1289,10 @@ class ItemController extends BaseController
                 loadClasses('DB');
 
                 // Load item basic info to check folder access
+                // An item in the recycle bin is not found, as in item/get
                 $itemInfo = DB::queryFirstRow(
-                    'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
+                    'SELECT id_tree FROM ' . prefixTable('items') . '
+                    WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)',
                     $itemId
                 );
 

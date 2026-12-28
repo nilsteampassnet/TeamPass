@@ -4630,7 +4630,8 @@ switch ($inputData['type']) {
         // The code is a second factor of the item: require the same read access as its password,
         // per-item restriction included.
         $otpItemTreeId = DB::queryFirstField(
-            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
+            'SELECT id_tree FROM ' . prefixTable('items') . '
+            WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)',
             $inputData['id']
         );
         if ($otpItemTreeId === null
