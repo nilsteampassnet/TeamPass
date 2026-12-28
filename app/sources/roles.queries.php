@@ -139,6 +139,9 @@ if (null !== $post_type) {
             // folders ARE in accessible_folders, so the exclusion list has to be resolved here.
             $personalFolderIds = getPersonalFolderIdsWithDescendants();
 
+            // Nor the folders the caller can only read: through one of their own roles,
+            // they would give themselves more rights on them.
+
             // Read permissions once; paths come from the same in-memory tree snapshot.
             $permissions = DB::query(
                 'SELECT folder_id, type FROM ' . prefixTable('roles_values') . ' WHERE role_id = %i',
@@ -147,7 +150,11 @@ if (null !== $post_type) {
             $arrData = roleMatrixBuild(
                 $tree->getDescendants(),
                 (array) $session->get('user-accessible_folders'),
-                array_merge($personalFolderIds, (array) $session->get('user-no_access_folders')),
+                array_merge(
+                    $personalFolderIds,
+                    (array) $session->get('user-no_access_folders'),
+                    (array) $session->get('user-read_only_folders')
+                ),
                 $permissions
             );
 
@@ -221,11 +228,18 @@ if (null !== $post_type) {
                 break;
             }
 
-            // Recheck the same scope on save, including hidden rows and propagation.
+            // Recheck the same scope on save, including hidden rows and propagation. The folders on
+            // which this right exceeds the caller's own are out of it: refused when selected,
+            // skipped by the propagation.
             $matrix = roleMatrixBuild(
                 $tree->getDescendants(),
                 (array) $session->get('user-accessible_folders'),
-                array_merge(getPersonalFolderIdsWithDescendants(), (array) $session->get('user-no_access_folders')),
+                array_merge(
+                    getPersonalFolderIdsWithDescendants(),
+                    (array) $session->get('user-no_access_folders'),
+                    (array) $session->get('user-read_only_folders'),
+                    callerFolderIdsBelowRight((string) $post_access)
+                ),
                 []
             );
             $allFolderIds = roleMatrixTargets($matrix, $post_selectedFolders, $post_propagate === 1);

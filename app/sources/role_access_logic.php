@@ -44,6 +44,27 @@ function roleAccessIsKnownType(string $type): bool
 }
 
 /**
+ * Tell whether a folder access type gives nothing more than another one.
+ * ND and NE restrict different rights: neither is within the other.
+ *
+ * @param string $type Type to compare, '' for no access
+ * @param string $own  Type it must not exceed, '' when unknown: only reading is then within it
+ *
+ * @return bool
+ */
+function roleAccessIsWithin(string $type, string $own): bool
+{
+    $rights = [
+        'W' => ['create', 'edit', 'delete'],
+        'ND' => ['create', 'edit'],
+        'NE' => ['create', 'delete'],
+        'NDNE' => ['create'],
+    ];
+
+    return array_diff($rights[$type] ?? [], $rights[$own] ?? []) === [];
+}
+
+/**
  * Normalize the multi-role resolution mode. Anything but 'permissive' is restrictive.
  *
  * @param mixed $value Raw setting value
