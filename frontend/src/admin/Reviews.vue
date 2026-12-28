@@ -3,6 +3,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import { saveFile } from '../shared/download.js'
+import { decodeEntities } from '../shared/text.js'
 import Box from './Box.vue'
 import Chips from './Chips.vue'
 import Rules from './Rules.vue'
@@ -26,7 +27,9 @@ const language = document.documentElement.lang || undefined
 const day = seconds => new Date(seconds * 1000).toLocaleDateString(language, { dateStyle: 'medium' })
 
 const page = computed(() => state.pages[VIEW])
-const isOn = computed(() => page.value.rules[0].on)
+// Somebody who manages people reviews their own folders, and settles nothing
+const isOwn = computed(() => page.value.own)
+const isOn = computed(() => page.value.on)
 const picked = ref(0)
 const review = computed(() => page.value.reviews.find(({ id }) => id === picked.value) ?? page.value.reviews.find(({ open }) => open) ?? page.value.reviews[0])
 const total = computed(() => review.value ? sumOf(review.value, 'total') : 0)
@@ -43,6 +46,20 @@ watch(roles, list => { if (!list.some(({ id }) => id === role.value)) role.value
 const left = computed(() => (review.value?.left ?? []).filter(({ roleId }) => role.value === '' || String(roleId) === role.value))
 const rightOf = type => t['pilot_right_' + (RIGHTS.find(({ id }) => id !== '' && id === type)?.key ?? 'none')]
 const why = item => [rightOf(item.right), count(t, 'pilot_review_people', item.people), ...(page.value.counted && item.people > 0 ? [item.using ? count(t, 'pilot_review_using', item.using, { days: page.value.days }) : fill(t.pilot_review_unused, { days: page.value.days })] : [])].join(', ')
+const say = item => item.may === 'none' ? `${rightOf(item.right)}. ${t.pilot_review_not_yours}` : item.may === 'keep' ? `${why(item)}. ${t.pilot_review_keep_only}` : why(item)
+
+// ---- the answers already given
+const given = ref(null)
+const answered = computed(() => total.value - pending.value)
+const readGiven = async () => {
+  const { id } = review.value
+  const answer = await flow.read('get_review_items', null, SOURCE, { review_id: id })
+  if (answer && review.value?.id === id) given.value = answer.items.filter(({ decision }) => decision !== 'pending')
+}
+const seeGiven = () => { if (given.value) given.value = null; else readGiven() }
+watch(() => review.value?.id, () => { given.value = null })
+// Another answer: the list that is open follows
+watch(answered, () => { if (given.value) readGiven() })
 
 const leaving = ref(null)
 const comment = ref('')
@@ -67,7 +84,7 @@ const exported = async one => {
 // ---- a new one
 const starting = ref(false)
 const form = reactive({ name: '', folder: 0 })
-const folders = computed(() => [{ value: 0, label: t.pilot_review_all }, ...page.value.folders.map(({ id, name, depth }) => ({ value: id, label: '\u00a0\u00a0'.repeat(depth) + name }))])
+const folders = computed(() => [{ value: 0, label: isOwn.value ? t.pilot_review_all_yours : t.pilot_review_all }, ...page.value.folders.map(({ id, name, depth }) => ({ value: id, label: '\u00a0\u00a0'.repeat(depth) + name }))])
 const begin = () => {
   Object.assign(form, { name: fill(t.pilot_review_name, { month: new Date().toLocaleDateString(language, { month: 'long', year: 'numeric' }) }), folder: 0 })
   starting.value = true
@@ -95,7 +112,8 @@ onMounted(wish)
 
 <template>
   <div class="space-y-5">
-    <TurnedOff v-if="!isOn" :texts="t" :text="t.pilot_reviews_off" icon="i-lucide-clipboard-check" :busy="state.busy === 'pilot_sentences'" @on="turnOn" />
+    <UEmpty v-if="!isOn && isOwn" id="reviews-closed" icon="i-lucide-clipboard-check" :title="t.pilot_reviews_closed" class="rounded-2xl border border-default bg-default" />
+    <TurnedOff v-else-if="!isOn" :texts="t" :text="t.pilot_reviews_off" icon="i-lucide-clipboard-check" :busy="state.busy === 'pilot_sentences'" @on="turnOn" />
     <template v-else>
       <section v-if="review" id="review" class="rounded-2xl border border-default bg-default p-5">
         <div class="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -106,7 +124,9 @@ onMounted(wish)
         <p class="mt-4 text-lg text-highlighted">{{ fill(t.pilot_review_seen, { n: total - pending, all: count(t, 'pilot_review_rights', total) }) }}</p>
         <div class="mt-2 h-4 rounded-full bg-accented overflow-hidden" role="img" :aria-label="fill(t.pilot_review_seen, { n: total - pending, all: count(t, 'pilot_review_rights', total) })"><span class="block h-full bg-primary" :style="{ width: (total ? (total - pending) / total * 100 : 0) + '%' }" /></div>
         <p v-if="review.open && !pending" class="mt-3">{{ t.pilot_review_all_seen }}</p>
-        <ul v-if="!review.open" class="mt-3 divide-y divide-default"><li v-for="entry in review.roles" :key="entry.id" class="py-2.5 flex flex-wrap items-center gap-x-4"><b class="flex-1 min-w-40 text-highlighted">{{ entry.name }}</b><span :class="entry.revoked ? 'text-highlighted' : 'text-muted'">{{ line(entry.total, entry.revoked) }}</span></li></ul>
+        <UButton v-if="answered" id="see-answers" size="lg" variant="link" class="px-0 mt-2" :aria-expanded="given !== null" @click="seeGiven">{{ given ? t.pilot_review_answers_hide : count(t, 'pilot_review_answers', answered) }}</UButton>
+        <ul v-if="given" id="answers" class="divide-y divide-default"><li v-for="item in given" :key="item.id" class="py-2.5 flex flex-wrap items-center gap-x-4"><b class="flex-1 min-w-56 text-highlighted break-words">{{ decodeEntities(item.role) }}, {{ decodeEntities(item.folder) }}</b><span :class="item.decision === 'revoked' ? 'text-highlighted' : 'text-muted'">{{ fill(t['pilot_review_' + item.decision], { who: decodeEntities(item.decided_by), at: item.decided_at }) }}</span></li></ul>
+        <ul v-if="!review.open && !given" class="mt-3 divide-y divide-default"><li v-for="entry in review.roles" :key="entry.id" class="py-2.5 flex flex-wrap items-center gap-x-4"><b class="flex-1 min-w-40 text-highlighted">{{ entry.name }}</b><span :class="entry.revoked ? 'text-highlighted' : 'text-muted'">{{ line(entry.total, entry.revoked) }}</span></li></ul>
       </section>
       <UEmpty v-else icon="i-lucide-clipboard-check" :title="t.pilot_review_none" :description="t.pilot_review_none_help" :actions="[{ id: 'start-review', label: t.pilot_review_start, icon: 'i-lucide-play', size: 'xl', onClick: begin }]" class="rounded-2xl border border-default bg-default" />
 
@@ -115,16 +135,16 @@ onMounted(wish)
           <Chips v-if="roles.length > 2" v-model="role" :items="roles" :label="t.pilot_role" prefix="role" class="mb-2" />
           <ul id="questions" class="divide-y divide-default">
             <li v-for="item in left.slice(0, most)" :key="item.id" class="py-3 flex flex-wrap items-center gap-3">
-              <span class="flex-1 min-w-56"><b class="text-highlighted break-words">{{ fill(t.pilot_review_question, { role: item.role, folder: item.folder }) }}</b><span class="block text-sm text-muted">{{ why(item) }}</span></span>
+              <span class="flex-1 min-w-56"><b class="text-highlighted break-words">{{ fill(t.pilot_review_question, { role: item.role, folder: item.folder }) }}</b><span class="block text-sm text-muted">{{ say(item) }}</span></span>
               <span class="flex gap-2">
-                <UButton :id="'keep-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-check" :disabled="state.busy !== ''" @click="decide(item, 'attested')">{{ t.pilot_review_keep }}</UButton>
-                <UButton :id="'drop-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-x" :disabled="state.busy !== ''" @click="ask(item)">{{ t.pilot_review_drop }}</UButton>
+                <UButton v-if="item.may !== 'none'" :id="'keep-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-check" :disabled="state.busy !== ''" @click="decide(item, 'attested')">{{ t.pilot_review_keep }}</UButton>
+                <UButton v-if="item.may === 'both'" :id="'drop-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-x" :disabled="state.busy !== ''" @click="ask(item)">{{ t.pilot_review_drop }}</UButton>
               </span>
             </li>
           </ul>
           <button v-if="left.length > most" id="more-questions" type="button" class="w-full min-h-12 text-start font-medium text-primary cursor-pointer" @click="most += STEP * 4">{{ fill(t.pilot_see_all, { n: left.length - most }) }}</button>
         </Box>
-        <Box :title="t.pilot_reviews_all">
+        <Box :title="isOwn ? t.pilot_reviews_yours : t.pilot_reviews_all">
           <ul id="reviews" class="divide-y divide-default">
             <li v-for="one in page.reviews" :key="one.id" class="flex items-center gap-2">
               <button :id="'review-' + one.id" type="button" class="flex-1 min-w-0 py-2.5 -ms-2 ps-2 flex items-center gap-3 text-start rounded-lg cursor-pointer hover:bg-elevated" :class="one.id === review.id && 'bg-(--tint)'" :aria-pressed="one.id === review.id" @click="picked = one.id"><UIcon :name="one.open ? 'i-lucide-hourglass' : 'i-lucide-check'" class="size-5 shrink-0" :class="one.open ? 'text-warning' : 'text-success'" /><span class="min-w-0"><b class="block text-highlighted break-words">{{ one.name }}</b><span class="block text-sm text-muted">{{ one.open ? count(t, 'pilot_review_waits', sumOf(one, 'pending')) : `${day(one.closedAt)}, ${line(sumOf(one, 'total'), sumOf(one, 'revoked'))}` }}</span></span></button>
@@ -134,9 +154,9 @@ onMounted(wish)
         </Box>
       </div>
     </template>
-    <Rules v-if="isOn" :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
+    <Rules v-if="isOn && !isOwn" :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
 
-    <UModal v-model:open="starting" :description="t.pilot_review_start_help">
+    <UModal v-model:open="starting" :description="isOwn ? t.pilot_review_start_yours : t.pilot_review_start_help">
       <template #title><DialogTitle icon="i-lucide-clipboard-check">{{ t.pilot_review_start }}</DialogTitle></template>
       <template #body>
         <form class="space-y-5" @submit.prevent="start">

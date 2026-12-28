@@ -30,12 +30,14 @@ declare(strict_types=1);
  */
 
 use TeampassClasses\Language\Language;
+use TeampassClasses\SessionManager\SessionManager;
 
 require_once __DIR__ . '/pilot_proof_logic.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
 require_once __DIR__ . '/kb_logs.php';
 require_once __DIR__ . '/reports.functions.php';
+require_once __DIR__ . '/reviews.functions.php';
 require_once __DIR__ . '/pilot_search.functions.php';
 
 /** Rights waiting for an answer sent with a review. The others come once these are settled. */
@@ -48,21 +50,26 @@ const PILOT_RANKS = 6;
 /**
  * What the page of the reviews shows. Somebody confirms each right a role has on a folder.
  *
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
+ * @param array<string, mixed>                                               $SETTINGS TeamPass settings
+ * @param Language                                                           $lang     Language
+ * @param array{user: int, folders: list<int>, writable: list<int>}|null $own      Somebody who manages people, with the folders they open and the ones they write in. Null for an administrator
  *
  * @return array<string, mixed>
  */
-function pilotReviewsPage(array $SETTINGS, Language $lang): array
+function pilotReviewsPage(array $SETTINGS, Language $lang, ?array $own = null): array
 {
     $text = static fn (mixed $stored): string => html_entity_decode((string) $stored, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $roles = [];
     foreach (DB::query(
         'SELECT review_id, role_id, MAX(role_title) AS role, COUNT(*) AS total,
             SUM(CASE WHEN decision = %s THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN decision = %s THEN 1 ELSE 0 END) AS revoked
-        FROM ' . prefixTable('access_review_items') . ' GROUP BY review_id, role_id ORDER BY role',
+        FROM ' . prefixTable('access_review_items') . '
+        WHERE %i = 0 OR review_id IN (SELECT id FROM ' . prefixTable('access_reviews') . ' WHERE started_by = %i)
+        GROUP BY review_id, role_id ORDER BY role',
         'pending',
-        'revoked'
+        'revoked',
+        $own['user'] ?? 0,
+        $own['user'] ?? 0
     ) as $row) {
         $roles[(int) $row['review_id']][] = [
             'id' => (int) $row['role_id'], 'name' => $text($row['role']),
@@ -74,7 +81,10 @@ function pilotReviewsPage(array $SETTINGS, Language $lang): array
     foreach (DB::query(
         'SELECT r.id, r.label, r.started_at, r.status, r.closed_at, u.name, u.lastname, u.login
         FROM ' . prefixTable('access_reviews') . ' AS r LEFT JOIN ' . prefixTable('users') . ' AS u ON u.id = r.started_by
-        ORDER BY r.started_at DESC, r.id DESC'
+        WHERE %i = 0 OR r.started_by = %i
+        ORDER BY r.started_at DESC, r.id DESC',
+        $own['user'] ?? 0,
+        $own['user'] ?? 0
     ) as $row) {
         $id = (int) $row['id'];
         $isOpen = $row['status'] === 'open';
@@ -89,11 +99,16 @@ function pilotReviewsPage(array $SETTINGS, Language $lang): array
                 'pending',
                 PILOT_REVIEW_SHOWN
             ) as $item) {
+                $folder = (int) $item['folder_id'];
+                // Same limits as reviews.queries.php, which decides
+                $isOpenToThem = $own === null || in_array($folder, $own['folders'], true);
                 $left[] = [
                     'id' => (int) $item['id'], 'role' => $text($item['role_title']), 'roleId' => (int) $item['role_id'],
                     'folder' => $text($item['folder_title']), 'right' => (string) $item['access_type'],
-                    'people' => $used['people'][(int) $item['role_id']] ?? 0,
-                    'using' => $used['using'][(int) $item['role_id'] . '-' . (int) $item['folder_id']] ?? 0,
+                    // Figures only: a manager never reads who
+                    'people' => $isOpenToThem ? $used['people'][(int) $item['role_id']] ?? 0 : null,
+                    'using' => $isOpenToThem ? $used['using'][(int) $item['role_id'] . '-' . $folder] ?? 0 : null,
+                    'may' => $isOpenToThem === false ? 'none' : ($own === null || in_array($folder, $own['writable'], true) ? 'both' : 'keep'),
                 ];
             }
         }
@@ -103,14 +118,53 @@ function pilotReviewsPage(array $SETTINGS, Language $lang): array
         ];
     }
 
+    $folders = pilotFolderSheets();
+    if ($own !== null) {
+        $folders = array_values(array_filter($folders, static fn (array $folder): bool => in_array($folder['id'], $own['folders'], true)));
+    }
+
     return [
+        'own' => $own !== null,
+        'on' => (int) ($SETTINGS['access_reviews_enabled'] ?? 0) === 1,
         'reviews' => $reviews,
-        'folders' => array_map(static fn (array $folder): array => array_intersect_key($folder, ['id' => 1, 'name' => 1, 'depth' => 1]), pilotFolderSheets()),
+        'folders' => array_map(static fn (array $folder): array => array_intersect_key($folder, ['id' => 1, 'name' => 1, 'depth' => 1]), $folders),
         // Without the log of the openings, nothing tells whether a right is used
         'counted' => (int) ($SETTINGS['log_accessed'] ?? 0) === 1,
         'days' => PILOT_REVIEW_DAYS,
-        'rules' => pilotRules('reviews', $SETTINGS, pilotSay($lang)),
+        'rules' => $own === null ? pilotRules('reviews', $SETTINGS, pilotSay($lang)) : [],
     ];
+}
+
+/**
+ * The reviews of somebody who manages people without being an administrator: the ones they started, on their folders.
+ * The answers go to reviews.queries.php, which checks these limits again.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotCrewReviews(array $SETTINGS, Language $lang): array
+{
+    if ((int) ($SETTINGS['access_reviews_enabled'] ?? 0) !== 1) {
+        return ['own' => true, 'on' => false, 'reviews' => [], 'folders' => [], 'counted' => false, 'days' => PILOT_REVIEW_DAYS, 'rules' => []];
+    }
+    $session = SessionManager::getSession();
+    $folders = reviewsReviewerFolderScope(
+        false,
+        (array) $session->get('user-accessible_folders'),
+        (array) $session->get('user-personal_visible_folders')
+    );
+
+    return pilotReviewsPage($SETTINGS, $lang, [
+        'user' => (int) $session->get('user-id'),
+        'folders' => $folders,
+        'writable' => reviewsReviewerWriteScope(
+            false,
+            (int) $session->get('user-read_only') === 1 ? [] : $folders,
+            (array) $session->get('user-read_only_folders')
+        ),
+    ]);
 }
 
 /**

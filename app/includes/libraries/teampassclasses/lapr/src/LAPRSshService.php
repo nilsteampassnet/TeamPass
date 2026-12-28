@@ -92,7 +92,7 @@ class LAPRSshService
      * @param string      $secret              Password, or private key PEM (optionally "key\n:::\npassphrase")
      * @param string|null $expectedFingerprint TOFU fingerprint to enforce, null to skip (first contact)
      *
-     * @return array{success: bool, error_code?: string, error_detail?: string, fingerprint?: string}
+     * @return array{success: bool, error_code?: string, error_detail?: string, fingerprint?: string, presented_fingerprint?: string}
      */
     public function connect(
         string $host,
@@ -135,6 +135,8 @@ class LAPRSshService
                 'success' => false,
                 'error_code' => self::ERR_HOSTKEY_MISMATCH,
                 'error_detail' => 'Host key does not match the trusted fingerprint',
+                // Shown to the operator, who may accept the new key. Nothing was sent to the server.
+                'presented_fingerprint' => $presentedFingerprint,
             ];
         }
 

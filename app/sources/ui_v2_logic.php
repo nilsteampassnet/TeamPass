@@ -282,12 +282,13 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
     }
 
     $lapr = $isOn('lapr_enabled') && $canManageLapr
-        ? ['lapr_endpoints' => 'lapr_endpoints', 'lapr_accounts' => 'lapr_accounts', 'lapr_policies' => 'lapr_policies']
+        // The accounts and the policies are on the same page
+        ? ['lapr_endpoints' => 'linux_title']
         : [];
 
     $management = $managesUsers
         ? [
-            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'access_reviews',
+            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'pilot_reviews_title',
             'utilities.database' => 'database', 'utilities.deletion' => 'deletion', 'utilities.logs' => 'logs',
         ]
         : [];

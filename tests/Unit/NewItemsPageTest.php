@@ -194,11 +194,11 @@ final class NewItemsPageTest extends TestCase
         ];
         $user = array_merge(...uiV2ItemsMenu($settings, ['1', '3'], false, false));
         self::assertArrayHasKey('import', $user);
-        foreach (['export', 'lapr_accounts', 'users', 'utilities.logs'] as $page) {
+        foreach (['export', 'lapr_endpoints', 'users', 'utilities.logs'] as $page) {
             self::assertArrayNotHasKey($page, $user);
         }
         $manager = array_merge(...uiV2ItemsMenu($settings, ['5'], true, true));
-        foreach (['export', 'lapr_accounts', 'users', 'utilities.logs'] as $page) {
+        foreach (['export', 'lapr_endpoints', 'users', 'utilities.logs'] as $page) {
             self::assertArrayHasKey($page, $manager);
         }
         // Without a role list, an empty role must not match an empty setting

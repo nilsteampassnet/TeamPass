@@ -418,8 +418,8 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
     }
 }
 
-// New interface: the accounts, for those who manage people without being administrators.
-if ($get['page'] === 'users' && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
+// New interface: the accounts and the reviews of the accesses, for those who manage people without being administrators.
+if (in_array($get['page'], ['users', 'reviews'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
     && ((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
     && (int) $session->get('ui-classic') !== 1
     && uiV2PageIsEnabled('people', $uiV2IsOffered, __DIR__ . '/dist') === true
@@ -438,6 +438,27 @@ if ($get['page'] === 'users' && empty($session->get('user-id')) === false && (in
         include TEAMPASS_APP . '/core/people_v2.php';
         exit;
     }
+}
+
+// New interface: the Linux servers. One page for the three classic ones.
+if (in_array($get['page'], ['lapr_endpoints', 'lapr_accounts', 'lapr_policies'], true) === true
+    && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
+    && (int) ($SETTINGS['lapr_enabled'] ?? 0) === 1 && (int) $session->get('user-can_manage_lapr') === 1
+    && (int) $session->get('ui-classic') !== 1
+    && uiV2PageIsEnabled('linux', $uiV2IsOffered, __DIR__ . '/dist') === true
+    && uiV2AccountIsSettled(
+        DB::queryFirstRow(
+            'SELECT special, is_ready_for_usage, personal_items_migrated FROM ' . prefixTable('users') . ' WHERE id = %i',
+            (int) $session->get('user-id')
+        ) ?? [],
+        (int) $session->get('user-validite_pw') === 1,
+        $session->get('phpseclibv3_migration_started') === true
+            || $session->get('phpseclibv3_migration_in_progress') === true,
+        (string) $session->get('user-tree_load_strategy')
+    ) === true
+) {
+    include TEAMPASS_APP . '/core/linux_v2.php';
+    exit;
 }
 
 // New interface: the control centre of the administrators, whatever the setting.

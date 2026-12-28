@@ -30,8 +30,6 @@ export const ICONS = {
   import: 'i-lucide-upload',
   export: 'i-lucide-download',
   lapr_endpoints: 'i-lucide-server',
-  lapr_accounts: 'i-lucide-server-cog',
-  lapr_policies: 'i-lucide-refresh-cw',
   users: 'i-lucide-users',
   roles: 'i-lucide-id-card',
   folders: 'i-lucide-folder-cog',

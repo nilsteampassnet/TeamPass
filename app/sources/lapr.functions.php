@@ -39,6 +39,10 @@ if (defined('LAPR_DEFAULT_PASSWORD_LENGTH') === false) {
 if (defined('LAPR_DEFAULT_FREQUENCY_DAYS') === false) {
     define('LAPR_DEFAULT_FREQUENCY_DAYS', 30);
 }
+// Time to accept the new key of a server once a check has shown it
+if (defined('LAPR_HOSTKEY_ACCEPT_SECONDS') === false) {
+    define('LAPR_HOSTKEY_ACCEPT_SECONDS', 1800);
+}
 // POSIX/useradd username rule (risk R1 — mandatory server-side validation)
 if (defined('LAPR_USERNAME_REGEX') === false) {
     define('LAPR_USERNAME_REGEX', '/^[a-z_][a-z0-9_-]{0,31}\$?$/');
@@ -1270,6 +1274,21 @@ function laprUserCanReadItem(int $itemId, int $folderId, SessionInterface $sessi
 {
     return laprUserCanReadFolder($folderId, $session)
         && laprItemRestrictionAllows($itemId, $session);
+}
+
+/**
+ * laprUserCanReadItem() for the rows of a list, without one query a row: the query of the list
+ * already answered laprItemRestrictionSql().
+ *
+ * @param bool             $isAllowed Answer of laprItemRestrictionSql() for the item
+ * @param int              $folderId  Folder holding the item
+ * @param SessionInterface $session   Current session
+ *
+ * @return bool
+ */
+function laprListedItemIsReadable(bool $isAllowed, int $folderId, SessionInterface $session): bool
+{
+    return $isAllowed && laprUserCanReadFolder($folderId, $session);
 }
 
 /**

@@ -72,8 +72,8 @@ final class NewFrameTest extends TestCase
         foreach (['users', 'utilities.logs'] as $page) {
             self::assertContains($page, $manager);
         }
-        self::assertNotContains('lapr_accounts', $manager);
-        self::assertContains('lapr_accounts', self::pages($this->frame($settings, ['can_manage_lapr' => 1])));
+        self::assertNotContains('lapr_endpoints', $manager);
+        self::assertContains('lapr_endpoints', self::pages($this->frame($settings, ['can_manage_lapr' => 1])));
         self::assertContains('users', self::pages($this->frame([], ['can_manage_all_users' => 1])));
         // No access to the items, nor to the pages built on them
         self::assertNull($this->frame($settings, ['admin' => 1])['menu']);

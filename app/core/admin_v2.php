@@ -485,6 +485,10 @@ foreach ([
     'licence_trial_offline_qr_tip', 'licence_trial_error_already_used', 'licence_trial_error_already_licensed', 'licence_trial_error_unauthorized',
     'licence_trial_error_revoked', 'licence_trial_error_unexpected', 'licence_trial_error_disabled', 'licence_trial_error_untrusted',
     'server_answer_error', 'vault_clear_search', 'vault_session_extended', 'vault_try_again',
+    'pilot_review_all_yours', 'pilot_review_answers_hide', 'pilot_review_answers_many',
+    'pilot_review_answers_one', 'pilot_review_attested', 'pilot_review_keep_only', 'pilot_review_not_yours',
+    'pilot_review_revoked', 'pilot_review_start_yours', 'pilot_reviews_closed', 'pilot_reviews_title',
+    'pilot_reviews_yours',
 ] as $adminV2Key) {
     $adminV2Texts[$adminV2Key] = $lang->get($adminV2Key);
 }

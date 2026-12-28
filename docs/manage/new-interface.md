@@ -203,6 +203,19 @@ The new [import](../features/import.md) page accepts the same files as the class
 
 For these three pages too, the accounts that keep the classic passwords page keep the classic page, and the going back works as for the passwords page.
 
+### Linux servers page
+
+For the users who manage [LAPR](../features/lapr.md), one page takes the place of the three classic ones (endpoints, accounts, policies). The same handlers answer it, under the same conditions.
+
+- Each server says in one line what matters: its next change of password, or what stops it. The ones that need somebody come first, and **To look at** keeps only those. Open a server to see its accounts, then an account to see its policy, its item and its history.
+- Adding a server starts with a test of the connection. When it fails, the page gives the commands to run on the server.
+- When a server presents another key than the known one, nothing is sent to it and its passwords stop changing. The page shows both keys, and accepts the new one once you have checked with the person in charge of that server. These fingerprints are specific to TeamPass: they do not compare with those of `ssh-keygen`.
+- A server just deleted can be restored from the message that says so. Its accounts have to be added again.
+
+### Access reviews of the managers
+
+A manager reviews the accesses to their own folders, one question a line, like the administrators. Beside each question stand the number of people who have the role, and how many of them opened something there in 90 days: numbers only, never a name. In a folder that the manager can only read, the access can be kept, but only an administrator can remove it.
+
 ### Control centre of the administrators
 
 The control centre replaces the dashboard the administrators arrive on. The pages of **People**, **Security**, **Server**, **Compliance** and **Customise** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.

@@ -1,4 +1,4 @@
-// The page of the accounts, out of the control centre: for those who manage people without being administrators.
+// The pages of the accounts and of the reviews, out of the control centre: for those who manage people without being administrators.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createPilotFlow, createPilotState } from '../admin/flow.js'
@@ -20,8 +20,9 @@ export function createPeopleFlow (state, config, env) {
   // The briefing of the control centre is not read: this page stands alone
   const start = async () => {
     state.problem = ''
-    await flow.go('accounts')
-    if (!state.pages.accounts) state.problem = config.texts.server_answer_error
+    const view = config.view === 'reviews' ? 'reviews' : 'accounts'
+    await flow.go(view)
+    if (!state.pages[view]) state.problem = config.texts.server_answer_error
   }
   return { ...flow, start, load: start }
 }

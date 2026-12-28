@@ -21,13 +21,13 @@ final class NewPeoplePageTest extends TestCase
         return (string) file_get_contents(self::ROOT . '/' . $path);
     }
 
-    /** Sources of the page and of what it takes from the control centre, without the set-up of the extension. */
+    /** Sources of the page and of what it takes from the control centre, without the set-up of the extension nor the reports. */
     private static function sources(): string
     {
         $files = [];
         $next = [(string) realpath(self::ROOT . '/frontend/src/people/main.js')];
         while (($file = array_pop($next)) !== null) {
-            if (isset($files[$file]) || basename($file) === 'extension.js') {
+            if (isset($files[$file]) || in_array(basename($file), ['extension.js', 'proof.js'], true)) {
                 continue;
             }
             $files[$file] = (string) file_get_contents($file);
@@ -109,6 +109,20 @@ final class NewPeoplePageTest extends TestCase
             $texts = include self::ROOT . '/app/includes/language/' . $language . '.php';
             self::assertSame([], array_values(array_filter($passed[1], static fn (string $key): bool => trim((string) ($texts[$key] ?? '')) === '')), $language);
         }
+    }
+
+    public function testTheReviewsAreTheOnesOfTheirReader(): void
+    {
+        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews'], true)", self::source('public/index.php'));
+        self::assertStringContainsString('pilotCrewReviews($SETTINGS, $lang)', self::source('app/sources/crew.queries.php'));
+        $proof = self::source('app/sources/pilot_proof.functions.php');
+        // The reviews and their figures are narrowed by the server, not by the page
+        self::assertSame(2, substr_count($proof, 'started_by = %i'));
+        foreach (['reviewsReviewerFolderScope(', 'reviewsReviewerWriteScope(', "get('user-read_only') === 1 ? [] : \$folders"] as $limit) {
+            self::assertStringContainsString($limit, $proof);
+        }
+        // What a manager may answer is decided again when the answer comes
+        self::assertStringContainsString('reviewsCanActOnFolder((int) $item[\'folder_id\'], $isAdminReviewer, $reviewerWriteScope)', self::source('app/sources/reviews.queries.php'));
     }
 
     public function testTheBuildIsSelfContained(): void
