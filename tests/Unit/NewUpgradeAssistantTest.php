@@ -69,6 +69,18 @@ final class NewUpgradeAssistantTest extends TestCase
     }
 
     /**
+     * Anyone can open the page: the paths of the server are given after the sign-in only.
+     */
+    public function testThePageDoesNotDiscloseThePathsOfTheServer(): void
+    {
+        $page = self::source('app/core/upgrade_v2.php');
+        $data = substr($page, (int) strpos($page, '$upgradeV2Data = ['), (int) strpos($page, '$upgradeV2Public =') - (int) strpos($page, '$upgradeV2Data = ['));
+        self::assertStringContainsString("'classicUrl'", $data);
+        self::assertStringNotContainsString('TEAMPASS_ROOT,', $data);
+        self::assertStringNotContainsString('TEAMPASS_SECRETS', $data);
+    }
+
+    /**
      * The tokens are given to an administrator only, once the password has been verified.
      */
     public function testTheTokensFollowTheVerificationOfThePassword(): void

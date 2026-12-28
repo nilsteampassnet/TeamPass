@@ -69,8 +69,6 @@ $upgradeV2Classic = 'upgrade.php?ui=classic' . (isset($_GET['skip_file_check']) 
 $upgradeV2Data = [
     'from' => (string) $dbVersionLabel,
     'to' => TP_VERSION . '.' . TP_VERSION_MINOR,
-    'root' => TEAMPASS_ROOT,
-    'secrets' => TEAMPASS_SECRETS,
     'url' => (isset($_SERVER['HTTPS']) ? 'https://' : 'http://') . $_SERVER['HTTP_HOST']
         . substr($_SERVER['PHP_SELF'], 0, (int) strrpos($_SERVER['PHP_SELF'], '/') - 8),
     'plan' => upgradeV2Plan(require TEAMPASS_ROOT . '/public/install/upgrade_manifest.php'),

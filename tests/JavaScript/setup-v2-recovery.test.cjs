@@ -181,6 +181,15 @@ test('the page follows the commands, and never asks after the end', async () => 
   assert.equal(page.state.error, null)
 })
 
+test('after a failure, the page sees that the temporary files were removed', async () => {
+  const page = await assistant([ok(job('failed')), refused('RECOVERY_JOB_INVALID')], { screen: 'job', job: job('failed') })
+  for (let time = 0; time < 4; time++) {
+    await page.flow.follow()
+  }
+  assert.equal(page.sent.length, 2)
+  assert.equal(page.state.gone, true)
+})
+
 test('another job forgets the choices, and a removed one is said', async () => {
   const page = await assistant([ok(job('verified')), ok(job('verified', { id: 'b'.repeat(32) })), refused('RECOVERY_JOB_INVALID')], { screen: 'job', job: job('verified'), acceptKey: true })
   await page.flow.refresh()

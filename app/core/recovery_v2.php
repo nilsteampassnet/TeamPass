@@ -78,6 +78,7 @@ $recoveryV2Dark = ($_COOKIE['teampass_theme'] ?? 'light') === 'dark';
 $recoveryV2Asset = static fn (string $path): string => '.' . uiV2AssetUrl($path, $recoveryV2Public);
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
+header('X-Frame-Options: SameOrigin');
 ?>
 <!DOCTYPE html>
 <html lang="en"<?php echo $recoveryV2Dark === true ? ' class="dark"' : ''; ?>>

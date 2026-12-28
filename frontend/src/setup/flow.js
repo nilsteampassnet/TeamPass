@@ -32,6 +32,9 @@ export const createUpgradeState = config => ({
   login: '',
   pw: '',
   url: config.url,
+  // Paths of the server, known once signed in
+  root: '',
+  secrets: '',
   checks: null,
   dump: '',
   agreed: false,
@@ -49,6 +52,15 @@ export const createUpgradeState = config => ({
   codes: [],
   notices: []
 })
+
+/** The scripts of every page are loaded from this address: a wrong one closes TeamPass to everybody. */
+export function isAddress (text) {
+  try {
+    return /^https?:\/\//i.test(text.trim()) && new URL(text.trim()).hostname !== ''
+  } catch {
+    return false
+  }
+}
 
 /**
  * Lines of the progress: the scripts of the plan, grouped by version.
@@ -105,12 +117,14 @@ export function createUpgradeFlow (state, config, env) {
     }
   }
 
+  const address = () => state.url.trim().replace(/\/+$/, '')
+
   const readServer = async () => {
-    const answer = await call({ type: 'step1', abspath: config.root, fullurl: state.url })
+    const answer = await call({ type: 'step1', abspath: state.root, fullurl: address() })
     if (answer.kind !== 'ok' || !Array.isArray(answer.body.checks)) {
       return fail(answer)
     }
-    state.checks = sortChecks(answer.body.checks, config.root)
+    state.checks = sortChecks(answer.body.checks, state.root)
   }
 
   const signIn = async () => {
@@ -126,6 +140,8 @@ export function createUpgradeFlow (state, config, env) {
     csrf = answer.body.csrf
     proof = answer.body.proof
     info = answer.body.info
+    state.root = answer.body.root
+    state.secrets = answer.body.secrets
     state.pw = ''
     state.screen = 'check'
     await readServer()
@@ -204,7 +220,7 @@ export function createUpgradeFlow (state, config, env) {
       case 'conversion':
         return { type: 'step3', prefix_before_convert: state.keepTables }
       case 'finalize':
-        return { type: 'step5', url_path: state.url }
+        return { type: 'step5', url_path: address() }
       default:
         return {
           type: checkpoint.operation,
@@ -304,6 +320,9 @@ export function createUpgradeFlow (state, config, env) {
     Object.assign(state, { running: true, stopped: null, asking: false, done: false, already: false, error: null, screen: 'run' })
     try {
       await work()
+    } catch (error) {
+      // An answer that cannot be read must not leave a page that waits for nothing
+      stop('The upgrade has stopped', 'An answer of the server could not be read. Read the logs of PHP and of the web server, then ask where the upgrade is.', { excerpt: String(error?.message ?? error) })
     } finally {
       Object.assign(state, { running: false, waiting: false, doing: '' })
     }
@@ -318,7 +337,7 @@ export function createUpgradeFlow (state, config, env) {
       return
     }
     await run(async () => {
-      const answer = await call({ type: 'step2', abspath: config.root, fullurl: state.url, no_maintenance_mode: state.maintenance ? 0 : 1 })
+      const answer = await call({ type: 'step2', abspath: state.root, fullurl: address(), no_maintenance_mode: state.maintenance ? 0 : 1 })
       if (!succeeded(answer) || !answer.body.checkpoint) {
         return interrupt(answer, 'Preparation of the upgrade')
       }

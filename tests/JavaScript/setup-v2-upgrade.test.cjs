@@ -12,7 +12,7 @@ const lost = { kind: 'timeout', status: 0, body: null, text: '' }
 const script = (change = {}) => ({ state: 'ready', phase: 'manifest', file: 'upgrade_run_3.2.4.php', operation: '', index: 1, start: 0, total: 3, batch: 1, revision: rev('a'), ...change })
 const COMPLETE = { state: 'ready', phase: 'complete', revision: rev('f'), restartRevision: rev('e') }
 const CONFIG = {
-  root: '/srv/teampass', url: 'https://tp.example', batch: 100, sessionSalt: 'SALT', finish: false, moveFiles: false,
+  url: 'https://tp.example', batch: 100, sessionSalt: 'SALT', finish: false, moveFiles: false,
   plan: [{ name: 'Version 3.1', size: 1 }, { name: 'Version 3.2.4', size: 2 }]
 }
 
@@ -20,7 +20,7 @@ const CONFIG = {
 async function assistant (answers, change = {}) {
   const { createUpgradeFlow, createUpgradeState } = await load('flow.js')
   const page = { sent: [], left: [], waits: 0 }
-  page.state = Object.assign(createUpgradeState(CONFIG), { agreed: true }, change)
+  page.state = Object.assign(createUpgradeState(CONFIG), { agreed: true, root: '/srv/teampass' }, change)
   page.flow = createUpgradeFlow(page.state, CONFIG, {
     post: async (file, data) => {
       page.sent.push({ file, ...data })
@@ -40,13 +40,15 @@ async function assistant (answers, change = {}) {
 
 test('signs in, keeps the tokens and reads the server', async () => {
   const page = await assistant([
-    ok({ csrf: 'CSRF', proof: 'PROOF', info: 'INFO' }),
+    ok({ csrf: 'CSRF', proof: 'PROOF', info: 'INFO', root: '/srv/teampass', secrets: '/srv/teampass/secrets' }),
     ok({ checks: [{ id: 'upg-chk-files', status: 'error', fix: 'chown www-data storage/files' }, { id: 'upg-chk-app-safe', status: 'warning', fix: 'chmod -R g-w app' }, { id: 'upg-chk-redis', status: 'info', fix: '' }, { id: 'upg-chk-curl', status: 'ok', fix: '' }] })
-  ], { login: 'admin', pw: 'secret' })
+  ], { login: 'admin', pw: 'secret', root: '' })
   await page.flow.signIn()
   assert.equal(page.sent[0].pwd, '<secret>')
   assert.equal(page.state.pw, '')
   assert.equal(page.sent[1].upgrade_csrf, 'CSRF')
+  assert.equal(page.sent[1].abspath, '/srv/teampass')
+  assert.equal(page.state.secrets, '/srv/teampass/secrets')
   assert.equal(page.state.screen, 'check')
   assert.deepEqual(page.state.checks.blocking.map(({ id }) => id), ['upg-chk-files'])
   assert.deepEqual(page.state.checks.advice.map(({ id }) => id), ['upg-chk-app-safe'])
@@ -178,6 +180,24 @@ test('the users get their keys, then their codes, with a new revision each time'
     ['step1', 0, 0, ''], ['step1', 0, 1, ''], ['step1', 0, 1, 'all_users_created'], ['step2', 0, 1, ''], ['step2', 100, 1, '']
   ])
   assert.deepEqual(page.left, [])
+})
+
+test('an answer that cannot be read stops the upgrade, and says so', async () => {
+  const page = await assistant([
+    ok({ checkpoint: { state: 'ready', phase: 'users', revision: rev('a') } }),
+    ok({ finish: '0', next: 'step1', data: '%%%', rest: '', checkpoint: { state: 'ready', phase: 'users_active', revision: rev('b') } })
+  ])
+  await page.flow.start()
+  assert.equal(page.state.running, false)
+  assert.equal(page.state.stopped.title, 'The upgrade has stopped')
+})
+
+test('only a full address is accepted, and it is sent without its last slash', async () => {
+  const { isAddress } = await load('flow.js')
+  assert.deepEqual(['https://tp.example', ' http://10.0.0.1:8080/teampass/ ', 'tp.example', '', 'ftp://tp.example', 'https://', 'javascript:alert(1)'].map(isAddress), [true, true, false, false, false, false, false])
+  const page = await assistant([ok({ checkpoint: script({ phase: 'finalize', index: 3 }) }), ok({ info: '', checkpoint: COMPLETE })], { url: ' https://tp.example/ ' })
+  await page.flow.start()
+  assert.deepEqual([page.sent[0].fullurl, page.sent[1].url_path], ['https://tp.example', 'https://tp.example'])
 })
 
 test('the progress follows the manifest', async () => {

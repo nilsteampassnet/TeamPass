@@ -304,7 +304,7 @@ export function createRecoveryFlow (state, config, env) {
     refresh: alone(() => read(false)),
     /** Follows the command that runs in the terminal. After the last one, the server may have removed this page. */
     follow: async () => {
-      if (state.busy || state.screen !== 'job' || state.gone || state.job.status === 'failed' || view().final) {
+      if (state.busy || state.screen !== 'job' || state.gone || view().final) {
         return
       }
       state.busy = true

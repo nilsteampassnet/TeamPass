@@ -77,6 +77,7 @@ if ($installV2Closed === true) {
 }
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
+header('X-Frame-Options: SameOrigin');
 ?>
 <!DOCTYPE html>
 <html lang="en"<?php echo $installV2Dark === true ? ' class="dark"' : ''; ?>>

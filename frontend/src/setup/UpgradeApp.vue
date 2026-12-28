@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { STEPS, progress } from './flow.js'
+import { STEPS, isAddress, progress } from './flow.js'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Checks from './Checks.vue'
 import Command from './Command.vue'
@@ -86,13 +86,13 @@ const runText = computed(() => {
       <Checks :checks="state.checks" :busy="state.busy" :error="state.error" :next-php="config.nextPhp" work="upgrade" @check="flow.readServer()" />
       <UCard v-if="state.checks" as="section">
         <h2 class="text-lg font-semibold text-highlighted">Address of TeamPass</h2>
-        <UFormField class="mt-3" label="Web address" name="url" help="Detected from your browser, and used for every link TeamPass writes. Change it if your users have another address.">
+        <UFormField class="mt-3" label="Web address" name="url" help="Detected from your browser, and used for every link TeamPass writes. Change it if your users have another address." :error="isAddress(state.url) ? undefined : 'Enter a full address, with https:// or http://.'">
           <UInput id="url" v-model="state.url" type="url" size="xl" class="w-full" icon="i-lucide-globe" spellcheck="false" />
         </UFormField>
-        <p class="mt-3 text-sm text-muted">The encryption key is kept in <code class="break-all">{{ config.secrets }}</code>, out of the web.</p>
+        <p class="mt-3 text-sm text-muted">The encryption key is kept in <code class="break-all">{{ state.secrets }}</code>, out of the web.</p>
       </UCard>
       <div class="flex flex-wrap gap-3">
-        <UButton id="continue" size="xl" class="min-h-11" :disabled="state.checks === null || state.checks.blocking.length > 0 || state.busy || state.url === ''" @click="flow.goTo('backup')">Continue</UButton>
+        <UButton id="continue" size="xl" class="min-h-11" :disabled="state.checks === null || state.checks.blocking.length > 0 || state.busy || !isAddress(state.url)" @click="flow.goTo('backup')">Continue</UButton>
         <UButton size="xl" color="neutral" variant="ghost" class="min-h-11" :disabled="state.busy" @click="flow.goTo('login')">Back</UButton>
       </div>
     </template>

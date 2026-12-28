@@ -405,6 +405,9 @@ if (isset($post_type)) {
                         '"index" : 1,'.
                         '"csrf" : "' . $_SESSION['upgrade_csrf'] . '",'.
                         '"proof" : "' . UpgradeWizardCheckpoint::statusProof() . '",'.
+                        // Paths of the server: never in the page, which anyone can open
+                        '"root" : ' . json_encode(TEAMPASS_ROOT, JSON_INVALID_UTF8_SUBSTITUTE) . ','.
+                        '"secrets" : ' . json_encode(TEAMPASS_SECRETS, JSON_INVALID_UTF8_SUBSTITUTE) . ','.
                         '"info" : "' . base64_encode(json_encode(
                             array(mysqli_escape_string($db_link, stripslashes($post_login)), $post_pwd, $user_info['id'])
                         )) . '"'.
