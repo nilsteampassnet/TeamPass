@@ -81,6 +81,12 @@ test('the directory is compared, and only the differences are kept', async () =>
   assert.deepEqual(compareDirectory('oauth2', [user], [], roles).fresh[0].roles, [3])
 })
 
+test('the page of the managers opens on the view the server names, and on no other', async () => {
+  const { createPeopleState } = await load('people/flow.js')
+  const viewOf = view => createPeopleState({ sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: {}, view }).view
+  assert.deepEqual(['accounts', 'reviews', 'trash', 'health', undefined].map(viewOf), ['accounts', 'reviews', 'trash', 'accounts', 'accounts'])
+})
+
 test('the page of the managers asks its own handler, and says when it cannot be read', async () => {
   const { createPeopleFlow, createPeopleState } = await load('people/flow.js')
   const config = { sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: { server_answer_error: 'No answer' } }

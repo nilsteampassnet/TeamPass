@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Accounts, and reviews of the accesses, for those who manage people without being administrators, with the new interface. Included by
+ * Accounts, reviews of the accesses, and trash, for those who manage people without being administrators, with the new interface. Included by
  * index.php, which has already checked the setting and the account. This file only passes the account and the
  * texts to the application built from frontend/ into public/dist/people.js: the pages are the ones of the
  * control centre, and sources/crew.queries.php gives them only the people and the folders their reader manages.
@@ -46,7 +46,11 @@ require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
  * @var string $favicon
  */
 
-// Same checks as app/pages/users.php
+// Page asked => view of the application
+$peopleV2Views = ['users' => 'accounts', 'reviews' => 'reviews', 'utilities.deletion' => 'trash'];
+$peopleV2Page = isset($peopleV2Views[$get['page']]) === true ? (string) $get['page'] : 'users';
+
+// Same checks as app/pages/users.php, and the ones of the page asked
 $peopleV2Access = new PerformChecks(
     ['type' => ''],
     [
@@ -54,7 +58,7 @@ $peopleV2Access = new PerformChecks(
         'user_key' => returnIfSet($session->get('key'), null),
     ]
 );
-if ($peopleV2Access->checkSession() === false || $peopleV2Access->userAccessPage('users') === false || $peopleV2Access->userAccessPage('reviews') === false
+if ($peopleV2Access->checkSession() === false || $peopleV2Access->userAccessPage('users') === false || $peopleV2Access->userAccessPage($peopleV2Page) === false
     // The administrators have the control centre
     || (int) $session->get('user-admin') === 1
     || ((int) $session->get('user-manager') !== 1 && (int) $session->get('user-can_manage_all_users') !== 1)) {
@@ -156,6 +160,20 @@ foreach ([
     'pilot_review_using_many', 'pilot_review_using_one', 'pilot_review_waits_many', 'pilot_review_waits_one',
     'pilot_reviews_all', 'pilot_reviews_closed', 'pilot_reviews_off', 'pilot_reviews_title',
     'pilot_reviews_yours', 'pilot_turn_it_on', 'pilot_turned_on',
+    'close', 'pilot_and_others', 'pilot_filters', 'pilot_filters_none', 'pilot_logs_days_help',
+    'pilot_logs_from_to', 'pilot_logs_kind', 'pilot_logs_today', 'pilot_reads_only', 'pilot_sort',
+    'pilot_time_after', 'pilot_time_before', 'pilot_time_dates', 'pilot_time_days', 'pilot_time_show',
+    'pilot_time_strip', 'pilot_time_year', 'pilot_time_zoom', 'pilot_topic_trash', 'pilot_trash_articles',
+    'pilot_trash_back_many', 'pilot_trash_back_one', 'pilot_trash_by_on', 'pilot_trash_category',
+    'pilot_trash_empty', 'pilot_trash_erase', 'pilot_trash_erase_help', 'pilot_trash_erase_what_many',
+    'pilot_trash_erase_what_one', 'pilot_trash_erased_many', 'pilot_trash_erased_one', 'pilot_trash_find',
+    'pilot_trash_folders', 'pilot_trash_gone_many', 'pilot_trash_gone_one', 'pilot_trash_holds_many',
+    'pilot_trash_holds_none', 'pilot_trash_holds_one', 'pilot_trash_items', 'pilot_trash_keep',
+    'pilot_trash_left_help', 'pilot_trash_left_many', 'pilot_trash_left_one', 'pilot_trash_not_found',
+    'pilot_trash_on', 'pilot_trash_pick_all', 'pilot_trash_picked_many', 'pilot_trash_picked_one',
+    'pilot_trash_restore', 'pilot_trash_restore_many', 'pilot_trash_sort_name', 'pilot_trash_sort_old',
+    'pilot_trash_sort_recent', 'pilot_trash_was_in', 'pilot_trash_was_root', 'pilot_trash_who',
+    'pilot_trash_yours',
 ] as $peopleV2Key) {
     $peopleV2Texts[$peopleV2Key] = $lang->get($peopleV2Key);
 }
@@ -174,7 +192,7 @@ $peopleV2Data = [
             'UTF-8'
         ),
     ],
-    'view' => $get['page'] === 'reviews' ? 'reviews' : 'accounts',
+    'view' => $peopleV2Views[$peopleV2Page],
     'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $peopleV2Texts,
 ];
@@ -206,7 +224,7 @@ $peopleV2Scripts = [
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
     <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
-        <a href="index.php?page=<?php echo $get['page'] === 'reviews' ? 'reviews' : 'users'; ?>&amp;ui=classic"><?php echo $peopleV2Escape((string) $lang->get('vault_classic_page')); ?></a>
+        <a href="index.php?page=<?php echo $peopleV2Page; ?>&amp;ui=classic"><?php echo $peopleV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
     <script>
         // An application that does not start (old browser, blocked file) must never keep users from the page

@@ -489,6 +489,8 @@ foreach ([
     'pilot_review_answers_one', 'pilot_review_attested', 'pilot_review_keep_only', 'pilot_review_not_yours',
     'pilot_review_revoked', 'pilot_review_start_yours', 'pilot_reviews_closed', 'pilot_reviews_title',
     'pilot_reviews_yours',
+    'close', 'pilot_reads_only', 'pilot_trash_left_help', 'pilot_trash_left_many', 'pilot_trash_left_one',
+    'pilot_trash_yours',
 ] as $adminV2Key) {
     $adminV2Texts[$adminV2Key] = $lang->get($adminV2Key);
 }

@@ -418,8 +418,8 @@ if (in_array($get['page'], ['search', 'favourites', 'kb', 'dashboard', 'utilitie
     }
 }
 
-// New interface: the accounts and the reviews of the accesses, for those who manage people without being administrators.
-if (in_array($get['page'], ['users', 'reviews'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
+// New interface: the accounts, the reviews of the accesses and the trash, for those who manage people without being administrators.
+if (in_array($get['page'], ['users', 'reviews', 'utilities.deletion'], true) === true && empty($session->get('user-id')) === false && (int) $session_user_admin !== 1
     && ((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
     && (int) $session->get('ui-classic') !== 1
     && uiV2PageIsEnabled('people', $uiV2IsOffered, __DIR__ . '/dist') === true

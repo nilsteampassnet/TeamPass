@@ -260,6 +260,24 @@ function pilotTrashPage(array $SETTINGS, Language $lang): array
 }
 
 /**
+ * What the page of the trash shows to somebody who manages people without being an administrator. Its content comes
+ * from recycled_bin_elements, utilities.queries.php, which keeps what their folders held.
+ *
+ * @return array<string, mixed>
+ */
+function pilotCrewTrash(): array
+{
+    return [
+        // The rules and the articles belong to the administrators
+        'rules' => [],
+        'today' => date('Y-m-d'),
+        'articles' => false,
+        // They look, and change nothing
+        'readOnly' => (int) SessionManager::getSession()->get('user-read_only') === 1,
+    ];
+}
+
+/**
  * First day some logs hold something about.
  *
  * @param array<string, string> $logs Table => column of its date

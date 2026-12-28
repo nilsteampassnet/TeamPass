@@ -87,7 +87,7 @@ final class NewPeoplePageTest extends TestCase
             'list' => ['all', 'locked', 'asleep', 'factor', 'norole', 'working', 'off'], 'sign' => ['locked', 'working', 'norole', 'factor', 'off', 'trash'],
             'end' => ['off', 'trash', 'keep', 'off_help', 'trash_help', 'keep_help'], 'right' => ['none', 'r', 'ndne', 'ne', 'nd', 'w'],
             'origin' => ['local', 'ldap', 'oauth2', 'local_help', 'ldap_help', 'oauth2_help'], 'card' => ['root_yes', 'root_no', 'own_yes', 'own_no'],
-            'there' => ['off', 'expired', 'gone'],
+            'there' => ['off', 'expired', 'gone'], 'trash_sort' => ['recent', 'old', 'name'],
         ];
         $keys = $used[1];
         foreach ($stems as $stem => $ids) {
@@ -113,7 +113,7 @@ final class NewPeoplePageTest extends TestCase
 
     public function testTheReviewsAreTheOnesOfTheirReader(): void
     {
-        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews'], true)", self::source('public/index.php'));
+        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews', 'utilities.deletion'], true)", self::source('public/index.php'));
         self::assertStringContainsString('pilotCrewReviews($SETTINGS, $lang)', self::source('app/sources/crew.queries.php'));
         $proof = self::source('app/sources/pilot_proof.functions.php');
         // The reviews and their figures are narrowed by the server, not by the page
@@ -123,6 +123,32 @@ final class NewPeoplePageTest extends TestCase
         }
         // What a manager may answer is decided again when the answer comes
         self::assertStringContainsString('reviewsCanActOnFolder((int) $item[\'folder_id\'], $isAdminReviewer, $reviewerWriteScope)', self::source('app/sources/reviews.queries.php'));
+    }
+
+    public function testTheTrashIsTheOneOfItsReader(): void
+    {
+        $page = self::source('app/core/people_v2.php');
+        self::assertStringContainsString("'utilities.deletion' => 'trash'", $page);
+        self::assertStringContainsString('userAccessPage($peopleV2Page) === false', $page);
+        self::assertStringContainsString("'trash' => pilotCrewTrash(),", self::source('app/sources/crew.queries.php'));
+        $proof = self::source('app/sources/pilot_proof.functions.php');
+        $trash = substr($proof, (int) strpos($proof, 'function pilotCrewTrash()'), 500);
+        foreach (["'rules' => [],", "'articles' => false,", "(int) SessionManager::getSession()->get('user-read_only') === 1"] as $limit) {
+            self::assertStringContainsString($limit, $trash);
+        }
+    }
+
+    /** The session keeps the column as the database gives it, "1": compared to a number, it let the account through. */
+    public function testAReadOnlyAccountNeitherRestoresNorErases(): void
+    {
+        $handler = self::source('app/sources/utilities.queries.php');
+        self::assertDoesNotMatchRegularExpression("/(?<!\\(int\\) )\\\$session->get\\('user-read_only'\\)/", $handler);
+        foreach (['restore_selected_objects', 'delete_selected_objects', 'purge_logs'] as $case) {
+            $start = (int) strpos($handler, "case '" . $case . "':");
+            self::assertGreaterThan(0, $start);
+            self::assertStringContainsString("(int) \$session->get('user-read_only') === 1", substr($handler, $start, 900), $case);
+        }
+        self::assertStringContainsString('!isReader', self::source('frontend/src/admin/Trash.vue'));
     }
 
     public function testTheBuildIsSelfContained(): void

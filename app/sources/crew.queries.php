@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Requests of the pages of the accounts and of the reviews for those who manage people without being administrators
+ * Requests of the pages of the accounts, of the reviews and of the trash for those who manage people without being administrators
  * (app/core/people_v2.php). A short list of what the control centre can do: the types have the same names and the
  * same answers, and the functions check the scope of the caller for every account.
  *
@@ -162,9 +162,11 @@ switch ($type) {
 }
 
 if (in_array($type, ['pilot_account', 'pilot_access', 'pilot_known'], true) === false) {
-    $more['view'] = $type === 'pilot_view' && ($data['view'] ?? '') === 'reviews'
-        ? pilotCrewReviews($SETTINGS, $lang)
-        : pilotCrewPage($SETTINGS);
+    $more['view'] = match ($type === 'pilot_view' ? $data['view'] ?? '' : '') {
+        'reviews' => pilotCrewReviews($SETTINGS, $lang),
+        'trash' => pilotCrewTrash(),
+        default => pilotCrewPage($SETTINGS),
+    };
 }
 // The journal, and what it undoes, belong to the administrators
 echo (string) prepareExchangedData(['error' => false, 'batch' => null] + $more, 'encode');

@@ -23,7 +23,11 @@ const SOURCE = 'sources/utilities.queries.php'
 const ARTICLES = 'sources/kb.queries.php'
 const STEP = 50
 
+// Only the managers are told: an administrator changes everything
+const isReader = computed(() => state.pages.trash.readOnly === true)
 const things = ref(null)
+// What the server kept, because it holds something its reader does not see
+const left = ref([])
 const failed = ref(false)
 const read = async () => {
   const hasArticles = state.pages.trash.articles
@@ -76,15 +80,18 @@ const about = thing => [
 ].filter(Boolean).join(', ')
 
 const send = async (type, gone, one, many) => {
+  left.value = []
   const ids = what => gone.filter(thing => thing.kind === what).map(({ id }) => id)
   const [folders, items, articles] = ['folder', 'item', 'article'].map(ids)
   if (folders.length + items.length && !await flow.askFormer(type, { folders, items }, {}, SOURCE)) return
   // The articles have their own handler. Refused, the page says what is left
   if (articles.length && !await flow.askFormer(type === 'restore_selected_objects' ? 'restore_deleted_kbs' : 'purge_deleted_kbs', { ids: articles }, {}, ARTICLES)) return read()
-  props.done(gone.length === 1 ? fill(one, { name: gone[0].label }) : fill(many, { n: gone.length }), null)
   picked.value = []
   erasing.value = false
   await read()
+  if (!failed.value) left.value = gone.filter(({ key }) => things.value.some(thing => thing.key === key))
+  const went = gone.filter(thing => !left.value.includes(thing))
+  if (went.length) props.done(went.length === 1 ? fill(one, { name: went[0].label }) : fill(many, { n: went.length }), null)
 }
 const restore = gone => send('restore_selected_objects', gone, t.pilot_trash_back_one, t.pilot_trash_back_many)
 const erasing = ref(false)
@@ -96,6 +103,11 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
     <div v-if="failed" class="p-8 text-center"><UButton size="lg" color="neutral" variant="outline" @click="read">{{ t.vault_try_again }}</UButton></div>
     <LoadingBones v-else-if="!things" shape="posture" :label="t.loading" />
     <template v-else>
+      <div v-if="left.length" id="trash-left" role="alert" class="rounded-2xl bg-warning/12 p-4 flex items-start gap-3">
+        <UIcon name="i-lucide-triangle-alert" class="size-6 shrink-0 text-warning" />
+        <p class="flex-1 min-w-0 break-words"><b class="block text-highlighted">{{ left.length === 1 ? fill(t.pilot_trash_left_one, { name: left[0].label }) : fill(t.pilot_trash_left_many, { n: left.length }) }}</b>{{ t.pilot_trash_left_help }}</p>
+        <UButton id="trash-left-close" size="lg" color="neutral" variant="ghost" icon="i-lucide-x" :aria-label="t.close" @click="left = []" />
+      </div>
       <Timeline v-if="things.length" v-model:period="period" v-model:span="span" :texts="t" :title="t.pilot_topic_trash" :today="today" :oldest="oldest" :counts="counts" :say="n => count(t, 'pilot_trash_gone', n)" />
       <div v-if="things.length" class="flex flex-wrap items-center gap-3">
         <Chips v-model="kind" :items="kinds" :label="t.pilot_logs_kind" prefix="trash" />
@@ -104,7 +116,7 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
         <USelect id="trash-order" v-model="order" :items="orders" size="xl" icon="i-lucide-arrow-down-up" class="w-64" :aria-label="t.pilot_sort" />
       </div>
       <section class="rounded-2xl border border-default bg-default overflow-clip" :aria-label="t.pilot_topic_trash">
-        <div v-if="list.length" class="sticky top-0 z-10 border-b border-default px-3 py-2 min-h-14 flex flex-wrap items-center gap-2" :class="chosen.length ? 'bg-[color-mix(in_oklab,var(--ui-primary)_12%,var(--ui-bg))]' : 'bg-default'">
+        <div v-if="list.length && !isReader" class="sticky top-0 z-10 border-b border-default px-3 py-2 min-h-14 flex flex-wrap items-center gap-2" :class="chosen.length ? 'bg-[color-mix(in_oklab,var(--ui-primary)_12%,var(--ui-bg))]' : 'bg-default'">
           <UCheckbox id="pick-all" :model-value="isAll ? true : chosen.length ? 'indeterminate' : false" size="xl" class="p-2 me-2" :label="chosen.length ? count(t, 'pilot_trash_picked', chosen.length) : t.pilot_trash_pick_all" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="on => { picked = on === true ? list.map(({ key }) => key) : [] }" />
           <template v-if="chosen.length">
             <UButton id="restore-many" size="lg" icon="i-lucide-undo-2" :disabled="state.busy !== ''" @click="restore(chosen)">{{ t.pilot_trash_restore_many }}</UButton>
@@ -112,11 +124,11 @@ const erase = () => send('delete_selected_objects', chosen.value, t.pilot_trash_
           </template>
         </div>
         <ul id="things" class="divide-y divide-default">
-          <li v-for="thing in list.slice(0, most)" :key="thing.key" class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" :class="picked.includes(thing.key) ? 'bg-(--tint)' : 'hover:bg-elevated'">
-            <UCheckbox :id="'pick-' + thing.key" :model-value="picked.includes(thing.key)" size="xl" class="p-2" :aria-label="fill(t.pilot_pick, { who: thing.label })" :ui="{ base: 'cursor-pointer' }" @update:model-value="on => pick(thing.key, on === true)" />
+          <li v-for="thing in list.slice(0, most)" :key="thing.key" class="group flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2" :class="picked.includes(thing.key) ? 'bg-(--tint)' : 'hover:bg-elevated'">
+            <UCheckbox v-if="!isReader" :id="'pick-' + thing.key" :model-value="picked.includes(thing.key)" size="xl" class="p-2" :aria-label="fill(t.pilot_pick, { who: thing.label })" :ui="{ base: 'cursor-pointer' }" @update:model-value="on => pick(thing.key, on === true)" />
             <UIcon :name="{ item: 'i-lucide-key-square', folder: 'i-lucide-folder', article: 'i-lucide-book-open' }[thing.kind]" class="size-6 shrink-0 text-primary" />
             <span class="flex-1 min-w-48"><b class="text-highlighted break-words">{{ thing.label }}</b><span class="block text-sm text-muted break-words">{{ about(thing) }}</span></span>
-            <UButton :id="'restore-' + thing.key" size="lg" color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="state.busy !== ''" @click="restore([thing])">{{ t.pilot_trash_restore }}</UButton>
+            <UButton v-if="!isReader" :id="'restore-' + thing.key" size="lg" color="neutral" variant="outline" icon="i-lucide-undo-2" class="pointer-fine:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100" :disabled="state.busy !== ''" @click="restore([thing])">{{ t.pilot_trash_restore }}</UButton>
           </li>
           <li v-if="!list.length" class="p-10 text-center text-muted">{{ things.length ? t.pilot_trash_not_found : t.pilot_trash_empty }}</li>
           <li v-if="list.length > most"><button id="more-things" type="button" class="w-full min-h-12 px-5 text-start font-medium text-primary cursor-pointer hover:bg-elevated" @click="most += STEP * 4">{{ fill(t.pilot_see_all, { n: list.length - most }) }}</button></li>

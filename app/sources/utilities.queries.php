@@ -122,17 +122,9 @@ if (null !== $post_type) {
             'encode'
         );
         break;
-    } elseif ($session->get('user-read_only') === 1) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('error_not_allowed_to'),
-            ),
-            'encode'
-        );
-        break;
     }
 
+    // A read-only account sees the list too: it only may not restore nor delete.
     // Deleted folders (recycled bin) - stored in misc (type folder_deleted).
     // Only the ones the caller may see (GHSA-4jq3-w38q-6wrq).
     $deletedFolders = tpRecycleBinVisibleDeletedFolders(tpGetDeletedFoldersFromMisc());
@@ -330,7 +322,7 @@ if (null !== $post_type) {
             'encode'
         );
         break;
-    } elseif ($session->get('user-read_only') === 1) {
+    } elseif ((int) $session->get('user-read_only') === 1) {
         echo prepareExchangedData(
             array(
                 'error' => true,
@@ -585,7 +577,7 @@ logItems(
             'encode'
         );
         break;
-    } elseif ($session->get('user-read_only') === 1) {
+    } elseif ((int) $session->get('user-read_only') === 1) {
         echo prepareExchangedData(
             array(
                 'error' => true,
@@ -687,7 +679,7 @@ logItems(
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
+            } elseif ((int) $session->get('user-read_only') === 1) {
                 echo prepareExchangedData(
                     array(
                         'error' => true,
@@ -782,7 +774,7 @@ logItems(
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
+            } elseif ((int) $session->get('user-read_only') === 1) {
                 echo prepareExchangedData(
                     array(
                         'error' => true,
@@ -866,7 +858,7 @@ logItems(
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
+            } elseif ((int) $session->get('user-read_only') === 1) {
                 echo prepareExchangedData(
                     array(
                         'error' => true,
@@ -1563,7 +1555,7 @@ logItems(
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
+            } elseif ((int) $session->get('user-read_only') === 1) {
                 echo prepareExchangedData(
                     array('error' => true, 'message' => $lang->get('error_not_allowed_to')),
                     'encode'
@@ -1780,7 +1772,7 @@ logItems(
                     'encode'
                 );
                 break;
-            } elseif ($session->get('user-read_only') === 1) {
+            } elseif ((int) $session->get('user-read_only') === 1) {
                 echo prepareExchangedData(
                     array(
                         'error' => true,
