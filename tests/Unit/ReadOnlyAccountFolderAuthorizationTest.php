@@ -24,6 +24,15 @@ class ReadOnlyAccountFolderAuthorizationTest extends TestCase
         return substr($source, $start, $end - $start);
     }
 
+    /** The items page needs the same folder management right as the folders page. */
+    public function testTheItemsPageChecksTheFolderManagementRight(): void
+    {
+        $handler = self::handler('items.queries.php', 'update_folder');
+        $check = strpos($handler, 'folderListUserCanManageSharedFolders(');
+        self::assertIsInt($check);
+        self::assertLessThan((int) strpos($handler, 'DB::update('), $check);
+    }
+
     /**
      * @dataProvider handlerProvider
      */
@@ -49,5 +58,25 @@ class ReadOnlyAccountFolderAuthorizationTest extends TestCase
         yield 'add' => ['folders.queries.php', 'add_folder', '->createNewFolder('];
         yield 'delete' => ['folders.queries.php', 'delete_folders', '->deleteFolders('];
         yield 'copy' => ['folders.queries.php', 'copy_folder', '$nodeDescendants = $tree->getDescendants('];
+    }
+
+    /** Every subfolder is checked against the current rights before a deletion. */
+    public function testDeletionChecksEverySubfolder(): void
+    {
+        $handler = self::handler('folders.queries.php', 'delete_folders');
+        $refresh = strpos($handler, 'refreshUserFolderPermissionScope(');
+        $check = strpos($handler, "'can_delete_folder' =>");
+        self::assertIsInt($refresh);
+        self::assertIsInt($check);
+        self::assertLessThan($check, $refresh);
+
+        $engine = (string) file_get_contents(__DIR__ . '/../../app/sources/folders.class.php');
+        $guard = strpos($engine, "\$context['can_delete_folder'](\$folderId) === false");
+        self::assertIsInt($guard);
+        self::assertLessThan((int) strpos($engine, "'INSERT INTO %l (type, intitule, valeur, created_at)"), $guard);
+        self::assertStringContainsString(
+            "'can_delete_folder' =>",
+            (string) file_get_contents(__DIR__ . '/../../app/api/Model/FolderModel.php')
+        );
     }
 }

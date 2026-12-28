@@ -54,6 +54,7 @@ use TeampassClasses\CryptoManager\CryptoManager;
 require_once __DIR__ . '/otp.functions.php';
 require_once __DIR__ . '/renewal_logic.php';
 require_once __DIR__ . '/item_restriction_logic.php';
+require_once __DIR__ . '/custom_field_visibility_logic.php';
 require_once __DIR__ . '/security_posture_logic.php';
 require_once __DIR__ . '/operational_statistics_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
@@ -12018,6 +12019,43 @@ function setUserRoles(int $userId, array $roleIds, string $source = 'manual'): v
             addUserRole($userId, (int) $roleId, $source);
         }
     }
+}
+
+/**
+ * List the custom fields with their visibility for a user holding the given roles.
+ *
+ * @param string $userRoles Role ids separated by ';'
+ *
+ * @return array<int, array{id: int, title: string, visible: bool}>
+ */
+function customFieldsWithVisibility(string $userRoles): array
+{
+    return array_map(
+        static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'title' => (string) $row['title'],
+            'visible' => customFieldIsVisibleToRoles((string) $row['role_visibility'], $userRoles),
+        ],
+        DB::query('SELECT id, title, role_visibility FROM ' . prefixTable('categories') . ' WHERE parent_id != %i', 0)
+    );
+}
+
+/**
+ * List the ids of the custom fields visible to a user holding the given roles.
+ *
+ * @param string $userRoles Role ids separated by ';'
+ *
+ * @return int[]
+ */
+function customFieldsVisibleIds(string $userRoles): array
+{
+    return array_column(
+        array_filter(
+            customFieldsWithVisibility($userRoles),
+            static fn (array $field): bool => $field['visible'] === true
+        ),
+        'id'
+    );
 }
 
 /**

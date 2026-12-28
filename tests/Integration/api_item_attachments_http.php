@@ -248,7 +248,7 @@ function attachmentTables(): array
 {
     return [
         'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT,
-            updated_at INT, UNIQUE KEY (type, intitule)',
+            created_at INT, updated_at INT, UNIQUE KEY (type, intitule)',
         'users' => 'id INT PRIMARY KEY, login VARCHAR(100), auth_type VARCHAR(16) DEFAULT "local",
             admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
@@ -468,10 +468,14 @@ try {
     $route = '/api/index.php/v1/item/attachments?id=';
     $download = '/api/index.php/v1/item/attachment?id=';
     require_once $root . '/app/sources/api_device_credentials.php';
+    require_once __DIR__ . '/api_deleted_item_otp_http.php';
+    checkDeletedItemOtp($base, $signingKey);
     require_once __DIR__ . '/api_extension_tokens_http.php';
     checkExtensionTokens($base, $secondBase, $signingKey, $route . '101', $other);
     require_once __DIR__ . '/api_root_folder_right_http.php';
     checkRootFolderRight($base, $signingKey);
+    require_once __DIR__ . '/api_folder_deletion_http.php';
+    checkFolderDeletion($base, $signingKey);
     $source = $work . '/source';
     $name = "R&D - O'Brien - résumé ℿ &eacute;.txt";
     $bytes = "Synthetic attachment\0\xFF\n" . random_bytes(262145);
