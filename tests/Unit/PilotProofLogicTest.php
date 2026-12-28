@@ -121,7 +121,10 @@ final class PilotProofLogicTest extends TestCase
     {
         $source = (string) file_get_contents(__DIR__ . '/../../app/sources/pilot_proof.functions.php');
         self::assertStringNotContainsString('old_value', $source);
-        self::assertSame(1, preg_match_all('/raison/', $source));
-        self::assertStringContainsString("CASE WHEN l.raison LIKE %s THEN 1 ELSE 0 END AS is_password", $source);
+        // Read twice, and only to answer yes or no: a password was changed, the API was used
+        self::assertSame(2, preg_match_all('/raison/', $source));
+        foreach (['is_password', 'is_api'] as $answer) {
+            self::assertStringContainsString('CASE WHEN l.raison LIKE %s THEN 1 ELSE 0 END AS ' . $answer, $source);
+        }
     }
 }

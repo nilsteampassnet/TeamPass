@@ -184,6 +184,8 @@ test('folders are found by name, strength and depth, with the ones that hold the
   const found = (asked, opened = []) => foldersFound(tree, new Set(opened), { term: '', level: null, depth: null, ...asked }).map(({ id }) => id)
   assert.deepEqual([found({}), found({}, [1]), found({ depth: 0 }), found({ depth: 1 })], [[1, 4], [1, 2, 4], [1, 4], [1, 2, 4]])
   assert.deepEqual([found({ level: 60 }), found({ level: 20, term: 'car' }), found({ level: 60, term: 'car' }), found({ level: 60, depth: 0 })], [[1, 2, 4], [1, 2, 3], [], [4]])
+  // What a folder holds is found with it, by its name or by the path
+  assert.deepEqual([found({ term: 'fin' }), found({ term: 'banks / ca' }), found({ term: 'fin', depth: 1 }), found({ term: 'sup' })], [[1, 2, 3], [1, 2, 3], [1, 2], [4]])
 
   // A subfolder goes with the one that holds it: it is asked once
   const { tops, all } = branches(tree, [3, 1])

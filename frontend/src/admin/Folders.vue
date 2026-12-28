@@ -5,6 +5,7 @@ import SearchInput from '../frame/SearchInput.vue'
 import ItemIcon from '../items/ItemIcon.vue'
 import { chosenIcon, tint } from '../items/look.js'
 import DropFolders from './DropFolders.vue'
+import FoldAll from './FoldAll.vue'
 import { fill } from './flow.js'
 import { count, foldersFound } from './pages.js'
 
@@ -31,6 +32,7 @@ const deepest = computed(() => Math.max(0, ...page.value.folders.map(folder => f
 const depthItems = computed(() => [{ value: ANY, label: t.pilot_folders_any_depth }, { value: 0, label: t.pilot_folders_root_only }, ...Array.from({ length: Math.max(0, deepest.value - 1) }, (_, at) => ({ value: at + 1, label: fill(t.pilot_folders_depth, { n: at + 2 }) }))])
 
 const parents = computed(() => new Set(page.value.folders.map(({ parent }) => parent)))
+const holders = computed(() => page.value.folders.filter(({ id }) => parents.value.has(id)).map(({ id }) => id))
 const opened = ref(new Set(page.value.folders.length <= 40 ? page.value.folders.map(({ id }) => id) : []))
 const isTree = computed(() => term.value.trim() === '' && level.value === ANY && depth.value === ANY)
 const found = computed(() => foldersFound(page.value.folders, opened.value, { term: term.value, level: level.value === ANY ? null : level.value, depth: depth.value === ANY ? null : depth.value }))
@@ -66,6 +68,7 @@ const unpick = () => {
       <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
       <USelect id="folders-level" v-model="level" :items="levelItems" size="lg" class="w-48 max-sm:flex-1" :aria-label="t.pilot_folders_level" />
       <USelect v-if="deepest > 0" id="folders-depth" v-model="depth" :items="depthItems" size="lg" class="w-48 max-sm:flex-1" :aria-label="t.pilot_folders_depth_label" />
+      <FoldAll v-if="holders.length && isTree" v-model:opened="opened" :texts="t" :parents="holders" />
     </div>
     <div v-if="picked.length" class="p-4 space-y-3 bg-(--tint) border-b border-default">
       <div class="flex flex-wrap items-center gap-3">

@@ -226,6 +226,18 @@ final class NewPeoplePageTest extends TestCase
         }
     }
 
+    /** As on the former page: where the item stands, and whether it came through the API. */
+    public function testALineTellsTheFolderAndTheApi(): void
+    {
+        $proof = self::source('app/sources/pilot_proof.functions.php');
+        $lines = substr($proof, (int) strpos($proof, 'function pilotLogLines('), 5500);
+        foreach (['t.title AS folder', "'%tp_src=api%'", "(int) \$row['personal_folder'] === 1 ?", "logsSystemRowIsApi((string) \$row['type'], \$label, \$detail) ? 'API' : ''"] as $part) {
+            self::assertStringContainsString($part, $lines);
+        }
+        // What was changed can be in the details: they stay out
+        self::assertStringNotContainsString('l.raison,', $lines);
+    }
+
     public function testTheClassicLogsHaveTheSameLimits(): void
     {
         $logs = self::source('app/sources/logs.datatables.php');

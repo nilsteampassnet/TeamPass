@@ -501,7 +501,7 @@ foreach ([
     'pilot_folders_drop_items_one', 'pilot_folders_drop_many', 'pilot_folders_drop_one', 'pilot_folders_gone_many',
     'pilot_folders_gone_one', 'pilot_folders_level', 'pilot_folders_none', 'pilot_folders_not_found',
     'pilot_folders_picked_many', 'pilot_folders_picked_one', 'pilot_folders_root_only', 'pilot_folders_unpick',
-    'pilot_rights_grid', 'pilot_rights_yours', 'pilot_role_copied', 'pilot_role_copied_none', 'pilot_role_copied_part', 'pilot_right_beyond', 'pilot_role_drop', 'pilot_role_drop_effect_many',
+    'pilot_rights_grid', 'pilot_rights_yours', 'pilot_role_copied', 'pilot_role_copied_none', 'pilot_role_copied_part', 'pilot_right_beyond', 'pilot_fold_all', 'pilot_unfold_all', 'pilot_now_find', 'pilot_role_drop', 'pilot_role_drop_effect_many',
     'pilot_role_drop_effect_one', 'pilot_role_drop_final', 'pilot_role_drop_keep', 'pilot_role_drop_sure',
     'pilot_role_dropped', 'pilot_role_from', 'pilot_role_from_help', 'pilot_role_from_none', 'pilot_role_held_many',
     'pilot_role_held_none', 'pilot_role_held_one', 'role_allow_security_posture_fix', 'vault_copy_name',

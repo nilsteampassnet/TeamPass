@@ -3,12 +3,13 @@
 // The folders themselves are on the other tab.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DraftBar from './DraftBar.vue'
+import FoldAll from './FoldAll.vue'
 import Folders from './Folders.vue'
 import FolderSheet from './FolderSheet.vue'
 import RoleSheet from './RoleSheet.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
-import { RIGHTS, applied, below, count, differing, effect, firstColumns, inside, isWithin, moveColumn, rightOf, visibleFolders } from './pages.js'
+import { RIGHTS, applied, below, count, differing, effect, firstColumns, foldersFound, inside, isWithin, moveColumn, rightOf } from './pages.js'
 import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
@@ -48,9 +49,17 @@ const term = ref('')
 const small = page.value.folders.length <= 40
 const opened = ref(new Set(small ? page.value.folders.map(({ id }) => id) : []))
 const most = ref(MOST_FOLDERS)
-watch(term, () => { most.value = MOST_FOLDERS })
+const ANY = -1
+const depth = ref(ANY)
+const deepest = computed(() => Math.max(0, ...page.value.folders.map(folder => folder.depth)))
+const depthItems = computed(() => [{ value: ANY, label: t.pilot_folders_any_depth }, { value: 0, label: t.pilot_folders_root_only }, ...Array.from({ length: Math.max(0, deepest.value - 1) }, (_, at) => ({ value: at + 1, label: fill(t.pilot_folders_depth, { n: at + 2 }) }))])
+const isTree = computed(() => term.value.trim() === '' && depth.value === ANY)
+watch([term, depth], () => { most.value = MOST_FOLDERS })
 const parents = computed(() => new Set(page.value.folders.map(({ parent }) => parent)))
-const visible = computed(() => visibleFolders(page.value.folders, opened.value, term.value))
+const holders = computed(() => page.value.folders.filter(({ id }) => parents.value.has(id)).map(({ id }) => id))
+const visible = computed(() => foldersFound(page.value.folders, opened.value, { term: term.value, level: null, depth: depth.value === ANY ? null : depth.value }))
+// Folders whose subfolders are in sight: the others are folded, or stopped by the depth
+const spread = computed(() => new Set(visible.value.map(({ parent }) => parent)))
 const folders = computed(() => visible.value.slice(0, most.value))
 const unfold = id => {
   const next = new Set(opened.value)
@@ -102,7 +111,7 @@ const compare = on => {
 }
 const differ = computed(() => compared.value ? differing(page.value.folders, compared.value, right) : new Set())
 // A folded folder tells that something differs inside
-const isDifferent = ({ id }) => differ.value.has(id) || (term.value === '' && !opened.value.has(id) && inner.value.get(id)?.some(one => differ.value.has(one.id)))
+const isDifferent = ({ id }) => differ.value.has(id) || (term.value === '' && !spread.value.has(id) && inner.value.get(id)?.some(one => differ.value.has(one.id)))
 
 // ---- columns moved with the mouse, a finger on the handle, or the arrows of the keyboard
 const table = ref(null)
@@ -181,7 +190,7 @@ const marks = computed(() => {
   const list = new Map()
   if (term.value !== '') return list
   for (const [folder, others] of inner.value) {
-    if (opened.value.has(folder)) continue
+    if (spread.value.has(folder)) continue
     for (const { id: role } of roles.value) {
       const mark = below(folder, others, id => right(role, id), id => stored(role, id))
       if (mark) list.set(role + ':' + folder, mark)
@@ -254,6 +263,7 @@ const wish = () => {
   const wanted = page.value.folders.find(({ id }) => id === state.wish.folder)
   if (wanted) {
     term.value = ''
+    depth.value = ANY
     const above = new Set(opened.value)
     for (let up = wanted; up; up = page.value.folders.find(({ id }) => id === up.parent)) above.add(up.id)
     opened.value = above
@@ -289,6 +299,8 @@ onMounted(wish)
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-48" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
+          <USelect v-if="deepest > 0" id="grid-depth" v-model="depth" :items="depthItems" size="lg" class="w-44 max-sm:flex-1" :aria-label="t.pilot_folders_depth_label" />
+          <FoldAll v-if="holders.length && isTree" v-model:opened="opened" :texts="t" :parents="holders" />
           <span class="flex items-center gap-2 max-sm:w-full"><UIcon name="i-lucide-glasses" class="size-5 text-primary" /><label for="eyes">{{ t.pilot_eyes }}</label><USelectMenu id="eyes" v-model="eyes" value-key="value" :items="peopleItems" clear :placeholder="t.pilot_eyes_nobody" size="lg" class="w-56 max-sm:flex-1" :search-input="{ placeholder: t.pilot_find_person }" /></span>
           <USwitch v-if="page.roles.length > 1" id="compare" :model-value="comparing" :label="t.pilot_compare" @update:model-value="compare" />
         </div>
@@ -317,7 +329,7 @@ onMounted(wish)
             <tr v-for="folder in folders" :key="folder.id" :data-differs="isDifferent(folder) || undefined">
               <th scope="row" class="gapless sticky left-0 z-10 text-start font-medium" :class="isDifferent(folder) ? 'rounded-lg bg-[color-mix(in_oklab,var(--ui-warning)_16%,var(--ui-bg))]' : 'bg-default'">
                 <span class="flex items-center" :style="{ paddingInlineStart: Math.min(folder.depth, 6) * 16 + 'px' }">
-                  <button v-if="parents.has(folder.id) && term === ''" :id="'fold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-elevated" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
+                  <button v-if="parents.has(folder.id) && isTree" :id="'fold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-elevated" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
                   <span v-else class="w-9 shrink-0" />
                   <button :id="'folder-' + folder.id" type="button" class="flex-1 min-w-0 min-h-11 rounded-lg pe-2 text-start text-highlighted break-words cursor-pointer hover:bg-elevated" @click="sheet = { kind: 'folder', entry: folder }">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" /><UIcon v-if="folder.locked" name="i-lucide-eye" class="inline-block ms-1.5 size-4 align-middle text-muted" :title="t.pilot_folder_locked" /></button>
                 </span>

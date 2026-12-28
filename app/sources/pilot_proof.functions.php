@@ -653,9 +653,11 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
     $query = pilotLogQuery('items', $asked, true, $lang);
     foreach ($query === null ? [] : DB::query(
         'SELECT l.increment_id AS id, l.date, l.action, l.id_user, l.id_item, ' . $query['kind'] . ' AS kind,
-            CASE WHEN l.raison LIKE %s THEN 1 ELSE 0 END AS is_password, i.label, u.name, u.lastname, u.login
+            CASE WHEN l.raison LIKE %s THEN 1 ELSE 0 END AS is_password,
+            CASE WHEN l.raison LIKE %s THEN 1 ELSE 0 END AS is_api, t.title AS folder, t.personal_folder, i.label, u.name, u.lastname, u.login
         FROM ' . $query['from'] . ' WHERE %l ORDER BY CAST(l.date AS UNSIGNED) DESC, l.increment_id DESC LIMIT %i',
         'at_pw%',
+        '%tp_src=api%',
         $query['where'],
         $asked['most']
     ) as $row) {
@@ -665,7 +667,11 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
             'text' => pilotLogSentence((string) $row['action'], $row['action'] === 'at_modification' && (int) $row['is_password'] === 1, $isLink, $say),
             'who' => $who($row, (int) $row['id_user']),
             'what' => $row['label'] === null ? $say('pilot_log_erased', ['id' => (int) $row['id_item']]) : html_entity_decode((string) $row['label'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
-            'more' => '',
+            // A personal folder is named after the number of its owner
+            'more' => implode(', ', array_filter([
+                (int) $row['personal_folder'] === 1 ? (string) $lang->get('at_personnel') : html_entity_decode((string) $row['folder'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                (int) $row['is_api'] === 1 ? 'API' : '',
+            ], static fn (string $part): bool => $part !== '')),
         ];
     }
     $query = pilotLogQuery('system', $asked, true, $lang);
@@ -695,6 +701,7 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
             $line['more'] = $line['who'];
         } elseif ($row['kind'] === 'entry') {
             $line['text'] = $say($label === 'disconnect' ? 'pilot_log_out' : 'pilot_log_in');
+            $line['more'] = logsSystemRowIsApi((string) $row['type'], $label, $detail) ? 'API' : '';
         } else {
             $told = formatAdminLogLabel($label, $lang);
             $line['text'] = $say('pilot_log_admin');

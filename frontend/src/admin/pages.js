@@ -317,12 +317,15 @@ export function effect (people, folders, before, after) {
  * @returns {Array<object>}
  */
 export function foldersFound (folders, opened, { term, level, depth }) {
-  if (level === null && depth === null) return visibleFolders(folders, opened, term)
+  const words = plain(term).trim()
+  if (words === '' && level === null && depth === null) return visibleFolders(folders, opened, term)
   const kept = new Set()
   const known = new Map(folders.map(folder => [folder.id, folder]))
-  const words = plain(term).trim()
+  // The words are looked for in the whole path: what a folder holds is found with it
+  const paths = new Map()
   for (const folder of folders) {
-    if ((level !== null && folder.level !== level) || (depth !== null && folder.depth > depth) || !plain(folder.name).includes(words)) continue
+    paths.set(folder.id, (paths.has(folder.parent) ? paths.get(folder.parent) + ' / ' : '') + plain(folder.name))
+    if ((level !== null && folder.level !== level) || (depth !== null && folder.depth > depth) || !paths.get(folder.id).includes(words)) continue
     for (let up = folder; up; up = known.get(up.parent)) kept.add(up.id)
   }
   return folders.filter(({ id }) => kept.has(id))
@@ -416,7 +419,7 @@ export function moveColumn (list, id, to) {
 }
 
 /**
- * Folders shown. A search shows what it finds with the folders that hold it.
+ * Folders shown. A search shows what it finds, with the folders that hold it and the ones inside.
  *
  * @param {Array<object>} folders Folders in the order of the tree
  * @param {Set<number>} opened Folders unfolded
@@ -430,11 +433,6 @@ export function visibleFolders (folders, opened, term) {
     for (let up = known.get(folder.parent); up; up = known.get(up.parent)) list.push(up.id)
     return list
   }
-  const words = plain(term).trim()
-  if (words === '') return folders.filter(folder => above(folder).every(id => opened.has(id)))
-  const kept = new Set()
-  for (const folder of folders) {
-    if (plain(folder.name).includes(words)) [folder.id, ...above(folder)].forEach(id => kept.add(id))
-  }
-  return folders.filter(({ id }) => kept.has(id))
+  if (plain(term).trim() !== '') return foldersFound(folders, opened, { term, level: null, depth: null })
+  return folders.filter(folder => above(folder).every(id => opened.has(id)))
 }
