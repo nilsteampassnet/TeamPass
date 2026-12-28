@@ -26,6 +26,17 @@ class WebItemRestrictionEnforcementTest extends TestCase
         return $content;
     }
 
+    /** An item in the recycle bin no longer delivers its TOTP code. */
+    public function testOtpCodeIgnoresDeletedItems(): void
+    {
+        $filter = 'WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)';
+        self::assertStringContainsString($filter, $this->block('items.queries.php', "case 'show_opt_code':", 'cryption('));
+        self::assertStringContainsString(
+            $filter,
+            $this->block('../api/Controller/Api/ItemController.php', 'function getOtpAction(', 'cryption(')
+        );
+    }
+
     /**
      * Returns the part of $file between two markers.
      */
