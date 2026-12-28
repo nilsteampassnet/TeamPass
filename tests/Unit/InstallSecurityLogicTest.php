@@ -226,4 +226,17 @@ final class InstallSecurityLogicTest extends TestCase
     {
         self::assertSame($expected, installIsValidSecureFileName($name));
     }
+
+    /**
+     * The upgrade writes the address of the site in csrfp.config.php: it must stay a text.
+     */
+    public function testUpgradeEscapesTheAddressWrittenInTheCsrfConfiguration(): void
+    {
+        $address = 'https://tp.example/${print(1)}';
+        self::assertSame($address, eval('return "' . installSanitizeSettingsValue($address) . '";'));
+
+        $upgrade = (string) file_get_contents(dirname(__DIR__, 2) . '/public/install/upgrade_ajax.php');
+        self::assertStringContainsString('$jsUrl = installSanitizeSettingsValue($post_url_path', $upgrade);
+        self::assertStringContainsString("'/app/sources/install_security_logic.php'", $upgrade);
+    }
 }
