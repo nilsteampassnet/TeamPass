@@ -288,7 +288,8 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
 
     $management = $managesUsers
         ? [
-            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'pilot_reviews_title',
+            // The folders are on the same page as the roles
+            'users' => 'users', 'roles' => 'pilot_topic_rights', 'reviews' => 'pilot_reviews_title',
             'utilities.database' => 'pilot_now', 'utilities.deletion' => 'pilot_topic_trash', 'utilities.logs' => 'logs',
         ]
         : [];

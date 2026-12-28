@@ -75,4 +75,17 @@ final class PilotPeopleLogicTest extends TestCase
             self::assertFalse(pilotCrewMay($act, true), $act);
         }
     }
+
+    public function testAFolderNobodyShowsLeavesNoHoleInTheTree(): void
+    {
+        $folder = static fn (int $id, int $parent, int $depth): array => ['id' => $id, 'parent' => $parent, 'depth' => $depth, 'place' => $parent];
+        // 1 > 2 > 3, then 4 > 5
+        $all = [$folder(1, 0, 0), $folder(2, 1, 1), $folder(3, 2, 2), $folder(4, 0, 0), $folder(5, 4, 1)];
+        $seen = static fn (array $ids): array => array_map(static fn (array $one): array => [$one['id'], $one['parent'], $one['depth'], $one['place']], pilotFoldersSeen($all, $ids));
+        self::assertSame([[1, 0, 0, 0], [3, 1, 1, 2]], $seen([1, 3]));
+        // Without it, 5 would look like a subfolder of 1, and be painted with it
+        self::assertSame([[1, 0, 0, 0], [5, 0, 0, 4]], $seen([1, 5]));
+        self::assertSame([], $seen([]));
+        self::assertCount(5, $seen([1, 2, 3, 4, 5]));
+    }
 }

@@ -2,6 +2,8 @@
 
 @source "./";
 @source "../frame";
+@source "../items/{ColorPicker,IconPicker,ItemIcon}.vue";
+@source "../items/look.js";
 
 /* Status colours used as text: at least 4.5:1 on a white page */
 :root {

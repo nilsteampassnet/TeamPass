@@ -297,6 +297,53 @@ export function effect (people, folders, before, after) {
 }
 
 /**
+ * Folders found, with the ones that hold them. Without any filter, the tree as it is unfolded.
+ *
+ * @param {Array<object>} folders Folders in the order of the tree
+ * @param {Set<number>} opened Folders unfolded
+ * @param {{term: string, level: number|null, depth: number|null}} asked Words, strength asked, deepest level shown
+ * @returns {Array<object>}
+ */
+export function foldersFound (folders, opened, { term, level, depth }) {
+  if (level === null && depth === null) return visibleFolders(folders, opened, term)
+  const kept = new Set()
+  const known = new Map(folders.map(folder => [folder.id, folder]))
+  const words = plain(term).trim()
+  for (const folder of folders) {
+    if ((level !== null && folder.level !== level) || (depth !== null && folder.depth > depth) || !plain(folder.name).includes(words)) continue
+    for (let up = folder; up; up = known.get(up.parent)) kept.add(up.id)
+  }
+  return folders.filter(({ id }) => kept.has(id))
+}
+
+/**
+ * Folders chosen, without the ones another chosen folder already holds.
+ *
+ * @param {Array<object>} folders Folders in the order of the tree
+ * @param {Array<number>} picked Folders chosen
+ * @returns {{tops: Array<object>, all: Array<object>}} The ones to act on, and everything that goes with them
+ */
+export function branches (folders, picked) {
+  const all = new Set()
+  const tops = folders.filter(({ id }) => {
+    if (!picked.includes(id) || all.has(id)) return false
+    for (const one of [{ id }, ...inside(folders, id)]) all.add(one.id)
+    return true
+  })
+  return { tops, all: folders.filter(({ id }) => all.has(id)) }
+}
+
+/**
+ * Folders two roles do not open the same way.
+ *
+ * @param {Array<object>} folders Folders
+ * @param {Array<number>} roles The two roles
+ * @param {Function} right (role, folder) => right
+ * @returns {Set<number>}
+ */
+export const differing = (folders, [one, two], right) => new Set(folders.filter(({ id }) => right(one, id) !== right(two, id)).map(({ id }) => id))
+
+/**
  * @param {Array<object>} folders Folders in the order of the tree, with their depth
  * @param {number} id Folder
  * @returns {Array<object>} The folders inside it

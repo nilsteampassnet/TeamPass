@@ -253,6 +253,46 @@ function pilotCrewPage(array $SETTINGS): array
 }
 
 /**
+ * Rights and folders, for somebody who is not an administrator: the roles they may give, the folders they open, and
+ * their team. The rights of the other roles come without their names: they count in what each person opens.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array<string, mixed> Same shape as pilotRightsPage()
+ */
+function pilotCrewRights(array $SETTINGS): array
+{
+    $session = SessionManager::getSession();
+    $isReader = (int) $session->get('user-read_only') === 1;
+    $readOnly = rolesScopeNormalizeIds((array) $session->get('user-read_only_folders'));
+    $folders = array_map(
+        static fn (array $folder): array => ['locked' => in_array($folder['id'], $readOnly, true)] + $folder,
+        pilotFoldersSeen(pilotFolderCards(), callerGrantableFolderIds())
+    );
+    $given = callerGrantableRoleIds();
+
+    return [
+        'folders' => $folders,
+        'roles' => array_values(array_filter(pilotRoleSheets(), static fn (array $role): bool => in_array($role['id'], $given, true))),
+        'rights' => pilotRightsGiven($folders),
+        // They may close a folder to themselves: their own access counts too
+        'people' => pilotRightsPeople(array_merge(pilotCrewIds(), [(int) $session->get('user-id')])),
+        'levels' => pilotStrengths(),
+        // The rule of the several roles belongs to the administrators
+        'rules' => [],
+        'mode' => roleAccessNormalizeMode($SETTINGS['roles_access_resolution'] ?? null),
+        // Same conditions as folders.queries.php: creating at the root is a right of its own, moving there is not
+        'can' => [
+            'newRoot' => $isReader === false && (int) $session->get('user-can_create_root_folder') === 1,
+            'root' => $isReader === false && folderListUserCanUseRoot(0, (int) $session->get('user-manager'), (int) $session->get('user-can_create_root_folder')),
+        ],
+        'inherits' => (int) ($SETTINGS['subfolder_rights_as_parent'] ?? 0) === 1,
+        'team' => true,
+        'readOnly' => $isReader,
+    ];
+}
+
+/**
  * Folders and rights of the roles: the browser resolves with them what an account opens.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -268,18 +308,10 @@ function pilotAccess(array $SETTINGS): array
     );
     if ($isAdmin === false) {
         // The name of a folder they cannot open stays unknown to them
-        $given = callerGrantableFolderIds();
-        $folders = array_values(array_filter($folders, static fn (array $folder): bool => in_array($folder['id'], $given, true)));
-    }
-    $known = array_flip(array_column($folders, 'id'));
-    $rights = [];
-    foreach (DB::query('SELECT role_id, folder_id, type FROM ' . prefixTable('roles_values')) as $row) {
-        if (isset($known[(int) $row['folder_id']]) && in_array($row['type'], PILOT_RIGHTS, true)) {
-            $rights[(int) $row['role_id'] . ':' . (int) $row['folder_id']] = (string) $row['type'];
-        }
+        $folders = pilotFoldersSeen($folders, callerGrantableFolderIds());
     }
 
-    return ['folders' => $folders, 'rights' => (object) array_filter($rights), 'mode' => roleAccessNormalizeMode($SETTINGS['roles_access_resolution'] ?? null)];
+    return ['folders' => $folders, 'rights' => pilotRightsGiven($folders), 'mode' => roleAccessNormalizeMode($SETTINGS['roles_access_resolution'] ?? null)];
 }
 
 /**

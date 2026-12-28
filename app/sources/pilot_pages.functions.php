@@ -34,6 +34,7 @@ declare(strict_types=1);
 
 use TeampassClasses\Language\Language;
 
+require_once __DIR__ . '/folder_list_logic.php';
 require_once __DIR__ . '/pilot_pages_logic.php';
 require_once __DIR__ . '/pilot_doors.functions.php';
 require_once __DIR__ . '/pilot_server.functions.php';
@@ -67,7 +68,7 @@ function pilotRoleSheets(): array
         $held[(int) $row['role_id']] = (int) $row['people'];
     }
     $roles = [];
-    foreach (DB::query('SELECT id, title, complexity, allow_pw_change, can_create_root_folder FROM ' . prefixTable('roles_title') . ' ORDER BY title') as $row) {
+    foreach (DB::query('SELECT id, title, complexity, allow_pw_change, can_create_root_folder, allow_security_posture_fix FROM ' . prefixTable('roles_title') . ' ORDER BY title') as $row) {
         $roles[] = [
             'id' => (int) $row['id'],
             'name' => html_entity_decode((string) $row['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
@@ -75,6 +76,7 @@ function pilotRoleSheets(): array
             'level' => (int) $row['complexity'],
             'editAll' => (int) $row['allow_pw_change'] === 1,
             'root' => (int) $row['can_create_root_folder'] === 1,
+            'fix' => (int) ($row['allow_security_posture_fix'] ?? 1) === 1,
         ];
     }
 
@@ -142,15 +144,39 @@ function pilotFolderSheets(): array
 }
 
 /**
- * What the page of the rights shows. The browser resolves the rights of each person itself, as
- * resolveFolderAccessTypesByFolder() does, to tell what a change would do before it is applied.
+ * Shared folders with what their own page shows besides.
  *
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
- *
- * @return array<string, mixed>
+ * @return array<int, array<string, mixed>> The ones of pilotFolderSheets(), in the same order
  */
-function pilotRightsPage(array $SETTINGS, Language $lang): array
+function pilotFolderCards(): array
+{
+    $held = array_column(DB::query('SELECT id_tree, COUNT(*) AS held FROM ' . prefixTable('items') . ' WHERE inactif = 0 GROUP BY id_tree'), 'held', 'id_tree');
+    $more = [];
+    foreach (DB::query('SELECT id, color, bloquer_creation, bloquer_modification FROM ' . prefixTable('nested_tree')) as $row) {
+        $more[(int) $row['id']] = $row;
+    }
+
+    return array_map(static fn (array $folder): array => $folder + [
+        // Where it really is, when the reader does not see the folder that holds it
+        'place' => $folder['parent'],
+        'items' => (int) ($held[$folder['id']] ?? 0),
+        'color' => folderColor($more[$folder['id']]['color'] ?? ''),
+        // Whether an item can be weaker than asked, when it is created and when it is modified
+        'weakNew' => (int) ($more[$folder['id']]['bloquer_creation'] ?? 0) === 1,
+        'weakEdit' => (int) ($more[$folder['id']]['bloquer_modification'] ?? 0) === 1,
+        // Somebody who can only read it changes nothing to it
+        'locked' => false,
+    ], pilotFolderSheets());
+}
+
+/**
+ * Active accounts and what opens folders to them.
+ *
+ * @param array<int, int>|null $only Accounts to keep, null for all of them
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function pilotRightsPeople(?array $only = null): array
 {
     $lists = ['users_groups' => [], 'users_groups_forbidden' => []];
     foreach (array_keys($lists) as $table) {
@@ -169,6 +195,9 @@ function pilotRightsPage(array $SETTINGS, Language $lang): array
         teampassGetSystemAccountIds()
     ) as $row) {
         $id = (int) $row['id'];
+        if ($only !== null && in_array($id, $only, true) === false) {
+            continue;
+        }
         $people[] = [
             'id' => $id,
             'name' => pilotPersonName($row),
@@ -178,7 +207,19 @@ function pilotRightsPage(array $SETTINGS, Language $lang): array
             'readOnly' => (int) $row['read_only'] === 1,
         ];
     }
-    $folders = pilotFolderSheets();
+
+    return $people;
+}
+
+/**
+ * Rights the roles give on some folders.
+ *
+ * @param array<int, array<string, mixed>> $folders Folders of pilotFolderSheets()
+ *
+ * @return object `role:folder` => right
+ */
+function pilotRightsGiven(array $folders): object
+{
     $known = array_flip(array_column($folders, 'id'));
     $rights = [];
     foreach (DB::query('SELECT role_id, folder_id, type FROM ' . prefixTable('roles_values')) as $row) {
@@ -186,15 +227,46 @@ function pilotRightsPage(array $SETTINGS, Language $lang): array
             $rights[(int) $row['role_id'] . ':' . (int) $row['folder_id']] = (string) $row['type'];
         }
     }
+
+    return (object) array_filter($rights);
+}
+
+/**
+ * Strengths a folder or a role can ask for.
+ *
+ * @return array<int, array{id: int, name: string}>
+ */
+function pilotStrengths(): array
+{
     defineComplexity();
+
+    return array_values(array_map(static fn (array $level): array => ['id' => (int) $level[0], 'name' => (string) $level[1]], TP_PW_COMPLEXITY));
+}
+
+/**
+ * What the page of the rights shows. The browser resolves the rights of each person itself, as
+ * resolveFolderAccessTypesByFolder() does, to tell what a change would do before it is applied.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotRightsPage(array $SETTINGS, Language $lang): array
+{
+    $folders = pilotFolderCards();
 
     return [
         'folders' => $folders,
         'roles' => pilotRoleSheets(),
-        'rights' => (object) array_filter($rights),
-        'people' => $people,
-        'levels' => array_values(array_map(static fn (array $level): array => ['id' => (int) $level[0], 'name' => (string) $level[1]], TP_PW_COMPLEXITY)),
+        'rights' => pilotRightsGiven($folders),
+        'people' => pilotRightsPeople(),
+        'levels' => pilotStrengths(),
         'rules' => pilotRules('rights', $SETTINGS, pilotSay($lang)),
+        'can' => ['newRoot' => true, 'root' => true],
+        'inherits' => (int) ($SETTINGS['subfolder_rights_as_parent'] ?? 0) === 1,
+        'team' => false,
+        'readOnly' => false,
     ];
 }
 
@@ -477,18 +549,21 @@ function pilotLeaverMarked(int $id, int $userId, string $login, array $SETTINGS,
  * Changes rights of roles on folders, together.
  *
  * @param mixed                $asked    List of {role, folder, from, to}
- * @param int                  $userId   Administrator
- * @param string               $login    Its login, for the log
+ * @param int                  $userId   Who asks
+ * @param string               $login    Their login, for the log
  * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param array{roles: array<int, int>, folders: array<int, int>}|null $own Limits of somebody who is not an administrator
  *
  * @return array{refusal: string, batch: string|null}
  */
-function pilotChangeRights(mixed $asked, int $userId, string $login, array $SETTINGS): array
+function pilotChangeRights(mixed $asked, int $userId, string $login, array $SETTINGS, ?array $own = null): array
 {
+    $roles = array_map('intval', DB::queryFirstColumn('SELECT id FROM ' . prefixTable('roles_title')));
+    $folders = array_column(pilotFolderSheets(), 'id');
     $rights = pilotRightsAsked(
         $asked,
-        array_map('intval', DB::queryFirstColumn('SELECT id FROM ' . prefixTable('roles_title'))),
-        array_column(pilotFolderSheets(), 'id')
+        $own === null ? $roles : array_intersect($roles, $own['roles']),
+        $own === null ? $folders : array_intersect($folders, $own['folders'])
     );
     if ($rights === null) {
         return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];

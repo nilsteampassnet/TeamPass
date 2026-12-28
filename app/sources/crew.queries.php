@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Requests of the pages of the accounts, of the reviews, of the trash and of the connections for those who manage people without being administrators
+ * Requests of the pages of the accounts, of the rights, of the reviews, of the trash and of the connections for those who manage people without being administrators
  * (app/core/people_v2.php). A short list of what the control centre can do: the types have the same names and the
  * same answers, and the functions check the scope of the caller for every account.
  *
@@ -95,6 +95,10 @@ $id = (int) ($data['id'] ?? 0);
 $ids = pilotIds($data['ids'] ?? null);
 $more = [];
 
+// The rights follow the roles and the folders the reader has now, not the ones of their sign-in
+if (($type === 'pilot_rights' || ($type === 'pilot_view' && ($data['view'] ?? '') === 'rights')) && refreshUserFolderPermissionScope($SETTINGS) === false) {
+    $refuse('error_not_allowed_to');
+}
 if ((int) $session->get('user-read_only') === 1 && in_array($type, ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_log'], true) === false) {
     $refuse('error_not_allowed_to');
 }
@@ -170,6 +174,15 @@ switch ($type) {
         }
         break;
 
+    case 'pilot_rights':
+        // Through one of their roles, somebody would give themselves more on a folder they can only read
+        $writable = array_diff(callerGrantableFolderIds(), rolesScopeNormalizeIds((array) $session->get('user-read_only_folders')));
+        $done = pilotChangeRights($data['cells'] ?? null, $userId, $userLogin, $SETTINGS, ['roles' => callerGrantableRoleIds(), 'folders' => $writable]);
+        if ($done['refusal'] !== '') {
+            $refuse($done['refusal']);
+        }
+        break;
+
     case 'pilot_log':
         // What they may read comes from the server, whatever is asked
         $asked = ['own' => pilotCrewLogScope($SETTINGS)] + pilotLogAsked($data, time());
@@ -193,11 +206,12 @@ switch ($type) {
 }
 
 if (in_array($type, ['pilot_account', 'pilot_access', 'pilot_known', 'pilot_log'], true) === false) {
-    $more['view'] = match (in_array($type, ['pilot_view', 'pilot_leave', 'pilot_free_item'], true) ? $data['view'] ?? '' : '') {
+    $more['view'] = match (in_array($type, ['pilot_view', 'pilot_leave', 'pilot_free_item', 'pilot_rights'], true) ? $data['view'] ?? '' : '') {
         'reviews' => pilotCrewReviews($SETTINGS, $lang),
         'trash' => pilotCrewTrash(),
         'now' => pilotCrewNow($SETTINGS, $lang),
         'logs' => pilotCrewLogs($SETTINGS, $lang),
+        'rights' => pilotCrewRights($SETTINGS),
         default => pilotCrewPage($SETTINGS),
     };
 }

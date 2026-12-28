@@ -150,3 +150,34 @@ test('the page of the managers asks its own handler, and says when it cannot be 
   await createPeopleFlow(other, config, env).start()
   assert.equal(other.problem, 'No answer')
 })
+
+test('the rights of a manager go to their handler, and what is painted leaves with its role', async () => {
+  const { createPeopleFlow, createPeopleState } = await load('people/flow.js')
+  const config = { sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: {}, view: 'rights' }
+  const asked = []
+  const told = []
+  let roles = [{ id: 2 }, { id: 3 }]
+  const env = {
+    now: () => 0, codec: { encode: JSON.stringify, decode: JSON.parse }, toText: text => text, notify: (kind, text) => told.push(text), navigate: () => {},
+    post: async (url, { type }) => {
+      asked.push([url, type])
+      if (type === 'delete_role') roles = [{ id: 2 }]
+      if (type === 'delete_folders') return JSON.stringify({ error: true, message: 'Not allowed', reason: 'subfolder_not_allowed' })
+      return JSON.stringify({ error: false, view: { roles, folders: [{ id: 10 }], rules: [] } })
+    }
+  }
+  const state = createPeopleState(config)
+  const flow = createPeopleFlow(state, config, env)
+  await flow.start()
+  state.painted = { '2:10': 'R', '3:10': 'W' }
+  await flow.giveRights([{ role: 2, folder: 10, from: '', to: 'R' }])
+  assert.deepEqual(state.painted, { '2:10': 'R', '3:10': 'W' })
+  await flow.askFormer('delete_role', { roleId: 3 }, {}, 'sources/roles.queries.php')
+  assert.deepEqual(state.painted, { '2:10': 'R' })
+  await flow.paint([{ role: 2, folder: 10, from: '', to: 'R' }])
+  assert.deepEqual(state.painted, {})
+  assert.deepEqual(asked.map(([url, type]) => url.slice(8, 12) + ' ' + type), ['crew pilot_view', 'crew pilot_rights', 'role delete_role', 'crew pilot_view', 'crew pilot_rights'])
+
+  assert.equal(await flow.askFormer('delete_folders', {}, {}, 'sources/folders.queries.php', { subfolder_not_allowed: 'One inside is not yours' }), null)
+  assert.deepEqual(told, ['One inside is not yours'])
+})

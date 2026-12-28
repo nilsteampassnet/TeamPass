@@ -335,6 +335,14 @@ export function createPilotFlow (state, config, env) {
     // What was applied meanwhile, here or elsewhere, is no longer a draft
     state.rules[view] = changedRules(data.rules ?? [], state.rules[view])
     state.fields[view] = changedFields(fieldsOf(data), state.fields[view])
+    if (view === 'rights') {
+      // A role or a folder that is gone takes what was painted for it
+      const [roles, folders] = [data.roles, data.folders].map(list => new Set(list.map(({ id }) => id)))
+      state.painted = Object.fromEntries(Object.entries(state.painted).filter(([key]) => {
+        const [role, folder] = key.split(':').map(Number)
+        return roles.has(role) && folders.has(folder)
+      }))
+    }
   }
 
   // Opened again, a page shows what it had until the server answers
@@ -755,8 +763,14 @@ export function createPilotFlow (state, config, env) {
       if (answer) state.rules[view] = only === null ? {} : Object.fromEntries(Object.entries(state.rules[view]).filter(([id]) => !rules[id]))
       return answer
     },
-    /** Asks a handler of the former pages, then shows the page as it became. @returns {Promise<object|null>} */
-    askFormer: async (type, data, fields, url) => {
+    /** Gives a new role the rights of another. What is painted and not applied stays. @returns {Promise<object|null>} */
+    giveRights: cells => run('pilot_rights', { cells }),
+    /**
+     * Asks a handler of the former pages, then shows the page as it became. `told` says better some refusals: reason => text.
+     *
+     * @returns {Promise<object|null>}
+     */
+    askFormer: async (type, data, fields, url, told = {}) => {
       if (state.busy !== '') return null
       state.busy = type
       try {
@@ -764,6 +778,8 @@ export function createPilotFlow (state, config, env) {
         if (isPage(state.view)) await openPage(state.view)
         return answer
       } catch (error) {
+        const text = told[error.answer?.reason]
+        if (text) error.message = text
         client.report(error)
         return null
       } finally {

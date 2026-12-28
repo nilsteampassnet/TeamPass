@@ -2,3 +2,5 @@
 
 @source "./";
 @source "../admin";
+@source "../items/{ColorPicker,IconPicker,ItemIcon}.vue";
+@source "../items/look.js";

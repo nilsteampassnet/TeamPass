@@ -201,6 +201,9 @@ final class NewItemsPageTest extends TestCase
         foreach (['export', 'lapr_endpoints', 'users', 'utilities.logs'] as $page) {
             self::assertArrayHasKey($page, $manager);
         }
+        // One page for both
+        self::assertSame('pilot_topic_rights', $manager['roles']);
+        self::assertArrayNotHasKey('folders', $manager);
         // Without a role list, an empty role must not match an empty setting
         self::assertArrayNotHasKey('export', array_merge(...uiV2ItemsMenu(['allow_print' => '1'], [''], false, false)));
     }

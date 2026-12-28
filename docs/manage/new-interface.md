@@ -216,6 +216,17 @@ For the users who manage [LAPR](../features/lapr.md), one page takes the place o
 
 A manager reviews the accesses to their own folders, one question a line, like the administrators. Beside each question stand the number of people who have the role, and how many of them opened something there in 90 days: numbers only, never a name. In a folder that the manager can only read, the access can be kept, but only an administrator can remove it.
 
+### Rights and folders of the managers
+
+**Rights and folders** gives a manager one page for the two classic ones, the same as the administrators', for the roles they may give and the folders they open. Painting the rights tells who gains or loses an access in their team, and how many accounts hold the roles touched, team or not. When somebody of the team holds roles the manager may not give, those roles count in what the page tells, without being named.
+
+- A folder the manager can only read is shown, but neither the folder nor its rights can be changed.
+- A new folder takes the rights of the folder that holds it when the administrator chose so. Otherwise the manager chooses what their roles can do in it.
+- Creating a folder at the root asks for the right to do so. Protecting a folder from deletion, letting a role create folders at the root, and the rule that decides between several roles stay with the administrators.
+- When a subfolder is not open to the manager, or only for reading, nothing is deleted and the page says why.
+
+A read-only account sees the page, and changes nothing.
+
 ### Trash of the managers
 
 A manager finds in **Trash** the items and folders deleted from their own folders, with the same tools as the administrators: period, search, putting back in place, erasing for good. The deleted articles of the knowledge base stay with the administrators. When a folder holds something its manager does not see, it is not erased, and the page says so: only an administrator can erase it. A read-only account sees the list, and changes nothing.
@@ -310,7 +321,9 @@ Changes of the card, the roles and the state of an account are in the journal, w
 
 Managers have the same page, without the control centre: their own people only, the roles they may give, and neither the directory nor the trash. The server checks this scope for every account and every change.
 
-**Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. The brushes and the names of the roles stay in place while the folders scroll. The cross of a column takes it away without touching the role, **+** brings others, and a column is moved by dragging it, or with the arrows of the keyboard on its handle; the browser remembers the choice. Three dots in a cell say that subfolders have other rights: pointing at the cell lists them, and says whether touching it replaces them. Copying and deleting a role or a folder, and the links with the groups of the directory, stay on the former pages.
+**Rights and folders**, in **People**, is a grid of the folders and the roles. Choose a right, touch the cells: nothing is applied before **Apply**, and the number of people who gain or lose an access is told first. **Through the eyes of** shows what somebody really gets, all their roles together. The brushes and the names of the roles stay in place while the folders scroll. The cross of a column takes it away without touching the role, **+** brings others, and a column is moved by dragging it, or with the arrows of the keyboard on its handle; the browser remembers the choice. Three dots in a cell say that subfolders have other rights: pointing at the cell lists them, and says whether touching it replaces them. **Compare two roles** puts them side by side and marks the folders they do not open the same way. A new role can start from the rights of another one. Deleting a role tells first how many people lose it, and cannot be undone. The links with the groups of the directory are in **Directories**.
+
+The second tab, **Folders**, lists the shared folders with their items, the strength they ask for and their renewal, narrowed by name, strength and depth. Open one to rename, move, copy or delete it, change its icon and its colour, or let items be weaker than asked. Several folders can be deleted together: the page names everything that goes with them, and the trash keeps it. A folder protected from deletion, or one that holds items linked to LAPR, stops the whole deletion.
 
 **Directories**, in **People**, follows a sign-in through LDAP or OAuth2, step by step: touch a step to see what is set there. **Try a sign-in** makes a real one, and shows the step where it stops. The password typed is not kept. In LDAP, each group of the directory gives one role, and somebody in several groups gets all their roles.
 
@@ -349,8 +362,6 @@ In **Reports**, an answer can be searched, narrowed by its columns, and sorted b
 These pages end with their rules, written as sentences: change the underlined words, then apply. Every change is kept in the journal, from where it can be undone. A password or a secret replaced is only told by its name, and cannot be brought back.
 
 What is set rarely is with the rest: the keys of Duo and the options of the passkeys in **Sign-in**, the role in charge of the new accounts and the unusual attributes in **Directories**, the address of the links in **Emails**. The keys of Duo are stored encrypted and never shown again; **Try Duo** uses the ones stored. A change that would put passkeys out of use is confirmed first.
-
-The former pages keep, one click away: the copy, the comparison and the deletion of roles and folders.
 
 **The map of the instance**, in **Server**, draws its parts (database, tasks, backups, directory, email…), what works and what the server has but TeamPass does not use. **What if it failed?** shows what each failure would stop. Nothing is stopped.
 

@@ -174,3 +174,22 @@ test('columns come back as they were left, without the roles that are gone', asy
   for (const saved of [null, '{', '{}', '[]', '[9]']) assert.deepEqual(firstColumns(saved, roles, 2), [2, 3])
   assert.deepEqual([moveColumn([1, 2, 3], 1, 2), moveColumn([1, 2, 3], 3, 0), moveColumn([1, 2, 3], 1, -1), moveColumn([1, 2, 3], 3, 3)], [[2, 3, 1], [3, 1, 2], [1, 2, 3], [1, 2, 3]])
 })
+
+test('folders are found by name, strength and depth, with the ones that hold them', async () => {
+  const { branches, differing, foldersFound } = await load('pages.js')
+  const tree = [
+    { id: 1, parent: 0, depth: 0, name: 'Finance', level: 20 }, { id: 2, parent: 1, depth: 1, name: 'Banks', level: 60 }, { id: 3, parent: 2, depth: 2, name: 'Cards', level: 20 },
+    { id: 4, parent: 0, depth: 0, name: 'Suppliers', level: 60 }
+  ]
+  const found = (asked, opened = []) => foldersFound(tree, new Set(opened), { term: '', level: null, depth: null, ...asked }).map(({ id }) => id)
+  assert.deepEqual([found({}), found({}, [1]), found({ depth: 0 }), found({ depth: 1 })], [[1, 4], [1, 2, 4], [1, 4], [1, 2, 4]])
+  assert.deepEqual([found({ level: 60 }), found({ level: 20, term: 'car' }), found({ level: 60, term: 'car' }), found({ level: 60, depth: 0 })], [[1, 2, 4], [1, 2, 3], [], [4]])
+
+  // A subfolder goes with the one that holds it: it is asked once
+  const { tops, all } = branches(tree, [3, 1])
+  assert.deepEqual([tops.map(({ id }) => id), all.map(({ id }) => id)], [[1], [1, 2, 3]])
+  assert.deepEqual(branches(tree, [2, 4]).tops.map(({ id }) => id), [2, 4])
+
+  const rights = { '7:1': 'W', '8:1': 'W', '7:2': 'R' }
+  assert.deepEqual([...differing(tree, [7, 8], (role, folder) => rights[role + ':' + folder] ?? '')], [2])
+})

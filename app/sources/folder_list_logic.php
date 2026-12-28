@@ -140,7 +140,7 @@ function folderListUserCanManageSharedFolders(
         || $canCreateRootFolder === 1;
 }
 
-/** Colours a folder can have: names of the palettes of the new interface (frontend/src/items/folders.js). */
+/** Colours a folder can have: names of the palettes of the new interface (frontend/src/items/look.js). */
 const FOLDER_COLORS = [
     'red', 'orange', 'amber', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo',
     'violet', 'purple', 'fuchsia', 'pink', 'rose',

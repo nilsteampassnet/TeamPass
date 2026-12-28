@@ -36,7 +36,7 @@ const stages = computed(() => {
     <section class="rounded-2xl border border-default bg-default p-5">
       <div class="flex flex-wrap items-center gap-3 mb-4">
         <h2 class="text-lg font-semibold text-highlighted flex-1">{{ t.pilot_life }}</h2>
-        <UButton id="to-folders" size="lg" color="neutral" variant="outline" icon="i-lucide-folder" @click="flow.go('rights')">{{ t.pilot_to_folders }}</UButton>
+        <UButton id="to-folders" size="lg" color="neutral" variant="outline" icon="i-lucide-folder" @click="flow.go('rights', { tab: 'folders' })">{{ t.pilot_to_folders }}</UButton>
         <UButton id="to-settings" size="lg" color="neutral" variant="outline" icon="i-lucide-settings" @click="flow.go('settings')">{{ t.pilot_topic_settings }}</UButton>
       </div>
       <ol id="life" class="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-5 gap-3">

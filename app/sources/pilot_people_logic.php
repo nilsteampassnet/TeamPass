@@ -189,6 +189,32 @@ function pilotCrewOf(array $people, bool $isManager, array $roles): array
 }
 
 /**
+ * Folders somebody sees, hung on the nearest one they see: a folder they cannot open leaves no hole in the tree.
+ *
+ * @param array<int, array<string, mixed>> $folders All the shared folders, in the order of the tree
+ * @param array<int, int>                  $seen    The ones they see
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function pilotFoldersSeen(array $folders, array $seen): array
+{
+    $seen = array_flip($seen);
+    // Folder => the nearest one seen: itself, or one that holds it
+    $nearest = $depth = $kept = [];
+    foreach ($folders as $folder) {
+        $above = $nearest[$folder['parent']] ?? 0;
+        $nearest[$folder['id']] = $above;
+        if (isset($seen[$folder['id']])) {
+            $nearest[$folder['id']] = $folder['id'];
+            $depth[$folder['id']] = $above === 0 ? 0 : $depth[$above] + 1;
+            $kept[] = ['parent' => $above, 'depth' => $depth[$folder['id']]] + $folder;
+        }
+    }
+
+    return $kept;
+}
+
+/**
  * @param string $do   What is asked to pilotChangeAccounts()
  * @param bool   $isHr The caller manages everybody: closing an account is kept to them, as on the former page
  *

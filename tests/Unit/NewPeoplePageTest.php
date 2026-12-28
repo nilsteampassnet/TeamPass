@@ -113,7 +113,7 @@ final class NewPeoplePageTest extends TestCase
 
     public function testTheReviewsAreTheOnesOfTheirReader(): void
     {
-        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews', 'utilities.deletion', 'utilities.database', 'utilities.logs'], true)", self::source('public/index.php'));
+        self::assertStringContainsString("in_array(\$get['page'], ['users', 'roles', 'folders', 'reviews', 'utilities.deletion', 'utilities.database', 'utilities.logs'], true)", self::source('public/index.php'));
         self::assertStringContainsString('pilotCrewReviews($SETTINGS, $lang)', self::source('app/sources/crew.queries.php'));
         $proof = self::source('app/sources/pilot_proof.functions.php');
         // The reviews and their figures are narrowed by the server, not by the page
@@ -123,6 +123,28 @@ final class NewPeoplePageTest extends TestCase
         }
         // What a manager may answer is decided again when the answer comes
         self::assertStringContainsString('reviewsCanActOnFolder((int) $item[\'folder_id\'], $isAdminReviewer, $reviewerWriteScope)', self::source('app/sources/reviews.queries.php'));
+    }
+
+    /** The roles and the folders come from the server, as they are now, for what is read and for what is written. */
+    public function testTheRightsAreTheOnesTheirReaderMayGive(): void
+    {
+        $handler = self::source('app/sources/crew.queries.php');
+        self::assertStringContainsString("'rights' => pilotCrewRights(\$SETTINGS),", $handler);
+        self::assertStringContainsString("pilotChangeRights(\$data['cells'] ?? null, \$userId, \$userLogin, \$SETTINGS, ['roles' => callerGrantableRoleIds(), 'folders' => \$writable])", $handler);
+        self::assertStringContainsString("\$writable = array_diff(callerGrantableFolderIds(), rolesScopeNormalizeIds((array) \$session->get('user-read_only_folders')));", $handler);
+        $refresh = (int) strpos($handler, 'refreshUserFolderPermissionScope($SETTINGS) === false');
+        self::assertGreaterThan(0, $refresh);
+        self::assertLessThan(strpos($handler, "(int) \$session->get('user-read_only') === 1 && in_array(\$type"), $refresh);
+        self::assertStringNotContainsString("'pilot_rights'", (string) preg_replace('/^.*(refreshUser|\'pilot_free_item\', |case ).*$/m', '', $handler), 'a read-only account paints nothing');
+
+        $people = self::source('app/sources/pilot_people.functions.php');
+        $rights = substr($people, (int) strpos($people, 'function pilotCrewRights('), 2600);
+        foreach (['callerGrantableFolderIds()', 'callerGrantableRoleIds()', 'pilotCrewIds()', "'rules' => [],", "'team' => true,"] as $limit) {
+            self::assertStringContainsString($limit, $rights);
+        }
+        // Asked by a manager, these two make the whole request refused or mean nothing
+        self::assertStringContainsString('...(team ? {} : { deletionProtection:', self::source('frontend/src/admin/FolderSheet.vue'));
+        self::assertStringContainsString('...(team ? {} : { canCreateRootFolder:', self::source('frontend/src/admin/RoleSheet.vue'));
     }
 
     public function testTheTrashIsTheOneOfItsReader(): void

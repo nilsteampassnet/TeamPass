@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Accounts, reviews of the accesses, trash, connections and logs, for those who manage people without being administrators, with the new interface. Included by
+ * Accounts, rights and folders, reviews of the accesses, trash, connections and logs, for those who manage people without being administrators, with the new interface. Included by
  * index.php, which has already checked the setting and the account. This file only passes the account and the
  * texts to the application built from frontend/ into public/dist/people.js: the pages are the ones of the
  * control centre, and sources/crew.queries.php gives them only the people and the folders their reader manages.
@@ -47,7 +47,7 @@ require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
  */
 
 // Page asked => view of the application
-$peopleV2Views = ['users' => 'accounts', 'reviews' => 'reviews', 'utilities.deletion' => 'trash', 'utilities.database' => 'now', 'utilities.logs' => 'logs'];
+$peopleV2Views = ['users' => 'accounts', 'roles' => 'rights', 'folders' => 'rights', 'reviews' => 'reviews', 'utilities.deletion' => 'trash', 'utilities.database' => 'now', 'utilities.logs' => 'logs'];
 $peopleV2Page = isset($peopleV2Views[$get['page']]) === true ? (string) $get['page'] : 'users';
 
 // Same checks as app/pages/users.php, and the ones of the page asked
@@ -187,6 +187,40 @@ foreach ([
     'pilot_logs_yours', 'pilot_topic_logs', 'pilot_col_name', 'pilot_field_kept', 'pilot_fields_save', 'pilot_fields_saved',
     'pilot_logs_clean', 'pilot_logs_clean_changes', 'pilot_logs_clean_help', 'pilot_logs_clean_what_many', 'pilot_logs_clean_what_one',
     'pilot_logs_cleaned_many', 'pilot_logs_cleaned_one', 'pilot_logs_sent_kept', 'pilot_syslog_fields', 'pilot_syslog_fields_help',
+    'delete', 'pilot_add_folder', 'pilot_at_the_root', 'pilot_brush', 'pilot_cell', 'pilot_change_rights_first',
+    'pilot_change_rights_many', 'pilot_change_rights_one', 'pilot_closed', 'pilot_compare',
+    'pilot_compare_differ_many', 'pilot_compare_differ_one', 'pilot_compare_first', 'pilot_compare_same',
+    'pilot_compare_second', 'pilot_create', 'pilot_effect_reached', 'pilot_effect_team', 'pilot_eyes',
+    'pilot_eyes_no_role', 'pilot_eyes_nobody', 'pilot_eyes_one_role', 'pilot_eyes_opens_many', 'pilot_eyes_opens_one',
+    'pilot_eyes_others_many', 'pilot_eyes_others_one', 'pilot_eyes_roles', 'pilot_fold', 'pilot_folder_choose',
+    'pilot_folder_copied', 'pilot_folder_copy_do', 'pilot_folder_copy_name', 'pilot_folder_created',
+    'pilot_folder_gone', 'pilot_folder_gone_help', 'pilot_folder_help', 'pilot_folder_inherits',
+    'pilot_folder_items_many', 'pilot_folder_items_one', 'pilot_folder_least', 'pilot_folder_level',
+    'pilot_folder_locked', 'pilot_folder_not_renewed', 'pilot_folder_protected', 'pilot_folder_refused_inside',
+    'pilot_folder_renew', 'pilot_folder_renew_help', 'pilot_folder_renewed_many', 'pilot_folder_renewed_one',
+    'pilot_folder_right', 'pilot_folder_safe', 'pilot_folder_weak_edit', 'pilot_folder_weak_new',
+    'pilot_folders_any_depth', 'pilot_folders_any_level', 'pilot_folders_depth', 'pilot_folders_depth_label',
+    'pilot_folders_drop_do', 'pilot_folders_drop_empty', 'pilot_folders_drop_items_many',
+    'pilot_folders_drop_items_one', 'pilot_folders_drop_many', 'pilot_folders_drop_one', 'pilot_folders_gone_many',
+    'pilot_folders_gone_one', 'pilot_folders_level', 'pilot_folders_none', 'pilot_folders_not_found',
+    'pilot_folders_picked_many', 'pilot_folders_picked_one', 'pilot_folders_root_only', 'pilot_folders_unpick',
+    'pilot_gain_many', 'pilot_gain_one', 'pilot_hides', 'pilot_hides_alone', 'pilot_hides_deep',
+    'pilot_hides_more_many', 'pilot_hides_more_one', 'pilot_hides_one', 'pilot_inside', 'pilot_lose_many',
+    'pilot_lose_one', 'pilot_moves_nobody', 'pilot_name', 'pilot_no_folder_found', 'pilot_paint_help',
+    'pilot_paint_next', 'pilot_replaces', 'pilot_replaces_help', 'pilot_right_nd_short', 'pilot_right_ndne_short',
+    'pilot_right_ne_short', 'pilot_right_r_short', 'pilot_right_w_short', 'pilot_rights_done',
+    'pilot_rights_draft_many', 'pilot_rights_draft_one', 'pilot_rights_empty', 'pilot_rights_grid',
+    'pilot_rights_yours', 'pilot_role_all', 'pilot_role_copied', 'pilot_role_created', 'pilot_role_drop',
+    'pilot_role_drop_effect_many', 'pilot_role_drop_effect_one', 'pilot_role_drop_final', 'pilot_role_drop_keep',
+    'pilot_role_drop_sure', 'pilot_role_dropped', 'pilot_role_from', 'pilot_role_from_help', 'pilot_role_from_none',
+    'pilot_role_held_many', 'pilot_role_held_none', 'pilot_role_held_one', 'pilot_role_help', 'pilot_role_hide',
+    'pilot_role_hide_draft', 'pilot_role_level', 'pilot_role_move', 'pilot_role_root', 'pilot_role_show',
+    'pilot_rule_several_moves_many', 'pilot_rule_several_moves_one', 'pilot_rule_several_nobody',
+    'pilot_rule_winner_permissive', 'pilot_rule_winner_restrictive', 'pilot_save', 'pilot_saved',
+    'pilot_topic_rights', 'role_allow_security_posture_fix', 'vault_copy_name', 'vault_folder_color',
+    'vault_folder_color_default', 'vault_folder_copy', 'vault_folder_copy_help', 'vault_folder_copy_missing',
+    'vault_folder_delete', 'vault_folder_same_place', 'vault_folder_with_items', 'vault_folder_with_subfolders',
+    'vault_icon', 'vault_icon_choose', 'vault_icon_default',
 ] as $peopleV2Key) {
     $peopleV2Texts[$peopleV2Key] = $lang->get($peopleV2Key);
 }
@@ -206,6 +240,7 @@ $peopleV2Data = [
         ),
     ],
     'view' => $peopleV2Views[$peopleV2Page],
+    'tab' => $peopleV2Page === 'folders' ? 'folders' : '',
     'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $peopleV2Texts,
 ];
@@ -231,6 +266,9 @@ $peopleV2Scripts = [
     <title><?php echo $peopleV2Escape((string) ($SETTINGS['teampass_title'] ?? TP_TOOL_NAME)); ?></title>
     <?php if (($favicon ?? '') !== '') { ?>
     <link rel="icon" href="<?php echo $favicon; ?>">
+    <?php } ?>
+    <?php foreach (['fontawesome', 'solid', 'regular', 'brands'] as $peopleV2Icons) { ?>
+    <link rel="stylesheet" href="<?php echo uiV2AssetUrl('plugins/fontawesome-free/css/' . $peopleV2Icons . '.min.css', $peopleV2Public); ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/people.css', $peopleV2Public); ?>">
 </head>

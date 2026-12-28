@@ -192,8 +192,6 @@ foreach ([
     'pilot_flag_pending', 'pilot_flag_resolved', 'pilot_fold', 'pilot_folder', 'pilot_folder_created',
     'pilot_folder_help', 'pilot_folder_level', 'pilot_folder_renew', 'pilot_folder_renew_help',
     'pilot_folder_safe', 'pilot_folders_denied', 'pilot_folders_direct', 'pilot_folders_opened', 'pilot_former',
-    'pilot_former_folders',
-    'pilot_former_rights', 'pilot_former_roles',
     'pilot_found_files', 'pilot_find_settings', 'pilot_find_texts', 'pilot_found_items', 'pilot_found_many', 'pilot_found_one', 'pilot_found_rights',
     'pilot_free_and_leave', 'pilot_free_factor',
     'pilot_freed', 'pilot_fresh', 'pilot_fresh_help', 'pilot_fresh_no_mail', 'pilot_from',
@@ -491,6 +489,25 @@ foreach ([
     'pilot_reviews_yours',
     'close', 'pilot_reads_only', 'pilot_trash_left_help', 'pilot_trash_left_many', 'pilot_trash_left_one',
     'pilot_trash_yours', 'pilot_disconnect_effect', 'pilot_disconnect_sure', 'pilot_disconnect_writing', 'pilot_now', 'pilot_now_yours',
+    'delete', 'pilot_compare', 'pilot_compare_differ_many', 'pilot_compare_differ_one', 'pilot_compare_first',
+    'pilot_compare_same', 'pilot_compare_second', 'pilot_effect_reached', 'pilot_effect_team',
+    'pilot_eyes_others_many', 'pilot_eyes_others_one', 'pilot_folder_choose', 'pilot_folder_copied',
+    'pilot_folder_copy_do', 'pilot_folder_copy_name', 'pilot_folder_gone', 'pilot_folder_gone_help',
+    'pilot_folder_inherits', 'pilot_folder_items_many', 'pilot_folder_items_one', 'pilot_folder_least',
+    'pilot_folder_locked', 'pilot_folder_not_renewed', 'pilot_folder_protected', 'pilot_folder_refused_inside',
+    'pilot_folder_renewed_many', 'pilot_folder_renewed_one', 'pilot_folder_right', 'pilot_folder_weak_edit',
+    'pilot_folder_weak_new', 'pilot_folders_any_depth', 'pilot_folders_any_level', 'pilot_folders_depth',
+    'pilot_folders_depth_label', 'pilot_folders_drop_do', 'pilot_folders_drop_empty', 'pilot_folders_drop_items_many',
+    'pilot_folders_drop_items_one', 'pilot_folders_drop_many', 'pilot_folders_drop_one', 'pilot_folders_gone_many',
+    'pilot_folders_gone_one', 'pilot_folders_level', 'pilot_folders_none', 'pilot_folders_not_found',
+    'pilot_folders_picked_many', 'pilot_folders_picked_one', 'pilot_folders_root_only', 'pilot_folders_unpick',
+    'pilot_rights_grid', 'pilot_rights_yours', 'pilot_role_copied', 'pilot_role_drop', 'pilot_role_drop_effect_many',
+    'pilot_role_drop_effect_one', 'pilot_role_drop_final', 'pilot_role_drop_keep', 'pilot_role_drop_sure',
+    'pilot_role_dropped', 'pilot_role_from', 'pilot_role_from_help', 'pilot_role_from_none', 'pilot_role_held_many',
+    'pilot_role_held_none', 'pilot_role_held_one', 'role_allow_security_posture_fix', 'vault_copy_name',
+    'vault_folder_color', 'vault_folder_color_default', 'vault_folder_copy', 'vault_folder_copy_help',
+    'vault_folder_copy_missing', 'vault_folder_delete', 'vault_folder_same_place', 'vault_folder_with_items',
+    'vault_folder_with_subfolders', 'vault_icon', 'vault_icon_choose', 'vault_icon_default',
 ] as $adminV2Key) {
     $adminV2Texts[$adminV2Key] = $lang->get($adminV2Key);
 }
@@ -513,6 +530,7 @@ $adminV2Data = [
     'version' => TP_VERSION . '.' . TP_VERSION_MINOR,
     'pages' => pilotPages($lang),
     'view' => $adminV2View,
+    'tab' => ($get['page'] ?? '') === 'folders' ? 'folders' : '',
     'frame' => uiV2Frame($SETTINGS, $session, $lang),
     'texts' => $adminV2Texts,
 ];
@@ -539,6 +557,9 @@ $adminV2Scripts = [
     <title><?php echo $adminV2Escape((string) ($SETTINGS['teampass_title'] ?? TP_TOOL_NAME)); ?></title>
     <?php if (($favicon ?? '') !== '') { ?>
     <link rel="icon" href="<?php echo $favicon; ?>">
+    <?php } ?>
+    <?php foreach (['fontawesome', 'solid', 'regular', 'brands'] as $adminV2Icons) { ?>
+    <link rel="stylesheet" href="<?php echo uiV2AssetUrl('plugins/fontawesome-free/css/' . $adminV2Icons . '.min.css', $adminV2Public); ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/admin.css', $adminV2Public); ?>">
 </head>

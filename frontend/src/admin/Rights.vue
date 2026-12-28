@@ -1,12 +1,14 @@
 <script setup>
 // Rights are painted, and their effect on people, all their roles together, is counted before they apply.
+// The folders themselves are on the other tab.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DraftBar from './DraftBar.vue'
-import RightSheet from './RightSheet.vue'
+import Folders from './Folders.vue'
+import FolderSheet from './FolderSheet.vue'
+import RoleSheet from './RoleSheet.vue'
 import Rules from './Rules.vue'
-import { pageAddress } from '../frame/panorama.js'
 import { fill } from './flow.js'
-import { RIGHTS, applied, below, count, effect, firstColumns, inside, moveColumn, rightOf, visibleFolders } from './pages.js'
+import { RIGHTS, applied, below, count, differing, effect, firstColumns, inside, moveColumn, rightOf, visibleFolders } from './pages.js'
 import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
@@ -29,7 +31,17 @@ const FAR = 6
 const page = computed(() => state.pages.rights)
 const right = (role, folder) => state.painted[role + ':' + folder] ?? page.value.rights[role + ':' + folder] ?? ''
 const stored = (role, folder) => page.value.rights[role + ':' + folder] ?? ''
-const mode = computed(() => applied(page.value.rules.find(({ id }) => id === 'several')).knobs.winner)
+// The managers do not see the rule, only what it says
+const mode = computed(() => page.value.mode ?? applied(page.value.rules.find(({ id }) => id === 'several')).knobs.winner)
+
+// ---- the two tabs
+const TABS = ['grid', 'folders']
+const tab = ref(props.config.tab === 'folders' ? 'folders' : 'grid')
+const turnTab = async way => {
+  tab.value = TABS[(TABS.indexOf(tab.value) + way + TABS.length) % TABS.length]
+  await nextTick()
+  document.getElementById('rights-tab-' + tab.value)?.focus()
+}
 
 // ---- what is shown
 const term = ref('')
@@ -57,7 +69,9 @@ const roleItems = computed(() => page.value.roles.map(({ id, name, people }) => 
 const watched = computed(() => page.value.people.find(({ id }) => id === eyes.value))
 const roles = computed(() => watched.value
   ? page.value.roles.filter(({ id }) => watched.value.roles.includes(id))
-  : chosenRoles.value.map(id => page.value.roles.find(role => role.id === id)).filter(Boolean))
+  : (compared.value ?? chosenRoles.value).map(id => page.value.roles.find(role => role.id === id)).filter(Boolean))
+// Somebody's roles, or the two compared: the columns are not chosen
+const fixed = computed(() => watched.value !== undefined || compared.value !== null)
 const columns = computed(() => roles.value.length + (watched.value ? 1 : 0))
 // A column that holds changes not applied yet stays in sight
 const touched = computed(() => new Set(Object.keys(state.painted).map(key => Number(key.split(':')[0]))))
@@ -69,6 +83,26 @@ const show = ids => {
 }
 // A role just created is shown
 watch(() => page.value.roles.map(({ id }) => id), (now, before) => { show([...chosenRoles.value, ...now.filter(id => !before.includes(id) && !chosenRoles.value.includes(id))]) })
+
+// ---- two roles side by side
+const comparing = ref(false)
+const pair = ref([])
+const compared = computed(() => {
+  if (!comparing.value) return null
+  const left = pair.value.filter(id => page.value.roles.some(role => role.id === id))
+  return left.length === 2 && left[0] !== left[1] ? left : null
+})
+const otherRoles = at => page.value.roles.filter(({ id }) => id !== pair.value[1 - at]).map(({ id, name }) => ({ value: id, label: name }))
+const compare = on => {
+  comparing.value = on
+  if (!on) return
+  eyes.value = undefined
+  const first = [...new Set([...chosenRoles.value, ...page.value.roles.map(({ id }) => id)])]
+  pair.value = [...new Set([...pair.value, ...first])].filter(id => page.value.roles.some(role => role.id === id)).slice(0, 2)
+}
+const differ = computed(() => compared.value ? differing(page.value.folders, compared.value, right) : new Set())
+// A folded folder tells that something differs inside
+const isDifferent = ({ id }) => differ.value.has(id) || (term.value === '' && !opened.value.has(id) && inner.value.get(id)?.some(one => differ.value.has(one.id)))
 
 // ---- columns moved with the mouse, a finger on the handle, or the arrows of the keyboard
 const table = ref(null)
@@ -105,7 +139,7 @@ const drop = () => {
   window.removeEventListener('pointercancel', drop)
 }
 const grab = (event, id) => {
-  if (watched.value || event.button !== 0) return
+  if (fixed.value || event.button !== 0) return
   drop()
   moved = false
   press = { id, x: event.clientX, pointer: event.pointerId }
@@ -130,9 +164,11 @@ const brush = ref('R')
 const deep = ref(true)
 const inner = computed(() => new Map(folders.value.filter(({ id }) => parents.value.has(id)).map(({ id }) => [id, inside(page.value.folders, id)])))
 const paint = (folder, role) => {
+  if (page.value.readOnly || folder.locked) return
   const next = { ...state.painted }
   const wanted = right(role, folder.id) === brush.value ? stored(role, folder.id) : brush.value
-  for (const { id } of [folder, ...(deep.value ? inside(page.value.folders, folder.id) : [])]) {
+  for (const { id, locked } of [folder, ...(deep.value ? inside(page.value.folders, folder.id) : [])]) {
+    if (locked) continue
     if (stored(role, id) === wanted) delete next[role + ':' + id]
     else next[role + ':' + id] = wanted
   }
@@ -174,6 +210,9 @@ const apply = async () => {
   if (answer) props.done(count(t, 'pilot_change_rights', list.length), answer.batch, list.length === 1 ? line(list[0]) : fill(t.pilot_rights_done, { first: line(list[0]), n: list.length - 1 }))
 }
 
+// Out of their team, the effect is not theirs to read: they are told how many accounts it can reach
+const reached = computed(() => page.value.team ? page.value.roles.filter(({ id, people }) => people > 0 && touched.value.has(id)).map(({ name, people }) => `${name} (${count(t, 'pilot_people', people)})`).join(', ') : '')
+
 // ---- through somebody's eyes, every role together
 const eyes = ref(undefined)
 const peopleItems = computed(() => page.value.people.map(person => ({ value: person.id, label: person.name, description: page.value.roles.filter(({ id }) => person.roles.includes(id)).map(({ name }) => name).join(', ') || t.pilot_no_role })))
@@ -183,8 +222,11 @@ const told = computed(() => {
   if (!watched.value) return ''
   const names = roles.value.map(({ name }) => name).join(', ')
   const held = roles.value.length === 0 ? t.pilot_eyes_no_role : roles.value.length === 1 ? fill(t.pilot_eyes_one_role, { roles: names }) : fill(t.pilot_eyes_roles, { n: roles.value.length, roles: names, winner: t['pilot_rule_winner_' + mode.value] })
-  return `${count(t, 'pilot_eyes_opens', opens.value, { who: watched.value.name, all: page.value.folders.length })} ${held}`
+  const others = watched.value.roles.length - roles.value.length
+  return `${count(t, 'pilot_eyes_opens', opens.value, { who: watched.value.name, all: page.value.folders.length })} ${others > 0 && roles.value.length === 0 ? '' : held} ${others > 0 ? count(t, 'pilot_eyes_others', others) : ''}`
 })
+
+watch(eyes, id => { if (id !== undefined) comparing.value = false })
 
 // ---- the rule of the several roles changes rights without touching a cell
 const effects = computed(() => {
@@ -199,7 +241,9 @@ const effects = computed(() => {
 const sheet = ref(null)
 const wish = () => {
   if (!state.wish) return
+  if (state.wish.tab) tab.value = state.wish.tab
   if (state.wish.eyes) eyes.value = state.wish.eyes
+  if (state.wish.eyes || state.wish.role) tab.value = 'grid'
   if (state.wish.role) {
     eyes.value = undefined
     show([...new Set([...chosenRoles.value, state.wish.role])])
@@ -213,6 +257,7 @@ const wish = () => {
     opened.value = above
     sheet.value = { kind: 'folder', entry: wanted }
   }
+  if (wanted || state.wish.create === 'folder') tab.value = 'folders'
   if (state.wish.create) sheet.value = { kind: state.wish.create, entry: null }
   state.wish = null
 }
@@ -222,9 +267,19 @@ onMounted(wish)
 
 <template>
   <div class="space-y-5">
-    <section class="rounded-2xl border border-default bg-default overflow-clip lg:flex lg:flex-col lg:max-h-[max(36rem,calc(100dvh-11rem))]" :aria-label="t.pilot_topic_rights">
+    <div class="flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-default">
+      <div role="tablist" :aria-label="t.pilot_topic_rights" class="flex gap-1 overflow-x-auto" @keydown.right.prevent="turnTab(1)" @keydown.left.prevent="turnTab(-1)">
+        <button v-for="id in TABS" :id="'rights-tab-' + id" :key="id" type="button" role="tab" :aria-selected="tab === id" :tabindex="tab === id ? 0 : -1" aria-controls="rights-panel" class="min-h-12 px-3 border-b-3 font-semibold whitespace-nowrap cursor-pointer" :class="tab === id ? 'border-primary text-primary' : 'border-transparent text-muted hover:text-highlighted'" @click="tab = id">{{ id === 'grid' ? t.pilot_rights_grid : t.pilot_trash_folders }}</button>
+      </div>
+      <div v-if="!page.readOnly" class="pb-2">
+        <UButton v-if="tab === 'folders'" id="add-folder" size="lg" icon="i-lucide-folder-plus" @click="sheet = { kind: 'folder', entry: null }">{{ t.pilot_add_folder }}</UButton>
+        <UButton v-else id="add-role" size="lg" icon="i-lucide-id-card" @click="sheet = { kind: 'role', entry: null }">{{ t.pilot_add_role }}</UButton>
+      </div>
+    </div>
+    <Folders v-if="tab === 'folders'" id="rights-panel" role="tabpanel" aria-labelledby="rights-tab-folders" :config="config" :state="state" :flow="flow" :done="done" @open="sheet = { kind: 'folder', entry: $event }" />
+    <section v-else id="rights-panel" role="tabpanel" class="rounded-2xl border border-default bg-default overflow-clip lg:flex lg:flex-col lg:max-h-[max(36rem,calc(100dvh-14.5rem))]" aria-labelledby="rights-tab-grid">
       <div class="shrink-0 p-4 space-y-3 border-b border-default">
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div v-if="!page.readOnly" class="flex flex-wrap items-center gap-x-5 gap-y-3">
           <div role="radiogroup" :aria-label="t.pilot_brush" class="flex flex-wrap gap-1.5 @max-lg:grid @max-lg:grid-cols-2 @max-lg:w-full">
             <button v-for="look in RIGHTS" :id="'brush-' + look.key" :key="look.key" type="button" role="radio" :aria-checked="brush === look.id" class="min-h-11 px-3 rounded-lg flex items-center gap-2 font-medium leading-tight text-start border-2 cursor-pointer" :class="[look.look, brush === look.id ? 'border-(--ui-text-highlighted)' : look.id === '' ? 'border-accented border-dashed' : 'border-transparent']" @click="brush = look.id"><UIcon :name="look.icon" class="size-5" />{{ LOOKS[look.id].name }}</button>
           </div>
@@ -233,8 +288,11 @@ onMounted(wish)
         <div class="flex flex-wrap items-center gap-3">
           <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-48" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
           <span class="flex items-center gap-2 max-sm:w-full"><UIcon name="i-lucide-glasses" class="size-5 text-primary" /><label for="eyes">{{ t.pilot_eyes }}</label><USelectMenu id="eyes" v-model="eyes" value-key="value" :items="peopleItems" clear :placeholder="t.pilot_eyes_nobody" size="lg" class="w-56 max-sm:flex-1" :search-input="{ placeholder: t.pilot_find_person }" /></span>
-          <UButton id="add-folder" size="lg" color="neutral" variant="outline" icon="i-lucide-folder-plus" @click="sheet = { kind: 'folder', entry: null }">{{ t.pilot_add_folder }}</UButton>
-          <UButton id="add-role" size="lg" color="neutral" variant="outline" icon="i-lucide-id-card" @click="sheet = { kind: 'role', entry: null }">{{ t.pilot_add_role }}</UButton>
+          <USwitch v-if="page.roles.length > 1" id="compare" :model-value="comparing" :label="t.pilot_compare" @update:model-value="compare" />
+        </div>
+        <div v-if="comparing" class="flex flex-wrap items-center gap-3">
+          <USelectMenu v-for="at in [0, 1]" :id="'compare-' + at" :key="at" :model-value="pair[at]" value-key="value" :items="otherRoles(at)" size="lg" class="flex-1 min-w-40 max-w-72 max-sm:basis-full max-sm:max-w-none" :aria-label="at ? t.pilot_compare_second : t.pilot_compare_first" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="pair = at ? [pair[0], $event] : [$event, pair[1]]" />
+          <p id="compare-story" class="font-medium text-highlighted" aria-live="polite">{{ differ.size ? count(t, 'pilot_compare_differ', differ.size) : t.pilot_compare_same }}</p>
         </div>
       </div>
       <p v-if="watched" id="eyes-story" class="shrink-0 px-4 py-3 bg-(--tint) text-highlighted" aria-live="polite">{{ told }}</p>
@@ -242,29 +300,29 @@ onMounted(wish)
         <table id="rights" class="w-full table-fixed border-separate border-spacing-1 px-2 pb-2" :style="{ minWidth: 15 + columns * 6.5 + 'rem', maxWidth: 15 + columns * 13 + 'rem' }">
           <thead>
             <tr>
-              <th scope="col" class="gapless sticky left-0 top-0 z-30 bg-default text-start align-bottom font-normal text-sm text-muted ps-2 w-60 max-sm:w-40"><span class="flex items-end gap-2 pb-1"><span class="flex-1 pb-1">{{ t.pilot_paint_help }}</span><USelectMenu v-if="!watched && page.roles.length" id="shown-roles" :model-value="roles.map(({ id }) => id)" value-key="value" :items="roleItems" multiple size="lg" color="neutral" variant="soft" class="size-9 shrink-0 p-0 rounded-full grid place-items-center cursor-pointer" :ui="{ content: 'w-64', trailing: 'hidden' }" :content="{ align: 'start' }" :aria-label="t.pilot_role_show" :title="t.pilot_role_show" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="show"><UIcon name="i-lucide-plus" class="size-5 text-primary" /></USelectMenu></span></th>
+              <th scope="col" class="gapless sticky left-0 top-0 z-30 bg-default text-start align-bottom font-normal text-sm text-muted ps-2 w-60 max-sm:w-40"><span class="flex items-end gap-2 pb-1"><span class="flex-1 pb-1">{{ page.readOnly ? '' : t.pilot_paint_help }}</span><USelectMenu v-if="!fixed && page.roles.length" id="shown-roles" :model-value="roles.map(({ id }) => id)" value-key="value" :items="roleItems" multiple size="lg" color="neutral" variant="soft" class="size-9 shrink-0 p-0 rounded-full grid place-items-center cursor-pointer" :ui="{ content: 'w-64', trailing: 'hidden' }" :content="{ align: 'start' }" :aria-label="t.pilot_role_show" :title="t.pilot_role_show" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="show"><UIcon name="i-lucide-plus" class="size-5 text-primary" /></USelectMenu></span></th>
               <th v-if="watched" scope="col" class="gapless sticky top-0 z-20 bg-default align-bottom leading-tight font-semibold text-primary p-1">{{ watched.name }}</th>
-              <th v-for="role in roles" :key="role.id" scope="col" :data-role="role.id" class="group/column gapless sticky top-0 z-20 bg-default align-bottom" :class="!watched && 'select-none'" @pointerdown="grab($event, role.id)">
-                <span v-if="!watched" class="absolute z-10 inset-x-1 bottom-0.5 flex justify-between transition-opacity pointer-fine:opacity-0 group-hover/column:opacity-100 group-has-focus-visible/column:opacity-100" :class="held !== null && held !== role.id && 'opacity-0!'">
+              <th v-for="role in roles" :key="role.id" scope="col" :data-role="role.id" class="group/column gapless sticky top-0 z-20 bg-default align-bottom" :class="!fixed && 'select-none'" @pointerdown="grab($event, role.id)">
+                <span v-if="!fixed" class="absolute z-10 inset-x-1 bottom-0.5 flex justify-between transition-opacity pointer-fine:opacity-0 group-hover/column:opacity-100 group-has-focus-visible/column:opacity-100" :class="held !== null && held !== role.id && 'opacity-0!'">
                   <button :id="'move-role-' + role.id" type="button" class="size-6 grid place-items-center rounded-md text-muted touch-none cursor-grab active:cursor-grabbing hover:bg-accented hover:text-highlighted" :aria-label="fill(t.pilot_role_move, { role: role.name })" :title="fill(t.pilot_role_move, { role: role.name })" @keydown.left.prevent="step(role.id, -1)" @keydown.right.prevent="step(role.id, 1)"><UIcon name="i-lucide-grip-vertical" class="size-4" /></button>
                   <button :id="'hide-role-' + role.id" type="button" class="size-6 grid place-items-center rounded-md text-muted cursor-pointer hover:bg-accented hover:text-highlighted disabled:opacity-40 disabled:cursor-not-allowed" :disabled="touched.has(role.id)" :aria-label="fill(t.pilot_role_hide, { role: role.name })" :title="touched.has(role.id) ? t.pilot_role_hide_draft : fill(t.pilot_role_hide, { role: role.name })" @pointerdown.stop @click="show(chosenRoles.filter(id => id !== role.id))"><UIcon name="i-lucide-x" class="size-4" /></button>
                 </span>
-                <button :id="'role-' + role.id" type="button" class="w-full min-h-12 rounded-lg px-1 cursor-pointer leading-tight transition-colors" :class="held === role.id ? 'bg-primary/20 ring-2 ring-primary cursor-grabbing' : watched ? 'hover:bg-elevated' : 'group-hover/column:bg-elevated group-has-focus-visible/column:bg-elevated pointer-coarse:pb-6'" @click="openRole(role)"><span class="block text-[0.9375rem] font-semibold text-highlighted break-words">{{ role.name }}</span><span class="text-sm font-normal text-muted transition-opacity" :class="!watched && 'pointer-fine:group-hover/column:opacity-0 pointer-fine:group-has-focus-visible/column:opacity-0'">{{ count(t, 'pilot_people', role.people) }}</span></button>
+                <button :id="'role-' + role.id" type="button" class="w-full min-h-12 rounded-lg px-1 cursor-pointer leading-tight transition-colors" :class="held === role.id ? 'bg-primary/20 ring-2 ring-primary cursor-grabbing' : fixed ? 'hover:bg-elevated' : 'group-hover/column:bg-elevated group-has-focus-visible/column:bg-elevated pointer-coarse:pb-6'" @click="openRole(role)"><span class="block text-[0.9375rem] font-semibold text-highlighted break-words">{{ role.name }}</span><span class="text-sm font-normal text-muted transition-opacity" :class="!fixed && 'pointer-fine:group-hover/column:opacity-0 pointer-fine:group-has-focus-visible/column:opacity-0'">{{ count(t, 'pilot_people', role.people) }}</span></button>
               </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="folder in folders" :key="folder.id">
-              <th scope="row" class="gapless sticky left-0 z-10 bg-default text-start font-medium">
+            <tr v-for="folder in folders" :key="folder.id" :data-differs="isDifferent(folder) || undefined">
+              <th scope="row" class="gapless sticky left-0 z-10 text-start font-medium" :class="isDifferent(folder) ? 'rounded-lg bg-[color-mix(in_oklab,var(--ui-warning)_16%,var(--ui-bg))]' : 'bg-default'">
                 <span class="flex items-center" :style="{ paddingInlineStart: Math.min(folder.depth, 6) * 16 + 'px' }">
                   <button v-if="parents.has(folder.id) && term === ''" :id="'fold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-elevated" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
                   <span v-else class="w-9 shrink-0" />
-                  <button :id="'folder-' + folder.id" type="button" class="flex-1 min-w-0 min-h-11 rounded-lg pe-2 text-start text-highlighted break-words cursor-pointer hover:bg-elevated" @click="sheet = { kind: 'folder', entry: folder }">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" /></button>
+                  <button :id="'folder-' + folder.id" type="button" class="flex-1 min-w-0 min-h-11 rounded-lg pe-2 text-start text-highlighted break-words cursor-pointer hover:bg-elevated" @click="sheet = { kind: 'folder', entry: folder }">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" /><UIcon v-if="folder.locked" name="i-lucide-eye" class="inline-block ms-1.5 size-4 align-middle text-muted" :title="t.pilot_folder_locked" /></button>
                 </span>
               </th>
               <td v-if="watched"><span :id="'seen-' + folder.id" class="w-full h-11 rounded-lg grid place-items-center text-sm font-semibold ring-2 ring-primary ring-inset" :class="[LOOKS[seen(folder.id)].look]">{{ LOOKS[seen(folder.id)].short || t.pilot_closed }}</span></td>
               <td v-for="role in roles" :key="role.id" class="transition-opacity" :class="held !== null && held !== role.id && 'opacity-35'">
-                <button :id="`cell-${folder.id}-${role.id}`" type="button" class="group/cell relative block w-full h-11 rounded-lg text-sm font-medium cursor-pointer hover:ring-2 ring-primary" :class="[LOOKS[right(role.id, folder.id)].look, right(role.id, folder.id) === '' && 'bg-muted!', state.painted[role.id + ':' + folder.id] !== undefined && 'outline-3 outline-dashed outline-warning -outline-offset-2']" :aria-label="nameOfCell(role, folder)" @click="paint(folder, role.id)" @pointerenter="point($event, role, folder)" @pointerleave="pointed = null" @focus="point($event, role, folder)" @blur="pointed = null">{{ LOOKS[right(role.id, folder.id)].short }}<UIcon v-if="markOf(role, folder)" :name="markOf(role, folder).kind === 'hides' ? 'i-lucide-ellipsis' : 'i-lucide-replace'" class="absolute end-1 bottom-0 size-3.5 opacity-60 group-hover/cell:opacity-100" /></button>
+                <button :id="`cell-${folder.id}-${role.id}`" type="button" class="group/cell relative block w-full h-11 rounded-lg text-sm font-medium" :class="[page.readOnly || folder.locked ? 'cursor-default' : 'cursor-pointer hover:ring-2 ring-primary', LOOKS[right(role.id, folder.id)].look, right(role.id, folder.id) === '' && 'bg-muted!', state.painted[role.id + ':' + folder.id] !== undefined && 'outline-3 outline-dashed outline-warning -outline-offset-2']" :aria-label="nameOfCell(role, folder)" @click="paint(folder, role.id)" @pointerenter="point($event, role, folder)" @pointerleave="pointed = null" @focus="point($event, role, folder)" @blur="pointed = null">{{ LOOKS[right(role.id, folder.id)].short }}<UIcon v-if="markOf(role, folder)" :name="markOf(role, folder).kind === 'hides' ? 'i-lucide-ellipsis' : 'i-lucide-replace'" class="absolute end-1 bottom-0 size-3.5 opacity-60 group-hover/cell:opacity-100" /></button>
               </td>
             </tr>
           </tbody>
@@ -277,7 +335,7 @@ onMounted(wish)
                 <li v-for="one in hint.list.slice(0, MOST_TOLD)" :key="one.id" class="break-words">{{ fill(t.pilot_hides_one, { folder: one.name, right: LOOKS[one.right].name }) }}</li>
                 <li v-if="hint.list.length > MOST_TOLD">{{ count(t, 'pilot_hides_more', hint.list.length - MOST_TOLD) }}</li>
               </ul>
-              <p class="text-muted">{{ hint.kind === 'replaces' ? t.pilot_replaces_help : deep ? t.pilot_hides_deep : t.pilot_hides_alone }}</p>
+              <p class="text-muted">{{ page.readOnly ? '' : hint.kind === 'replaces' ? t.pilot_replaces_help : deep ? t.pilot_hides_deep : t.pilot_hides_alone }}</p>
             </div>
           </template>
         </UTooltip>
@@ -286,11 +344,11 @@ onMounted(wish)
       <p v-if="!folders.length && page.folders.length" class="shrink-0 p-8 text-center text-muted">{{ t.pilot_no_folder_found }}</p>
       <button v-if="visible.length > most" id="more-folders" type="button" class="shrink-0 w-full min-h-12 px-5 text-start font-medium text-primary cursor-pointer hover:bg-elevated" @click="most += MOST_FOLDERS">{{ fill(t.pilot_see_all, { n: visible.length - most }) }}</button>
       <DraftBar v-if="cells.length" class="shrink-0" id="rights" :texts="t" :title="count(t, 'pilot_rights_draft', cells.length)" :busy="state.busy === 'pilot_rights'" @cancel="state.painted = {}" @apply="apply">
-        <span id="rights-effect">{{ t.pilot_draft }} <template v-if="result.gain.length">{{ count(t, 'pilot_gain', result.gain.length) + ' ' }}</template><span v-if="result.lose.length" class="text-error">{{ count(t, 'pilot_lose', result.lose.length) }}</span><template v-if="!result.gain.length && !result.lose.length">{{ t.pilot_moves_nobody }}</template></span>
+        <span id="rights-effect">{{ t.pilot_draft }} <template v-if="result.gain.length">{{ count(t, 'pilot_gain', result.gain.length) + ' ' }}</template><span v-if="result.lose.length" class="text-error">{{ count(t, 'pilot_lose', result.lose.length) }}</span><template v-if="!result.gain.length && !result.lose.length">{{ t.pilot_moves_nobody }}</template><template v-if="page.team">{{ ' ' + t.pilot_effect_team }}</template><template v-if="reached">{{ ' ' + fill(t.pilot_effect_reached, { list: reached }) }}</template></span>
       </DraftBar>
     </section>
-    <Rules view="rights" :config="config" :state="state" :flow="flow" :done="done" :told="effects" />
-    <p class="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">{{ t.pilot_former_rights }} <a id="former-roles" class="font-medium text-primary underline underline-offset-4" :href="pageAddress('roles', { ui: 'classic-once' })">{{ t.pilot_former_roles }}</a> <a id="former-folders" class="font-medium text-primary underline underline-offset-4" :href="pageAddress('folders', { ui: 'classic-once' })">{{ t.pilot_former_folders }}</a></p>
-    <RightSheet v-if="sheet" :key="sheet.kind + (sheet.entry?.id ?? 0)" :config="config" :state="state" :flow="flow" :done="done" :kind="sheet.kind" :entry="sheet.entry" @close="sheet = null" />
+    <Rules v-if="page.rules.length && tab === 'grid'" view="rights" :config="config" :state="state" :flow="flow" :done="done" :told="effects" />
+    <FolderSheet v-if="sheet?.kind === 'folder'" :key="'folder' + (sheet.entry?.id ?? 0)" :config="config" :state="state" :flow="flow" :done="done" :entry="sheet.entry" @close="sheet = null" />
+    <RoleSheet v-if="sheet?.kind === 'role'" :key="'role' + (sheet.entry?.id ?? 0)" :config="config" :state="state" :flow="flow" :done="done" :entry="sheet.entry" @close="sheet = null" />
   </div>
 </template>
