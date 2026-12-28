@@ -339,6 +339,7 @@ if (empty($abspath) === false) {
 $session_url_path = $superGlobal->get('url_path', 'SESSION');
 
 require_once TEAMPASS_ROOT . '/app/sources/upgrade_wizard.php';
+require_once TEAMPASS_ROOT . '/app/sources/install_security_logic.php';
 
 if (isset($post_type)) {
     switch ($post_type) {
@@ -1015,7 +1016,8 @@ if (isset($post_type)) {
                 }
                 $newdata = str_replace('"CSRFP_TOKEN" => ""', '"CSRFP_TOKEN" => "' . bin2hex(openssl_random_pseudo_bytes(25)) . '"', $data);
                 $newdata = str_replace('"tokenLength" => "25"', '"tokenLength" => "50"', $newdata);
-                $jsUrl = $post_url_path . '/assets/lib/csrfp/csrfprotector.js';
+                // Written between double quotes in a PHP file: "${...}" would be executed
+                $jsUrl = installSanitizeSettingsValue($post_url_path . '/assets/lib/csrfp/csrfprotector.js');
                 $newdata = str_replace('"jsUrl" => ""', '"jsUrl" => "' . $jsUrl . '"', $newdata);
                 $newdata = str_replace('"verifyGetFor" => array()', '"verifyGetFor" => array("*page=items&type=duo_check*")', $newdata);
                 $csrfFile = $csrfDirectory . '/csrfp.config.php';
