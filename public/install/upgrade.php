@@ -1790,7 +1790,8 @@ function launch_database_dump() {
     request = $.post(
         "upgrade_ajax.php",
         {
-            type      : "perform_database_dump"
+            type      : "perform_database_dump",
+            upgrade_csrf : $('#upgrade_csrf').val()
         },
         function(data) {
             console.log(data)

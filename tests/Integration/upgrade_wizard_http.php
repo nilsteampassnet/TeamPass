@@ -180,7 +180,15 @@ try {
     [, $anonymousReview] = $http('upgrade.php?step=6');
     wizardTest(!str_contains($anonymousReview, 'id="setup-permissions-data"') && str_contains($anonymousReview, '"finish":false,"permissionsCsrf":""'),
         'An unauthenticated visitor reached the permission review');
+    $dumps = static fn (): array => glob($root . '/storage/files/sql-backup-*.sql') ?: [];
+    wizardTest($http('upgrade_ajax.php', ['type' => 'perform_database_dump'])[0] === 403 && $dumps() === [],
+        'An unauthenticated visitor wrote a database dump');
     [$csrf, $info] = $login();
+    wizardTest($http('upgrade_ajax.php', ['type' => 'perform_database_dump', 'upgrade_csrf' => str_repeat('0', 64)])[0] === 403 && $dumps() === [],
+        'The database dump ignored CSRF');
+    $dump = json_decode($http('upgrade_ajax.php', ['type' => 'perform_database_dump', 'upgrade_csrf' => $csrf])[1], true)[0] ?? [];
+    wizardTest(($dump['error'] ?? null) === '' && count($dumps()) === 1, 'The administrator could not write a database dump');
+    array_map('unlink', $dumps());
     $send = static function (string $file, array $post = [], int $expected = 200) use ($http, &$csrf, &$proof): array {
         if ($file === 'upgrade_scripts_manager.php') {
             $post += ['upgrade_status_proof' => $proof];

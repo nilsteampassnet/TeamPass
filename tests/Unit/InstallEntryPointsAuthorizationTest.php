@@ -117,6 +117,30 @@ final class InstallEntryPointsAuthorizationTest extends TestCase
         $this->assertLessThan((int) strpos($hook, 'UpgradeWizardCheckpoint::connect()'), $authorize);
     }
 
+    /** Only the sign-in may answer a visitor: every other action checks the wizard session first. */
+    public function testEveryActionOfTheUpgradeWizardIsAuthorized(): void
+    {
+        $source = self::read('upgrade_ajax.php');
+        $actions = substr($source, (int) strpos($source, 'switch ($post_type) {'));
+        // Labels sharing one body stay together
+        $count = preg_match_all('/^ {8}case \'([^\']+)\':\n(?! {8}case )(.*?)(?=^ {8}case |\z)/ms', $actions, $cases, PREG_SET_ORDER);
+        $this->assertGreaterThan(6, $count);
+
+        foreach ($cases as [, $action, $body]) {
+            if ($action === 'step0') {
+                continue;
+            }
+            $guard = $action === 'step1' ? 'if (intval($session_user_granted) !== 1) {' : 'UpgradeWizardCheckpoint::';
+            $position = strpos(substr($body, 0, 200), $guard);
+            $this->assertIsInt($position, $action . ' runs before the wizard session is checked');
+        }
+        $this->assertMatchesRegularExpression(
+            "/type\s+: \"perform_database_dump\",\s+upgrade_csrf : /",
+            self::read('upgrade.php'),
+            'the page must send its token with the database dump'
+        );
+    }
+
     public function testAuthorizeRequiresTheWizardSessionAndItsCsrfToken(): void
     {
         $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/upgrade_wizard.php'));
