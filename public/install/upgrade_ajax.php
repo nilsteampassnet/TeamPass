@@ -1173,6 +1173,7 @@ if (isset($post_type)) {
             break;
 
         case 'perform_database_dump':
+            UpgradeWizardCheckpoint::authorize();
             $filename = '../../app/config/settings.php';
 
             include_once '../../app/sources/main.functions.php';
