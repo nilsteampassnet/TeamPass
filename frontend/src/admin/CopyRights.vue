@@ -1,7 +1,7 @@
 <script setup>
 // The rights of somebody given to others. What each one loses and receives is shown before anything is written.
 import { computed, ref } from 'vue'
-import { count } from './pages.js'
+import { count, isWithin } from './pages.js'
 import { fill } from './flow.js'
 import { copied, rightsOf } from './people.js'
 
@@ -28,7 +28,9 @@ const rights = computed(() => {
 })
 // Nobody changes what they are themselves
 const targets = computed(() => props.people.filter(({ id }) => id !== from.value && id !== props.config.user.id))
-const plans = computed(() => rights.value ? targets.value.map(person => ({ person, lines: copied(person, rights.value) })) : [])
+// Folders their reader cannot give in full
+const beyond = computed(() => new Set((props.access?.folders ?? []).filter(({ own }) => !isWithin('W', own)).map(({ id }) => id)))
+const plans = computed(() => rights.value ? targets.value.map(person => ({ person, lines: copied(person, rights.value, beyond.value) })) : [])
 const changing = computed(() => plans.value.filter(({ lines }) => lines.length))
 const folders = computed(() => new Map((props.access?.folders ?? []).map(({ id, name }) => [id, name])))
 const word = (name, value) => {

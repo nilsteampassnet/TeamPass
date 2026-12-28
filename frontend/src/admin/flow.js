@@ -2,7 +2,7 @@
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createClient, sessionLeft } from '../shared/client.js'
-import { PAGES, changedFields, changedRules, fieldsOf } from './pages.js'
+import { PAGES, changedFields, changedRules, fieldsOf, isWithin } from './pages.js'
 
 const HANDLER = 'sources/pilot.queries.php'
 const USERS = 'sources/users.queries.php'
@@ -336,22 +336,31 @@ export function createPilotFlow (state, config, env) {
     state.rules[view] = changedRules(data.rules ?? [], state.rules[view])
     state.fields[view] = changedFields(fieldsOf(data), state.fields[view])
     if (view === 'rights') {
-      // A role or a folder that is gone takes what was painted for it
-      const [roles, folders] = [data.roles, data.folders].map(list => new Set(list.map(({ id }) => id)))
-      state.painted = Object.fromEntries(Object.entries(state.painted).filter(([key]) => {
-        const [role, folder] = key.split(':').map(Number)
-        return roles.has(role) && folders.has(folder)
+      // A role or a folder that is gone, or no longer in the hands of the reader, takes what was painted for it
+      const roles = new Set(data.roles.map(({ id }) => id))
+      const folders = new Map(data.folders.map(folder => [folder.id, folder]))
+      state.painted = Object.fromEntries(Object.entries(state.painted).filter(([key, type]) => {
+        const [role, id] = key.split(':').map(Number)
+        const folder = folders.get(id)
+        return roles.has(role) && folder !== undefined && !folder.locked && isWithin(type, folder.own)
       }))
     }
   }
 
   // Opened again, a page shows what it had until the server answers
-  const openPage = async view => {
+  const openPage = async (view, report = client.report) => {
     try {
       keepPage(view, (await client.ask('pilot_view', { view })).view)
+      isDown = false
     } catch (error) {
-      client.report(error)
+      report(error)
     }
+  }
+  // Pages read themselves again every few seconds: a server that does not answer is told once
+  let isDown = false
+  const reportOnce = error => {
+    if (!isDown) client.report(error)
+    isDown = true
   }
 
   const go = (view, wish = null) => {
@@ -666,7 +675,7 @@ export function createPilotFlow (state, config, env) {
       }
     },
     /** Reads the page again, for what the background tasks do meanwhile. */
-    refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view) : undefined,
+    refresh: () => state.busy === '' && isPage(state.view) ? openPage(state.view, reportOnce) : undefined,
     /** Reads something from a handler of the former pages, without touching the page. @returns {Promise<object|null>} */
     read: async (type, data, url, fields = {}, onError = client.report) => {
       try {

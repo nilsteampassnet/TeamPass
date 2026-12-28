@@ -84,13 +84,14 @@ const send = async (type, gone, one, many) => {
   const ids = what => gone.filter(thing => thing.kind === what).map(({ id }) => id)
   const [folders, items, articles] = ['folder', 'item', 'article'].map(ids)
   if (folders.length + items.length && !await flow.askFormer(type, { folders, items }, {}, SOURCE)) return
-  // The articles have their own handler. Refused, the page says what is left
-  if (articles.length && !await flow.askFormer(type === 'restore_selected_objects' ? 'restore_deleted_kbs' : 'purge_deleted_kbs', { ids: articles }, {}, ARTICLES)) return read()
-  picked.value = []
-  erasing.value = false
+  // The articles have their own handler. Refused, they stay picked, and what went before them is still told
+  const refused = articles.length > 0 && !await flow.askFormer(type === 'restore_selected_objects' ? 'restore_deleted_kbs' : 'purge_deleted_kbs', { ids: articles }, {}, ARTICLES)
+  const isRefused = ({ kind: what }) => refused && what === 'article'
+  picked.value = gone.filter(isRefused).map(({ key }) => key)
+  if (!refused) erasing.value = false
   await read()
-  if (!failed.value) left.value = gone.filter(({ key }) => things.value.some(thing => thing.key === key))
-  const went = gone.filter(thing => !left.value.includes(thing))
+  if (!failed.value) left.value = gone.filter(thing => !isRefused(thing) && things.value.some(({ key }) => key === thing.key))
+  const went = gone.filter(thing => !isRefused(thing) && !left.value.includes(thing))
   if (went.length) props.done(went.length === 1 ? fill(one, { name: went[0].label }) : fill(many, { n: went.length }), null)
 }
 const restore = gone => send('restore_selected_objects', gone, t.pilot_trash_back_one, t.pilot_trash_back_many)

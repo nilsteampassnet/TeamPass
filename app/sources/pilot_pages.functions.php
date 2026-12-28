@@ -568,6 +568,10 @@ function pilotChangeRights(mixed $asked, int $userId, string $login, array $SETT
     if ($rights === null) {
         return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];
     }
+    // Through one of their roles, somebody would give it to themselves
+    if ($own !== null && pilotRightsExceed($rights['after'], 'callerFolderIdsBelowRight')) {
+        return ['refusal' => 'pilot_right_beyond', 'batch' => null];
+    }
     $batch = bin2hex(random_bytes(16));
     DB::startTransaction();
     try {

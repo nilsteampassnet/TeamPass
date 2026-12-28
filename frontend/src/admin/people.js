@@ -44,12 +44,13 @@ export function rightsOf (from, can) {
 /**
  * @param {object} to Person who receives the rights
  * @param {{card: object, roles: {set: Array<number>}}} rights From rightsOf()
+ * @param {Set<number>} beyond Folders the reader cannot open to somebody: one already opened stays
  * @returns {Array<{name: string, old: *, now: *}>} What changes for this person, empty when nothing does
  */
-export const copied = (to, { card, roles }) => [
+export const copied = (to, { card, roles }, beyond = new Set()) => [
   // A role given by the directory is not given a second time
   { name: 'roles', old: to.given, now: roles.set.filter(id => to.given.includes(id) || !to.roles.includes(id)) },
-  ...Object.entries(card).map(([name, now]) => ({ name, old: to[name], now }))
+  ...Object.entries(card).map(([name, now]) => ({ name, old: to[name], now: name === 'direct' ? now.filter(id => !beyond.has(id) || to.direct.includes(id)) : now }))
 ].filter(({ old, now }) => !same(old, now))
 
 /**

@@ -267,7 +267,7 @@ function pilotCrewRights(array $SETTINGS): array
     $readOnly = rolesScopeNormalizeIds((array) $session->get('user-read_only_folders'));
     $folders = array_map(
         static fn (array $folder): array => ['locked' => in_array($folder['id'], $readOnly, true)] + $folder,
-        pilotFoldersSeen(pilotFolderCards(), callerGrantableFolderIds())
+        pilotWithOwnRights(pilotFoldersSeen(pilotFolderCards(), callerGrantableFolderIds()))
     );
     $given = callerGrantableRoleIds();
 
@@ -293,6 +293,25 @@ function pilotCrewRights(array $SETTINGS): array
 }
 
 /**
+ * Adds to each folder the right its reader has in it, as callerFolderIdsBelowRight() resolves it: they give no more.
+ *
+ * @param array<int, array<string, mixed>> $folders Folders
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function pilotWithOwnRights(array $folders): array
+{
+    $session = SessionManager::getSession();
+    $own = resolveFolderAccessTypesByFolder(
+        array_column($folders, 'id'),
+        (array) $session->get('user-roles_array'),
+        (array) $session->get('user-allowed_folders_by_definition')
+    );
+
+    return array_map(static fn (array $folder): array => ['own' => $own[$folder['id']] ?? ''] + $folder, $folders);
+}
+
+/**
  * Folders and rights of the roles: the browser resolves with them what an account opens.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -308,7 +327,7 @@ function pilotAccess(array $SETTINGS): array
     );
     if ($isAdmin === false) {
         // The name of a folder they cannot open stays unknown to them
-        $folders = pilotFoldersSeen($folders, callerGrantableFolderIds());
+        $folders = pilotWithOwnRights(pilotFoldersSeen($folders, callerGrantableFolderIds()));
     }
 
     return ['folders' => $folders, 'rights' => pilotRightsGiven($folders), 'mode' => roleAccessNormalizeMode($SETTINGS['roles_access_resolution'] ?? null)];
@@ -435,7 +454,7 @@ function pilotWriteCards(array $cards, int $userId, string $login, array $SETTIN
             setUserGroups($id, reconcileUserFolderSet($before['direct'], (array) $card['direct']));
         }
         if (isset($card['denied'])) {
-            setUserForbiddenGroups($id, reconcileUserFolderSet($before['denied'], (array) $card['denied']));
+            setUserForbiddenGroups($id, reconcileUserFolderSet($before['denied'], (array) $card['denied'], true));
         }
         if (isset($columns['email']) && $columns['email'] !== $before['email']) {
             logEvents($SETTINGS, 'user_mngt', 'at_user_email_changed:' . $before['email'], (string) $userId, $login, (string) $id);
@@ -508,7 +527,7 @@ function pilotChangePeople(array $ids, array $data, int $userId, string $login, 
             $kept = $before[$id][$name];
             // A personal folder is never opened to somebody else, and what is stored about others is left alone
             $folders = array_merge(array_intersect(pilotIds($folders), $shared), array_diff($kept, $shared));
-            $folders = array_map('intval', reconcileUserFolderSet($kept, $folders));
+            $folders = array_map('intval', reconcileUserFolderSet($kept, $folders, $name === 'denied'));
             sort($folders);
             $card[$name] = $folders;
         }

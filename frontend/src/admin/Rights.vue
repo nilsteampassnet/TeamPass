@@ -8,7 +8,7 @@ import FolderSheet from './FolderSheet.vue'
 import RoleSheet from './RoleSheet.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
-import { RIGHTS, applied, below, count, differing, effect, firstColumns, inside, moveColumn, rightOf, visibleFolders } from './pages.js'
+import { RIGHTS, applied, below, count, differing, effect, firstColumns, inside, isWithin, moveColumn, rightOf, visibleFolders } from './pages.js'
 import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
@@ -167,13 +167,15 @@ const paint = (folder, role) => {
   if (page.value.readOnly || folder.locked) return
   const next = { ...state.painted }
   const wanted = right(role, folder.id) === brush.value ? stored(role, folder.id) : brush.value
-  for (const { id, locked } of [folder, ...(deep.value ? inside(page.value.folders, folder.id) : [])]) {
+  for (const { id, locked, own } of [folder, ...(deep.value ? inside(page.value.folders, folder.id) : [])]) {
     if (locked) continue
     if (stored(role, id) === wanted) delete next[role + ':' + id]
-    else next[role + ':' + id] = wanted
+    // Nobody gives more than their own right
+    else if (isWithin(wanted, own)) next[role + ':' + id] = wanted
   }
   state.painted = next
 }
+const isBeyond = (role, folder) => !page.value.readOnly && !folder.locked && right(role.id, folder.id) !== brush.value && !isWithin(brush.value, folder.own)
 // What the folded folders do not show of their subfolders
 const marks = computed(() => {
   const list = new Map()
@@ -190,7 +192,7 @@ const marks = computed(() => {
 const markOf = (role, folder) => marks.value.get(role.id + ':' + folder.id)
 const nameOfCell = (role, folder) => {
   const mark = markOf(role, folder)
-  return fill(t.pilot_cell, { role: role.name, folder: folder.name, right: LOOKS[right(role.id, folder.id)].name }) + (mark ? '. ' + (mark.kind === 'hides' ? t.pilot_hides : t.pilot_replaces) : '')
+  return fill(t.pilot_cell, { role: role.name, folder: folder.name, right: LOOKS[right(role.id, folder.id)].name }) + (mark ? '. ' + (mark.kind === 'hides' ? t.pilot_hides : t.pilot_replaces) : '') + (isBeyond(role, folder) ? '. ' + t.pilot_right_beyond : '')
 }
 // One bubble for the whole table: it follows the cell pointed at
 const MOST_TOLD = 6
@@ -322,7 +324,7 @@ onMounted(wish)
               </th>
               <td v-if="watched"><span :id="'seen-' + folder.id" class="w-full h-11 rounded-lg grid place-items-center text-sm font-semibold ring-2 ring-primary ring-inset" :class="[LOOKS[seen(folder.id)].look]">{{ LOOKS[seen(folder.id)].short || t.pilot_closed }}</span></td>
               <td v-for="role in roles" :key="role.id" class="transition-opacity" :class="held !== null && held !== role.id && 'opacity-35'">
-                <button :id="`cell-${folder.id}-${role.id}`" type="button" class="group/cell relative block w-full h-11 rounded-lg text-sm font-medium" :class="[page.readOnly || folder.locked ? 'cursor-default' : 'cursor-pointer hover:ring-2 ring-primary', LOOKS[right(role.id, folder.id)].look, right(role.id, folder.id) === '' && 'bg-muted!', state.painted[role.id + ':' + folder.id] !== undefined && 'outline-3 outline-dashed outline-warning -outline-offset-2']" :aria-label="nameOfCell(role, folder)" @click="paint(folder, role.id)" @pointerenter="point($event, role, folder)" @pointerleave="pointed = null" @focus="point($event, role, folder)" @blur="pointed = null">{{ LOOKS[right(role.id, folder.id)].short }}<UIcon v-if="markOf(role, folder)" :name="markOf(role, folder).kind === 'hides' ? 'i-lucide-ellipsis' : 'i-lucide-replace'" class="absolute end-1 bottom-0 size-3.5 opacity-60 group-hover/cell:opacity-100" /></button>
+                <button :id="`cell-${folder.id}-${role.id}`" type="button" class="group/cell relative block w-full h-11 rounded-lg text-sm font-medium" :class="[page.readOnly || folder.locked ? 'cursor-default' : isBeyond(role, folder) ? 'cursor-not-allowed' : 'cursor-pointer hover:ring-2 ring-primary', LOOKS[right(role.id, folder.id)].look, right(role.id, folder.id) === '' && 'bg-muted!', state.painted[role.id + ':' + folder.id] !== undefined && 'outline-3 outline-dashed outline-warning -outline-offset-2']" :aria-label="nameOfCell(role, folder)" :title="isBeyond(role, folder) ? t.pilot_right_beyond : undefined" @click="paint(folder, role.id)" @pointerenter="point($event, role, folder)" @pointerleave="pointed = null" @focus="point($event, role, folder)" @blur="pointed = null">{{ LOOKS[right(role.id, folder.id)].short }}<UIcon v-if="markOf(role, folder)" :name="markOf(role, folder).kind === 'hides' ? 'i-lucide-ellipsis' : 'i-lucide-replace'" class="absolute end-1 bottom-0 size-3.5 opacity-60 group-hover/cell:opacity-100" /></button>
               </td>
             </tr>
           </tbody>

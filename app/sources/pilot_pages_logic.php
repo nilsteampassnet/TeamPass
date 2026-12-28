@@ -1099,6 +1099,26 @@ function pilotRightsAsked(mixed $asked, array $roles, array $folders): ?array
 }
 
 /**
+ * Tells whether one of the rights to write gives more than its writer has in the folder.
+ *
+ * @param array<string, string>            $after `role:folder` => right
+ * @param callable(string): array<int, int> $below Folders on which a right exceeds the writer's own
+ *
+ * @return bool
+ */
+function pilotRightsExceed(array $after, callable $below): bool
+{
+    foreach (array_unique($after) as $type) {
+        $folders = array_map(static fn (string $key): int => (int) explode(':', $key)[1], array_map('strval', array_keys($after, $type, true)));
+        if (array_intersect($folders, $below($type)) !== []) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Address of a list of the network, from its key in the journal.
  *
  * @param string $key `blacklist:address` or `whitelist:address`

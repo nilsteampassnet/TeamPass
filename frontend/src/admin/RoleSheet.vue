@@ -3,7 +3,7 @@
 import { computed, reactive, ref } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import { fill } from './flow.js'
-import { count } from './pages.js'
+import { count, isWithin } from './pages.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -29,10 +29,12 @@ const dropping = ref(false)
 const save = async () => {
   const name = form.name.trim()
   // What the other role opens now, without what is painted and not applied
-  const locked = new Set(page.value.folders.filter(folder => folder.locked).map(({ id }) => id))
-  const given = Object.entries(page.value.rights).filter(([key]) => {
-    const [role, folder] = key.split(':').map(Number)
-    return !entry && role === form.from && !locked.has(folder)
+  const known = new Map(page.value.folders.map(folder => [folder.id, folder]))
+  const model = Object.entries(page.value.rights).filter(([key]) => !entry && Number(key.split(':')[0]) === form.from)
+  // Nobody gives more than their own right
+  const given = model.filter(([key, type]) => {
+    const folder = known.get(Number(key.split(':')[1]))
+    return !folder.locked && isWithin(type, folder.own)
   })
   const answer = await flow.askFormer('change_role_definition', {
     folderId: entry?.id ?? 0, label: name, complexity: form.level, allowEdit: form.editAll ? 1 : 0, action: entry ? 'edit_folder' : 'add_role',
@@ -41,7 +43,12 @@ const save = async () => {
   }, {}, HANDLER)
   if (!answer) return
   const copied = given.length && await flow.giveRights(given.map(([key, to]) => ({ role: Number(answer.new_role_id), folder: Number(key.split(':')[1]), from: '', to })))
-  props.done(fill(entry ? t.pilot_saved : t.pilot_role_created, { name }), copied ? copied.batch : null, entry ? '' : copied ? fill(t.pilot_role_copied, { role: page.value.roles.find(({ id }) => id === form.from)?.name }) : t.pilot_paint_next)
+  const story = () => {
+    if (!model.length) return t.pilot_paint_next
+    if (!copied) return t.pilot_role_copied_none
+    return given.length < model.length ? t.pilot_role_copied_part : fill(t.pilot_role_copied, { role: page.value.roles.find(({ id }) => id === form.from)?.name })
+  }
+  props.done(fill(entry ? t.pilot_saved : t.pilot_role_created, { name }), copied ? copied.batch : null, entry ? '' : story())
   isOpen.value = false
 }
 const drop = async () => {

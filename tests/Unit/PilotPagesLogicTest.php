@@ -183,6 +183,17 @@ final class PilotPagesLogicTest extends TestCase
         self::assertNull(pilotRightsAsked(array_fill(0, PILOT_RIGHTS_AT_ONCE + 1, $cell), [1], [10]));
     }
 
+    public function testARightAboveTheOneOfItsWriterIsFound(): void
+    {
+        // In the folder 11, the writer can neither edit nor delete
+        $below = static fn (string $type): array => in_array($type, ['W', 'ND', 'NE'], true) ? [11] : [];
+        self::assertFalse(pilotRightsExceed(['1:10' => 'W', '1:11' => 'R', '2:11' => 'NDNE', '3:11' => ''], $below));
+        self::assertTrue(pilotRightsExceed(['1:10' => 'W', '1:11' => 'W'], $below));
+        self::assertTrue(pilotRightsExceed(['1:11' => 'R', '11:10' => 'W', '2:11' => 'ND'], $below));
+        // The number of a role is not the one of a folder
+        self::assertFalse(pilotRightsExceed(['11:10' => 'W'], $below));
+    }
+
     public function testARuleThatLacksSomethingIsIdle(): void
     {
         self::assertNotSame('', self::rules('signin')['asked']['idle']);

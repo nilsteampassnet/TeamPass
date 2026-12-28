@@ -235,6 +235,18 @@ export const RIGHTS = [
   { id: 'ND', key: 'nd', icon: 'i-lucide-pencil', rank: 3, look: 'bg-primary/60 text-highlighted' },
   { id: 'W', key: 'w', icon: 'i-lucide-check-check', rank: 4, look: 'bg-primary text-inverted' }
 ]
+/** What each right gives beyond reading. */
+const GIVES = { W: ['create', 'edit', 'delete'], ND: ['create', 'edit'], NE: ['create', 'delete'], NDNE: ['create'] }
+
+/**
+ * Whether a right gives nothing more than another one. Same rule as roleAccessIsWithin(), role_access_logic.php.
+ *
+ * @param {string} type Right to give, '' for none
+ * @param {string|undefined} own Right of the reader in the folder, undefined for an administrator: they give any
+ * @returns {boolean}
+ */
+export const isWithin = (type, own) => own === undefined || (GIVES[type] ?? []).every(gift => (GIVES[own] ?? []).includes(gift))
+
 const RANK = Object.fromEntries(RIGHTS.map(({ id, rank }) => [id, rank]))
 
 /**

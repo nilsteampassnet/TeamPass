@@ -51,7 +51,8 @@ const facets = computed(() => {
     { id: 'person', name: t.pilot_col_name, items: items([...page.value.people, ...met.value]) },
     { id: 'role', name: t.pilot_role, items: items(page.value.roles) },
     { id: 'folder', name: t.pilot_folder, items: folderItems(page.value.folders) },
-    { id: 'scope', name: t.logs_facet_scope, items: ['shared', 'personal'].map(value => ({ value, label: t['logs_scope_' + value] })) },
+    // The personal items are never shown to the others
+    ...(isOwner.value ? [{ id: 'scope', name: t.logs_facet_scope, items: ['shared', 'personal'].map(value => ({ value, label: t['logs_scope_' + value] })) }] : []),
     { id: 'action', name: t.pilot_logs_action, items: items(page.value.actions) },
     { id: 'channel', name: t.pilot_channel, items: [{ value: 'web', label: t.pilot_channel_web }, { value: 'api', label: 'API' }] }
   ]

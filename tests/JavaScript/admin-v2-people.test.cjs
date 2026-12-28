@@ -181,3 +181,52 @@ test('the rights of a manager go to their handler, and what is painted leaves wi
   assert.equal(await flow.askFormer('delete_folders', {}, {}, 'sources/folders.queries.php', { subfolder_not_allowed: 'One inside is not yours' }), null)
   assert.deepEqual(told, ['One inside is not yours'])
 })
+
+test('nobody gives more than their own right, and the page follows the rule of the server', async () => {
+  const { isWithin } = await load('admin/pages.js')
+  const { copied } = await load('admin/people.js')
+  const given = own => ['', 'R', 'NDNE', 'NE', 'ND', 'W'].filter(type => isWithin(type, own))
+  assert.deepEqual(given(undefined), ['', 'R', 'NDNE', 'NE', 'ND', 'W'], 'an administrator')
+  assert.deepEqual(given('W'), ['', 'R', 'NDNE', 'NE', 'ND', 'W'])
+  assert.deepEqual(given('ND'), ['', 'R', 'NDNE', 'ND'])
+  assert.deepEqual(given('NE'), ['', 'R', 'NDNE', 'NE'])
+  assert.deepEqual(given('NDNE'), ['', 'R', 'NDNE'])
+  assert.deepEqual([given('R'), given('')], [['', 'R'], ['', 'R']])
+  // A folder they cannot give is not copied to somebody, unless it is already opened
+  const rights = { card: { direct: [10, 11], denied: [12] }, roles: { set: [2] } }
+  const now = to => copied(account(to), rights, new Set([11, 12])).map(({ name, now: list }) => [name, list])
+  assert.deepEqual(now({}), [['direct', [10]], ['denied', [12]]])
+  assert.deepEqual(now({ direct: [11], denied: [12] }), [['direct', [10, 11]]])
+})
+
+test('what can no longer be given is not painted any more, and a silent server is told once', async () => {
+  const { createPeopleFlow, createPeopleState } = await load('people/flow.js')
+  const config = { sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: { server_answer_error: 'No answer' }, view: 'rights' }
+  const told = []
+  let folders = [{ id: 10, own: 'W' }, { id: 11, own: 'W' }, { id: 12, own: 'W' }]
+  let isUp = true
+  const env = {
+    now: () => 0, codec: { encode: JSON.stringify, decode: JSON.parse }, toText: text => text, notify: (kind, text) => told.push(text), navigate: () => {},
+    post: async () => {
+      if (!isUp) throw new Error('down')
+      return JSON.stringify({ error: false, view: { roles: [{ id: 2 }], folders, rules: [] } })
+    }
+  }
+  const state = createPeopleState(config)
+  const flow = createPeopleFlow(state, config, env)
+  await flow.start()
+  state.painted = { '2:10': 'W', '2:11': 'W', '2:12': 'R' }
+  folders = [{ id: 10, own: 'W' }, { id: 11, own: 'ND' }, { id: 12, own: 'R', locked: true }]
+  await flow.refresh()
+  assert.deepEqual(state.painted, { '2:10': 'W' })
+
+  isUp = false
+  await flow.refresh()
+  await flow.refresh()
+  assert.deepEqual(told, ['No answer'])
+  isUp = true
+  await flow.refresh()
+  isUp = false
+  await flow.refresh()
+  assert.equal(told.length, 2, 'told again once it had answered')
+})

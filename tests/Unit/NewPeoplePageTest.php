@@ -147,6 +147,22 @@ final class NewPeoplePageTest extends TestCase
         self::assertStringContainsString('...(team ? {} : { canCreateRootFolder:', self::source('frontend/src/admin/RoleSheet.vue'));
     }
 
+    /** Through one of their roles, or an account they manage, somebody would give themselves more. */
+    public function testNobodyGivesMoreThanTheirOwnRight(): void
+    {
+        $pages = self::source('app/sources/pilot_pages.functions.php');
+        $change = substr($pages, (int) strpos($pages, 'function pilotChangeRights('), 1800);
+        $check = (int) strpos($change, "\$own !== null && pilotRightsExceed(\$rights['after'], 'callerFolderIdsBelowRight')");
+        self::assertGreaterThan(0, $check);
+        self::assertLessThan(strpos($change, 'pilotWriteList('), $check);
+
+        // Closing a folder to somebody gives nothing: it is not limited in the same way
+        $people = self::source('app/sources/pilot_people.functions.php');
+        self::assertStringContainsString("reconcileUserFolderSet(\$before['denied'], (array) \$card['denied'], true)", $people);
+        self::assertStringContainsString("reconcileUserFolderSet(\$kept, \$folders, \$name === 'denied')", $people);
+        self::assertSame(2, substr_count($people, 'pilotWithOwnRights(pilotFoldersSeen('), 'the page knows what its reader may give');
+    }
+
     public function testTheTrashIsTheOneOfItsReader(): void
     {
         $page = self::source('app/core/people_v2.php');
