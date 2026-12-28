@@ -249,7 +249,7 @@ function attachmentTables(): array
     return [
         'misc' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, type VARCHAR(32), intitule VARCHAR(128), valeur TEXT,
             created_at INT, updated_at INT, UNIQUE KEY (type, intitule)',
-        'users' => 'id INT PRIMARY KEY, login VARCHAR(100), auth_type VARCHAR(16) DEFAULT "local",
+        'users' => 'id INT PRIMARY KEY, login VARCHAR(100), pw VARCHAR(255), auth_type VARCHAR(16) DEFAULT "local",
             admin INT DEFAULT 0, disabled INT DEFAULT 0, gestionnaire INT DEFAULT 0,
             deleted_at INT NULL, personal_folder INT DEFAULT 1, read_only INT DEFAULT 0, public_key TEXT,
             last_connexion INT DEFAULT 0, inactivity_warned_at INT NULL, key_tempo VARCHAR(64), key_tempo_created_at INT,
@@ -258,7 +258,8 @@ function attachmentTables(): array
         'users_favorites' => 'increment_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, item_id INT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE KEY (user_id, item_id)',
         'users_latest_items' => 'user_id INT, item_id INT, accessed_at INT',
-        'auth_failures' => 'source VARCHAR(32), value VARCHAR(100), unlock_at DATETIME',
+        'auth_failures' => 'source VARCHAR(32), value VARCHAR(100), unlock_at DATETIME, unlock_code VARCHAR(50),
+            date TIMESTAMP DEFAULT CURRENT_TIMESTAMP',
         'log_system' => 'type VARCHAR(64), date VARCHAR(32), label VARCHAR(100), qui VARCHAR(32), field_1 TEXT',
         'api_tokens' => 'id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, expires_at INT NULL, last_used_at INT,
             token_hash CHAR(64) UNIQUE, wrapped_private_key TEXT, salt CHAR(32)',
@@ -450,6 +451,8 @@ try {
     $readOnly = attachmentToken(45, $signingKey, '10,30');
 
     [$servers[], $base] = attachmentServer($root, $work);
+    require_once __DIR__ . '/api_password_auth_http.php';
+    checkPasswordAuth($base);
     require_once __DIR__ . '/api_capabilities_http.php';
     checkApiCapabilities($base, $signingKey, $writer, $administrator, $readOnly);
 
