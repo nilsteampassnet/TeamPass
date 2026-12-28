@@ -1,7 +1,7 @@
 <script setup>
 // The period is chosen here, and seen: shortcuts, two dates, or the bars themselves, one or as far as the finger goes.
 import { computed, ref, watch } from 'vue'
-import { NONE, PERIODS, barsOf, between, grainOf, isChosen, lengthOf, periodOf, shortOf, slide, stretch, tell } from './timeline.js'
+import { FOLDS, NONE, PERIODS, barsOf, between, grainOf, isChosen, lengthOf, periodOf, shortOf, slide, stretch, tell } from './timeline.js'
 
 const props = defineProps({
   texts: { type: Object, required: true },
@@ -92,6 +92,8 @@ const onKey = event => {
   }
 }
 watch(period, () => { spot.value = -1; hold.value = null })
+// In a bar that stays above its list, the strip shrinks as the list scrolls
+const less = (size, part) => `calc(${size}px - ${FOLDS[part]}px * var(--folded, 0))`
 const zoom = () => set({ id: '', from: span.value.from, to: span.value.to })
 const canZoom = computed(() => span.value.from !== '' && grain.value !== 'hour' && lengthOf(span.value) < lengthOf(period.value))
 
@@ -104,7 +106,7 @@ const told = computed(() => {
 </script>
 
 <template>
-  <section class="rounded-2xl border border-default bg-default p-5" :aria-label="title">
+  <section class="rounded-2xl border border-default bg-default px-5" :style="{ paddingBlock: less(20, 'edge') }" :aria-label="title">
     <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
       <div class="flex-1 basis-60 min-w-0">
         <p id="strip-what" class="text-2xl font-bold text-highlighted tabular-nums" aria-live="polite">{{ counts ? told.what : title }}</p>
@@ -126,28 +128,25 @@ const told = computed(() => {
         </UPopover>
       </div>
     </div>
-    <div v-if="counts" class="mt-4 flex items-end gap-1">
-      <UButton id="period-before" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-left" class="mb-6" :disabled="isFirst" :aria-label="t.pilot_time_before" :title="t.pilot_time_before" @click="set(slide(period, -1, today))" />
+    <div v-if="counts" class="flex items-end gap-1" :style="{ marginTop: less(16, 'gap') }">
+      <UButton id="period-before" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-left" :style="{ marginBottom: less(24, 'days') }" :disabled="isFirst" :aria-label="t.pilot_time_before" :title="t.pilot_time_before" @click="set(slide(period, -1, today))" />
       <div class="flex-1 min-w-0">
         <div
           id="strip" ref="strip" tabindex="0" role="slider" :aria-label="t.pilot_time_strip" aria-valuemin="1" :aria-valuemax="bars.length" :aria-valuenow="(spot < 0 ? bars.length - 1 : spot) + 1" :aria-valuetext="`${told.name} : ${told.what}`"
-          class="flex items-end h-36 rounded-lg cursor-crosshair select-none touch-pan-y" :class="busy && 'opacity-60'" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="hold = null" @pointerleave="spot = -1" @keydown="onKey"
+          class="flex items-end rounded-lg cursor-crosshair select-none touch-pan-y" :class="busy && 'opacity-60'" :style="{ height: less(144, 'bars') }" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="hold = null" @pointerleave="spot = -1" @keydown="onKey"
         >
           <span v-for="(bar, index) in bars" :key="bar.from" class="flex-1 min-w-0 h-full flex flex-col justify-end px-px" :class="[drawn.from && isChosen(bar, drawn) ? 'bg-(--tint)' : spot === index && 'bg-elevated']">
             <span class="w-full rounded-t-sm overflow-hidden flex flex-col" :class="!drawn.from || isChosen(bar, drawn) ? 'bg-primary' : 'bg-accented'" :style="{ height: bar.n / top * 92 + '%', minHeight: bar.n ? '4px' : '1px' }"><span v-if="bar.bad" class="w-full bg-error shrink-0" :style="{ height: bar.bad / bar.n * 100 + '%', minHeight: '3px' }" /></span>
           </span>
         </div>
-        <div class="flex h-6 border-t border-default" aria-hidden="true"><span v-for="(bar, index) in bars" :key="bar.from" class="flex-1 min-w-0 pt-1 text-xs text-muted whitespace-nowrap"><span v-if="index % every === 0" :class="index % (every * 2) && 'max-sm:hidden'">{{ shortOf(bar, grain, language) }}</span></span></div>
+        <div class="flex overflow-hidden border-t border-default" :style="{ height: less(24, 'days') }" aria-hidden="true"><span v-for="(bar, index) in bars" :key="bar.from" class="flex-1 min-w-0 pt-1 text-xs text-muted whitespace-nowrap"><span v-if="index % every === 0" :class="index % (every * 2) && 'max-sm:hidden'">{{ shortOf(bar, grain, language) }}</span></span></div>
       </div>
-      <UButton id="period-after" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-right" class="mb-6" :disabled="isLast" :aria-label="t.pilot_time_after" :title="t.pilot_time_after" @click="set(slide(period, 1, today))" />
+      <UButton id="period-after" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-right" :style="{ marginBottom: less(24, 'days') }" :disabled="isLast" :aria-label="t.pilot_time_after" :title="t.pilot_time_after" @click="set(slide(period, 1, today))" />
     </div>
-    <div v-if="counts" class="mt-2 min-h-11 flex flex-wrap items-center gap-2">
-      <template v-if="span.from">
-        <UButton id="all-days" size="lg" color="primary" variant="soft" trailing-icon="i-lucide-x" @click="span = NONE">{{ read(span) }}</UButton>
-        <UButton v-if="canZoom" id="zoom-days" size="lg" color="neutral" variant="ghost" icon="i-lucide-zoom-in" @click="zoom">{{ t.pilot_time_zoom }}</UButton>
-      </template>
-      <p v-else class="text-sm text-muted">{{ t.pilot_logs_days_help }}</p>
-      <slot />
+    <div v-if="counts && span.from" class="mt-2 min-h-11 flex flex-wrap items-center gap-2">
+      <UButton id="all-days" size="lg" color="primary" variant="soft" trailing-icon="i-lucide-x" @click="span = NONE">{{ read(span) }}</UButton>
+      <UButton v-if="canZoom" id="zoom-days" size="lg" color="neutral" variant="ghost" icon="i-lucide-zoom-in" @click="zoom">{{ t.pilot_time_zoom }}</UButton>
     </div>
+    <p v-else-if="counts" class="flex items-end overflow-hidden text-sm text-muted" :style="{ height: less(52, 'help') }"><span class="min-h-11 flex items-center">{{ t.pilot_logs_days_help }}</span></p>
   </section>
 </template>

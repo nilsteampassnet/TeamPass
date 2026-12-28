@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import Box from './Box.vue'
 import Chips from './Chips.vue'
+import PinnedList from './PinnedList.vue'
 import { fill } from './flow.js'
 import { count } from './pages.js'
 import { compareDirectory, groupsWithoutRole, matching, readDirectory } from './people.js'
@@ -131,18 +132,22 @@ const create = async name => {
       <p v-if="isAligned" id="aligned" class="rounded-2xl border border-default bg-default p-6 text-lg text-highlighted flex items-center gap-3"><UIcon name="i-lucide-check" class="size-6 text-success" />{{ count(t, 'pilot_directory_aligned', directory.length) }}</p>
 
       <Box v-if="gaps.fresh.length" :title="t.pilot_fresh" :note="t.pilot_fresh_help">
-        <div class="flex flex-wrap items-center gap-3 mb-2">
-          <UCheckbox id="pick-fresh" :model-value="all" size="xl" class="py-2" :label="count(t, 'pilot_people', found.length)" @update:model-value="on => pick(ready, on === true)" />
-          <SearchInput id="find-fresh" v-model="term" size="lg" class="flex-1 min-w-44" :placeholder="t.pilot_find_person" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_person" />
-          <UButton id="import-fresh" size="xl" icon="i-lucide-user-plus" :disabled="!chosen.length" :loading="state.busy === 'add_user_from_ad'" @click="add">{{ chosen.length ? count(t, 'pilot_import', chosen.length) : t.pilot_add_person }}</UButton>
-        </div>
-        <ul id="fresh" class="divide-y divide-default">
-          <li v-for="entry in found.slice(0, most)" :key="entry.login" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
-            <UCheckbox :id="'fresh-' + entry.login" :model-value="picked.has(entry.login)" :disabled="!entry.mail" size="xl" class="flex-1 basis-56" :label="entry.name" :description="entry.mail || t.pilot_fresh_no_mail" @update:model-value="on => pick([entry], on === true)" />
-            <span class="flex flex-wrap gap-1.5 flex-1 basis-56"><UBadge v-for="group in entry.groups" :key="group.name" :color="group.role ? 'primary' : 'neutral'" :variant="group.role ? 'soft' : 'outline'" size="lg" :title="group.role ? '' : t.pilot_group_no_role">{{ group.name }}</UBadge><span v-if="!entry.groups.length" class="text-sm text-muted">{{ t.pilot_no_group }}</span></span>
-          </li>
-          <li v-if="found.length > most"><button type="button" class="w-full min-h-12 text-start font-medium text-primary cursor-pointer" @click="most += MOST * 4">{{ fill(t.pilot_see_all, { n: found.length - most }) }}</button></li>
-        </ul>
+        <PinnedList :asked="term" bar-class="bg-default -mx-5 px-5 py-2">
+          <template #bar>
+            <div class="flex flex-wrap items-center gap-3">
+              <UCheckbox id="pick-fresh" :model-value="all" size="xl" class="py-2" :label="count(t, 'pilot_people', found.length)" @update:model-value="on => pick(ready, on === true)" />
+              <SearchInput id="find-fresh" v-model="term" size="lg" class="flex-1 min-w-44" :placeholder="t.pilot_find_person" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_person" />
+              <UButton id="import-fresh" size="xl" icon="i-lucide-user-plus" :disabled="!chosen.length" :loading="state.busy === 'add_user_from_ad'" @click="add">{{ chosen.length ? count(t, 'pilot_import', chosen.length) : t.pilot_add_person }}</UButton>
+            </div>
+          </template>
+          <ul id="fresh" class="divide-y divide-default">
+            <li v-for="entry in found.slice(0, most)" :key="entry.login" class="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+              <UCheckbox :id="'fresh-' + entry.login" :model-value="picked.has(entry.login)" :disabled="!entry.mail" size="xl" class="flex-1 basis-56" :label="entry.name" :description="entry.mail || t.pilot_fresh_no_mail" @update:model-value="on => pick([entry], on === true)" />
+              <span class="flex flex-wrap gap-1.5 flex-1 basis-56"><UBadge v-for="group in entry.groups" :key="group.name" :color="group.role ? 'primary' : 'neutral'" :variant="group.role ? 'soft' : 'outline'" size="lg" :title="group.role ? '' : t.pilot_group_no_role">{{ group.name }}</UBadge><span v-if="!entry.groups.length" class="text-sm text-muted">{{ t.pilot_no_group }}</span></span>
+            </li>
+            <li v-if="found.length > most"><button type="button" class="w-full min-h-12 text-start font-medium text-primary cursor-pointer" @click="most += MOST * 4">{{ fill(t.pilot_see_all, { n: found.length - most }) }}</button></li>
+          </ul>
+        </PinnedList>
       </Box>
 
       <Box v-if="gaps.late.length" :title="t.pilot_late" :note="t.pilot_late_help">

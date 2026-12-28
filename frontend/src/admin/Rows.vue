@@ -1,6 +1,6 @@
 <script setup>
 // Table of an answer. The name of a column sorts it.
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 
 const props = defineProps({
   // {id, name, isNumber, isDate}
@@ -17,12 +17,21 @@ const turn = by => { sort.value = { by, down: sort.value.by === by && !sort.valu
 // The rows of a same section stand under its name
 const sections = computed(() => props.rows.map((row, index) => row.section && row.section !== props.rows[index - 1]?.section ? row.section : ''))
 const orderOf = id => sort.value.by !== id ? 'none' : sort.value.down ? 'descending' : 'ascending'
+// The names of the columns can only stay in sight when the table does not scroll by itself, sideways
+const frame = useTemplateRef('frame')
+const isWide = ref(false)
+let watcher
+onMounted(() => {
+  watcher = new ResizeObserver(() => { isWide.value = frame.value.firstElementChild.offsetWidth > frame.value.clientWidth - 40 })
+  for (const part of [frame.value, frame.value.firstElementChild]) watcher.observe(part)
+})
+onBeforeUnmount(() => watcher.disconnect())
 </script>
 
 <template>
-  <div class="overflow-x-auto slim -mx-5 px-5">
+  <div ref="frame" class="slim -mx-5 px-5" :class="isWide && 'overflow-x-auto'">
     <table id="report" class="w-full text-start">
-      <thead><tr class="border-b-2 border-accented">
+      <thead :class="!isWide && 'sticky top-(--pinned,0px) z-10'"><tr class="ruled">
         <th v-for="column in columns" :key="column.id" scope="col" class="pe-4 text-sm text-muted font-medium" :class="column.isNumber ? 'text-end' : 'text-start'" :aria-sort="fixed ? undefined : orderOf(column.id)">
           <span v-if="fixed" class="inline-block py-2">{{ column.name }}</span>
           <button v-else :id="'sort-' + column.id" type="button" class="group min-h-11 inline-flex items-center gap-1 cursor-pointer hover:text-highlighted" :class="[sort.by === column.id && 'text-highlighted', column.isNumber ? 'text-end' : 'text-start']" @click="turn(column.id)">{{ column.name }}<UIcon :name="sort.by === column.id && sort.down ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'" class="size-4 shrink-0" :class="sort.by !== column.id && 'opacity-0 group-hover:opacity-50 group-focus-visible:opacity-50'" /></button>

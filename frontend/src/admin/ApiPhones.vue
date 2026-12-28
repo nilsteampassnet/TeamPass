@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { count } from './pages.js'
 import { fill } from './flow.js'
 import SearchInput from '../frame/SearchInput.vue'
+import PinnedList from './PinnedList.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -67,12 +68,14 @@ const remove = async device => {
 <template>
   <section class="rounded-2xl border border-default bg-default p-5">
     <p v-if="total === null" id="devices-old" class="flex gap-3 text-highlighted"><UIcon name="i-lucide-triangle-alert" class="size-6 shrink-0 text-warning" />{{ t.device_pairing_upgrade_needed }}</p>
-    <template v-else>
-      <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <h2 id="devices-title" class="flex-1 basis-52 text-lg font-semibold text-highlighted">{{ total ? count(t, 'pilot_devices', total) : t.pilot_devices_none }}</h2>
-        <SearchInput v-if="total" id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_device_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_device_find" />
-      </div>
-      <p class="mt-2 text-sm text-muted">{{ total ? t.pilot_device_help : t.pilot_devices_none_help }}</p>
+    <PinnedList v-else :asked="term" bar-class="bg-default -mx-5 -mt-3 px-5 py-3">
+      <template #bar>
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <h2 id="devices-title" class="flex-1 basis-52 text-lg font-semibold text-highlighted">{{ total ? count(t, 'pilot_devices', total) : t.pilot_devices_none }}</h2>
+          <SearchInput v-if="total" id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_device_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_device_find" />
+        </div>
+      </template>
+      <p class="text-sm text-muted">{{ total ? t.pilot_device_help : t.pilot_devices_none_help }}</p>
       <ul id="devices" class="mt-1 divide-y divide-default">
         <li v-for="device in devices" :key="device.id" class="py-2">
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -86,6 +89,6 @@ const remove = async device => {
       </ul>
       <p v-if="isRead && total && !devices.length" id="devices-nothing" class="py-4 text-muted">{{ t.device_pairing_no_results }}</p>
       <UButton v-if="hasMore" id="more-devices" class="mt-2" size="lg" color="neutral" variant="ghost" @click="read(devices.length)">{{ t.pilot_devices_more }}</UButton>
-    </template>
+    </PinnedList>
   </section>
 </template>

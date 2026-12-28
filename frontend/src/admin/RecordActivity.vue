@@ -3,6 +3,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import Chips from './Chips.vue'
+import PinnedList from './PinnedList.vue'
 import { fill } from './flow.js'
 import SearchInput from '../frame/SearchInput.vue'
 
@@ -54,27 +55,29 @@ const days = computed(() => (lines.value ?? []).reduce((list, line) => {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="flex flex-wrap gap-3">
-      <SearchInput id="find-activity" v-model="asked.term" size="xl" class="flex-1 min-w-52" :placeholder="t.pilot_find_activity" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_activity" />
-      <USelect id="activity-period" v-model="asked.period" :items="periods" size="xl" class="w-48" :aria-label="t.pilot_period" />
-      <USelect id="activity-channel" v-model="asked.channel" :items="channels" size="xl" class="w-40" :aria-label="t.pilot_channel" />
-    </div>
-    <div v-if="asked.period === 'custom'" class="flex flex-wrap gap-3">
-      <UFormField :label="t.pilot_from"><UInput id="activity-from" v-model="asked.from" type="date" size="xl" /></UFormField>
-      <UFormField :label="t.pilot_to"><UInput id="activity-to" v-model="asked.to" type="date" size="xl" /></UFormField>
-    </div>
-    <Chips v-model="asked.activity" prefix="activity" :label="t.pilot_activity" :items="kinds" />
+  <PinnedList :asked="asked" bar-class="bg-muted pb-4 space-y-4">
+    <template #bar>
+      <div class="flex flex-wrap gap-3">
+        <SearchInput id="find-activity" v-model="asked.term" size="xl" class="flex-1 min-w-52" :placeholder="t.pilot_find_activity" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_activity" />
+        <USelect id="activity-period" v-model="asked.period" :items="periods" size="xl" class="w-48" :aria-label="t.pilot_period" />
+        <USelect id="activity-channel" v-model="asked.channel" :items="channels" size="xl" class="w-40" :aria-label="t.pilot_channel" />
+      </div>
+      <div v-if="asked.period === 'custom'" class="flex flex-wrap gap-3">
+        <UFormField :label="t.pilot_from"><UInput id="activity-from" v-model="asked.from" type="date" size="xl" /></UFormField>
+        <UFormField :label="t.pilot_to"><UInput id="activity-to" v-model="asked.to" type="date" size="xl" /></UFormField>
+      </div>
+      <Chips v-model="asked.activity" prefix="activity" :label="t.pilot_activity" :items="kinds" />
+    </template>
     <LoadingBones v-if="lines === null" class="rounded-2xl border border-default bg-default overflow-hidden" :label="t.loading" />
     <p v-else-if="!lines.length" id="no-activity" class="rounded-2xl border border-default bg-default p-8 text-center">{{ t.pilot_activity_none }}</p>
     <div v-else id="activity" class="space-y-4" :class="reading && 'opacity-60'" :aria-busy="reading">
       <section v-for="day in days" :key="day.day" class="rounded-2xl border border-default bg-default overflow-clip">
-        <h3 class="bg-elevated px-5 py-2.5 font-semibold text-highlighted">{{ day.day }}</h3>
+        <h3 class="sticky top-(--pinned) z-10 bg-elevated px-5 py-2.5 font-semibold text-highlighted">{{ day.day }}</h3>
         <ul class="divide-y divide-default">
           <li v-for="(line, index) in day.lines" :key="index" class="flex flex-wrap items-center gap-x-4 px-5 py-2.5"><span class="tabular-nums text-muted">{{ line.hour }}</span><span class="flex-1 basis-52"><span class="block text-highlighted">{{ line.what }}</span><span class="block text-sm text-muted break-words">{{ line.on }}</span></span><span class="text-sm text-muted">{{ line.api ? 'API' : t.pilot_channel_web }}</span></li>
         </ul>
       </section>
       <UButton v-if="lines.length < total" id="more-activity" size="xl" color="neutral" variant="outline" :loading="reading" @click="read(true)">{{ fill(t.pilot_see_all, { n: total - lines.length }) }}</UButton>
     </div>
-  </div>
+  </PinnedList>
 </template>

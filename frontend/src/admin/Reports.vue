@@ -9,6 +9,7 @@ import { decodeEntities } from '../shared/text.js'
 import Box from './Box.vue'
 import Facets from './Facets.vue'
 import OwnSearch from './OwnSearch.vue'
+import PinnedList from './PinnedList.vue'
 import Ranks from './Ranks.vue'
 import Rows from './Rows.vue'
 import Rules from './Rules.vue'
@@ -19,7 +20,7 @@ import { fill } from './flow.js'
 import { count } from './pages.js'
 import { REPORTS, ROWS, answerOf, cellOf, csvOf, dayOf, facetsOf, isNumber, narrow, solidityOf, sorted } from './proof.js'
 import { SUBJECTS } from './search.js'
-import { NONE, barsOf, countIn, isIn, periodOf, tell } from './timeline.js'
+import { NONE, barsOf, countIn, foldsOf, isIn, periodOf, tell } from './timeline.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -92,6 +93,7 @@ const inPeriod = computed(() => !when.value || report.value.dated || period.valu
 const facets = computed(() => facetsOf(report.value.facets ?? [], rows.value, cell).map(({ id, values }) => ({ id, name: t['pilot_col_' + id], items: values.map(value => ({ value, label: value })) })))
 // Nothing to narrow while a search of one's own is open
 const narrowed = computed(() => !report.value ? [] : narrow(inPeriod.value, report.value.columns, term.value, chosen.value, cell))
+const hasStrip = computed(() => Boolean(report.value?.dated || (when.value && rows.value.length)))
 const counts = computed(() => when.value ? countIn(barsOf(period.value), narrowed.value.map(row => row[when.value])) : null)
 const list = computed(() => sorted(when.value ? narrowed.value.filter(row => isIn(row[when.value], span.value)) : narrowed.value, sort.value, cell))
 watch(list, () => { most.value = ROWS })
@@ -135,27 +137,31 @@ const look = id => current.value === id ? 'bg-primary border-primary text-invert
       <OwnSearch v-if="!report" :key="current === NEW ? NEW + turn : current" :config="config" :state="state" :flow="flow" :done="done" :kept="kept" @kept="id => { current = id ?? NEW }" @gone="current = REPORTS[0].id" />
       <TurnedOff v-else-if="lacks" :texts="t" :text="t['pilot_lacks_' + lacks]" :icon="report.icon" :busy="state.busy === 'pilot_sentences'" @on="turnOn(lacks)" />
       <div v-else class="space-y-5 min-w-0">
-        <Timeline v-if="report.dated || (when && rows.length)" v-model:period="period" v-model:span="span" :texts="t" :title="t.pilot_period" :today="page.today" :oldest="oldest" :counts="counts" :say="n => count(t, 'pilot_lines', n, { n: n.toLocaleString(language) })" :busy="!answer" />
-        <section class="rounded-2xl border border-default bg-default p-5 min-w-0">
-          <div class="flex flex-wrap items-start gap-3">
-            <div class="flex-1 basis-72" aria-live="polite">
-              <h2 class="text-2xl font-bold text-highlighted">{{ t['pilot_report_' + current] }}</h2>
-              <p v-if="answer" id="answer" class="mt-1 text-lg">{{ answerOf(t, current, { ...answer, rows: list }, told) }}</p>
+        <PinnedList :folds="hasStrip ? foldsOf(counts !== null, span.from !== '') : 0" :asked="[current, term, period, span, chosen, sort]" :bar-class="hasStrip || (rows.length && !report.fixed) ? 'bg-muted pb-4 space-y-4' : ''">
+          <template #bar>
+            <Timeline v-if="hasStrip" v-model:period="period" v-model:span="span" :texts="t" :title="t.pilot_period" :today="page.today" :oldest="oldest" :counts="counts" :say="n => count(t, 'pilot_lines', n, { n: n.toLocaleString(language) })" :busy="!answer" />
+            <div v-if="rows.length && !report.fixed" class="flex flex-wrap items-center gap-2">
+              <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_report_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_report_find" class="flex-1 min-w-56" />
+              <Facets v-model="chosen" :texts="t" :facets="facets" />
             </div>
-            <UButton id="report-export" size="xl" icon="i-lucide-download" :disabled="!list.length" @click="write">{{ t.pilot_export }}</UButton>
-          </div>
-          <div v-if="rows.length && !report.fixed" class="mt-4 flex flex-wrap items-center gap-2">
-            <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_report_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_report_find" class="flex-1 min-w-56" />
-            <Facets v-model="chosen" :texts="t" :facets="facets" />
-          </div>
-          <div class="mt-4">
-            <LoadingBones v-if="!answer && !failed" shape="posture" :label="t.loading" />
-            <UButton v-else-if="failed" size="lg" color="neutral" variant="outline" @click="read">{{ t.vault_try_again }}</UButton>
-            <p v-else-if="!list.length" class="py-6 text-muted">{{ t.pilot_report_empty }}</p>
-            <Rows v-else v-model:sort="sort" :columns="columns" :rows="list.slice(0, most)" :cell="cell" :fixed="report.fixed" />
-            <UButton v-if="list.length > most" id="more-rows" class="mt-3" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" @click="most += ROWS * 4">{{ fill(t.pilot_see_all, { n: (list.length - most).toLocaleString(language) }) }}</UButton>
-          </div>
-        </section>
+          </template>
+          <section class="rounded-2xl border border-default bg-default p-5 min-w-0">
+            <div class="flex flex-wrap items-start gap-3">
+              <div class="flex-1 basis-72" aria-live="polite">
+                <h2 class="text-2xl font-bold text-highlighted">{{ t['pilot_report_' + current] }}</h2>
+                <p v-if="answer" id="answer" class="mt-1 text-lg">{{ answerOf(t, current, { ...answer, rows: list }, told) }}</p>
+              </div>
+              <UButton id="report-export" size="xl" icon="i-lucide-download" :disabled="!list.length" @click="write">{{ t.pilot_export }}</UButton>
+            </div>
+            <div class="mt-4">
+              <LoadingBones v-if="!answer && !failed" shape="posture" :label="t.loading" />
+              <UButton v-else-if="failed" size="lg" color="neutral" variant="outline" @click="read">{{ t.vault_try_again }}</UButton>
+              <p v-else-if="!list.length" class="py-6 text-muted">{{ t.pilot_report_empty }}</p>
+              <Rows v-else v-model:sort="sort" :columns="columns" :rows="list.slice(0, most)" :cell="cell" :fixed="report.fixed" />
+              <UButton v-if="list.length > most" id="more-rows" class="mt-3" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" @click="most += ROWS * 4">{{ fill(t.pilot_see_all, { n: (list.length - most).toLocaleString(language) }) }}</UButton>
+            </div>
+          </section>
+        </PinnedList>
         <div v-if="solidity.length" class="grid grid-cols-1 @3xl:grid-cols-2 gap-5 items-start">
           <Box v-for="part in solidity" :key="part.id" :title="part.title"><Ranks :texts="t" :lines="part.lines" :prefix="'solid-' + part.id" /><p v-if="part.note" class="mt-3 text-sm text-muted">{{ part.note }}</p></Box>
         </div>

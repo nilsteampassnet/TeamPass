@@ -6,6 +6,7 @@ import ItemIcon from '../items/ItemIcon.vue'
 import { chosenIcon, tint } from '../items/look.js'
 import DropFolders from './DropFolders.vue'
 import FoldAll from './FoldAll.vue'
+import PinnedList from './PinnedList.vue'
 import { fill } from './flow.js'
 import { count, foldersFound } from './pages.js'
 
@@ -64,39 +65,43 @@ const unpick = () => {
 
 <template>
   <section class="rounded-2xl border border-default bg-default overflow-clip">
-    <div class="p-4 flex flex-wrap gap-3 border-b border-default">
-      <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
-      <USelect id="folders-level" v-model="level" :items="levelItems" size="lg" class="w-48 max-sm:flex-1" :aria-label="t.pilot_folders_level" />
-      <USelect v-if="deepest > 0" id="folders-depth" v-model="depth" :items="depthItems" size="lg" class="w-48 max-sm:flex-1" :aria-label="t.pilot_folders_depth_label" />
-      <FoldAll v-if="holders.length && isTree" v-model:opened="opened" :texts="t" :parents="holders" />
-    </div>
-    <div v-if="picked.length" class="p-4 space-y-3 bg-(--tint) border-b border-default">
-      <div class="flex flex-wrap items-center gap-3">
-        <p id="folders-picked" class="flex-1 font-semibold text-highlighted" role="status">{{ count(t, 'pilot_folders_picked', picked.length) }}</p>
-        <UButton v-if="!dropping" id="folders-drop" size="lg" color="error" variant="outline" icon="i-lucide-trash-2" @click="dropping = true">{{ t.delete }}</UButton>
-        <UButton id="folders-unpick" size="lg" color="neutral" variant="ghost" @click="unpick">{{ t.pilot_folders_unpick }}</UButton>
-      </div>
-      <DropFolders v-if="dropping" :config="config" :state="state" :flow="flow" :done="done" :picked="picked" @keep="dropping = false" @gone="unpick" />
-    </div>
-    <ul id="folders" class="p-2">
-      <li v-for="folder in shown" :key="folder.id" class="group/line flex items-center gap-2 rounded-lg pe-2 min-h-13" :class="picked.includes(folder.id) ? 'bg-(--tint)' : 'hover:bg-elevated/60'">
-        <span v-if="!page.readOnly" class="size-11 shrink-0 grid place-items-center"><UCheckbox v-if="!folder.locked" :id="'pick-' + folder.id" :model-value="picked.includes(folder.id)" size="xl" :aria-label="fill(t.pilot_pick, { who: folder.name })" @update:model-value="pick(folder.id, $event)" /></span>
-        <span class="flex-1 min-w-0 flex items-center" :style="{ paddingInlineStart: Math.min(folder.depth, 6) * 20 + 'px' }">
-          <button v-if="parents.has(folder.id) && isTree" :id="'unfold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-accented" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
-          <span v-else class="w-9 shrink-0" />
-          <button :id="'open-' + folder.id" type="button" class="flex-1 min-w-0 min-h-13 py-1.5 flex items-center gap-3 text-start cursor-pointer" @click="emit('open', folder)">
-            <span class="w-5 shrink-0 grid place-items-center" :class="!folder.color && 'text-primary'"><ItemIcon :icon="chosenIcon(folder.icon)" fallback="i-lucide-folder" v-bind="tint(folder.color)" /></span>
-            <span class="flex-1 min-w-0 sm:flex sm:items-center sm:gap-4">
-              <span class="block sm:flex-1 min-w-0 font-medium text-highlighted break-words">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" :title="t.pilot_folder_protected" /><UIcon v-if="folder.locked" name="i-lucide-eye" class="inline-block ms-1.5 size-4 align-middle text-muted" :title="t.pilot_folder_locked" /></span>
-              <span class="block sm:w-1/2 lg:w-104 sm:shrink-0 text-sm text-muted">{{ say(folder) }}</span>
-            </span>
-            <UIcon v-if="!page.readOnly" name="i-lucide-pencil" :class="folder.locked && 'invisible'" class="size-4 shrink-0 text-muted max-sm:hidden opacity-0 group-hover/line:opacity-100 group-focus-within/line:opacity-100" />
-          </button>
-        </span>
-      </li>
-    </ul>
-    <p v-if="!page.folders.length" class="p-8 text-center text-muted">{{ t.pilot_folders_none }}</p>
-    <p v-else-if="!shown.length" class="p-8 text-center text-muted">{{ t.pilot_folders_not_found }}</p>
-    <button v-if="found.length > most" id="more-folders" type="button" class="w-full min-h-12 px-5 text-start font-medium text-primary cursor-pointer hover:bg-elevated" @click="most += MOST">{{ fill(t.pilot_see_all, { n: found.length - most }) }}</button>
+    <PinnedList :asked="[term, level, depth]" bar-class="bg-default">
+      <template #bar>
+        <div class="p-4 flex flex-wrap gap-3 border-b border-default">
+          <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
+          <USelect id="folders-level" v-model="level" :items="levelItems" size="lg" class="w-48 max-sm:flex-1" :aria-label="t.pilot_folders_level" />
+          <USelect v-if="deepest > 0" id="folders-depth" v-model="depth" :items="depthItems" size="lg" class="w-48 max-sm:flex-1" :aria-label="t.pilot_folders_depth_label" />
+          <FoldAll v-if="holders.length && isTree" v-model:opened="opened" :texts="t" :parents="holders" />
+        </div>
+        <div v-if="picked.length" class="p-4 space-y-3 bg-(--tint) border-b border-default">
+          <div class="flex flex-wrap items-center gap-3">
+            <p id="folders-picked" class="flex-1 font-semibold text-highlighted" role="status">{{ count(t, 'pilot_folders_picked', picked.length) }}</p>
+            <UButton v-if="!dropping" id="folders-drop" size="lg" color="error" variant="outline" icon="i-lucide-trash-2" @click="dropping = true">{{ t.delete }}</UButton>
+            <UButton id="folders-unpick" size="lg" color="neutral" variant="ghost" @click="unpick">{{ t.pilot_folders_unpick }}</UButton>
+          </div>
+          <DropFolders v-if="dropping" :config="config" :state="state" :flow="flow" :done="done" :picked="picked" @keep="dropping = false" @gone="unpick" />
+        </div>
+      </template>
+      <ul id="folders" class="p-2">
+        <li v-for="folder in shown" :key="folder.id" class="group/line flex items-center gap-2 rounded-lg pe-2 min-h-13" :class="picked.includes(folder.id) ? 'bg-(--tint)' : 'hover:bg-elevated/60'">
+          <span v-if="!page.readOnly" class="size-11 shrink-0 grid place-items-center"><UCheckbox v-if="!folder.locked" :id="'pick-' + folder.id" :model-value="picked.includes(folder.id)" size="xl" :aria-label="fill(t.pilot_pick, { who: folder.name })" @update:model-value="pick(folder.id, $event)" /></span>
+          <span class="flex-1 min-w-0 flex items-center" :style="{ paddingInlineStart: Math.min(folder.depth, 6) * 20 + 'px' }">
+            <button v-if="parents.has(folder.id) && isTree" :id="'unfold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-accented" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
+            <span v-else class="w-9 shrink-0" />
+            <button :id="'open-' + folder.id" type="button" class="flex-1 min-w-0 min-h-13 py-1.5 flex items-center gap-3 text-start cursor-pointer" @click="emit('open', folder)">
+              <span class="w-5 shrink-0 grid place-items-center" :class="!folder.color && 'text-primary'"><ItemIcon :icon="chosenIcon(folder.icon)" fallback="i-lucide-folder" v-bind="tint(folder.color)" /></span>
+              <span class="flex-1 min-w-0 sm:flex sm:items-center sm:gap-4">
+                <span class="block sm:flex-1 min-w-0 font-medium text-highlighted break-words">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" :title="t.pilot_folder_protected" /><UIcon v-if="folder.locked" name="i-lucide-eye" class="inline-block ms-1.5 size-4 align-middle text-muted" :title="t.pilot_folder_locked" /></span>
+                <span class="block sm:w-1/2 lg:w-104 sm:shrink-0 text-sm text-muted">{{ say(folder) }}</span>
+              </span>
+              <UIcon v-if="!page.readOnly" name="i-lucide-pencil" :class="folder.locked && 'invisible'" class="size-4 shrink-0 text-muted max-sm:hidden opacity-0 group-hover/line:opacity-100 group-focus-within/line:opacity-100" />
+            </button>
+          </span>
+        </li>
+      </ul>
+      <p v-if="!page.folders.length" class="p-8 text-center text-muted">{{ t.pilot_folders_none }}</p>
+      <p v-else-if="!shown.length" class="p-8 text-center text-muted">{{ t.pilot_folders_not_found }}</p>
+      <button v-if="found.length > most" id="more-folders" type="button" class="w-full min-h-12 px-5 text-start font-medium text-primary cursor-pointer hover:bg-elevated" @click="most += MOST">{{ fill(t.pilot_see_all, { n: found.length - most }) }}</button>
+    </PinnedList>
   </section>
 </template>

@@ -4,6 +4,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Fields from './Fields.vue'
 import Path from './Path.vue'
+import PinnedList from './PinnedList.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
 import { changedFields, count, plain } from './pages.js'
@@ -189,18 +190,22 @@ onMounted(wish)
         </div>
         <template v-if="chosen === 'role'">
           <p>{{ t.pilot_groups_help }}</p>
-          <div class="flex flex-wrap gap-3">
-            <SearchInput v-if="groups.length > 8 || term" id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_group" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_group" />
-            <UButton id="read-groups" size="lg" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="state.busy === 'get_list_of_groups_in_ldap'" @click="readGroups">{{ t.pilot_read_groups }}</UButton>
-          </div>
-          <p v-if="!groups.length && !term" class="text-muted">{{ t.pilot_groups_none }}</p>
-          <ul id="groups" class="grid grid-cols-1 @4xl:grid-cols-2 gap-x-8">
-            <li v-for="group in groups" :key="group.id" class="py-2 flex items-center gap-3 border-b border-default">
-              <span class="flex-1 min-w-0 font-medium text-highlighted break-words">{{ group.name }}</span>
-              <UIcon name="i-lucide-arrow-right" class="size-5 text-muted shrink-0" />
-              <USelectMenu :model-value="group.role" value-key="value" :items="roleItems" size="lg" class="w-44 shrink-0" :color="group.role === 0 ? 'warning' : 'primary'" :disabled="state.busy !== ''" :aria-label="fill(t.pilot_group_role, { group: group.name })" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="role => link(group, role)" />
-            </li>
-          </ul>
+          <PinnedList :asked="term" bar-class="bg-default -mx-5 px-5 py-3">
+            <template #bar>
+              <div class="flex flex-wrap gap-3">
+                <SearchInput v-if="groups.length > 8 || term" id="page-search" v-model="term" size="lg" class="flex-1 min-w-52" :placeholder="t.pilot_find_group" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_group" />
+                <UButton id="read-groups" size="lg" color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="state.busy === 'get_list_of_groups_in_ldap'" @click="readGroups">{{ t.pilot_read_groups }}</UButton>
+              </div>
+            </template>
+            <p v-if="!groups.length && !term" class="text-muted">{{ t.pilot_groups_none }}</p>
+            <ul id="groups" class="grid grid-cols-1 @4xl:grid-cols-2 gap-x-8">
+              <li v-for="group in groups" :key="group.id" class="py-2 flex items-center gap-3 border-b border-default">
+                <span class="flex-1 min-w-0 font-medium text-highlighted break-words">{{ group.name }}</span>
+                <UIcon name="i-lucide-arrow-right" class="size-5 text-muted shrink-0" />
+                <USelectMenu :model-value="group.role" value-key="value" :items="roleItems" size="lg" class="w-44 shrink-0" :color="group.role === 0 ? 'warning' : 'primary'" :disabled="state.busy !== ''" :aria-label="fill(t.pilot_group_role, { group: group.name })" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="role => link(group, role)" />
+              </li>
+            </ul>
+          </PinnedList>
         </template>
         <ul v-if="kind === 'ldap' && page.findings.length" id="findings" class="space-y-2">
           <li v-for="finding in page.findings" :key="finding.text" class="flex gap-2"><UIcon name="i-lucide-triangle-alert" class="size-5 mt-0.5 shrink-0" :class="finding.serious ? 'text-error' : 'text-warning'" /><span>{{ finding.text }}<b v-if="finding.advice" class="block font-medium text-highlighted">{{ fill(t.pilot_advice, { value: finding.advice }) }}</b></span></li>

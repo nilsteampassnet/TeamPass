@@ -59,7 +59,7 @@ const erase = async () => {
         <UButton v-if="old.length" id="erase-old" size="xl" color="error" variant="outline" icon="i-lucide-trash-2" @click="start(old)">{{ count(t, 'pilot_erase_accounts', old.length) }}</UButton>
       </section>
       <section class="rounded-2xl border border-default bg-default overflow-clip">
-        <div class="flex flex-wrap items-center gap-2 px-5 py-2 min-h-14 border-b border-default" :class="chosen.length && 'bg-(--tint)'">
+        <div class="sticky top-0 z-10 flex flex-wrap items-center gap-2 px-5 py-2 min-h-14 border-b border-default" :class="chosen.length ? 'bg-[color-mix(in_oklab,var(--ui-primary)_12%,var(--ui-bg))]' : 'bg-default'">
           <UCheckbox id="pick-trash" :model-value="chosen.length === people.length ? true : chosen.length ? 'indeterminate' : false" size="xl" class="py-2 me-2" :label="chosen.length ? count(t, 'pilot_picked', chosen.length) : count(t, 'pilot_people', people.length)" @update:model-value="on => pick(people, on === true)" />
           <template v-if="chosen.length">
             <UButton id="restore-many" size="lg" color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="state.busy !== ''" @click="change(chosen, 'open')">{{ t.pilot_restore }}</UButton>

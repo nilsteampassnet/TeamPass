@@ -6,6 +6,7 @@ import { saveFile } from '../shared/download.js'
 import { decodeEntities } from '../shared/text.js'
 import Box from './Box.vue'
 import Chips from './Chips.vue'
+import PinnedList from './PinnedList.vue'
 import Rules from './Rules.vue'
 import TurnedOff from './TurnedOff.vue'
 import { fill } from './flow.js'
@@ -132,17 +133,21 @@ onMounted(wish)
 
       <div v-if="review" class="grid grid-cols-1 gap-5 items-start" :class="pending && '@4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]'">
         <Box v-if="pending" :title="t.pilot_review_questions" :note="t.pilot_review_questions_help">
-          <Chips v-if="roles.length > 2" v-model="role" :items="roles" :label="t.pilot_role" prefix="role" class="mb-2" />
-          <ul id="questions" class="divide-y divide-default">
-            <li v-for="item in left.slice(0, most)" :key="item.id" class="py-3 flex flex-wrap items-center gap-3">
-              <span class="flex-1 min-w-56"><b class="text-highlighted break-words">{{ fill(t.pilot_review_question, { role: item.role, folder: item.folder }) }}</b><span class="block text-sm text-muted">{{ say(item) }}</span></span>
-              <span class="flex gap-2">
-                <UButton v-if="item.may !== 'none'" :id="'keep-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-check" :disabled="state.busy !== ''" @click="decide(item, 'attested')">{{ t.pilot_review_keep }}</UButton>
-                <UButton v-if="item.may === 'both'" :id="'drop-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-x" :disabled="state.busy !== ''" @click="ask(item)">{{ t.pilot_review_drop }}</UButton>
-              </span>
-            </li>
-          </ul>
-          <button v-if="left.length > most" id="more-questions" type="button" class="w-full min-h-12 text-start font-medium text-primary cursor-pointer" @click="most += STEP * 4">{{ fill(t.pilot_see_all, { n: left.length - most }) }}</button>
+          <PinnedList :asked="role" bar-class="bg-default -mx-5 px-5">
+            <template #bar>
+              <Chips v-if="roles.length > 2" v-model="role" :items="roles" :label="t.pilot_role" prefix="role" class="py-2" />
+            </template>
+            <ul id="questions" class="divide-y divide-default">
+              <li v-for="item in left.slice(0, most)" :key="item.id" class="py-3 flex flex-wrap items-center gap-3">
+                <span class="flex-1 min-w-56"><b class="text-highlighted break-words">{{ fill(t.pilot_review_question, { role: item.role, folder: item.folder }) }}</b><span class="block text-sm text-muted">{{ say(item) }}</span></span>
+                <span class="flex gap-2">
+                  <UButton v-if="item.may !== 'none'" :id="'keep-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-check" :disabled="state.busy !== ''" @click="decide(item, 'attested')">{{ t.pilot_review_keep }}</UButton>
+                  <UButton v-if="item.may === 'both'" :id="'drop-' + item.id" size="lg" color="neutral" variant="outline" icon="i-lucide-x" :disabled="state.busy !== ''" @click="ask(item)">{{ t.pilot_review_drop }}</UButton>
+                </span>
+              </li>
+            </ul>
+            <button v-if="left.length > most" id="more-questions" type="button" class="w-full min-h-12 text-start font-medium text-primary cursor-pointer" @click="most += STEP * 4">{{ fill(t.pilot_see_all, { n: left.length - most }) }}</button>
+          </PinnedList>
         </Box>
         <Box :title="isOwn ? t.pilot_reviews_yours : t.pilot_reviews_all">
           <ul id="reviews" class="divide-y divide-default">

@@ -8,12 +8,13 @@ import Box from './Box.vue'
 import Chips from './Chips.vue'
 import Facets from './Facets.vue'
 import Fields from './Fields.vue'
+import PinnedList from './PinnedList.vue'
 import Rules from './Rules.vue'
 import Timeline from './Timeline.vue'
 import { fill } from './flow.js'
 import { changedFields, count, fieldsOf, sentence } from './pages.js'
 import { LOGS, RARE, byDay, eventsOf, folderItems } from './proof.js'
-import { NONE, barsOf, isChosen, periodOf, tell } from './timeline.js'
+import { NONE, barsOf, foldsOf, isChosen, periodOf, tell } from './timeline.js'
 import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
@@ -158,44 +159,50 @@ const save = async () => {
     <div v-if="failed" class="p-8 text-center"><UButton size="lg" color="neutral" variant="outline" @click="read">{{ t.vault_try_again }}</UButton></div>
     <LoadingBones v-else-if="!log" shape="posture" :label="t.loading" />
     <template v-else>
-      <Timeline v-model:period="period" v-model:span="span" :texts="t" :title="t.pilot_topic_logs" :today="page.today" :oldest="page.oldest" :counts="counts" :say="n => count(t, 'pilot_events', n, { n: n.toLocaleString(language) })" :busy="reading" />
-      <div class="space-y-3">
-        <div class="flex flex-wrap items-center gap-3">
-          <Chips v-model="kind" :items="kinds" :label="t.pilot_logs_kind" prefix="kind" />
-          <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_logs_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_logs_find" :loading="reading" class="flex-1 min-w-64" maxlength="100" />
+      <PinnedList :folds="foldsOf(true, span.from !== '')" :asked="[kind, term, period, span, chosen]">
+        <template #bar>
+          <div class="space-y-4">
+            <Timeline v-model:period="period" v-model:span="span" :texts="t" :title="t.pilot_topic_logs" :today="page.today" :oldest="page.oldest" :counts="counts" :say="n => count(t, 'pilot_events', n, { n: n.toLocaleString(language) })" :busy="reading" />
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center gap-3">
+                <Chips v-model="kind" :items="kinds" :label="t.pilot_logs_kind" prefix="kind" />
+                <SearchInput id="page-search" v-model="term" size="xl" :placeholder="t.pilot_logs_find" :clear-label="t.vault_clear_search" :aria-label="t.pilot_logs_find" :loading="reading" class="flex-1 min-w-64" maxlength="100" />
+              </div>
+              <Facets v-model="chosen" :texts="t" :facets="facets" />
+            </div>
+          </div>
+        </template>
+        <div class="grid grid-cols-1 @4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-5 items-start">
+          <section class="rounded-2xl border border-default bg-default overflow-clip" :class="reading && 'opacity-70'" :aria-label="t.pilot_topic_logs">
+            <div id="lines">
+              <section v-for="day in days" :key="day.day">
+                <h3 class="sticky top-(--pinned) z-10 bg-elevated px-4 py-2 font-semibold text-highlighted">{{ nameOf(day.day) }}</h3>
+                <ul class="divide-y divide-default">
+                  <li v-for="line in day.lines" :key="line.id" class="px-4 py-2.5 flex items-start gap-3">
+                    <span class="text-muted tabular-nums shrink-0 w-12">{{ line.hour }}</span>
+                    <UIcon :name="LOGS[line.kind]" class="size-5 mt-0.5 shrink-0" :class="['refused', 'error'].includes(line.kind) ? 'text-error' : 'text-primary'" />
+                    <span class="flex-1 min-w-0 break-words"><template v-for="(part, index) in words(line)" :key="index"><b v-if="part.strong" class="text-highlighted font-semibold">{{ part.text }}</b><template v-else>{{ part.text }}</template></template><span v-if="line.more" class="block text-sm text-muted">{{ line.more }}</span></span>
+                  </li>
+                </ul>
+              </section>
+              <p v-if="!log.lines.length" class="p-8 text-center text-muted">{{ t.pilot_logs_none }}</p>
+            </div>
+            <div class="border-t border-default px-4 py-2.5 flex flex-wrap items-center gap-3">
+              <span class="flex-1 min-w-36 text-muted">{{ fill(t.pilot_logs_shown, { n: log.lines.length, all: count(t, 'pilot_lines', all) }) }}</span>
+              <UButton v-if="all > log.lines.length && most < MOST" id="more-lines" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" :disabled="reading" @click="more">{{ t.pilot_logs_more }}</UButton>
+              <UButton id="write-log" size="lg" color="neutral" variant="outline" icon="i-lucide-download" :loading="writing" :disabled="!all" @click="write">{{ t.pilot_export }}</UButton>
+              <UButton v-if="isOwner && kind !== 'sent'" id="clean-log" size="lg" color="neutral" variant="outline" icon="i-lucide-eraser" :loading="state.busy === 'pilot_log_clean'" :disabled="!all || reading" @click="ask">{{ t.pilot_logs_clean }}</UButton>
+              <p v-else-if="isOwner" id="sent-kept" class="w-full text-sm text-muted">{{ t.pilot_logs_sent_kept }}</p>
+            </div>
+          </section>
+          <Box :title="t.pilot_logs_who">
+            <Chips v-model="by" :items="[{ id: 'people', name: t.pilot_logs_people }, { id: 'roles', name: t.pilot_roles }]" :label="t.pilot_logs_who" prefix="by" />
+            <p v-if="!ranks.length" class="mt-4 text-muted">{{ kind === 'refused' ? t.pilot_logs_who_refused : t.pilot_logs_none }}</p>
+            <ul id="ranks" class="mt-4 space-y-1"><li v-for="rank in ranks" :key="rank.id"><button type="button" class="w-full rounded-lg px-2 py-1.5 -mx-2 text-start cursor-pointer" :class="chosen[facetOf] === rank.id ? 'bg-(--tint)' : 'hover:bg-elevated'" :aria-pressed="chosen[facetOf] === rank.id" @click="follow(rank)"><span class="flex justify-between gap-3"><span class="text-highlighted break-words min-w-0">{{ rank.name }}</span><b class="tabular-nums">{{ rank.n.toLocaleString(language) }}</b></span><span class="block h-2 mt-1 rounded-full bg-elevated"><span class="block h-full rounded-full bg-primary" :style="{ width: rank.n / ranks[0].n * 100 + '%' }" /></span></button></li></ul>
+            <p v-if="by === 'roles' && ranks.length" class="mt-4 text-sm text-muted">{{ t.pilot_logs_roles_help }}</p>
+          </Box>
         </div>
-        <Facets v-model="chosen" :texts="t" :facets="facets" />
-      </div>
-      <div class="grid grid-cols-1 @4xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-5 items-start">
-        <section class="rounded-2xl border border-default bg-default overflow-clip" :class="reading && 'opacity-70'" :aria-label="t.pilot_topic_logs">
-          <div id="lines">
-            <section v-for="day in days" :key="day.day">
-              <h3 class="bg-elevated px-4 py-2 font-semibold text-highlighted">{{ nameOf(day.day) }}</h3>
-              <ul class="divide-y divide-default">
-                <li v-for="line in day.lines" :key="line.id" class="px-4 py-2.5 flex items-start gap-3">
-                  <span class="text-muted tabular-nums shrink-0 w-12">{{ line.hour }}</span>
-                  <UIcon :name="LOGS[line.kind]" class="size-5 mt-0.5 shrink-0" :class="['refused', 'error'].includes(line.kind) ? 'text-error' : 'text-primary'" />
-                  <span class="flex-1 min-w-0 break-words"><template v-for="(part, index) in words(line)" :key="index"><b v-if="part.strong" class="text-highlighted font-semibold">{{ part.text }}</b><template v-else>{{ part.text }}</template></template><span v-if="line.more" class="block text-sm text-muted">{{ line.more }}</span></span>
-                </li>
-              </ul>
-            </section>
-            <p v-if="!log.lines.length" class="p-8 text-center text-muted">{{ t.pilot_logs_none }}</p>
-          </div>
-          <div class="border-t border-default px-4 py-2.5 flex flex-wrap items-center gap-3">
-            <span class="flex-1 min-w-36 text-muted">{{ fill(t.pilot_logs_shown, { n: log.lines.length, all: count(t, 'pilot_lines', all) }) }}</span>
-            <UButton v-if="all > log.lines.length && most < MOST" id="more-lines" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" :disabled="reading" @click="more">{{ t.pilot_logs_more }}</UButton>
-            <UButton id="write-log" size="lg" color="neutral" variant="outline" icon="i-lucide-download" :loading="writing" :disabled="!all" @click="write">{{ t.pilot_export }}</UButton>
-            <UButton v-if="isOwner && kind !== 'sent'" id="clean-log" size="lg" color="neutral" variant="outline" icon="i-lucide-eraser" :loading="state.busy === 'pilot_log_clean'" :disabled="!all || reading" @click="ask">{{ t.pilot_logs_clean }}</UButton>
-            <p v-else-if="isOwner" id="sent-kept" class="w-full text-sm text-muted">{{ t.pilot_logs_sent_kept }}</p>
-          </div>
-        </section>
-        <Box :title="t.pilot_logs_who">
-          <Chips v-model="by" :items="[{ id: 'people', name: t.pilot_logs_people }, { id: 'roles', name: t.pilot_roles }]" :label="t.pilot_logs_who" prefix="by" />
-          <p v-if="!ranks.length" class="mt-4 text-muted">{{ kind === 'refused' ? t.pilot_logs_who_refused : t.pilot_logs_none }}</p>
-          <ul id="ranks" class="mt-4 space-y-1"><li v-for="rank in ranks" :key="rank.id"><button type="button" class="w-full rounded-lg px-2 py-1.5 -mx-2 text-start cursor-pointer" :class="chosen[facetOf] === rank.id ? 'bg-(--tint)' : 'hover:bg-elevated'" :aria-pressed="chosen[facetOf] === rank.id" @click="follow(rank)"><span class="flex justify-between gap-3"><span class="text-highlighted break-words min-w-0">{{ rank.name }}</span><b class="tabular-nums">{{ rank.n.toLocaleString(language) }}</b></span><span class="block h-2 mt-1 rounded-full bg-elevated"><span class="block h-full rounded-full bg-primary" :style="{ width: rank.n / ranks[0].n * 100 + '%' }" /></span></button></li></ul>
-          <p v-if="by === 'roles' && ranks.length" class="mt-4 text-sm text-muted">{{ t.pilot_logs_roles_help }}</p>
-        </Box>
-      </div>
+      </PinnedList>
     </template>
     <Rules v-if="isOwner" :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
     <Box v-if="isOwner" :title="t.pilot_syslog_fields" :note="t.pilot_syslog_fields_help">

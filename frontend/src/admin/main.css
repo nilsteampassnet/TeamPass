@@ -80,5 +80,8 @@
 /* Cells that stay in place while the others scroll: the gap between the cells is covered too */
 .gapless { box-shadow: 0 0 0 4px var(--ui-bg); }
 
+/* Names of columns that stay in place: a border of the table would scroll away */
+.ruled > th { background: linear-gradient(var(--ui-border-accented), var(--ui-border-accented)) bottom / 100% 2px no-repeat var(--ui-bg); }
+
 /* Discreet scrollbars */
 .slim { scrollbar-width: thin; scrollbar-color: var(--ui-border-accented) transparent; }

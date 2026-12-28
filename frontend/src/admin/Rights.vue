@@ -6,6 +6,7 @@ import DraftBar from './DraftBar.vue'
 import FoldAll from './FoldAll.vue'
 import Folders from './Folders.vue'
 import FolderSheet from './FolderSheet.vue'
+import PinnedList from './PinnedList.vue'
 import RoleSheet from './RoleSheet.vue'
 import Rules from './Rules.vue'
 import { fill } from './flow.js'
@@ -114,7 +115,14 @@ const differ = computed(() => compared.value ? differing(page.value.folders, com
 const isDifferent = ({ id }) => differ.value.has(id) || (term.value === '' && !spread.value.has(id) && inner.value.get(id)?.some(one => differ.value.has(one.id)))
 
 // ---- columns moved with the mouse, a finger on the handle, or the arrows of the keyboard
+// The names of the roles stay in sight above the table: both scroll sideways together
+const heads = ref(null)
 const table = ref(null)
+const follow = (one, other) => {
+  pointed.value = null
+  if (other) other.scrollLeft = one.scrollLeft
+}
+const widths = computed(() => ({ minWidth: 15 + columns.value * 6.5 + 'rem', maxWidth: 15 + columns.value * 13 + 'rem' }))
 const held = ref(null)
 let press = null
 let moved = false
@@ -126,10 +134,10 @@ const drag = event => {
     held.value = press.id
     moved = true
   }
-  const box = table.value.getBoundingClientRect()
-  if (event.clientX > box.right - 60) table.value.scrollLeft += 12
-  else if (event.clientX < box.left + 280) table.value.scrollLeft -= 12
-  const over = [...table.value.querySelectorAll('th[data-role]')].find(cell => {
+  const box = heads.value.getBoundingClientRect()
+  if (event.clientX > box.right - 60) heads.value.scrollLeft += 12
+  else if (event.clientX < box.left + 280) heads.value.scrollLeft -= 12
+  const over = [...heads.value.querySelectorAll('th[data-role]')].find(cell => {
     const { left, right: end } = cell.getBoundingClientRect()
     return event.clientX >= left && event.clientX < end
   })
@@ -289,75 +297,88 @@ onMounted(wish)
       </div>
     </div>
     <Folders v-if="tab === 'folders'" id="rights-panel" role="tabpanel" aria-labelledby="rights-tab-folders" :config="config" :state="state" :flow="flow" :done="done" @open="sheet = { kind: 'folder', entry: $event }" />
-    <section v-else id="rights-panel" role="tabpanel" class="rounded-2xl border border-default bg-default overflow-clip lg:flex lg:flex-col lg:max-h-[max(36rem,calc(100dvh-14.5rem))]" aria-labelledby="rights-tab-grid">
-      <div class="shrink-0 p-4 space-y-3 border-b border-default">
-        <div v-if="!page.readOnly" class="flex flex-wrap items-center gap-x-5 gap-y-3">
-          <div role="radiogroup" :aria-label="t.pilot_brush" class="flex flex-wrap gap-1.5 @max-lg:grid @max-lg:grid-cols-2 @max-lg:w-full">
-            <button v-for="look in RIGHTS" :id="'brush-' + look.key" :key="look.key" type="button" role="radio" :aria-checked="brush === look.id" class="min-h-11 px-3 rounded-lg flex items-center gap-2 font-medium leading-tight text-start border-2 cursor-pointer" :class="[look.look, brush === look.id ? 'border-(--ui-text-highlighted)' : look.id === '' ? 'border-accented border-dashed' : 'border-transparent']" @click="brush = look.id"><UIcon :name="look.icon" class="size-5" />{{ LOOKS[look.id].name }}</button>
-          </div>
-          <USwitch id="deep" v-model="deep" :label="t.pilot_deep" />
-        </div>
-        <div class="flex flex-wrap items-center gap-3">
-          <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-48" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
-          <USelect v-if="deepest > 0" id="grid-depth" v-model="depth" :items="depthItems" size="lg" class="w-44 max-sm:flex-1" :aria-label="t.pilot_folders_depth_label" />
-          <FoldAll v-if="holders.length && isTree" v-model:opened="opened" :texts="t" :parents="holders" />
-          <span class="flex items-center gap-2 max-sm:w-full"><UIcon name="i-lucide-glasses" class="size-5 text-primary" /><label for="eyes">{{ t.pilot_eyes }}</label><USelectMenu id="eyes" v-model="eyes" value-key="value" :items="peopleItems" clear :placeholder="t.pilot_eyes_nobody" size="lg" class="w-56 max-sm:flex-1" :search-input="{ placeholder: t.pilot_find_person }" /></span>
-          <USwitch v-if="page.roles.length > 1" id="compare" :model-value="comparing" :label="t.pilot_compare" @update:model-value="compare" />
-        </div>
-        <div v-if="comparing" class="flex flex-wrap items-center gap-3">
-          <USelectMenu v-for="at in [0, 1]" :id="'compare-' + at" :key="at" :model-value="pair[at]" value-key="value" :items="otherRoles(at)" size="lg" class="flex-1 min-w-40 max-w-72 max-sm:basis-full max-sm:max-w-none" :aria-label="at ? t.pilot_compare_second : t.pilot_compare_first" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="pair = at ? [pair[0], $event] : [$event, pair[1]]" />
-          <p id="compare-story" class="font-medium text-highlighted" aria-live="polite">{{ differ.size ? count(t, 'pilot_compare_differ', differ.size) : t.pilot_compare_same }}</p>
-        </div>
-      </div>
-      <p v-if="watched" id="eyes-story" class="shrink-0 px-4 py-3 bg-(--tint) text-highlighted" aria-live="polite">{{ told }}</p>
-      <div v-if="page.folders.length && (page.roles.length || watched)" ref="table" class="slim isolate overflow-auto overscroll-x-contain max-lg:max-h-[75dvh] lg:min-h-0" @scroll="pointed = null">
-        <table id="rights" class="w-full table-fixed border-separate border-spacing-1 px-2 pb-2" :style="{ minWidth: 15 + columns * 6.5 + 'rem', maxWidth: 15 + columns * 13 + 'rem' }">
-          <thead>
-            <tr>
-              <th scope="col" class="gapless sticky left-0 top-0 z-30 bg-default text-start align-bottom font-normal text-sm text-muted ps-2 w-60 max-sm:w-40"><span class="flex items-end gap-2 pb-1"><span class="flex-1 pb-1">{{ page.readOnly ? '' : t.pilot_paint_help }}</span><USelectMenu v-if="!fixed && page.roles.length" id="shown-roles" :model-value="roles.map(({ id }) => id)" value-key="value" :items="roleItems" multiple size="lg" color="neutral" variant="soft" class="size-9 shrink-0 p-0 rounded-full grid place-items-center cursor-pointer" :ui="{ content: 'w-64', trailing: 'hidden' }" :content="{ align: 'start' }" :aria-label="t.pilot_role_show" :title="t.pilot_role_show" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="show"><UIcon name="i-lucide-plus" class="size-5 text-primary" /></USelectMenu></span></th>
-              <th v-if="watched" scope="col" class="gapless sticky top-0 z-20 bg-default align-bottom leading-tight font-semibold text-primary p-1">{{ watched.name }}</th>
-              <th v-for="role in roles" :key="role.id" scope="col" :data-role="role.id" class="group/column gapless sticky top-0 z-20 bg-default align-bottom" :class="!fixed && 'select-none'" @pointerdown="grab($event, role.id)">
-                <span v-if="!fixed" class="absolute z-10 inset-x-1 bottom-0.5 flex justify-between transition-opacity pointer-fine:opacity-0 group-hover/column:opacity-100 group-has-focus-visible/column:opacity-100" :class="held !== null && held !== role.id && 'opacity-0!'">
-                  <button :id="'move-role-' + role.id" type="button" class="size-6 grid place-items-center rounded-md text-muted touch-none cursor-grab active:cursor-grabbing hover:bg-accented hover:text-highlighted" :aria-label="fill(t.pilot_role_move, { role: role.name })" :title="fill(t.pilot_role_move, { role: role.name })" @keydown.left.prevent="step(role.id, -1)" @keydown.right.prevent="step(role.id, 1)"><UIcon name="i-lucide-grip-vertical" class="size-4" /></button>
-                  <button :id="'hide-role-' + role.id" type="button" class="size-6 grid place-items-center rounded-md text-muted cursor-pointer hover:bg-accented hover:text-highlighted disabled:opacity-40 disabled:cursor-not-allowed" :disabled="touched.has(role.id)" :aria-label="fill(t.pilot_role_hide, { role: role.name })" :title="touched.has(role.id) ? t.pilot_role_hide_draft : fill(t.pilot_role_hide, { role: role.name })" @pointerdown.stop @click="show(chosenRoles.filter(id => id !== role.id))"><UIcon name="i-lucide-x" class="size-4" /></button>
-                </span>
-                <button :id="'role-' + role.id" type="button" class="w-full min-h-12 rounded-lg px-1 cursor-pointer leading-tight transition-colors" :class="held === role.id ? 'bg-primary/20 ring-2 ring-primary cursor-grabbing' : fixed ? 'hover:bg-elevated' : 'group-hover/column:bg-elevated group-has-focus-visible/column:bg-elevated pointer-coarse:pb-6'" @click="openRole(role)"><span class="block text-[0.9375rem] font-semibold text-highlighted break-words">{{ role.name }}</span><span class="text-sm font-normal text-muted transition-opacity" :class="!fixed && 'pointer-fine:group-hover/column:opacity-0 pointer-fine:group-has-focus-visible/column:opacity-0'">{{ count(t, 'pilot_people', role.people) }}</span></button>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="folder in folders" :key="folder.id" :data-differs="isDifferent(folder) || undefined">
-              <th scope="row" class="gapless sticky left-0 z-10 text-start font-medium" :class="isDifferent(folder) ? 'rounded-lg bg-[color-mix(in_oklab,var(--ui-warning)_16%,var(--ui-bg))]' : 'bg-default'">
-                <span class="flex items-center" :style="{ paddingInlineStart: Math.min(folder.depth, 6) * 16 + 'px' }">
-                  <button v-if="parents.has(folder.id) && isTree" :id="'fold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-elevated" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
-                  <span v-else class="w-9 shrink-0" />
-                  <button :id="'folder-' + folder.id" type="button" class="flex-1 min-w-0 min-h-11 rounded-lg pe-2 text-start text-highlighted break-words cursor-pointer hover:bg-elevated" @click="sheet = { kind: 'folder', entry: folder }">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" /><UIcon v-if="folder.locked" name="i-lucide-eye" class="inline-block ms-1.5 size-4 align-middle text-muted" :title="t.pilot_folder_locked" /></button>
-                </span>
-              </th>
-              <td v-if="watched"><span :id="'seen-' + folder.id" class="w-full h-11 rounded-lg grid place-items-center text-sm font-semibold ring-2 ring-primary ring-inset" :class="[LOOKS[seen(folder.id)].look]">{{ LOOKS[seen(folder.id)].short || t.pilot_closed }}</span></td>
-              <td v-for="role in roles" :key="role.id" class="transition-opacity" :class="held !== null && held !== role.id && 'opacity-35'">
-                <button :id="`cell-${folder.id}-${role.id}`" type="button" class="group/cell relative block w-full h-11 rounded-lg text-sm font-medium" :class="[page.readOnly || folder.locked ? 'cursor-default' : isBeyond(role, folder) ? 'cursor-not-allowed' : 'cursor-pointer hover:ring-2 ring-primary', LOOKS[right(role.id, folder.id)].look, right(role.id, folder.id) === '' && 'bg-muted!', state.painted[role.id + ':' + folder.id] !== undefined && 'outline-3 outline-dashed outline-warning -outline-offset-2']" :aria-label="nameOfCell(role, folder)" :title="isBeyond(role, folder) ? t.pilot_right_beyond : undefined" @click="paint(folder, role.id)" @pointerenter="point($event, role, folder)" @pointerleave="pointed = null" @focus="point($event, role, folder)" @blur="pointed = null">{{ LOOKS[right(role.id, folder.id)].short }}<UIcon v-if="markOf(role, folder)" :name="markOf(role, folder).kind === 'hides' ? 'i-lucide-ellipsis' : 'i-lucide-replace'" class="absolute end-1 bottom-0 size-3.5 opacity-60 group-hover/cell:opacity-100" /></button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <UTooltip v-if="hint" :key="pointed.key" open :reference="pointed.at" :content="{ side: 'top' }" :ui="{ content: 'h-auto max-w-80 px-3 py-2 text-sm' }">
-          <template #content>
-            <div id="cell-hint">
-              <p class="font-semibold text-highlighted">{{ hint.kind === 'hides' ? t.pilot_hides : t.pilot_replaces }}</p>
-              <ul class="my-1">
-                <li v-for="one in hint.list.slice(0, MOST_TOLD)" :key="one.id" class="break-words">{{ fill(t.pilot_hides_one, { folder: one.name, right: LOOKS[one.right].name }) }}</li>
-                <li v-if="hint.list.length > MOST_TOLD">{{ count(t, 'pilot_hides_more', hint.list.length - MOST_TOLD) }}</li>
-              </ul>
-              <p class="text-muted">{{ page.readOnly ? '' : hint.kind === 'replaces' ? t.pilot_replaces_help : deep ? t.pilot_hides_deep : t.pilot_hides_alone }}</p>
+    <section v-else id="rights-panel" role="tabpanel" class="rounded-2xl border border-default bg-default overflow-clip" aria-labelledby="rights-tab-grid">
+      <PinnedList :asked="[term, depth]" bar-class="bg-default">
+        <template #bar>
+          <div class="p-4 space-y-3 border-b border-default">
+            <div v-if="!page.readOnly" class="flex flex-wrap items-center gap-x-5 gap-y-3">
+              <div role="radiogroup" :aria-label="t.pilot_brush" class="flex flex-wrap gap-1.5 @max-lg:grid @max-lg:grid-cols-2 @max-lg:w-full">
+                <button v-for="look in RIGHTS" :id="'brush-' + look.key" :key="look.key" type="button" role="radio" :aria-checked="brush === look.id" class="min-h-11 px-3 rounded-lg flex items-center gap-2 font-medium leading-tight text-start border-2 cursor-pointer" :class="[look.look, brush === look.id ? 'border-(--ui-text-highlighted)' : look.id === '' ? 'border-accented border-dashed' : 'border-transparent']" @click="brush = look.id"><UIcon :name="look.icon" class="size-5" />{{ LOOKS[look.id].name }}</button>
+              </div>
+              <USwitch id="deep" v-model="deep" :label="t.pilot_deep" />
             </div>
-          </template>
-        </UTooltip>
-      </div>
-      <p v-else class="shrink-0 p-8 text-center text-muted">{{ t.pilot_rights_empty }}</p>
-      <p v-if="!folders.length && page.folders.length" class="shrink-0 p-8 text-center text-muted">{{ t.pilot_no_folder_found }}</p>
-      <button v-if="visible.length > most" id="more-folders" type="button" class="shrink-0 w-full min-h-12 px-5 text-start font-medium text-primary cursor-pointer hover:bg-elevated" @click="most += MOST_FOLDERS">{{ fill(t.pilot_see_all, { n: visible.length - most }) }}</button>
-      <DraftBar v-if="cells.length" class="shrink-0" id="rights" :texts="t" :title="count(t, 'pilot_rights_draft', cells.length)" :busy="state.busy === 'pilot_rights'" @cancel="state.painted = {}" @apply="apply">
+            <div class="flex flex-wrap items-center gap-3">
+              <SearchInput id="page-search" v-model="term" size="lg" class="flex-1 min-w-48" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
+              <USelect v-if="deepest > 0" id="grid-depth" v-model="depth" :items="depthItems" size="lg" class="w-44 max-sm:flex-1" :aria-label="t.pilot_folders_depth_label" />
+              <FoldAll v-if="holders.length && isTree" v-model:opened="opened" :texts="t" :parents="holders" />
+              <span class="flex items-center gap-2 max-sm:w-full"><UIcon name="i-lucide-glasses" class="size-5 text-primary" /><label for="eyes">{{ t.pilot_eyes }}</label><USelectMenu id="eyes" v-model="eyes" value-key="value" :items="peopleItems" clear :placeholder="t.pilot_eyes_nobody" size="lg" class="w-56 max-sm:flex-1" :search-input="{ placeholder: t.pilot_find_person }" /></span>
+              <USwitch v-if="page.roles.length > 1" id="compare" :model-value="comparing" :label="t.pilot_compare" @update:model-value="compare" />
+            </div>
+            <div v-if="comparing" class="flex flex-wrap items-center gap-3">
+              <USelectMenu v-for="at in [0, 1]" :id="'compare-' + at" :key="at" :model-value="pair[at]" value-key="value" :items="otherRoles(at)" size="lg" class="flex-1 min-w-40 max-w-72 max-sm:basis-full max-sm:max-w-none" :aria-label="at ? t.pilot_compare_second : t.pilot_compare_first" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="pair = at ? [pair[0], $event] : [$event, pair[1]]" />
+              <p id="compare-story" class="font-medium text-highlighted" aria-live="polite">{{ differ.size ? count(t, 'pilot_compare_differ', differ.size) : t.pilot_compare_same }}</p>
+            </div>
+          </div>
+          <p v-if="watched" id="eyes-story" class="px-4 py-3 bg-(--tint) text-highlighted" aria-live="polite">{{ told }}</p>
+        </template>
+        <template v-if="page.folders.length && (page.roles.length || watched)">
+          <div ref="heads" class="slim isolate sticky top-(--pinned) z-10 bg-default overflow-x-auto overscroll-x-contain" @scroll="follow(heads, table)">
+            <table id="rights-roles" class="w-full table-fixed border-separate border-spacing-1 px-2" :style="widths">
+              <colgroup><col class="w-60 max-sm:w-40"><col v-if="watched"><col v-for="role in roles" :key="role.id"></colgroup>
+              <thead>
+                <tr>
+                  <th scope="col" class="gapless sticky left-0 z-30 bg-default text-start align-bottom font-normal text-sm text-muted ps-2 w-60 max-sm:w-40"><span class="flex items-end gap-2 pb-1"><span class="flex-1 pb-1">{{ page.readOnly ? '' : t.pilot_paint_help }}</span><USelectMenu v-if="!fixed && page.roles.length" id="shown-roles" :model-value="roles.map(({ id }) => id)" value-key="value" :items="roleItems" multiple size="lg" color="neutral" variant="soft" class="size-9 shrink-0 p-0 rounded-full grid place-items-center cursor-pointer" :ui="{ content: 'w-64', trailing: 'hidden' }" :content="{ align: 'start' }" :aria-label="t.pilot_role_show" :title="t.pilot_role_show" :search-input="{ placeholder: t.pilot_find_role }" @update:model-value="show"><UIcon name="i-lucide-plus" class="size-5 text-primary" /></USelectMenu></span></th>
+                  <th v-if="watched" scope="col" class="gapless relative z-20 bg-default align-bottom leading-tight font-semibold text-primary p-1">{{ watched.name }}</th>
+                  <th v-for="role in roles" :key="role.id" scope="col" :data-role="role.id" class="group/column gapless relative z-20 bg-default align-bottom" :class="!fixed && 'select-none'" @pointerdown="grab($event, role.id)">
+                    <span v-if="!fixed" class="absolute z-10 inset-x-1 bottom-0.5 flex justify-between transition-opacity pointer-fine:opacity-0 group-hover/column:opacity-100 group-has-focus-visible/column:opacity-100" :class="held !== null && held !== role.id && 'opacity-0!'">
+                      <button :id="'move-role-' + role.id" type="button" class="size-6 grid place-items-center rounded-md text-muted touch-none cursor-grab active:cursor-grabbing hover:bg-accented hover:text-highlighted" :aria-label="fill(t.pilot_role_move, { role: role.name })" :title="fill(t.pilot_role_move, { role: role.name })" @keydown.left.prevent="step(role.id, -1)" @keydown.right.prevent="step(role.id, 1)"><UIcon name="i-lucide-grip-vertical" class="size-4" /></button>
+                      <button :id="'hide-role-' + role.id" type="button" class="size-6 grid place-items-center rounded-md text-muted cursor-pointer hover:bg-accented hover:text-highlighted disabled:opacity-40 disabled:cursor-not-allowed" :disabled="touched.has(role.id)" :aria-label="fill(t.pilot_role_hide, { role: role.name })" :title="touched.has(role.id) ? t.pilot_role_hide_draft : fill(t.pilot_role_hide, { role: role.name })" @pointerdown.stop @click="show(chosenRoles.filter(id => id !== role.id))"><UIcon name="i-lucide-x" class="size-4" /></button>
+                    </span>
+                    <button :id="'role-' + role.id" type="button" class="w-full min-h-12 rounded-lg px-1 cursor-pointer leading-tight transition-colors" :class="held === role.id ? 'bg-primary/20 ring-2 ring-primary cursor-grabbing' : fixed ? 'hover:bg-elevated' : 'group-hover/column:bg-elevated group-has-focus-visible/column:bg-elevated pointer-coarse:pb-6'" @click="openRole(role)"><span class="block text-[0.9375rem] font-semibold text-highlighted break-words">{{ role.name }}</span><span class="text-sm font-normal text-muted transition-opacity" :class="!fixed && 'pointer-fine:group-hover/column:opacity-0 pointer-fine:group-has-focus-visible/column:opacity-0'">{{ count(t, 'pilot_people', role.people) }}</span></button>
+                  </th>
+                </tr>
+              </thead>
+            </table>
+          </div>
+          <div ref="table" class="isolate overflow-x-auto overscroll-x-contain [scrollbar-width:none]" @scroll="follow(table, heads)">
+            <table id="rights" class="w-full table-fixed border-separate border-spacing-1 px-2 pb-2" :style="widths">
+              <colgroup><col class="w-60 max-sm:w-40"><col v-if="watched"><col v-for="role in roles" :key="role.id"></colgroup>
+              <thead class="sr-only"><tr><th scope="col">{{ t.pilot_folder }}</th><th v-if="watched" scope="col">{{ watched.name }}</th><th v-for="role in roles" :key="role.id" scope="col">{{ role.name }}</th></tr></thead>
+              <tbody>
+                <tr v-for="folder in folders" :key="folder.id" :data-differs="isDifferent(folder) || undefined">
+                  <th scope="row" class="gapless sticky left-0 z-10 text-start font-medium" :class="isDifferent(folder) ? 'rounded-lg bg-[color-mix(in_oklab,var(--ui-warning)_16%,var(--ui-bg))]' : 'bg-default'">
+                    <span class="flex items-center" :style="{ paddingInlineStart: Math.min(folder.depth, 6) * 16 + 'px' }">
+                      <button v-if="parents.has(folder.id) && isTree" :id="'fold-' + folder.id" type="button" class="size-9 shrink-0 grid place-items-center rounded-lg cursor-pointer hover:bg-elevated" :aria-expanded="opened.has(folder.id)" :aria-label="fill(t.pilot_fold, { folder: folder.name })" @click="unfold(folder.id)"><UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform" :class="opened.has(folder.id) && 'rotate-90'" /></button>
+                      <span v-else class="w-9 shrink-0" />
+                      <button :id="'folder-' + folder.id" type="button" class="flex-1 min-w-0 min-h-11 rounded-lg pe-2 text-start text-highlighted break-words cursor-pointer hover:bg-elevated" @click="sheet = { kind: 'folder', entry: folder }">{{ folder.name }}<UIcon v-if="folder.safe" name="i-lucide-shield-check" class="inline-block ms-1.5 size-4 align-middle text-primary" /><UIcon v-if="folder.locked" name="i-lucide-eye" class="inline-block ms-1.5 size-4 align-middle text-muted" :title="t.pilot_folder_locked" /></button>
+                    </span>
+                  </th>
+                  <td v-if="watched"><span :id="'seen-' + folder.id" class="w-full h-11 rounded-lg grid place-items-center text-sm font-semibold ring-2 ring-primary ring-inset" :class="[LOOKS[seen(folder.id)].look]">{{ LOOKS[seen(folder.id)].short || t.pilot_closed }}</span></td>
+                  <td v-for="role in roles" :key="role.id" class="transition-opacity" :class="held !== null && held !== role.id && 'opacity-35'">
+                    <button :id="`cell-${folder.id}-${role.id}`" type="button" class="group/cell relative block w-full h-11 rounded-lg text-sm font-medium" :class="[page.readOnly || folder.locked ? 'cursor-default' : isBeyond(role, folder) ? 'cursor-not-allowed' : 'cursor-pointer hover:ring-2 ring-primary', LOOKS[right(role.id, folder.id)].look, right(role.id, folder.id) === '' && 'bg-muted!', state.painted[role.id + ':' + folder.id] !== undefined && 'outline-3 outline-dashed outline-warning -outline-offset-2']" :aria-label="nameOfCell(role, folder)" :title="isBeyond(role, folder) ? t.pilot_right_beyond : undefined" @click="paint(folder, role.id)" @pointerenter="point($event, role, folder)" @pointerleave="pointed = null" @focus="point($event, role, folder)" @blur="pointed = null">{{ LOOKS[right(role.id, folder.id)].short }}<UIcon v-if="markOf(role, folder)" :name="markOf(role, folder).kind === 'hides' ? 'i-lucide-ellipsis' : 'i-lucide-replace'" class="absolute end-1 bottom-0 size-3.5 opacity-60 group-hover/cell:opacity-100" /></button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <UTooltip v-if="hint" :key="pointed.key" open :reference="pointed.at" :content="{ side: 'top' }" :ui="{ content: 'h-auto max-w-80 px-3 py-2 text-sm' }">
+              <template #content>
+                <div id="cell-hint">
+                  <p class="font-semibold text-highlighted">{{ hint.kind === 'hides' ? t.pilot_hides : t.pilot_replaces }}</p>
+                  <ul class="my-1">
+                    <li v-for="one in hint.list.slice(0, MOST_TOLD)" :key="one.id" class="break-words">{{ fill(t.pilot_hides_one, { folder: one.name, right: LOOKS[one.right].name }) }}</li>
+                    <li v-if="hint.list.length > MOST_TOLD">{{ count(t, 'pilot_hides_more', hint.list.length - MOST_TOLD) }}</li>
+                  </ul>
+                  <p class="text-muted">{{ page.readOnly ? '' : hint.kind === 'replaces' ? t.pilot_replaces_help : deep ? t.pilot_hides_deep : t.pilot_hides_alone }}</p>
+                </div>
+              </template>
+            </UTooltip>
+          </div>
+        </template>
+        <p v-else class="p-8 text-center text-muted">{{ t.pilot_rights_empty }}</p>
+        <p v-if="!folders.length && page.folders.length" class="p-8 text-center text-muted">{{ t.pilot_no_folder_found }}</p>
+        <button v-if="visible.length > most" id="more-folders" type="button" class="w-full min-h-12 px-5 text-start font-medium text-primary cursor-pointer hover:bg-elevated" @click="most += MOST_FOLDERS">{{ fill(t.pilot_see_all, { n: visible.length - most }) }}</button>
+      </PinnedList>
+      <DraftBar v-if="cells.length" id="rights" :texts="t" :title="count(t, 'pilot_rights_draft', cells.length)" :busy="state.busy === 'pilot_rights'" @cancel="state.painted = {}" @apply="apply">
         <span id="rights-effect">{{ t.pilot_draft }} <template v-if="result.gain.length">{{ count(t, 'pilot_gain', result.gain.length) + ' ' }}</template><span v-if="result.lose.length" class="text-error">{{ count(t, 'pilot_lose', result.lose.length) }}</span><template v-if="!result.gain.length && !result.lose.length">{{ t.pilot_moves_nobody }}</template><template v-if="page.team">{{ ' ' + t.pilot_effect_team }}</template><template v-if="reached">{{ ' ' + fill(t.pilot_effect_reached, { list: reached }) }}</template></span>
       </DraftBar>
     </section>

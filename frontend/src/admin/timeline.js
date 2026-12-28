@@ -7,6 +7,11 @@ export const PERIODS = ['1', '7', '30', '90', '365', 'all']
 /** No bar chosen. */
 export const NONE = { from: '', to: '' }
 
+/** Pixels each part of the strip gives up when it is folded. The words about the bars go, but not the chosen days. */
+export const FOLDS = { edge: 12, gap: 12, bars: 104, days: 23, help: 52 }
+/** @param {boolean} isDrawn Whether there are bars @param {boolean} isChosen Whether some are chosen @returns {number} */
+export const foldsOf = (isDrawn, isChosen) => FOLDS.edge * 2 + (isDrawn ? FOLDS.gap + FOLDS.bars + FOLDS.days + (isChosen ? 0 : FOLDS.help) : 0)
+
 const DAY = 86400000
 const timeOf = day => Date.UTC(day.slice(0, 4), day.slice(5, 7) - 1, day.slice(8, 10))
 const dayAt = time => new Date(time).toISOString().slice(0, 10)
