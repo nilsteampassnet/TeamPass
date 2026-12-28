@@ -1328,7 +1328,7 @@ if (null !== $post_type) {
             $post_user_id = (int) filter_input(INPUT_POST, 'user_id', FILTER_SANITIZE_NUMBER_INT);
 
             // Is this user allowed to do this?
-            if (callerMayManageUser($post_user_id) === true) {
+            if ((int) $session->get('user-read_only') !== 1 && callerMayManageUser($post_user_id) === true) {
                 // Do
                 DB::update(
                     prefixTable('users'),

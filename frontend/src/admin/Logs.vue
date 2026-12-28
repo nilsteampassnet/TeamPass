@@ -30,6 +30,8 @@ const MOST = 500
 const language = document.documentElement.lang || undefined
 const nameOf = day => tell(t, { from: day, to: day }, language)
 const page = computed(() => state.pages[VIEW])
+// The settings of the logs come to the administrators only: the others read a part of them, and erase nothing
+const isOwner = computed(() => page.value.fields.syslog !== undefined)
 
 const log = ref(null)
 const failed = ref(false)
@@ -41,10 +43,12 @@ const chosen = ref({})
 const most = ref(STEP)
 const reading = ref(false)
 
+// Somebody out of the team can have acted in its folders: their name comes with what they did
+const met = ref([])
 const facets = computed(() => {
   const items = list => list.map(({ id, name }) => ({ value: id, label: name }))
   return [
-    { id: 'person', name: t.pilot_col_name, items: items(page.value.people) },
+    { id: 'person', name: t.pilot_col_name, items: items([...page.value.people, ...met.value]) },
     { id: 'role', name: t.pilot_role, items: items(page.value.roles) },
     { id: 'folder', name: t.pilot_folder, items: folderItems(page.value.folders) },
     { id: 'scope', name: t.logs_facet_scope, items: ['shared', 'personal'].map(value => ({ value, label: t['logs_scope_' + value] })) },
@@ -67,6 +71,8 @@ const read = async () => {
   if (rank !== asked) return
   reading.value = false
   failed.value = answer === null && log.value === null
+  const fresh = (answer?.log.ranks.people ?? []).filter(({ id }) => ![...page.value.people, ...met.value].some(one => one.id === id))
+  if (fresh.length) met.value = [...met.value, ...fresh]
   if (answer) log.value = { ...answer.log, bars: bars.map((bar, index) => ({ ...bar, counts: answer.log.bars[index] ?? {} })) }
 }
 const again = () => { most.value = STEP; read() }
@@ -178,8 +184,8 @@ const save = async () => {
             <span class="flex-1 min-w-36 text-muted">{{ fill(t.pilot_logs_shown, { n: log.lines.length, all: count(t, 'pilot_lines', all) }) }}</span>
             <UButton v-if="all > log.lines.length && most < MOST" id="more-lines" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-down" :disabled="reading" @click="more">{{ t.pilot_logs_more }}</UButton>
             <UButton id="write-log" size="lg" color="neutral" variant="outline" icon="i-lucide-download" :loading="writing" :disabled="!all" @click="write">{{ t.pilot_export }}</UButton>
-            <UButton v-if="kind !== 'sent'" id="clean-log" size="lg" color="neutral" variant="outline" icon="i-lucide-eraser" :loading="state.busy === 'pilot_log_clean'" :disabled="!all || reading" @click="ask">{{ t.pilot_logs_clean }}</UButton>
-            <p v-else id="sent-kept" class="w-full text-sm text-muted">{{ t.pilot_logs_sent_kept }}</p>
+            <UButton v-if="isOwner && kind !== 'sent'" id="clean-log" size="lg" color="neutral" variant="outline" icon="i-lucide-eraser" :loading="state.busy === 'pilot_log_clean'" :disabled="!all || reading" @click="ask">{{ t.pilot_logs_clean }}</UButton>
+            <p v-else-if="isOwner" id="sent-kept" class="w-full text-sm text-muted">{{ t.pilot_logs_sent_kept }}</p>
           </div>
         </section>
         <Box :title="t.pilot_logs_who">
@@ -190,8 +196,8 @@ const save = async () => {
         </Box>
       </div>
     </template>
-    <Rules :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
-    <Box :title="t.pilot_syslog_fields" :note="t.pilot_syslog_fields_help">
+    <Rules v-if="isOwner" :view="VIEW" :config="config" :state="state" :flow="flow" :done="done" />
+    <Box v-if="isOwner" :title="t.pilot_syslog_fields" :note="t.pilot_syslog_fields_help">
       <Fields v-model="draft" :texts="t" :fields="state.pages[VIEW].fields.syslog" :changed="Object.keys(changed).length > 0" :busy="state.busy === 'pilot_fields'" @save="save" @cancel="draft = {}" />
     </Box>
     <UModal v-model:open="isCleaning" :description="t.pilot_logs_clean_help">

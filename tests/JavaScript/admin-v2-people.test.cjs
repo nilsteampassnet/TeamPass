@@ -84,7 +84,7 @@ test('the directory is compared, and only the differences are kept', async () =>
 test('the page of the managers opens on the view the server names, and on no other', async () => {
   const { createPeopleState } = await load('people/flow.js')
   const viewOf = view => createPeopleState({ sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: {}, view }).view
-  assert.deepEqual(['accounts', 'reviews', 'trash', 'now', 'health', undefined].map(viewOf), ['accounts', 'reviews', 'trash', 'now', 'accounts', 'accounts'])
+  assert.deepEqual(['accounts', 'reviews', 'trash', 'now', 'logs', 'health', undefined].map(viewOf), ['accounts', 'reviews', 'trash', 'now', 'logs', 'accounts', 'accounts'])
 })
 
 test('the connections are read, and read again once somebody is disconnected', async () => {
@@ -107,6 +107,25 @@ test('the connections are read, and read again once somebody is disconnected', a
   await flow.refresh()
   assert.deepEqual(asked, [['pilot_view', 'now'], ['pilot_leave', 'now'], ['pilot_view', 'now']])
   assert.equal(state.pages.now.here.length, 1)
+})
+
+test('the logs of a manager are asked to their own handler, and nothing there asks to erase them', async () => {
+  const { createPeopleFlow, createPeopleState } = await load('people/flow.js')
+  const { fieldsOf } = await load('admin/pages.js')
+  const config = { sessionKey: 'k', sessionEnd: 0, serverTime: 0, texts: {}, view: 'logs' }
+  const asked = []
+  const env = {
+    now: () => 0, codec: { encode: JSON.stringify, decode: JSON.parse }, toText: text => text, notify: () => {}, navigate: () => {},
+    // PHP writes an empty list for what it does not give
+    post: async (url, { type }) => { asked.push([url, type]); return JSON.stringify(type === 'pilot_view' ? { error: false, view: { fields: [], rules: [], people: [] } } : { error: false, log: { lines: [] } }) }
+  }
+  const state = createPeopleState(config)
+  const flow = createPeopleFlow(state, config, env)
+  await flow.start()
+  assert.equal(state.pages.logs.fields.syslog, undefined)
+  assert.deepEqual(fieldsOf(state.pages.logs), [])
+  assert.deepEqual((await flow.readLog({ kind: '' })).log.lines, [])
+  assert.deepEqual(asked, [['sources/crew.queries.php', 'pilot_view'], ['sources/crew.queries.php', 'pilot_log']])
 })
 
 test('the page of the managers asks its own handler, and says when it cannot be read', async () => {

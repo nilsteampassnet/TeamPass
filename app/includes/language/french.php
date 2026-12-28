@@ -7539,6 +7539,7 @@ return array(
     'pilot_trash_erased_many' => '#n# objets sont effacés',
     'pilot_trash_empty' => 'La corbeille est vide.',
     'pilot_trash_not_found' => 'Rien ne correspond.',
+    'pilot_logs_yours' => 'Ce qui s’est passé dans vos dossiers, et ce qui concerne votre équipe.',
     'pilot_trash_yours' => 'Ce qui a été supprimé dans vos dossiers.',
     'pilot_reads_only' => 'Votre compte est en lecture seule : vous voyez cette page sans rien pouvoir y changer.',
     'pilot_now' => 'En ce moment',

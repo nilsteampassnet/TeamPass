@@ -137,7 +137,7 @@ const told = computed(() => {
             <span class="w-full rounded-t-sm overflow-hidden flex flex-col" :class="!drawn.from || isChosen(bar, drawn) ? 'bg-primary' : 'bg-accented'" :style="{ height: bar.n / top * 92 + '%', minHeight: bar.n ? '4px' : '1px' }"><span v-if="bar.bad" class="w-full bg-error shrink-0" :style="{ height: bar.bad / bar.n * 100 + '%', minHeight: '3px' }" /></span>
           </span>
         </div>
-        <div class="flex h-6 border-t border-default" aria-hidden="true"><span v-for="(bar, index) in bars" :key="bar.from" class="flex-1 min-w-0 pt-1 text-xs text-muted whitespace-nowrap"><template v-if="index % every === 0">{{ shortOf(bar, grain, language) }}</template></span></div>
+        <div class="flex h-6 border-t border-default" aria-hidden="true"><span v-for="(bar, index) in bars" :key="bar.from" class="flex-1 min-w-0 pt-1 text-xs text-muted whitespace-nowrap"><span v-if="index % every === 0" :class="index % (every * 2) && 'max-sm:hidden'">{{ shortOf(bar, grain, language) }}</span></span></div>
       </div>
       <UButton id="period-after" size="lg" color="neutral" variant="ghost" icon="i-lucide-chevron-right" class="mb-6" :disabled="isLast" :aria-label="t.pilot_time_after" :title="t.pilot_time_after" @click="set(slide(period, 1, today))" />
     </div>

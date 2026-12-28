@@ -1,9 +1,9 @@
-// The pages of the accounts, of the reviews, of the trash and of the connections, out of the control centre: for those who manage people without being administrators.
+// The pages of the accounts, of the reviews, of the trash, of the connections and of the logs, out of the control centre: for those who manage people without being administrators.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
 import { createPilotFlow, createPilotState } from '../admin/flow.js'
 
-const VIEWS = ['accounts', 'reviews', 'trash', 'now']
+const VIEWS = ['accounts', 'reviews', 'trash', 'now', 'logs']
 /** @param {string|undefined} view Asked by the server @returns {string} */
 const viewOf = view => VIEWS.includes(view) ? view : 'accounts'
 

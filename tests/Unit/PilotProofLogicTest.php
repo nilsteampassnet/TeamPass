@@ -32,6 +32,7 @@ final class PilotProofLogicTest extends TestCase
         $none = ['person' => 0, 'role' => 0, 'folder' => 0, 'scope' => '', 'action' => '', 'channel' => ''];
         $all = ['from' => (int) strtotime('2026-11-27'), 'to' => (int) strtotime('2026-12-27'), 'bounds' => [], 'kind' => '', 'term' => '', 'most' => 1] + $none;
         self::assertSame($all, pilotLogAsked([], $now));
+        self::assertSame($all, pilotLogAsked(['own' => ['people' => [1]]], $now), 'the scope of a manager never comes from the browser');
         self::assertSame($all, pilotLogAsked(['from' => '2026-02-30', 'to' => 'x', 'kind' => 'nope', 'term' => ['a'], 'most' => '-4', 'person' => '1 OR 1', 'channel' => 'x', 'bars' => 'x'], $now));
 
         $some = pilotLogAsked(['from' => '2020-12-10', 'to' => '2020-12-08', 'kind' => 'refused', 'term' => ' ada ', 'most' => 9999, 'folder' => 12, 'channel' => 'api'], $now);

@@ -1,6 +1,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted } from 'vue'
 import Accounts from '../admin/Accounts.vue'
+import Logs from '../admin/Logs.vue'
 import Reviews from '../admin/Reviews.vue'
 import Trash from '../admin/Trash.vue'
 import AppBar from '../frame/AppBar.vue'
@@ -22,7 +23,8 @@ const { show, page, title, about = '' } = {
   accounts: { show: Accounts, page: 'users', title: t.pilot_topic_accounts },
   reviews: { show: Reviews, page: 'reviews', title: t.pilot_reviews_title },
   trash: { show: Trash, page: 'utilities.deletion', title: t.pilot_topic_trash, about: t.pilot_trash_yours },
-  now: { show: Now, page: 'utilities.database', title: t.pilot_now, about: t.pilot_now_yours }
+  now: { show: Now, page: 'utilities.database', title: t.pilot_now, about: t.pilot_now_yours },
+  logs: { show: Logs, page: 'utilities.logs', title: t.pilot_topic_logs, about: t.pilot_logs_yours }
 }[view]
 
 // Only an administrator undoes, from the journal

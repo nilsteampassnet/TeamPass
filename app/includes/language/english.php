@@ -7557,6 +7557,7 @@ return array(
     'pilot_trash_erased_many' => '#n# objects are erased',
     'pilot_trash_empty' => 'The trash is empty.',
     'pilot_trash_not_found' => 'Nothing matches.',
+    'pilot_logs_yours' => 'What happened in your folders, and what concerns your team.',
     'pilot_trash_yours' => 'What was deleted from your folders.',
     'pilot_reads_only' => 'Your account is read-only: you see this page, but change nothing here.',
     'pilot_now' => 'Right now',

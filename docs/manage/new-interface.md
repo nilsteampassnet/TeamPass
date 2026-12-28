@@ -229,6 +229,16 @@ A manager finds in **Trash** the items and folders deleted from their own folder
 
 The items restricted to others and the personal items are not shown. The classic page follows the same limits, and a manager can no longer disconnect an administrator, a human resources account or another manager.
 
+### Logs of the managers
+
+**Logs** gives a manager the same page as the administrators, with the strip of the days, the search, the filters and the CSV export, for what is theirs to read:
+
+- everything that happened to the items of their folders, whoever did it, except the personal items and the ones restricted to others,
+- the sign-ins, the refused sign-ins and the payment cards of their team, with their own,
+- what their team did on the accounts, and what was done to the accounts of the team.
+
+The errors, the Secure Sends and the knowledge base stay with the administrators, like the settings and the clean-up of the logs. An export is written in the log. The classic page follows the same limits.
+
 ### Control centre of the administrators
 
 The control centre replaces the dashboard the administrators arrive on. The pages of **People**, **Security**, **Server**, **Compliance** and **Customise** are part of it, and it opens the other pages of the administration, which stay the classic ones. Its menu goes by subject, and each line tells how its subject is before it is opened: the indicator the furthest from its goal, and the number of decisions waiting.

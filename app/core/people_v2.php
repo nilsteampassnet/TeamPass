@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Accounts, reviews of the accesses, trash and connections, for those who manage people without being administrators, with the new interface. Included by
+ * Accounts, reviews of the accesses, trash, connections and logs, for those who manage people without being administrators, with the new interface. Included by
  * index.php, which has already checked the setting and the account. This file only passes the account and the
  * texts to the application built from frontend/ into public/dist/people.js: the pages are the ones of the
  * control centre, and sources/crew.queries.php gives them only the people and the folders their reader manages.
@@ -47,7 +47,7 @@ require_once TEAMPASS_APP . '/sources/ui_v2_frame.php';
  */
 
 // Page asked => view of the application
-$peopleV2Views = ['users' => 'accounts', 'reviews' => 'reviews', 'utilities.deletion' => 'trash', 'utilities.database' => 'now'];
+$peopleV2Views = ['users' => 'accounts', 'reviews' => 'reviews', 'utilities.deletion' => 'trash', 'utilities.database' => 'now', 'utilities.logs' => 'logs'];
 $peopleV2Page = isset($peopleV2Views[$get['page']]) === true ? (string) $get['page'] : 'users';
 
 // Same checks as app/pages/users.php, and the ones of the page asked
@@ -179,6 +179,14 @@ foreach ([
     'pilot_held_n_many', 'pilot_held_n_one', 'pilot_held_none', 'pilot_here_n_many', 'pilot_here_n_one',
     'pilot_here_since', 'pilot_here_writing', 'pilot_here_you', 'pilot_left', 'pilot_now', 'pilot_now_yours',
     'pilot_others_api',
+    'logs_facet_scope', 'logs_scope_personal', 'logs_scope_shared', 'pilot_events_many', 'pilot_events_one', 'pilot_export',
+    'pilot_lines_many', 'pilot_lines_one', 'pilot_logs_action', 'pilot_logs_admin', 'pilot_logs_article', 'pilot_logs_card',
+    'pilot_logs_changed', 'pilot_logs_cut', 'pilot_logs_entry', 'pilot_logs_error', 'pilot_logs_find', 'pilot_logs_more',
+    'pilot_logs_none', 'pilot_logs_people', 'pilot_logs_refused', 'pilot_logs_roles_help', 'pilot_logs_seen', 'pilot_logs_sent',
+    'pilot_logs_shown', 'pilot_logs_who', 'pilot_logs_who_refused', 'pilot_logs_written_many', 'pilot_logs_written_one',
+    'pilot_logs_yours', 'pilot_topic_logs', 'pilot_col_name', 'pilot_field_kept', 'pilot_fields_save', 'pilot_fields_saved',
+    'pilot_logs_clean', 'pilot_logs_clean_changes', 'pilot_logs_clean_help', 'pilot_logs_clean_what_many', 'pilot_logs_clean_what_one',
+    'pilot_logs_cleaned_many', 'pilot_logs_cleaned_one', 'pilot_logs_sent_kept', 'pilot_syslog_fields', 'pilot_syslog_fields_help',
 ] as $peopleV2Key) {
     $peopleV2Texts[$peopleV2Key] = $lang->get($peopleV2Key);
 }

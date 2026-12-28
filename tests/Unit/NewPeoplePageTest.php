@@ -87,7 +87,7 @@ final class NewPeoplePageTest extends TestCase
             'list' => ['all', 'locked', 'asleep', 'factor', 'norole', 'working', 'off'], 'sign' => ['locked', 'working', 'norole', 'factor', 'off', 'trash'],
             'end' => ['off', 'trash', 'keep', 'off_help', 'trash_help', 'keep_help'], 'right' => ['none', 'r', 'ndne', 'ne', 'nd', 'w'],
             'origin' => ['local', 'ldap', 'oauth2', 'local_help', 'ldap_help', 'oauth2_help'], 'card' => ['root_yes', 'root_no', 'own_yes', 'own_no'],
-            'there' => ['off', 'expired', 'gone'], 'trash_sort' => ['recent', 'old', 'name'],
+            'there' => ['off', 'expired', 'gone'], 'logs' => ['seen', 'changed', 'entry', 'refused', 'admin', 'error', 'sent', 'card', 'article'], 'trash_sort' => ['recent', 'old', 'name'],
         ];
         $keys = $used[1];
         foreach ($stems as $stem => $ids) {
@@ -113,7 +113,7 @@ final class NewPeoplePageTest extends TestCase
 
     public function testTheReviewsAreTheOnesOfTheirReader(): void
     {
-        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews', 'utilities.deletion', 'utilities.database'], true)", self::source('public/index.php'));
+        self::assertStringContainsString("in_array(\$get['page'], ['users', 'reviews', 'utilities.deletion', 'utilities.database', 'utilities.logs'], true)", self::source('public/index.php'));
         self::assertStringContainsString('pilotCrewReviews($SETTINGS, $lang)', self::source('app/sources/crew.queries.php'));
         $proof = self::source('app/sources/pilot_proof.functions.php');
         // The reviews and their figures are narrowed by the server, not by the page
@@ -163,7 +163,40 @@ final class NewPeoplePageTest extends TestCase
         self::assertStringContainsString("add('u.id IN %li', array_merge(pilotCrewIds()", substr($logs, $people, 2600));
         $users = self::source('app/sources/users.queries.php');
         $case = (int) strpos($users, "case 'disconnect_user':");
-        self::assertStringContainsString('callerMayManageUser($post_user_id) === true', substr($users, $case, 900));
+        self::assertStringContainsString("(int) \$session->get('user-read_only') !== 1 && callerMayManageUser(\$post_user_id) === true", substr($users, $case, 900));
+    }
+
+    /** What somebody reads in the logs is decided by the server, and nothing is erased from their page. */
+    public function testTheLogsAreTheOnesOfTheirReader(): void
+    {
+        $handler = self::source('app/sources/crew.queries.php');
+        self::assertStringContainsString("['own' => pilotCrewLogScope(\$SETTINGS)] + pilotLogAsked(\$data, time())", $handler);
+        self::assertStringNotContainsString('pilot_log_clean', $handler);
+        self::assertStringNotContainsString('pilotLogClean', $handler);
+
+        $proof = self::source('app/sources/pilot_proof.functions.php');
+        $scope = substr($proof, (int) strpos($proof, 'function pilotCrewLogScope('), 2600);
+        foreach (['pilotCrewIds()', 'pilotCrewItemsClause($SETTINGS)', 'callerGrantableRoleIds()', 'callerGrantableFolderIds()'] as $limit) {
+            self::assertStringContainsString($limit, $scope);
+        }
+        $query = substr($proof, (int) strpos($proof, 'function pilotLogQuery('), 3000);
+        self::assertStringContainsString("\$where->add(\$asked['own'][\$source]);", $query);
+
+        $page = self::source('frontend/src/admin/Logs.vue');
+        foreach (['<Rules v-if="isOwner"', '<Box v-if="isOwner"', 'v-if="isOwner && kind !== \'sent\'" id="clean-log"'] as $kept) {
+            self::assertStringContainsString($kept, $page);
+        }
+    }
+
+    public function testTheClassicLogsHaveTheSameLimits(): void
+    {
+        $logs = self::source('app/sources/logs.datatables.php');
+        $guard = (int) strpos($logs, "['logs', 'user_options', 'folder_options'], true) && (int) \$session->get('user-admin') !== 1");
+        self::assertGreaterThan(0, $guard);
+        self::assertLessThan(strpos($logs, "\$params['action'] === 'logs')"), $guard);
+        foreach (['items' => 'buildItemLogFilter(', 'cards' => 'buildPaymentCardLogFilter(', 'system' => 'buildSystemLogFilter('] as $log => $filter) {
+            self::assertStringContainsString("\$sWhere->add(\$logsOwn['" . $log . "']);", substr($logs, (int) strpos($logs, '$sWhere = ' . $filter), 200), $log);
+        }
     }
 
     /** The session keeps the column as the database gives it, "1": compared to a number, it let the account through. */

@@ -272,7 +272,7 @@ foreach ([
     'pilot_logs_days_help', 'pilot_logs_entry', 'pilot_logs_find', 'pilot_logs_from_to',
     'pilot_logs_kind', 'pilot_logs_more', 'pilot_logs_none', 'pilot_logs_people', 'pilot_logs_refused',
     'pilot_logs_roles_help', 'pilot_logs_seen', 'pilot_logs_shown', 'pilot_logs_today',
-    'pilot_logs_who', 'pilot_logs_who_refused', 'pilot_logs_written_many', 'pilot_logs_written_one',
+    'pilot_logs_who', 'pilot_logs_who_refused', 'pilot_logs_written_many', 'pilot_logs_written_one', 'pilot_logs_yours',
     'pilot_look_again', 'pilot_lose_many', 'pilot_lose_one', 'pilot_lost', 'pilot_lost_changed_many',
     'pilot_lost_changed_one', 'pilot_lost_created_many', 'pilot_lost_created_one', 'pilot_lost_nothing',
     'pilot_mail', 'pilot_mail_box', 'pilot_mail_forget', 'pilot_mail_forgotten', 'pilot_mail_given_up',

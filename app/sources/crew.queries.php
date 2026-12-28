@@ -95,7 +95,7 @@ $id = (int) ($data['id'] ?? 0);
 $ids = pilotIds($data['ids'] ?? null);
 $more = [];
 
-if ((int) $session->get('user-read_only') === 1 && in_array($type, ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known'], true) === false) {
+if ((int) $session->get('user-read_only') === 1 && in_array($type, ['pilot_view', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_log'], true) === false) {
     $refuse('error_not_allowed_to');
 }
 
@@ -170,6 +170,17 @@ switch ($type) {
         }
         break;
 
+    case 'pilot_log':
+        // What they may read comes from the server, whatever is asked
+        $asked = ['own' => pilotCrewLogScope($SETTINGS)] + pilotLogAsked($data, time());
+        if (($data['write'] ?? false) !== true) {
+            $more['log'] = pilotLog($asked, $SETTINGS, $lang);
+            break;
+        }
+        $more['file'] = pilotLogFile($asked, $SETTINGS, $lang);
+        logEvents($SETTINGS, 'admin_action', 'pilot_log_written', (string) $userId, $userLogin, date('Y-m-d', $asked['from']) . ', ' . date('Y-m-d', $asked['to'] - 1));
+        break;
+
     case 'pilot_leaver':
         if (pilotMayPrepareDeparture($id) === false) {
             $refuse('error_not_allowed_to');
@@ -181,11 +192,12 @@ switch ($type) {
         $refuse('error_not_allowed_to');
 }
 
-if (in_array($type, ['pilot_account', 'pilot_access', 'pilot_known'], true) === false) {
+if (in_array($type, ['pilot_account', 'pilot_access', 'pilot_known', 'pilot_log'], true) === false) {
     $more['view'] = match (in_array($type, ['pilot_view', 'pilot_leave', 'pilot_free_item'], true) ? $data['view'] ?? '' : '') {
         'reviews' => pilotCrewReviews($SETTINGS, $lang),
         'trash' => pilotCrewTrash(),
         'now' => pilotCrewNow($SETTINGS, $lang),
+        'logs' => pilotCrewLogs($SETTINGS, $lang),
         default => pilotCrewPage($SETTINGS),
     };
 }

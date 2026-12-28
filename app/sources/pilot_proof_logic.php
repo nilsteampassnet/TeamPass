@@ -55,6 +55,9 @@ const PILOT_LOG_TOLD = [
     'at_creation', 'at_modification', 'at_delete', 'at_restored', 'at_copy', 'at_moved', 'at_import',
 ];
 
+/** Management of the accounts by the control centre: like USER_LOGS_ACCOUNT_EVENTS, the detail is the id of an account. */
+const PILOT_LOG_ACCOUNT_EVENTS = ['user_purged', 'pilot_roles_changed', 'pilot_factor_changed', 'pilot_card_changed'];
+
 /**
  * Start or end of a day or of an hour, where the server is. A day lasts 23 or 25 hours twice a year.
  *

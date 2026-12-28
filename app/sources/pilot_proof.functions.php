@@ -36,6 +36,7 @@ require_once __DIR__ . '/pilot_proof_logic.php';
 require_once __DIR__ . '/logs_filter_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
 require_once __DIR__ . '/kb_logs.php';
+require_once __DIR__ . '/user_logs_logic.php';
 require_once __DIR__ . '/reports.functions.php';
 require_once __DIR__ . '/reviews.functions.php';
 require_once __DIR__ . '/pilot_search.functions.php';
@@ -242,6 +243,76 @@ function pilotLogsPage(array $SETTINGS, Language $lang): array
 }
 
 /**
+ * What somebody who manages people without being an administrator reads in the logs: the items of their folders, and
+ * what their team did or what was done to its accounts. Comes from the session only, never from what is asked.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array{items: WhereClause, system: WhereClause, cards: WhereClause, people: array<int, int>, folders: array<int, int>, roles: array<int, int>}
+ *         A log that is not there is not theirs to read. `l` is the log, `i` the items
+ */
+function pilotCrewLogScope(array $SETTINGS): array
+{
+    $people = array_values(array_unique(array_merge(pilotCrewIds(), [(int) SessionManager::getSession()->get('user-id')])));
+    $logins = array_values(array_filter(
+        DB::queryFirstColumn('SELECT login FROM ' . prefixTable('users') . ' WHERE id IN %li', $people),
+        static fn (mixed $login): bool => (string) $login !== ''
+    ));
+    // The log keeps an account as a text, or an address in its place
+    $ids = array_map('strval', $people);
+    $system = new WhereClause('or');
+    $system->add("(l.type IN ('user_connection', 'user_mngt', 'admin_action') AND l.qui IN %ls)", $ids);
+    $system->add(
+        "(l.type = 'user_mngt' AND (l.label IN %ls OR l.label LIKE %s) AND l.field_1 IN %ls)",
+        array_merge(USER_LOGS_ACCOUNT_EVENTS, PILOT_LOG_ACCOUNT_EVENTS),
+        'at_user_email_changed:%',
+        $ids
+    );
+    if ($logins !== []) {
+        // Something can follow the login: the API, or the groups of the directory. Another account, only there
+        $system->add(
+            "(l.type = 'failed_auth' AND l.label <> 'oauth2_identity_already_bound' AND SUBSTRING_INDEX(l.field_1, ' | ', 1) IN %ls)",
+            $logins
+        );
+    }
+    $cards = new WhereClause('and');
+    $cards->add('l.qui IN %ls', $ids);
+
+    return [
+        'items' => pilotCrewItemsClause($SETTINGS), 'system' => $system, 'cards' => $cards,
+        'people' => $people, 'folders' => callerGrantableFolderIds(), 'roles' => callerGrantableRoleIds(),
+    ];
+}
+
+/**
+ * What the page of the logs shows to them. Neither the settings nor the clean-up are theirs.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param Language             $lang     Language
+ *
+ * @return array<string, mixed>
+ */
+function pilotCrewLogs(array $SETTINGS, Language $lang): array
+{
+    $page = pilotLogsPage($SETTINGS, $lang);
+    $own = pilotCrewLogScope($SETTINGS);
+    $theirs = static fn (array $list, array $ids): array => array_values(array_filter($list, static fn (array $one): bool => in_array($one['id'], $ids, true)));
+    $depths = [];
+    $folders = [];
+    foreach ($theirs(pilotFolderSheets(), $own['folders']) as $folder) {
+        // A folder they cannot open does not count in the tree
+        $depths[$folder['id']] = isset($depths[$folder['parent']]) ? $depths[$folder['parent']] + 1 : 0;
+        $folders[] = ['id' => $folder['id'], 'name' => $folder['name'], 'depth' => $depths[$folder['id']]];
+    }
+
+    return [
+        'fields' => [], 'rules' => [], 'folders' => $folders,
+        'people' => $theirs($page['people'], $own['people']),
+        'roles' => $theirs($page['roles'], $own['roles']),
+    ] + $page;
+}
+
+/**
  * What the page of the trash shows. Its content comes from recycled_bin_elements, utilities.queries.php.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings
@@ -298,12 +369,16 @@ function pilotOldestDay(array $logs): string
  * Whether a log can hold what is asked.
  *
  * @param string               $source One of the logs of PILOT_LOG_KINDS
- * @param array<string, mixed> $asked  From pilotLogAsked()
+ * @param array<string, mixed> $asked  From pilotLogAsked(), with `own` from pilotCrewLogScope() out of the administrators
  *
  * @return bool
  */
 function pilotLogHolds(string $source, array $asked): bool
 {
+    // Who has a role that is not theirs is not theirs to know either
+    if (isset($asked['own']) && (isset($asked['own'][$source]) === false || ($asked['role'] > 0 && in_array($asked['role'], $asked['own']['roles'], true) === false))) {
+        return false;
+    }
     if ($asked['kind'] !== '' && PILOT_LOG_KINDS[$asked['kind']]['log'] !== $source) {
         return false;
     }
@@ -414,13 +489,16 @@ function pilotLogQuery(string $source, array $asked, bool $isFull, Language $lan
         return null;
     }
     // A search reads the names too, and the folder is the one of the item
-    $isFull = $isFull || $asked['term'] !== '' || $asked['folder'] > 0 || $asked['scope'] !== '';
+    $isFull = $isFull || $asked['term'] !== '' || $asked['folder'] > 0 || $asked['scope'] !== '' || isset($asked['own']);
     $where = match ($source) {
         'items' => buildItemLogFilter($filters, $lang),
         'cards' => buildPaymentCardLogFilter(['invalid_card_filter' => false] + $filters),
         'sent' => buildSecureSendLogFilter($filters),
         default => buildSystemLogFilter($filters),
     };
+    if (isset($asked['own'])) {
+        $where->add($asked['own'][$source]);
+    }
     if ($source === 'cards' && $asked['term'] !== '') {
         // The sentences are read, not their codes
         $told = array_values(array_filter(array_keys(logsPaymentCardEvents()), static fn (string $event): bool => mb_stripos(html_entity_decode($lang->getShipped($event), ENT_QUOTES | ENT_HTML5, 'UTF-8'), $asked['term']) !== false));
@@ -520,7 +598,9 @@ function pilotLog(array $asked, array $SETTINGS, Language $lang): array
     $acts = array_diff_key($acts, array_flip(array_merge([0], teampassGetSystemAccountIds())));
     $held = [];
     foreach ($acts === [] ? [] : DB::query('SELECT user_id, role_id FROM ' . prefixTable('users_roles') . ' WHERE user_id IN %li', array_keys($acts)) as $row) {
-        $held[(int) $row['user_id']][] = (int) $row['role_id'];
+        if (isset($asked['own']) === false || in_array((int) $row['role_id'], $asked['own']['roles'], true)) {
+            $held[(int) $row['user_id']][] = (int) $row['role_id'];
+        }
     }
     $ranks = pilotLogRanks($acts, $held, PILOT_RANKS);
     $names = [
@@ -595,8 +675,9 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
         $query['where'],
         $asked['most']
     );
-    // Only the management of the accounts names its target by its number
-    $isTarget = static fn (array $row): bool => $row['type'] === 'user_mngt' && str_starts_with((string) $row['label'], 'at_review_') === false && ctype_digit((string) $row['field_1']);
+    // Only the management of the accounts names its target by its number, and not always: it can be the one of a token
+    $isTarget = static fn (array $row): bool => $row['type'] === 'user_mngt' && ctype_digit((string) $row['field_1'])
+        && in_array(userLogsUserManagementAction((string) $row['label']), [...USER_LOGS_ACCOUNT_EVENTS, ...PILOT_LOG_ACCOUNT_EVENTS], true);
     $targets = pilotNamesOf(array_values(array_unique(array_map(static fn (array $row): int => (int) $row['field_1'], array_filter($rows, $isTarget)))));
     foreach ($rows as $row) {
         $label = (string) $row['label'];
@@ -621,8 +702,8 @@ function pilotLogLines(array $asked, array $SETTINGS, Language $lang): array
             $line['more'] = match (true) {
                 $isTarget($row) => $targets[(int) $row['field_1']] ?? $say('pilot_log_gone', ['id' => (int) $row['field_1']]),
                 $label === 'secure_send_audit_retention_purge' => formatSecureSendRetentionSummary((string) $row['field_1'], $lang, $SETTINGS),
-                // The number of a review tells nothing
-                str_starts_with($label, 'at_review_') => '',
+                // The number of a review or of a token tells nothing
+                str_starts_with($label, 'at_review_') || ($row['type'] === 'user_mngt' && ctype_digit($detail)) => '',
                 default => mb_strimwidth($detail, 0, 200, '…'),
             };
         }
