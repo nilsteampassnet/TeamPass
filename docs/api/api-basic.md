@@ -1961,7 +1961,7 @@ Soft-deletes the folder **and all its descendants** into the recycle bin (restor
 | 200 | Folder deleted successfully |
 | 400 | Missing or invalid `id` (including `0`) |
 | 401 | Invalid token or expired session |
-| 403 | Delete permission denied / read-only folder / personal root |
+| 403 | Delete permission denied / read-only folder / personal root / a subfolder is read-only or not accessible |
 | 404 | Folder not found |
 | 405 | Method not allowed (use DELETE) |
 | 409 | Folder or descendant protected against deletion, or active LAPR relationship in the subtree |
