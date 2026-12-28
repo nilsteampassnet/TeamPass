@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, reactive } from 'vue'
 import Command from './Command.vue'
+import Support from './Support.vue'
 import { createPermissionsFlow, createPermissionsState } from './permissions.js'
 
 const props = defineProps({
@@ -73,6 +74,6 @@ onMounted(review.check)
   </div>
   <p v-if="!isInstall" class="text-sm text-muted">
     Clear the cache of your browser before you sign in. For the next upgrade, put the assistant and its permissions back first.
-    TeamPass is useful to you? <ULink href="https://github.com/nilsteampassnet/TeamPass" target="_blank" class="underline text-primary">A star on GitHub</ULink> or <ULink href="https://alternativeto.net/software/teampass/about/" target="_blank" class="underline text-primary">a review on AlternativeTo</ULink> helps other administrators find it. News are on <ULink href="https://teampass.net" target="_blank" class="underline text-primary">teampass.net</ULink>.
   </p>
+  <Support v-if="!isInstall" />
 </template>
