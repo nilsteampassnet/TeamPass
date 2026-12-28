@@ -24,8 +24,8 @@ $server->start();
 $enable = new \Symfony\Component\Process\Process([PHP_BINARY, 'app/scripts/disaster-recovery.php', '--enable'], $root);
 $handle = curl_init();
 curl_setopt_array($handle, [CURLOPT_RETURNTRANSFER => true, CURLOPT_COOKIEFILE => '', CURLOPT_TIMEOUT => 10]);
-$request = static function (array $post = [], string $language = 'french') use ($handle, $address): array {
-    curl_setopt($handle, CURLOPT_URL, 'http://' . $address . '/install/recovery.php?lang=' . $language);
+$request = static function (array $post = [], string $query = 'ui=classic&lang=french') use ($handle, $address): array {
+    curl_setopt($handle, CURLOPT_URL, 'http://' . $address . '/install/recovery.php?' . $query);
     curl_setopt($handle, CURLOPT_POST, $post !== []);
     if ($post !== []) {
         curl_setopt($handle, CURLOPT_POSTFIELDS, $post);
@@ -35,6 +35,15 @@ $request = static function (array $post = [], string $language = 'french') use (
         throw new RuntimeException('Recovery HTTP request failed');
     }
     return [(int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE), $body];
+};
+// The new display gets the same session, authorization and job from its data block.
+$newDisplay = static function () use ($request): array {
+    [$status, $html] = $request([], '');
+    if ($status !== 200 || preg_match('/id="tp-data">(.*?)<\/script>/s', $html, $block) !== 1
+        || str_contains($html, 'recovery.js')) {
+        throw new RuntimeException('The new recovery assistant did not render');
+    }
+    return json_decode($block[1], true, 32, JSON_THROW_ON_ERROR);
 };
 $exitCode = 0;
 try {
@@ -91,6 +100,11 @@ try {
     }
     preg_match('/<script id="recovery-data" type="application\/json">(.*?)<\/script>/s', $html, $match);
     $csrf = json_decode($match[1], true)['csrf'];
+    $data = $newDisplay();
+    if ($data['csrf'] !== $csrf || $data['authorized'] !== false || $data['initial'] !== null || $data['secure'] !== true
+        || !str_contains($data['command'], 'disaster-recovery.php')) {
+        throw new RuntimeException('The new display does not describe the same recovery session');
+    }
     [$status, $body] = $request(['action' => 'unlock', 'operator' => $operator]);
     if ($status !== 400 || json_decode($body, true)['error'] !== 'CSRF_INVALID') {
         throw new RuntimeException('Missing CSRF was accepted');
@@ -110,6 +124,9 @@ try {
     [$status, $html] = $request();
     if ($status !== 200 || !str_contains($html, 'id="recovery-prepare"')) {
         throw new RuntimeException('Authorized recovery form did not render');
+    }
+    if ($newDisplay()['authorized'] !== true) {
+        throw new RuntimeException('The new display lost the operator authorization');
     }
     $cookies = curl_getinfo($handle, CURLINFO_COOKIELIST);
     if (!is_array($cookies) || !array_filter($cookies, static fn (string $cookie): bool => str_contains($cookie, "\tTEAMPASS_RECOVERY\t"))) {
@@ -131,7 +148,7 @@ try {
     if ($status !== 400 || json_decode($body, true)['error'] !== 'ARCHIVE_INPUT_INVALID') {
         throw new RuntimeException('Server-side archive path traversal was accepted');
     }
-    [$status, $html] = $request([], 'english');
+    [$status, $html] = $request([], 'ui=classic&lang=english');
     if ($status !== 200 || !str_contains($html, 'Restore a TeamPass instance')) {
         throw new RuntimeException('English recovery form did not render');
     }
@@ -147,6 +164,9 @@ try {
     if ($status !== 200 || !str_contains($html, 'id="recovery-unlock"')
         || !str_contains($html, 'id="recovery-enable-command"') || str_contains($html, 'id="recovery-prepare"')) {
         throw new RuntimeException('A reset with the same browser session skipped the enable/operator-code screen');
+    }
+    if ($newDisplay()['authorized'] !== false) {
+        throw new RuntimeException('The new display kept an authorization that was reset');
     }
     $authorizeAgain = static function () use ($enable, $request, $csrf): string {
         $enable->run();
@@ -215,6 +235,10 @@ try {
         [$status, $html] = $request();
         if ($status !== 200 || str_contains($html, 'id="recovery-prepare"') || !str_contains($html, $id)) {
             throw new RuntimeException('Reload did not resume the session-bound recovery job');
+        }
+        $data = $newDisplay();
+        if (($data['initial']['id'] ?? '') !== $id || str_contains(json_encode($data, JSON_THROW_ON_ERROR), $connection['password'] ?: "\0")) {
+            throw new RuntimeException('The new display lost the job, or disclosed a credential');
         }
         echo 'PREPARED_JOB:' . $id . "\n";
     }

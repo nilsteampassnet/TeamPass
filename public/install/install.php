@@ -192,7 +192,7 @@ if ($installNewDesign === true) {
 								<p class="card-text">This seems to be the 1st time Teampass will be installed on this server.<br>
 								It will proceed with installation of release <b><?php echo TP_VERSION;?></b>.</p>
 
-                                <a href="recovery.php" class="btn btn-outline-primary mt-2"><i class="fas fa-life-ring mr-2" aria-hidden="true"></i>Restore from a backup and Recovery Package</a>
+                                <a href="recovery.php?ui=classic" class="btn btn-outline-primary mt-2"><i class="fas fa-life-ring mr-2" aria-hidden="true"></i>Restore from a backup and Recovery Package</a>
 							</div>
 						</div>
 					</div>

@@ -21,7 +21,7 @@ export const createPost = (env, { read = envelope, headers = {} } = {}) => async
   const controller = new AbortController()
   const timer = timeout > 0 ? env.setTimeout(() => controller.abort(), timeout) : null
   try {
-    const response = await env.fetch(file, { method: 'POST', headers, body: new URLSearchParams(data), credentials: 'same-origin', signal: controller.signal })
+    const response = await env.fetch(file, { method: 'POST', headers, body: data instanceof FormData ? data : new URLSearchParams(data), credentials: 'same-origin', signal: controller.signal })
     const text = await response.text()
     let body = null
     try {

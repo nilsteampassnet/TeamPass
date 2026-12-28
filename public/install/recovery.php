@@ -151,8 +151,18 @@ if (is_string($_SESSION['recovery_job'] ?? null)) {
         $initialJob = null;
     }
 }
+// Same switch as install.php: the new assistant, unless the classic one is asked for or its files are missing
+require_once TEAMPASS_ROOT . '/app/sources/ui_v2_logic.php';
+$recoveryNewDesign = uiV2RequestedInterface($_GET['ui'] ?? '') !== 'classic'
+    && uiV2IsForcedClassic() === false
+    && uiV2IsBuilt('setup', TEAMPASS_ROOT . '/public/dist') === true;
 if (teampassConfigState(TEAMPASS_ROOT . '/app/config') !== 'not_installed' && $initialJob === null) {
     http_response_code(409);
+    if ($recoveryNewDesign === true) {
+        $recoveryV2Closed = true;
+        require TEAMPASS_ROOT . '/app/core/recovery_v2.php';
+        exit;
+    }
     echo teampassErrorPageShell($texts['drp_title'], '<p>TeamPass is already configured. Use the application login page.</p>');
     exit;
 }
@@ -160,6 +170,11 @@ $scriptVersion = substr((string) hash_file('sha256', __DIR__ . '/recovery.js'), 
 $styleVersion = substr((string) hash_file('sha256', __DIR__ . '/css/recovery.css'), 0, 16);
 $scheduler = tpRecoverySchedulerInstructions(TEAMPASS_ROOT, PHP_OS_FAMILY, tpRecoveryPhpCliBinary(), $serviceAccount);
 $cronServiceCommand = tpRecoveryCronServiceCommand(PHP_OS_FAMILY);
+if ($recoveryNewDesign === true) {
+    $recoveryV2Closed = false;
+    require TEAMPASS_ROOT . '/app/core/recovery_v2.php';
+    exit;
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -173,7 +188,7 @@ $cronServiceCommand = tpRecoveryCronServiceCommand(PHP_OS_FAMILY);
 </head>
 <body class="bg-light recovery-page">
 <main class="container py-4 recovery-wizard" style="max-width: 900px">
-    <nav class="mb-4"><a href="install.php"><?= $escape('drp_back') ?></a></nav>
+    <nav class="mb-4"><a href="install.php?ui=classic"><?= $escape('drp_back') ?></a></nav>
     <h1 class="h3"><i class="fas fa-life-ring mr-2" aria-hidden="true"></i><?= $escape('drp_title') ?></h1>
     <p><?= $escape('drp_intro') ?></p>
     <p class="alert alert-info"><?= $escape('drp_scope') ?></p>

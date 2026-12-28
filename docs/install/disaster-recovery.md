@@ -116,6 +116,15 @@ Missing or invalid fields are listed in a red English summary above the form;
 the browser's translated validation bubbles are not used. Every command has a
 copy button, with a local fallback when clipboard access is unavailable.
 
+The assistant has the new design, in five steps: **Authorization**, **Backup and
+database**, **Restoration**, **Publication** and **Going live**. The former one stays
+available: use the link on the first screen, or open
+`/install/recovery.php?ui=classic`. It is also served by itself when the files of the
+new design are missing. Both use the same operator session, checks and commands, so a
+restoration started in one can go on in the other. In the new design, the page follows
+the command that runs in the terminal and shows the next one by itself; **Refresh**
+does it at once.
+
 From the project root:
 
 ```bash
@@ -252,16 +261,16 @@ devices must be paired again; neither active credentials nor revocation
 tombstones from the old timeline are retained.
 Restored Secure Send links are invalidated with a transactional lifecycle audit.
 
-The assistant distinguishes five steps: **restore database**, **publish instance**,
-**secure permissions**, **finalize restoration**, then **cleanup, access and cron**.
-Run only the complete command shown for
-the current step. Wait for it to finish, then click **Refresh progress**.
+The assistant shows one command at a time: restore the database, publish the instance,
+secure the permissions, finalize the restoration, then clean up, check the access and
+restore cron. Run only the complete command shown for the current step, and wait for it
+to finish. The former assistant needs a click on **Refresh progress** after each one.
 
 Publication automatically runs the permission audit as the PHP service account.
 If corrections are needed, the assistant shows one copyable shell block with the
 File integrity remediation commands followed by another service-account audit.
 Review the block, paste it once in the administrator terminal, wait for it to
-finish, then click **Refresh progress**. The block runs in a subshell and stops
+finish, then refresh the progress. The block runs in a subshell and stops
 on a failed correction; it does not change the interactive shell's options.
 
 For an older receipt or an unavailable initial audit, a fallback command remains:
@@ -341,7 +350,7 @@ sudo rm -rf -- '/var/www/teampass/public/install'
 
 On Windows it proposes `Remove-Item -LiteralPath '…\public\install' -Recurse -Force`
 instead. These commands are displayed only; TeamPass does not execute them.
-They remove this assistant too. Continue through the **Open TeamPass login** link
+They remove this assistant too. Continue through the **Open TeamPass** link (**Open TeamPass login** in the former assistant)
 in another tab instead of refreshing the removed page. Preserve the encrypted backup and kit
 outside the deployment, and record the rehearsal results in the runbook.
 

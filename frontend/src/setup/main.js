@@ -2,9 +2,11 @@ import './main.css'
 import { createApp, reactive } from 'vue'
 import ui from '@nuxt/ui/vue-plugin'
 import InstallApp from './InstallApp.vue'
+import RecoveryApp from './RecoveryApp.vue'
 import UpgradeApp from './UpgradeApp.vue'
 import { createUpgradeFlow, createUpgradeState } from './flow.js'
 import { createInstallFlow, createInstallState } from './install.js'
+import { createRecoveryFlow, createRecoveryState } from './recovery.js'
 import { createPost } from './request.js'
 import { toText } from '../shared/text.js'
 
@@ -15,6 +17,8 @@ const browser = {
   clearTimeout: timer => window.clearTimeout(timer)
 }
 const leave = url => window.location.assign(url)
+
+const read = parsed => typeof parsed?.success === 'boolean' ? parsed : null
 
 const upgrade = () => {
   const state = reactive(createUpgradeState(config))
@@ -32,12 +36,20 @@ const upgrade = () => {
 
 const install = () => {
   const state = reactive(createInstallState(config))
-  const read = parsed => typeof parsed?.success === 'boolean' ? parsed : null
   const flow = createInstallFlow(state, config, { post: createPost(browser, { read, headers: { 'X-CSRF-Token': config.csrf ?? '' } }), leave, toText })
   return { app: InstallApp, state, flow }
 }
 
-const { app, state, flow } = config.assistant === 'install' ? install() : upgrade()
+const recovery = () => {
+  const state = reactive(createRecoveryState(config))
+  const post = createPost(browser, { read })
+  const flow = createRecoveryFlow(state, config, { post: data => post('recovery.php', data), formData: () => new FormData() })
+  // The next command appears by itself, once the one in the terminal has finished
+  window.setInterval(() => document.hidden || flow.follow(), 5000)
+  return { app: RecoveryApp, state, flow }
+}
+
+const { app, state, flow } = ({ install, recovery }[config.assistant] ?? upgrade)()
 createApp(app, { config, state, flow }).use(ui).mount('#app')
 document.documentElement.setAttribute('data-tp-started', '1')
 
