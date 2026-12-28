@@ -244,11 +244,16 @@ if (count($crit) === 0) {
 
 $sWhere = 'WHERE ' . $sWhere;
 
+// Leave the custom fields the caller cannot see out of the match and of the sort: finding an
+// item by such a value would reveal it. The ids are integers read from the database.
+$customFieldsJoin = 'LEFT JOIN ' . prefixTable('categories_items') . ' AS ci ON (ci.item_id = c.id AND ci.field_id IN ('
+    . implode(',', array_merge([0], customFieldsVisibleIds((string) $session->get('user-roles')))) . '))';
+
 // Do queries
 DB::query(
     "SELECT c.id
     FROM " . prefixTable('cache') . " AS c
-    LEFT JOIN " . prefixTable('categories_items') . " AS ci ON (ci.item_id = c.id)
+    {$customFieldsJoin}
     INNER JOIN " . prefixTable('items') . " AS i ON (i.id = c.id)
     {$sWhere}
     {$sOrder}",
@@ -260,7 +265,7 @@ $rows = DB::query(
     . renewalApplicablePeriodSql($SETTINGS) . " AS effective_renewal_period, "
     . renewalBaseDateSql('c.timestamp') . " AS renewal_base_date
     FROM " . prefixTable('cache') . " AS c
-    LEFT JOIN " . prefixTable('categories_items') . " AS ci ON (ci.item_id = c.id)
+    {$customFieldsJoin}
     INNER JOIN " . prefixTable('items') . " AS i ON (i.id = c.id)
     INNER JOIN " . prefixTable('nested_tree') . " AS n ON (n.id = i.id_tree)
     {$sWhere}
