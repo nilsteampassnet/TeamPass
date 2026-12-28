@@ -15,6 +15,28 @@ use PHPUnit\Framework\TestCase;
 class UserManagedByScopeTest extends TestCase
 {
     /**
+     * The column holds the id of a role, whatever its number. Every upgrade script is replayed: an
+     * old one that narrows it again would undo the last one.
+     */
+    public function testTheColumnHoldsAnyRoleId(): void
+    {
+        $install = __DIR__ . '/../../public/install/';
+        $files = array_merge([$install . 'install-steps/run.step5.php'], glob($install . 'upgrade_run_*.php') ?: []);
+        $types = [];
+        foreach ($files as $file) {
+            preg_match_all('/`isAdministratedByRole` (\w+)/', (string) file_get_contents($file), $found);
+            foreach ($found[1] as $type) {
+                $types[basename($file)] = strtolower($type);
+            }
+        }
+
+        self::assertSame(
+            ['run.step5.php' => 'int', 'upgrade_run_3.0.0.php' => 'int', 'upgrade_run_3.2.5.php' => 'int'],
+            $types
+        );
+    }
+
+    /**
      * Returns the source of one case of the users.queries.php switch.
      */
     private function caseSource(string $case): string
