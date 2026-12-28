@@ -50,4 +50,24 @@ class ReadOnlyAccountFolderAuthorizationTest extends TestCase
         yield 'delete' => ['folders.queries.php', 'delete_folders', '->deleteFolders('];
         yield 'copy' => ['folders.queries.php', 'copy_folder', '$nodeDescendants = $tree->getDescendants('];
     }
+
+    /** Every subfolder is checked against the current rights before a deletion. */
+    public function testDeletionChecksEverySubfolder(): void
+    {
+        $handler = self::handler('folders.queries.php', 'delete_folders');
+        $refresh = strpos($handler, 'refreshUserFolderPermissionScope(');
+        $check = strpos($handler, "'can_delete_folder' =>");
+        self::assertIsInt($refresh);
+        self::assertIsInt($check);
+        self::assertLessThan($check, $refresh);
+
+        $engine = (string) file_get_contents(__DIR__ . '/../../app/sources/folders.class.php');
+        $guard = strpos($engine, "\$context['can_delete_folder'](\$folderId) === false");
+        self::assertIsInt($guard);
+        self::assertLessThan((int) strpos($engine, "'INSERT INTO %l (type, intitule, valeur, created_at)"), $guard);
+        self::assertStringContainsString(
+            "'can_delete_folder' =>",
+            (string) file_get_contents(__DIR__ . '/../../app/api/Model/FolderModel.php')
+        );
+    }
 }

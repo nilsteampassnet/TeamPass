@@ -719,6 +719,10 @@ class FolderModel
         $result = $folderManager->deleteFolders(
             [$folderId],
             [
+                // Same checks as the requested folder, on each of its subfolders
+                'can_delete_folder' => static fn (int $id): bool => (int) ($userData['is_admin'] ?? 0) === 1
+                    || ($folderAccessModel->canUseFolder($userData, $id) === true
+                        && $folderAccessModel->isFolderReadOnlyForUser($id, $userId) === false),
                 'user_id' => $userId,
                 'user_login' => (string) ($userData['username'] ?? ''),
                 'SETTINGS' => $SETTINGS,
@@ -731,6 +735,7 @@ class FolderModel
                 'folder_deletion_protected', 'folder_contains_lapr_items' => 409,
                 'folder_not_found' => 404,
                 'personal_root_protected' => 403,
+                'subfolder_not_allowed' => 403,
                 default => 500,
             };
 
