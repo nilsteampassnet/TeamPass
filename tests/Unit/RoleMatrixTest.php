@@ -48,6 +48,8 @@ function prefixTable(string $name): string { return 'fixture_' . $name; }
 function getPersonalFolderIdsWithDescendants(): array { return [4, 5]; }
 /** Resolve role authorization without a production session. */
 function callerGrantableRoleIds(): array { return [7]; }
+/** The caller fully writes in every folder of these fixtures. */
+function callerFolderIdsBelowRight(string $access): array { return []; }
 /** Capture the encrypted-exchange contract as JSON. */
 function prepareExchangedData($data, string $mode) { return $mode === 'decode' ? json_decode($data, true) : json_encode($data); }
 /** Cache invalidation is outside the permission-write fixture. */

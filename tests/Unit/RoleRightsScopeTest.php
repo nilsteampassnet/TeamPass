@@ -46,6 +46,8 @@ class Fixture
 {
     public static int $roleIdInput = 0;
     public static array $session = [];
+    /** Folders by access type that exceeds the caller's own right on them. */
+    public static array $below = [];
 }
 
 /** Use the default table prefix. */
@@ -57,6 +59,8 @@ function callerGrantableRoleIds(): array { return (int) (Fixture::$session['user
  * The shipped matrix logic resolves what remains: folders 1 and 2.
  */
 function getPersonalFolderIdsWithDescendants(): array { return [6, 7]; }
+/** Tested with its real rule in UserFolderGrantScopeTest. */
+function callerFolderIdsBelowRight(string $access): array { return Fixture::$below[$access] ?? []; }
 /** The exchange layer as plain JSON. */
 function prepareExchangedData($data, string $mode) { return $mode === 'decode' ? json_decode((string) $data, true) : json_encode($data); }
 /** Cache invalidation is outside these fixtures. */
@@ -126,6 +130,49 @@ class RoleRightsScopeTest extends TestCase
         [$response] = $this->handle('build_matrix', [], null);
         $this->assertFalse($response['error']);
         $this->assertSame([1, 2], array_map('intval', array_column($response['matrix'], 'id')));
+    }
+
+    /** A manager must not raise, through one of their roles, a folder they can only read. */
+    public function testFoldersTheCallerOnlyReadsAreNeitherListedNorWritten(): void
+    {
+        $readOnly = ['user-read_only_folders' => ['2']];
+        Fixture::$roleIdInput = 7;
+        [$response] = $this->handle('build_matrix', $readOnly, null);
+        $this->assertSame([1], array_map('intval', array_column($response['matrix'], 'id')));
+
+        foreach ([[2], [1, 2]] as $folders) {
+            [$response, $calls] = $this->handle('change_access_right_on_folder', $readOnly, $this->rights($folders, 0));
+            $this->assertTrue($response['error']);
+            $this->assertSame([], $this->writes($calls));
+        }
+
+        // Propagation skips it, and a writable folder inside a read-only one stays reachable.
+        [$response, $calls] = $this->handle('change_access_right_on_folder', $readOnly, $this->rights([1], 1));
+        $this->assertFalse($response['error']);
+        $this->assertSame([1], $calls[1][4]);
+        [$response, $calls] = $this->handle('change_access_right_on_folder', ['user-read_only_folders' => [1]], $this->rights([2], 0));
+        $this->assertFalse($response['error']);
+        $this->assertSame([2], $calls[1][4]);
+    }
+
+    /** A right above the caller's own is refused on a selected folder, and skipped by the propagation. */
+    public function testRightAboveTheCallersOwnIsNotWritten(): void
+    {
+        Fixture::$below = ['W' => [2]];
+        try {
+            [$refused, $refusedCalls] = $this->handle('change_access_right_on_folder', [], $this->rights([1, 2], 0));
+            [$spread, $spreadCalls] = $this->handle('change_access_right_on_folder', [], $this->rights([1], 1));
+            [$lower, $lowerCalls] = $this->handle('change_access_right_on_folder', [], ['access' => 'ND'] + $this->rights([2], 0));
+        } finally {
+            Fixture::$below = [];
+        }
+
+        $this->assertTrue($refused['error']);
+        $this->assertSame([], $this->writes($refusedCalls));
+        $this->assertFalse($spread['error']);
+        $this->assertSame([1], $spreadCalls[1][4]);
+        $this->assertFalse($lower['error']);
+        $this->assertSame([2], $lowerCalls[1][4]);
     }
 
     public function testRoleOutsideScopeCannotBeEditedOrDeleted(): void

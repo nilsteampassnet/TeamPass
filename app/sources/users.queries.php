@@ -1025,7 +1025,7 @@ if (null !== $post_type) {
                 // the caller may grant, like the roles above.
                 setUserRoles($new_user_id, $groups, 'manual');
                 setUserGroups($new_user_id, reconcileUserFolderSet([], (array) $allowed_flds));
-                setUserForbiddenGroups($new_user_id, reconcileUserFolderSet([], (array) $forbidden_flds));
+                setUserForbiddenGroups($new_user_id, reconcileUserFolderSet([], (array) $forbidden_flds, true));
 
                 // Create personnal folder
                 if ((int) $has_personal_folder === 1) {
@@ -1654,11 +1654,15 @@ if (null !== $post_type) {
                 // get FOLDERS ALLOWED
                 $allowedFolders = array();
                 $userAllowFolders = explode(';', $rowUser['groupes_visibles']);
+                $foldersNotGranted = callerFolderIdsBelowRight('W');
                 $tree_desc = $tree->getDescendants();
                 foreach ($tree_desc as $t) {
                     if (
                         in_array($t->id, $session->get('user-accessible_folders')) === true
                         && in_array((int) $t->id, $personalFolderIds, true) === false
+                        // Refused when saving, see reconcileUserFolderSet()
+                        && (in_array((int) $t->id, $foldersNotGranted, true) === false
+                            || in_array($t->id, $userAllowFolders) === true)
                     ) {
                         $selected = '';
                         if (in_array($t->id, $userAllowFolders)) {
@@ -2046,7 +2050,7 @@ if (null !== $post_type) {
                     );
                     setUserForbiddenGroups(
                         $post_id,
-                        reconcileUserFolderSet(getUserForbiddenGroups($post_id), (array) $post_forbidden_flds)
+                        reconcileUserFolderSet(getUserForbiddenGroups($post_id), (array) $post_forbidden_flds, true)
                     );
 
                     // CLear cache tree for this user to force tree
@@ -2655,7 +2659,7 @@ if (null !== $post_type) {
                 );
                 setUserForbiddenGroups(
                     (int) $dest_user_id,
-                    reconcileUserFolderSet(getUserForbiddenGroups((int) $dest_user_id), $forbiddenFolders)
+                    reconcileUserFolderSet(getUserForbiddenGroups((int) $dest_user_id), $forbiddenFolders, true)
                 );
 
                 // Update other user fields in users table
