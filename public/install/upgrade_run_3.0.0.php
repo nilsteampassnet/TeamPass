@@ -1450,7 +1450,7 @@ $alterClauses = [
     'MODIFY COLUMN `pw` VARCHAR(400) NOT NULL',
     'MODIFY COLUMN `email` VARCHAR(300) NOT NULL DEFAULT \'none\'',
     'MODIFY COLUMN `personal_folder` INT(1) NOT NULL DEFAULT 0',
-    'MODIFY COLUMN `isAdministratedByRole` tinyint(5) NOT NULL DEFAULT 0',
+    'MODIFY COLUMN `isAdministratedByRole` INT(12) NOT NULL DEFAULT 0',
     'MODIFY COLUMN `avatar` VARCHAR(1000) DEFAULT NULL',
     'MODIFY COLUMN `avatar_thumb` VARCHAR(1000) DEFAULT NULL',
     'MODIFY COLUMN `encrypted_psk` text DEFAULT NULL',

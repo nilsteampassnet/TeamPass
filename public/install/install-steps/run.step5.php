@@ -954,7 +954,7 @@ class DatabaseInstaller
             `name` varchar(100) NULL DEFAULT NULL,
             `lastname` varchar(100) NULL DEFAULT NULL,
             `session_end` varchar(30) NULL DEFAULT NULL,
-            `isAdministratedByRole` tinyint(5) NOT null DEFAULT '0',
+            `isAdministratedByRole` int(12) NOT null DEFAULT '0',
             `psk` varchar(250) NULL DEFAULT NULL,
             `ga` varchar(50) NULL DEFAULT NULL,
             `ga_temporary_code` VARCHAR(20) NOT NULL DEFAULT 'none',

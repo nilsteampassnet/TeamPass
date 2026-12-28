@@ -262,6 +262,21 @@ if ($res === false) {
     exit();
 }
 
+// It holds the id of a role: a TINYINT stopped at 127.
+try {
+    $managedByRole = mysqli_query(
+        $db_link,
+        "ALTER TABLE `" . $pre . "users` MODIFY COLUMN `isAdministratedByRole` INT(12) NOT NULL DEFAULT 0"
+    );
+} catch (mysqli_sql_exception) {
+    $managedByRole = false;
+}
+if ($managedByRole === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when changing field isAdministratedByRole of table users: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,
