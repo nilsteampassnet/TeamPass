@@ -14278,6 +14278,36 @@ function callerGrantableFolderIds(): array
 }
 
 /**
+ * Returns the folders the caller can open, but on which an access type gives more than they have.
+ *
+ * Nobody but an administrator gives more than their own right on a folder: through one of their
+ * roles, or an account they manage, they would give it to themselves.
+ *
+ * @param string $access Access type about to be given: W, ND, NE, NDNE, R, or '' for none
+ *
+ * @return array<int> Folder ids, always empty for an administrator.
+ */
+function callerFolderIdsBelowRight(string $access): array
+{
+    $session = SessionManager::getSession();
+    if ((int) $session->get('user-admin') === 1) {
+        return [];
+    }
+
+    $folderIds = rolesScopeNormalizeIds((array) $session->get('user-accessible_folders'));
+    $own = resolveFolderAccessTypesByFolder(
+        $folderIds,
+        (array) $session->get('user-roles_array'),
+        (array) $session->get('user-allowed_folders_by_definition')
+    );
+
+    return array_values(array_filter(
+        $folderIds,
+        static fn (int $id): bool => roleAccessIsWithin($access, $own[$id] ?? '') === false
+    ));
+}
+
+/**
  * Reconciles a submitted allowed or forbidden folder list with the caller's scope.
  *
  * A direct folder grant (users_groups) gives full write access to the folder, whatever the
@@ -14287,12 +14317,16 @@ function callerGrantableFolderIds(): array
  * since the form never shows them: saving it must not revoke them. Administrators keep the
  * submitted list as-is.
  *
+ * For the same reason, a folder the caller cannot fully write in is not granted to an account
+ * that does not have it yet. One already granted can be kept or withdrawn.
+ *
  * @param array $currentFolderIds   Folder ids currently stored for the user, empty for a new account.
  * @param array $submittedFolderIds Folder ids coming from the request.
+ * @param bool  $forbidden          Whether the list denies the folders instead of granting them.
  *
  * @return array<int> Folder ids to persist.
  */
-function reconcileUserFolderSet(array $currentFolderIds, array $submittedFolderIds): array
+function reconcileUserFolderSet(array $currentFolderIds, array $submittedFolderIds, bool $forbidden = false): array
 {
     $session = SessionManager::getSession();
     if ((int) $session->get('user-admin') === 1) {
@@ -14300,7 +14334,15 @@ function reconcileUserFolderSet(array $currentFolderIds, array $submittedFolderI
     }
 
     // Same set logic as the roles: honour the submission inside the scope only.
-    return mergeGrantableRoleSets($currentFolderIds, $submittedFolderIds, callerGrantableFolderIds());
+    $folderIds = callerGrantableFolderIds();
+    if ($forbidden === false) {
+        $folderIds = array_diff($folderIds, array_diff(
+            callerFolderIdsBelowRight('W'),
+            rolesScopeNormalizeIds($currentFolderIds)
+        ));
+    }
+
+    return mergeGrantableRoleSets($currentFolderIds, $submittedFolderIds, $folderIds);
 }
 
 /**
