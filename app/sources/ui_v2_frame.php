@@ -44,7 +44,11 @@ const UI_V2_FRAME_TEXTS = [
     'frame_generate', 'frame_generated', 'frame_go_to', 'frame_keys', 'frame_keys_find', 'frame_keys_help',
     'frame_keys_pages', 'frame_keys_palette', 'frame_keys_press', 'frame_keys_usual', 'frame_last_opened', 'frame_manage', 'frame_modified',
     'frame_nothing', 'frame_out_of', 'frame_pages', 'frame_passwords', 'frame_search_help', 'frame_soon',
-    'index_password', 'items', 'kb_menu', 'loading', 'me_home', 'my_profile', 'palette_pages', 'palette_placeholder',
+    'import', 'index_password', 'items', 'kb_menu', 'loading', 'me_home', 'my_profile',
+    'onboarding_extension_body', 'onboarding_extension_cta', 'onboarding_extension_title', 'onboarding_folder_body',
+    'onboarding_folder_title', 'onboarding_import_body', 'onboarding_import_title', 'onboarding_item_body',
+    'onboarding_item_title', 'onboarding_replay_menu', 'onboarding_send_body', 'onboarding_send_title',
+    'onboarding_welcome_body', 'onboarding_welcome_title', 'palette_pages', 'palette_placeholder',
     'password_is_empty', 'secure_send_send_a_secret', 'security_score_badge_title',
     'theme_browser', 'theme_color', 'theme_color_amber', 'theme_color_black', 'theme_color_blue', 'theme_color_brand',
     'theme_color_cyan', 'theme_color_emerald', 'theme_color_fuchsia', 'theme_color_green', 'theme_color_indigo',
@@ -74,7 +78,7 @@ const UI_V2_FEEDBACK_FORM = [
  * @param SessionInterface     $session  Session of the user
  * @param Language             $lang     Language of the user
  *
- * @return array{feedback: array{url: string, version: string, entries: array<string, string>}|null, menu: list<list<array{page: string, label: string}>>|null, picture: string, settings: array<string, mixed>, texts: array<string, string>}
+ * @return array{feedback: array{url: string, version: string, entries: array<string, string>}|null, guide: array{first: bool, steps: list<string>}|null, menu: list<list<array{page: string, label: string}>>|null, picture: string, settings: array<string, mixed>, texts: array<string, string>}
  */
 function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): array
 {
@@ -103,6 +107,7 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
         'feedback' => (int) ($SETTINGS['ui_v2_feedback'] ?? 1) === 1
             ? UI_V2_FEEDBACK_FORM + ['version' => TP_VERSION . '.' . TP_VERSION_MINOR]
             : null,
+        'guide' => uiV2Guide($SETTINGS, $session),
         'menu' => $menu === null ? null : array_map(
             static fn (array $group): array => array_map(
                 static fn (string $page, string $key): array => ['page' => $page, 'label' => (string) $lang->get($key)],
@@ -127,6 +132,37 @@ function uiV2Frame(array $SETTINGS, SessionInterface $session, Language $lang): 
             'passwordLength' => $longest > 0 ? min($length, $longest) : $length,
         ],
         'texts' => $texts,
+    ];
+}
+
+/**
+ * Setup guide: the steps the user can follow, under the conditions of the classic one
+ * (app/core/onboarding.js.php), and whether it is still to be shown at the first sign-in.
+ *
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param SessionInterface     $session  Session of the user
+ *
+ * @return array{first: bool, steps: list<string>}|null Null when there is nothing to set up
+ */
+function uiV2Guide(array $SETTINGS, SessionInterface $session): ?array
+{
+    // Administrators have no access to the items
+    if ((int) $session->get('user-admin') === 1) {
+        return null;
+    }
+    $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
+    $steps = array_keys(array_filter([
+        'folder' => (int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1,
+        // Only the new passwords page opens on an action
+        'item' => uiV2IsOffered($SETTINGS) && (int) $session->get('user-read_only') !== 1,
+        'send' => $isOn('otv_is_enabled'),
+        'import' => $isOn('allow_import'),
+        'extension' => uiV2ExtensionIsAllowed($SETTINGS, (string) $session->get('user-auth_type')),
+    ]));
+
+    return $steps === [] ? null : [
+        'first' => (bool) $session->get('user-first_connection') && (int) $session->get('user-onboarding_completed') !== 1,
+        'steps' => $steps,
     ];
 }
 

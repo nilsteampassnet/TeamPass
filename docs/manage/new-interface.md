@@ -58,6 +58,14 @@ The choice is applied at once and kept by the browser, for all the new pages, th
 
 The outline of what is coming is drawn in its place: folders, items, forms, articles, tiles of the panorama. Nothing moves when the answer arrives. An answer that comes at once shows no outline, and the browsers set to reduce motion show it without animation.
 
+### Setup guide
+
+**Setup guide**, in the account menu, lists the first things to do: create a folder, add a password, send a secret, import passwords, set up the browser extension. Each step has a button that opens the right place, except **Send a secret securely** when the notes are not allowed: a secret is then sent from an item.
+
+- Only the steps the user can follow are listed. The folder step is for the managers. The extension step needs the API and the right to set the extension up.
+- It opens by itself once, on the passwords page, at the first sign-in of a user.
+- Administrators have no setup guide.
+
 ### Giving an opinion
 
 On a wide screen, a tab on the edge of the new pages asks what the user thinks of the page. On every screen, **Your opinion** in the account menu does the same. The answer opens a form of the TeamPass project, on Google Forms, in a new tab.

@@ -103,6 +103,30 @@ final class NewFrameTest extends TestCase
         ]);
     }
 
+    /**
+     * Same conditions as app/core/onboarding.js.php: no step leads to something the user cannot use.
+     */
+    public function testTheSetupGuideOnlyHoldsWhatTheUserCanDo(): void
+    {
+        $all = ['otv_is_enabled' => '1', 'allow_import' => '1', 'api' => '1', 'extension_token_all_auth_types' => '1'];
+        $steps = fn (array $settings, array $user = []): ?array => $this->frame($settings, $user)['guide']['steps'] ?? null;
+        self::assertSame(['item'], $steps([]));
+        self::assertSame(['folder', 'item', 'send', 'import', 'extension'], $steps($all, ['manager' => 1]));
+        self::assertSame(['folder', 'item'], $steps([], ['can_manage_all_users' => 1]));
+        self::assertSame(['send', 'import', 'extension'], $steps($all, ['read_only' => 1]));
+        // The server would refuse the set-up
+        self::assertSame(['item'], $steps(['api' => '1']));
+        self::assertNull($steps([], ['read_only' => 1]));
+        self::assertNull($steps($all, ['admin' => 1]));
+
+        $first = fn (array $user): bool => $this->frame([], $user)['guide']['first'];
+        self::assertSame([true, false, false], [
+            $first(['first_connection' => true]),
+            $first(['first_connection' => true, 'onboarding_completed' => 1]),
+            $first(['first_connection' => false]),
+        ]);
+    }
+
     public function testEveryTextIsPassedAndTranslated(): void
     {
         $sources = self::sources('frame/*');
