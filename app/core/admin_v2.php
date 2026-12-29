@@ -283,7 +283,7 @@ foreach ([
     'pilot_map_broken_many', 'pilot_map_broken_one', 'pilot_map_failing', 'pilot_map_free_many',
     'pilot_map_free_one', 'pilot_marked_many', 'pilot_marked_one', 'pilot_marks_all', 'pilot_menu',
     'pilot_menu_count_many', 'pilot_menu_count_one', 'pilot_menu_first_many', 'pilot_menu_first_one',
-    'pilot_menu_good', 'pilot_menu_none', 'pilot_menu_worst', 'pilot_more_columns', 'pilot_more_folders_many',
+    'pilot_method_set', 'pilot_methods', 'pilot_menu_good', 'pilot_menu_none', 'pilot_menu_worst', 'pilot_more_columns', 'pilot_more_folders_many',
     'pilot_more_folders_one', 'pilot_moves_nobody', 'pilot_name', 'pilot_names_help', 'pilot_names_hide',
     'pilot_names_show', 'pilot_never', 'pilot_night_none', 'pilot_nights', 'pilot_nights_free',
     'pilot_nights_none', 'pilot_no', 'pilot_no_command', 'pilot_no_folder_found', 'pilot_no_group',

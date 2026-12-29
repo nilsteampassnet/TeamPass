@@ -933,6 +933,7 @@ export function createItemsFlow (state, config, env) {
       clearItem()
       if (folder(place.folder)) {
         state.folderId = place.folder
+        env.rememberFolder(place.folder)
       }
       state.query = query
       state.searching = query.trim().length >= 2
@@ -967,6 +968,7 @@ export function createItemsFlow (state, config, env) {
       return
     }
     state.folderId = first
+    env.rememberFolder(first)
     const list = load(0)
     if (!(place.item > 0 && place.folder > 0)) {
       address(null)
