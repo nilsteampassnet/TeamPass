@@ -137,7 +137,8 @@ function pilotFieldsChanged(string $action, string $label, string $login): void
 function pilotWriteGroup(int $id, string $name, array $folders, string $login): string
 {
     $title = htmlspecialchars(trim($name), ENT_QUOTES, 'UTF-8');
-    if ($title === '' || mb_strlen($title) > 255 || array_diff($folders, array_column(pilotFolderSheets(), 'id')) !== []) {
+    $available = array_column(pilotFolderSheets(), 'id');
+    if ($title === '' || mb_strlen($title) > 255 || array_diff($folders, $available) !== []) {
         return 'pilot_field_refused';
     }
     if ($id !== 0 && DB::queryFirstField('SELECT id FROM ' . prefixTable('categories') . ' WHERE id = %i AND level = 0', $id) === null) {
@@ -145,15 +146,24 @@ function pilotWriteGroup(int $id, string $name, array $folders, string $login): 
     }
     DB::startTransaction();
     try {
+        $linked = [];
         if ($id === 0) {
             $last = (int) DB::queryFirstField('SELECT MAX(`order`) FROM ' . prefixTable('categories') . ' WHERE level = 0');
             DB::insert(prefixTable('categories'), ['parent_id' => 0, 'title' => $title, 'level' => 0, 'order' => $last + 1]);
             $id = (int) DB::insertId();
         } else {
             DB::update(prefixTable('categories'), ['title' => $title], 'id = %i', $id);
-            DB::delete(prefixTable('categories_folders'), 'id_category = %i', $id);
+            // Recreating retained links would clear the inheritance rules set in the classic editor.
+            $linked = DB::queryFirstColumn(
+                'SELECT id_folder FROM ' . prefixTable('categories_folders') . ' WHERE id_category = %i FOR UPDATE',
+                $id
+            );
+            $removed = array_diff(array_intersect($linked, $available), $folders);
+            foreach (array_chunk($removed, 500) as $batch) {
+                DB::delete(prefixTable('categories_folders'), 'id_category = %i AND id_folder IN %li', $id, $batch);
+            }
         }
-        foreach ($folders as $folder) {
+        foreach (array_diff($folders, $linked) as $folder) {
             DB::insert(prefixTable('categories_folders'), ['id_category' => $id, 'id_folder' => $folder]);
         }
         DB::commit();

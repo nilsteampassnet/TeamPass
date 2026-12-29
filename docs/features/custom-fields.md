@@ -53,10 +53,13 @@ Use the action icons in the categories table. Deleting a category also removes a
 
 ### Future subfolders
 
-Under **Future subfolders**, turn on the switch for each folder where new subfolders should receive the category automatically.
+In the classic category editor, under **Future subfolders**, turn on the switch for each folder where new subfolders should receive the category automatically.
 For example, select **Clients** and **Internal** and turn on only **Clients**. Both folders receive the category.
 Only new shared folders below **Clients** receive it automatically, even below an existing intermediate folder.
 Switches start off after an upgrade and for new assignments.
+
+The control centre keeps the rules on folders that stay selected when you edit a group.
+Removing a folder also removes its rule. Selecting it again creates an ordinary link.
 
 To include existing subfolders as well, check **Apply once**. In this example, that one-time action covers
 both **Clients** and **Internal**. The switch for **Internal** stays off.

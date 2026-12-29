@@ -246,6 +246,29 @@ categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories
     && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
     'Moves and inheritance must not change values or keys');
 
+// The control centre edits the same links without sending inheritance settings.
+require_once $root . '/app/sources/pilot_shape.functions.php';
+
+/** Limit the control centre fixture to the shared folders available to its editor. */
+function pilotFolderSheets(): array
+{
+    return [['id' => 4], ['id' => 5], ['id' => 30]];
+}
+
+DB::insert($table, ['id_category' => $second, 'id_folder' => 99]);
+categoryCheck(pilotWriteGroup($second, 'Renamed', [4, 30], 'Admin') === '', 'Control centre rename failed');
+categoryCheck((int) DB::queryFirstField(
+    "SELECT inherit_subfolders FROM $table WHERE id_category = %i AND id_folder = 4", $second
+) === 1, 'Renaming a group in the control centre disabled its rule');
+categoryCheck(pilotWriteGroup($second, 'Renamed', [5, 30], 'Admin') === '', 'Control centre edit failed');
+categoryCheck(categoryFolders($second) === [5, 30, 99]
+    && (int) DB::queryFirstField("SELECT SUM(inherit_subfolders) FROM $table WHERE id_category = %i", $second) === 0,
+    'Removing the root must remove its rule and preserve links outside the editor');
+categoryCheck(pilotWriteGroup($second, 'Renamed', [4, 5, 30], 'Admin') === ''
+    && categoryFolders($second) === [4, 5, 30, 99]
+    && (int) DB::queryFirstField("SELECT SUM(inherit_subfolders) FROM $table WHERE id_category = %i", $second) === 0,
+    'Selecting a former root again must not restore its rule');
+
 // Categories keep their place, whatever gaps or ties earlier versions left in the numbers.
 DB::query('DELETE FROM ' . prefixTable('categories'));
 DB::query('INSERT INTO ' . prefixTable('categories') . ' (id,parent_id,level,title,`order`)
