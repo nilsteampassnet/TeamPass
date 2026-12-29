@@ -1418,9 +1418,19 @@ switch ($inputData['type']) {
         function buildItemDefinition(array $strings, string|int $previousFolder) : array
         {
             $itemDefinition = [];
+            // A single 'String' field is decoded as the field itself, not as a list
+            if (isset($strings['Key'])) {
+                $strings = [$strings];
+            }
+
             // Loop through each 'String' entry and map keys and values
             foreach ($strings as $entry) {
-                $itemDefinition[$entry['Key']] = is_array($entry['Value']) ? '' : $entry['Value'];
+                // An empty <Key/> is decoded as an array and cannot name a field
+                if (is_string($entry['Key'] ?? null) === false) {
+                    continue;
+                }
+                $value = $entry['Value'] ?? '';
+                $itemDefinition[$entry['Key']] = is_array($value) ? '' : $value;
             }
 
             // Set the parent folder and ensure default values for certain fields
