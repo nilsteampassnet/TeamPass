@@ -73,7 +73,7 @@ $data = $decoded->normalize();
 
 - **[Tags Reference](https://docs.spomky-labs.com/cbor/latest/tags/built-in/)** - Complete guide to the 70+ supported CBOR tags
 - **[Creating Custom Tags](https://docs.spomky-labs.com/cbor/latest/tags/writing-a-tag/)** - Implement your own tags for domain-specific needs
-- **Diagnostic Notation** - Print an item as RFC 8949 writes it, `[_ 1, [2, 3]]`, annotated with the CDDL of your schema
+- **[Diagnostic Notation](https://docs.spomky-labs.com/cbor/latest/diagnostic-notation/)** - Print an item as RFC 8949 writes it, `[_ 1, [2, 3]]`, annotated with the CDDL of your schema
 - **[API Reference](https://docs.spomky-labs.com/cbor/latest/guide/encoding/)** - Encoding and decoding API
 - **[Examples](https://docs.spomky-labs.com/cbor/latest/examples/webauthn/)** - WebAuthn, COSE, IoT, and more
 

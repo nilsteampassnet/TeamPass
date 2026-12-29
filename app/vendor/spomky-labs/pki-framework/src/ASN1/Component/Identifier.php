@@ -8,11 +8,12 @@ use function array_key_exists;
 use Brick\Math\BigInteger;
 use Brick\Math\Exception\MathException;
 use function func_num_args;
+use function is_int;
 use function mb_strlen;
 use function ord;
+use const PHP_INT_MAX;
 use SpomkyLabs\Pki\ASN1\Exception\DecodeException;
 use SpomkyLabs\Pki\ASN1\Feature\Encodable;
-use SpomkyLabs\Pki\ASN1\Util\BigInt;
 use function sprintf;
 
 /**
@@ -74,8 +75,12 @@ final class Identifier implements Encodable
 
     /**
      * Content type tag.
+     *
+     * An int whenever the number fits in one: a BigInteger for each decoded element costs about 180 bytes. Only a
+     * number beyond the int range is kept as a BigInteger: one given to create(), or a decoded one on a 32-bit
+     * platform.
      */
-    private BigInt $_tag;
+    private int|BigInteger $_tag;
 
     /**
      * @param int $class Type class
@@ -86,7 +91,7 @@ final class Identifier implements Encodable
     {
         $this->_class = 0b11 & $class;
         $this->_pc = 0b1 & $pc;
-        $this->_tag = BigInt::create($tag);
+        $this->_tag = self::compactTag($tag);
     }
 
     public static function create(int $class, int $pc, BigInteger|int $tag): self
@@ -130,9 +135,12 @@ final class Identifier implements Encodable
 
     public function toDER(): string
     {
-        $bytes = [];
         $byte = $this->_class << 6 | $this->_pc << 5;
-        $tag = $this->_tag->getValue();
+        if (is_int($this->_tag) && $this->_tag < 0x1F) {
+            return pack('C', $byte | $this->_tag);
+        }
+        $bytes = [];
+        $tag = BigInteger::of($this->_tag);
         if ($tag->isLessThan(0x1F)) {
             $bytes[] = $byte | $tag->toInt();
         } // long-form identifier
@@ -171,7 +179,7 @@ final class Identifier implements Encodable
      */
     public function tag(): string
     {
-        return $this->_tag->base10();
+        return is_int($this->_tag) ? (string) $this->_tag : $this->_tag->toBase(10);
     }
 
     /**
@@ -179,12 +187,15 @@ final class Identifier implements Encodable
      */
     public function intTag(): int
     {
+        if (is_int($this->_tag)) {
+            return $this->_tag;
+        }
         try {
             return $this->_tag->toInt();
         } catch (MathException $e) {
             // a tag number that does not fit in an int can never name a type this decoder implements, and letting
             // brick/math's overflow exception escape would break the decoding contract of Element::fromDER()
-            throw new DecodeException(sprintf('Tag number %s is too large.', $this->_tag->base10()), 0, $e);
+            throw new DecodeException(sprintf('Tag number %s is too large.', $this->_tag->toBase(10)), 0, $e);
         }
     }
 
@@ -256,7 +267,7 @@ final class Identifier implements Encodable
     public function withTag(int $tag): self
     {
         $obj = clone $this;
-        $obj->_tag = BigInt::create($tag);
+        $obj->_tag = $tag;
         return $obj;
     }
 
@@ -271,18 +282,34 @@ final class Identifier implements Encodable
         return self::MAP_CLASS_TO_NAME[$class];
     }
 
+    private static function compactTag(BigInteger|int $tag): int|BigInteger
+    {
+        if (is_int($tag)) {
+            return $tag;
+        }
+        try {
+            return $tag->toInt();
+        } catch (MathException) {
+            return $tag;
+        }
+    }
+
     /**
      * Parse long form tag.
+     *
+     * The number is accumulated as an int while the next seven bits fit, which they always do on a 64-bit platform:
+     * at most MAX_BASE128_OCTETS octets of seven bits are read, that is 63 bits. On a 32-bit platform, a longer number
+     * goes on as a BigInteger instead of wrapping around.
      *
      * @param string $data DER data
      * @param int $offset Reference to the variable containing offset to data
      *
-     * @return BigInteger Tag number
+     * @return BigInteger|int Tag number
      */
-    private static function decodeLongFormTag(string $data, int &$offset): BigInteger
+    private static function decodeLongFormTag(string $data, int &$offset): BigInteger|int
     {
         $datalen = mb_strlen($data, '8bit');
-        $tag = BigInteger::of(0);
+        $tag = 0;
         $first = true;
         $octets = 0;
         while (true) {
@@ -299,15 +326,17 @@ final class Identifier implements Encodable
                 throw new DecodeException('Leading zero octet in a long form tag number.');
             }
             $first = false;
-            $tag = $tag->shiftedLeft(7);
-            $tag = $tag->or(0x7F & $byte);
+            if (is_int($tag) && $tag > PHP_INT_MAX >> 7) {
+                $tag = BigInteger::of($tag);
+            }
+            $tag = is_int($tag) ? ($tag << 7) | (0x7F & $byte) : $tag->shiftedLeft(7)->or(0x7F & $byte);
             // last byte has bit 8 set to zero
             if ((0x80 & $byte) === 0) {
                 break;
             }
         }
         // a tag number below 31 must use the short form (X.690 sect. 8.1.2.3)
-        if ($tag->isLessThan(0x1F)) {
+        if (is_int($tag) && $tag < 0x1F) {
             throw new DecodeException('Tag number must be encoded in the short form.');
         }
         return $tag;

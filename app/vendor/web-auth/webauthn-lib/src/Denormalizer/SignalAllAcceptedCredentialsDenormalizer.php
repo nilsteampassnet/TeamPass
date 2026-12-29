@@ -38,14 +38,14 @@ class SignalAllAcceptedCredentialsDenormalizer implements NormalizerInterface, N
         /** @var array<string, mixed> $normalized_user */
         $normalized_user = $this->normalizer->normalize($data->user, $format, $context);
 
-        /** @var array<int, array{id: string, type: string}> $normalized_credentials */
+        /** @var list<array{id: string, type: string}> $normalized_credentials */
         $normalized_credentials = array_map(
             fn (PublicKeyCredentialDescriptor $credential) => $this->normalizer->normalize(
                 $credential,
                 $format,
                 $context
             ),
-            $data->allAcceptedCredentials
+            array_values($data->allAcceptedCredentials)
         );
 
         return [

@@ -17,6 +17,7 @@ use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\Integer;
 use SpomkyLabs\Pki\CryptoBridge\Crypto;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSAAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\SignatureAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PrivateKeyInfo;
 use SpomkyLabs\Pki\X509\Certificate\Extension\Extension;
@@ -116,7 +117,10 @@ final class AttributeCertificateInfo
         }
         $holder = Holder::fromASN1($seq->at($idx++)->asSequence());
         $issuer = AttCertIssuer::fromASN1($seq->at($idx++));
-        $signature = AlgorithmIdentifier::fromASN1($seq->at($idx++)->asSequence());
+        $algoSeq = $seq->at($idx++)
+            ->asSequence();
+        MLDSAAlgorithmIdentifier::refuseSignatureParameters($algoSeq);
+        $signature = AlgorithmIdentifier::fromASN1($algoSeq);
         if (! $signature instanceof SignatureAlgorithmIdentifier) {
             throw new UnexpectedValueException('Unsupported signature algorithm ' . $signature->oid() . '.');
         }

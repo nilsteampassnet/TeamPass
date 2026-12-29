@@ -6,9 +6,11 @@ namespace SpomkyLabs\Pki\X509\CertificationRequest;
 
 use RuntimeException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
+use SpomkyLabs\Pki\ASN1\Util\ElementBudget;
 use SpomkyLabs\Pki\CryptoBridge\Crypto;
 use SpomkyLabs\Pki\CryptoEncoding\PEM;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSAAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\SignatureAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\Signature\Signature;
 use SpomkyLabs\Pki\X509\Feature\SignedDER;
@@ -74,10 +76,12 @@ final class CertificationRequest implements Stringable
      */
     public static function fromDER(string $data): self
     {
-        [$seq, $infoDER] = self::decodeSignedDER($data, 'CertificationRequest');
-        // Keep the request exactly as it arrived, so that verify() checks the signature over the bytes the
-        // requester signed rather than over what the parser produced, and toDER() returns those bytes.
-        return self::decode($seq, $data, $infoDER);
+        return ElementBudget::share(static function () use ($data): self {
+            [$seq, $infoDER] = self::decodeSignedDER($data, 'CertificationRequest');
+            // Keep the request exactly as it arrived, so that verify() checks the signature over the bytes the
+            // requester signed rather than over what the parser produced, and toDER() returns those bytes.
+            return self::decode($seq, $data, $infoDER);
+        });
     }
 
     /**
@@ -177,7 +181,10 @@ final class CertificationRequest implements Stringable
         $info = CertificationRequestInfo::fromASN1($seq->at(0)->asSequence());
         // a request names its algorithm only here, outside the signed part, so only the algorithm identifier itself
         // can refuse an element or a parameter the algorithm does not define
-        $algo = AlgorithmIdentifier::fromASN1($seq->at(1)->asSequence());
+        $algoSeq = $seq->at(1)
+            ->asSequence();
+        MLDSAAlgorithmIdentifier::refuseSignatureParameters($algoSeq);
+        $algo = AlgorithmIdentifier::fromASN1($algoSeq);
         if (! $algo instanceof SignatureAlgorithmIdentifier) {
             throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');
         }

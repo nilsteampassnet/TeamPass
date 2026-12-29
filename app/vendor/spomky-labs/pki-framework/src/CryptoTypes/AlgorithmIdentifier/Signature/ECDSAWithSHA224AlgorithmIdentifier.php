@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature;
 
+use SpomkyLabs\Pki\ASN1\Type\Primitive\NullType;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use UnexpectedValueException;
 
@@ -29,9 +30,13 @@ final class ECDSAWithSHA224AlgorithmIdentifier extends ECSignatureAlgorithmIdent
         return 'ecdsa-with-SHA224';
     }
 
+    /**
+     * RFC 5758 section 3.2 requires the parameters to be omitted. An explicit NULL, which some issuers write, is read
+     * as their absence.
+     */
     public static function fromASN1Params(?UnspecifiedType $params = null): self
     {
-        if ($params !== null) {
+        if ($params !== null && ! $params->asElement() instanceof NullType) {
             throw new UnexpectedValueException('Parameters must be omitted.');
         }
         return self::create();

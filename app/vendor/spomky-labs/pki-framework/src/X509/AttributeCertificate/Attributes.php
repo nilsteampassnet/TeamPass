@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X509\AttributeCertificate;
 
+use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\X501\ASN1\Attribute;
 use SpomkyLabs\Pki\X501\ASN1\AttributeType;
 use SpomkyLabs\Pki\X501\ASN1\AttributeValue\AttributeValue;
 use SpomkyLabs\Pki\X501\ASN1\Collection\SequenceOfAttributes;
+use SpomkyLabs\Pki\X501\ASN1\SetOfOrder;
 use SpomkyLabs\Pki\X509\AttributeCertificate\Attribute\AccessIdentityAttributeValue;
 use SpomkyLabs\Pki\X509\AttributeCertificate\Attribute\AuthenticationInfoAttributeValue;
 use SpomkyLabs\Pki\X509\AttributeCertificate\Attribute\ChargingIdentityAttributeValue;
@@ -36,6 +38,19 @@ final class Attributes extends SequenceOfAttributes
         GroupAttributeValue::OID => GroupAttributeValue::class,
         AttributeType::OID_ROLE => RoleAttributeValue::class,
     ];
+
+    /**
+     * Initialize from ASN.1.
+     *
+     * Values of an attribute not in ascending order of their encodings are deprecated.
+     */
+    public static function fromASN1(Sequence $seq): self
+    {
+        $attributes = static::_fromASN1Structure($seq);
+        SetOfOrder::checkAttributeValues($seq, 'an attribute certificate');
+
+        return $attributes;
+    }
 
     /**
      * Initialize from attribute values.

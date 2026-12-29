@@ -13,6 +13,7 @@ use SpomkyLabs\Pki\ASN1\Feature\ElementBase;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\EOC;
 use SpomkyLabs\Pki\ASN1\Type\TaggedType;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
+use SpomkyLabs\Pki\ASN1\Util\ElementBudget;
 use function sprintf;
 use Throwable;
 
@@ -23,9 +24,18 @@ use Throwable;
  * syntax of data structure.
  *
  * May be encoded back to complete DER encoding.
+ *
+ * A decoded tagged element keeps the element budget of the input it was decoded from until its content is decoded:
+ * the first decoding of that content by `implicit()` or `explicit()` is charged to the input. Each later decoding of
+ * it, and each decoding of the content of a tagged element made with `create()`, has a budget of its own.
  */
 class DERTaggedType extends TaggedType implements ExplicitTagging, ImplicitTagging
 {
+    /**
+     * Null in an element unserialized from an earlier version, whose content has a budget of its own.
+     */
+    private ?ElementBudget $budget = null;
+
     /**
      * @param Identifier $_identifier Pre-parsed identifier
      * @param string $_data DER data
@@ -52,7 +62,9 @@ class DERTaggedType extends TaggedType implements ExplicitTagging, ImplicitTaggi
         int $_valueLength,
         bool $indefinite_length
     ): static {
-        return new static($_identifier, $_data, $_offset, $_valueOffset, $_valueLength, $indefinite_length);
+        $type = new static($_identifier, $_data, $_offset, $_valueOffset, $_valueLength, $indefinite_length);
+        $type->budget = ElementBudget::none();
+        return $type;
     }
 
     public function typeClass(): int
@@ -69,7 +81,9 @@ class DERTaggedType extends TaggedType implements ExplicitTagging, ImplicitTaggi
     {
         $identifier = $this->_identifier->withClass($class)
             ->withTag($tag);
+        $previous = ElementBudget::enter($this->budget);
         try {
+            ElementBudget::charge();
             $cls = self::determineImplClass($identifier);
             $idx = $this->_offset;
             /** @var ElementBase $element */
@@ -80,7 +94,10 @@ class DERTaggedType extends TaggedType implements ExplicitTagging, ImplicitTaggi
             // the content is decoded here as it is by Element::fromDER(), whose contract is that malformed input is
             // only ever reported as a DecodeException; the type decoders and constructors may throw their own types
             throw new DecodeException(sprintf('Failed to decode implicitly tagged element: %s', $e->getMessage()), 0, $e);
+        } finally {
+            ElementBudget::leave($previous);
         }
+        $this->budget = ElementBudget::none();
         return $element->asUnspecified();
     }
 
@@ -94,7 +111,13 @@ class DERTaggedType extends TaggedType implements ExplicitTagging, ImplicitTaggi
         }
         $content = $this->encodedAsDER();
         $idx = 0;
-        $element = Element::fromDER($content, $idx);
+        $previous = ElementBudget::enter($this->budget);
+        try {
+            $element = Element::fromDER($content, $idx);
+        } finally {
+            ElementBudget::leave($previous);
+        }
+        $this->budget = ElementBudget::none();
         if ($element instanceof EOC) {
             throw new DecodeException('Explicitly tagged element must not hold an end-of-contents.');
         }
@@ -126,6 +149,7 @@ class DERTaggedType extends TaggedType implements ExplicitTagging, ImplicitTaggi
         }
         // late static binding since ApplicationType and PrivateType extend this class
         $type = static::create($identifier, $data, $offset, $value_offset, $value_length, $length->isIndefinite());
+        $type->budget = ElementBudget::hold();
         $offset = $idx;
         return $type;
     }

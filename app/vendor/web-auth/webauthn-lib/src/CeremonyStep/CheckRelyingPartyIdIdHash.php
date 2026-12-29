@@ -16,8 +16,13 @@ use Webauthn\PublicKeyCredentialRequestOptions;
 use Webauthn\PublicKeyCredentialSource;
 use Webauthn\U2FPublicKey;
 
-final class CheckRelyingPartyIdIdHash implements CeremonyStep
+final readonly class CheckRelyingPartyIdIdHash implements CeremonyStep
 {
+    public function __construct(
+        private bool $allowLegacyFacets = true
+    ) {
+    }
+
     public function process(
         CredentialRecord $credentialRecord,
         AuthenticatorAssertionResponse|AuthenticatorAttestationResponse $authenticatorResponse,
@@ -34,6 +39,13 @@ final class CheckRelyingPartyIdIdHash implements CeremonyStep
             );
         }
         $authData = $authenticatorResponse instanceof AuthenticatorAssertionResponse ? $authenticatorResponse->authenticatorData : $authenticatorResponse->attestationObject->authData;
+        $rpId = $publicKeyCredentialOptions->rpId ?? $publicKeyCredentialOptions->rp->id ?? $host;
+        if (! $this->allowLegacyFacets) {
+            hash_equals(hash('sha256', $rpId, true), $authData->rpIdHash)
+                || throw AuthenticatorResponseVerificationException::create('rpId hash mismatch.');
+            return;
+        }
+
         $C = $authenticatorResponse->clientDataJSON;
         $attestedCredentialData = $credentialRecord->getAttestedCredentialData();
         $credentialPublicKey = $attestedCredentialData->credentialPublicKey;
@@ -41,7 +53,6 @@ final class CheckRelyingPartyIdIdHash implements CeremonyStep
             'No public key available.'
         );
         $isU2F = U2FPublicKey::isU2FKey($credentialPublicKey);
-        $rpId = $publicKeyCredentialOptions->rpId ?? $publicKeyCredentialOptions->rp->id ?? $host;
         $facetId = $this->getFacetId($rpId, $publicKeyCredentialOptions->extensions, $authData->extensions);
         $rpIdHash = hash('sha256', $isU2F ? $C->origin : $facetId, true);
         hash_equals(

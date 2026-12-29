@@ -48,12 +48,19 @@ use SpomkyLabs\Pki\ASN1\Type\Tagged\PrivateType;
 use SpomkyLabs\Pki\ASN1\Type\TaggedType;
 use SpomkyLabs\Pki\ASN1\Type\TimeType;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
+use SpomkyLabs\Pki\ASN1\Util\ElementBudget;
 use function sprintf;
 use Throwable;
 use UnexpectedValueException;
 
 /**
  * Base class for all ASN.1 type elements.
+ *
+ * Decoding builds the whole tree of elements before any template looks at it, and an element takes a few hundred
+ * bytes of memory, so the worst inputs cost a few hundred bytes per input byte. Callers that decode input received
+ * from others should cap its size first: a certificate is a few kilobytes. setMaxElements() bounds the number of
+ * elements decoded from one input.
+ *
  * @see \SpomkyLabs\Pki\Test\ASN1\ElementTest
  */
 abstract class Element implements ElementBase
@@ -152,6 +159,17 @@ abstract class Element implements ElementBase
      * @var int
      */
     public const DEFAULT_MAX_NESTING_DEPTH = 64;
+
+    /**
+     * Number of elements decoded from one input beyond which decoding is deprecated when no limit has been chosen
+     * with setMaxElements(); 2.0.0 refuses it by default.
+     *
+     * The certificates of a CA bundle hold 55 to 230 elements, a CRL about 3.8 per entry: the notice starts with CRLs
+     * of about 26,300 entries, 1 MB.
+     *
+     * @var int
+     */
+    public const DEFAULT_MAX_ELEMENTS = 100000;
 
     /**
      * Universal types that X.690 only ever allows to be encoded as a primitive.
@@ -259,6 +277,11 @@ abstract class Element implements ElementBase
     private static int $nestingDepth = 0;
 
     /**
+     * Maximum number of elements decoded from one input, null when none has been chosen.
+     */
+    private static ?int $maxElements = null;
+
+    /**
      * @param bool $indefiniteLength Whether type shall be encoded with indefinite length.
      */
     protected function __construct(
@@ -287,6 +310,7 @@ abstract class Element implements ElementBase
      */
     public static function fromDER(string $data, ?int &$offset = null): static
     {
+        $opened = false;
         // decoding of constructed types recurses into this method, hence the
         // nesting depth is guarded to prevent the stack from being exhausted
         ++self::$nestingDepth;
@@ -297,6 +321,7 @@ abstract class Element implements ElementBase
                     self::$maxNestingDepth
                 ));
             }
+            $opened = ElementBudget::charge();
             $idx = $offset ?? 0;
             try {
                 // decode identifier
@@ -316,6 +341,9 @@ abstract class Element implements ElementBase
             }
         } finally {
             --self::$nestingDepth;
+            if ($opened) {
+                ElementBudget::leave(null);
+            }
         }
         // if called in the context of a concrete class, check
         // that decoded type matches the type of calling class
@@ -354,6 +382,46 @@ abstract class Element implements ElementBase
     public static function maxNestingDepth(): int
     {
         return self::$maxNestingDepth;
+    }
+
+    /**
+     * Set the maximum number of elements decoded from one input.
+     *
+     * An input is the data given to `Element::fromDER()`, to fromDER() or fromPEM() of a certificate, a certification
+     * request or an attribute certificate, or to `Name::fromString()`. Every element decoded from it is charged to one
+     * budget: nested or not, the end-of-contents marker of an indefinite length encoding included, the first decoding
+     * of the content of its tagged elements by `implicit()` or `explicit()`, in whatever order, and, for the X.509
+     * types, the extension values. Decoding stops with a `TooManyElementsException`, a `DecodeException`, at the first
+     * element beyond the limit in force when the input began to be decoded.
+     *
+     * Given elements outside of a decoding, `Extensions::fromASN1()` and the attributes of a certification request
+     * charge the extension values they decode to one budget of their own. Data decoded again, or later on its own, is
+     * a new input with a budget of its own: the content of a tagged element decoded a second time, a public key, a
+     * signature, a private key, the encoding a certificate keeps. Each is one value, so a template that decodes the
+     * same content twice decodes at most twice the limit.
+     *
+     * Each block given to `CertificateBundle::fromPEMBundle()` or `CertificateChain::fromPEMString()`, and each of the
+     * concatenated encodings read with the offset of `Element::fromDER()`, is an input with a budget of its own: only a
+     * cap on the size of the data protects those.
+     *
+     * With null, no limit applies, and an input that goes beyond `DEFAULT_MAX_ELEMENTS` triggers a deprecation notice.
+     *
+     * @param null|int $count Maximum number of elements, at least 1, or null for none
+     */
+    final public static function setMaxElements(?int $count): void
+    {
+        if ($count !== null && $count < 1) {
+            throw new InvalidArgumentException('Maximum number of elements must be at least 1.');
+        }
+        self::$maxElements = $count;
+    }
+
+    /**
+     * Get the maximum number of elements decoded from one input, null when none has been chosen.
+     */
+    final public static function maxElements(): ?int
+    {
+        return self::$maxElements;
     }
 
     public function toDER(): string

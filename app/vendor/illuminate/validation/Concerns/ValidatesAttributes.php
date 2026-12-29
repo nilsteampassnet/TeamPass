@@ -25,6 +25,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Exists;
 use Illuminate\Validation\Rules\Unique;
 use Illuminate\Validation\ValidationData;
+use Illuminate\Validation\ValidationRuleParser;
 use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -253,7 +254,8 @@ trait ValidatesAttributes
             return $this->checkDateTimeOrder($format, $value, $parameters[0], $operator);
         }
 
-        if (is_null($date = $this->getDateTimestamp($parameters[0]))) {
+        if ($this->comparesToWildcardField() ||
+            is_null($date = $this->getDateTimestamp($parameters[0]))) {
             $date = $this->getDateTimestamp($this->getValue($parameters[0]));
         }
 
@@ -301,7 +303,8 @@ trait ValidatesAttributes
 
         $format = $this->getDateFormat($second) ?: $format;
 
-        if (! $secondDate = $this->getDateTimeWithOptionalFormat($format, $second)) {
+        if ($this->comparesToWildcardField() ||
+            ! $secondDate = $this->getDateTimeWithOptionalFormat($format, $second)) {
             if (is_null($second = $this->getValue($second))) {
                 return true;
             }
@@ -1900,15 +1903,56 @@ trait ValidatesAttributes
     {
         $this->requireParameterCount(1, $parameters, 'in_array');
 
-        $explicitPath = ValidationData::getLeadingExplicitAttributePath($parameters[0]);
+        $values = $this->getInArrayValues($parameters[0]);
+
+        if (! property_exists($this, 'inArrayValueGroups')) {
+            return in_array($value, $values);
+        }
+
+        $groups = &$this->inArrayValueGroups[$parameters[0]];
+
+        $groups ??= $this->groupDistinctValues($values, 'loose');
+
+        [, $groupsToCompare] = $this->getDistinctValueGroups($value, 'loose');
+
+        foreach ($groupsToCompare as $group) {
+            if (str_starts_with($group, 'equal-to:')) {
+                $groups[$group] ??= array_slice(array_filter($values, fn ($item) => $item == $value), 0, 1, true);
+            }
+
+            if (in_array($value, $groups[$group] ?? [])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Get the values of the given attribute for the "in_array" rule.
+     *
+     * @param  string  $attribute
+     * @return array
+     */
+    protected function getInArrayValues($attribute)
+    {
+        if (property_exists($this, 'inArrayValues') && array_key_exists($attribute, $this->inArrayValues)) {
+            return $this->inArrayValues[$attribute];
+        }
+
+        $explicitPath = ValidationData::getLeadingExplicitAttributePath($attribute);
 
         $attributeData = ValidationData::extractDataFromPath($explicitPath, $this->data);
 
-        $otherValues = Arr::where(Arr::dot($attributeData), function ($value, $key) use ($parameters) {
-            return Str::is($parameters[0], $key);
+        $values = Arr::where(Arr::dot($attributeData), function ($value, $key) use ($attribute) {
+            return Str::is($attribute, $key);
         });
 
-        return in_array($value, $otherValues);
+        if (property_exists($this, 'inArrayValues')) {
+            $this->inArrayValues[$attribute] = $values;
+        }
+
+        return $values;
     }
 
     /**
@@ -3214,6 +3258,22 @@ trait ValidatesAttributes
         }
 
         return $value instanceof File;
+    }
+
+    /**
+     * Determine if the current rule compares against a wildcard field, whose asterisks were replaced by data keys.
+     *
+     * @return bool
+     */
+    protected function comparesToWildcardField()
+    {
+        if (! is_string($this->currentRule)) {
+            return false;
+        }
+
+        [, $parameters] = ValidationRuleParser::parse($this->currentRule);
+
+        return str_contains($parameters[0] ?? '', '*');
     }
 
     /**

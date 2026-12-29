@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X509\Certificate\Extension;
 
+use const E_USER_DEPRECATED;
 use LogicException;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
@@ -119,6 +120,10 @@ final class AAControlsExtension extends Extension
         return $this->permitUnSpecified;
     }
 
+    /**
+     * pathLenConstraint counts attribute authorities, so it cannot be negative. A negative value is still read as it
+     * is, with a deprecation notice, and will be refused in 2.0.0.
+     */
     protected static function fromDER(string $data, bool $critical): static
     {
         $seq = UnspecifiedType::fromDER($data)->asSequence();
@@ -131,6 +136,12 @@ final class AAControlsExtension extends Extension
             $path_len = $seq->at($idx++)
                 ->asInteger()
                 ->intNumber();
+            if ($path_len < 0) {
+                @trigger_error(
+                    'A negative pathLenConstraint in aaControls is deprecated and will be refused in 2.0.0.',
+                    E_USER_DEPRECATED
+                );
+            }
         }
         if ($seq->hasTagged(0)) {
             $attr_seq = $seq->getTagged(0)

@@ -9,6 +9,6 @@ use RuntimeException;
 /**
  * Exception thrown on decoding errors.
  */
-final class DecodeException extends RuntimeException
+class DecodeException extends RuntimeException
 {
 }
