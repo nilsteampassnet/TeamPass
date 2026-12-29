@@ -33,6 +33,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 use voku\helper\AntiXSS;
 
 require_once __DIR__ . '/../../sources/renewal_logic.php';
+require_once __DIR__ . '/../../sources/item_addresses.php';
 require_once __DIR__ . '/ItemEditionModel.php';
 
 class ItemModel
@@ -781,6 +782,8 @@ class ItemModel
      */
     private function validateData(array $data) : array
     {
+        self::validateAddresses($data);
+
         // Fully encoded: rendered as plain text by the clients.
         foreach (['label', 'login'] as $field) {
             $data[$field] = (string) filter_var($data[$field], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
@@ -795,6 +798,23 @@ class ItemModel
         $data['description'] = (string) $antiXss->xss_clean($data['description']);
 
         return $data;
+    }
+
+    /**
+     * Reject lossy address changes and identify legacy fields to omit from an update.
+     *
+     * @return array<string, string>
+     */
+    private static function validateAddresses(array $input, array $stored = []): array
+    {
+        $addresses = checkItemAddressEncoding($input, $stored);
+        if ($addresses['error'] !== null) {
+            throw new InvalidArgumentException($addresses['error'] === 'item_email_ascii_required'
+                ? 'Use an ASCII email address. International domain names must be in Punycode.'
+                : 'Use an ASCII URL. Use Punycode for the domain and percent-encode non-ASCII characters in the path, query and fragment.');
+        }
+
+        return $addresses['unchanged'];
     }
 
     /**
@@ -2042,6 +2062,7 @@ class ItemModel
                 }
             }
 
+            $params = array_diff_key($params, self::validateAddresses($params, $currentItem));
             $laprRelations = laprGetItemRelations([$itemId], $SETTINGS);
             $laprRelation = $laprRelations[$itemId] ?? [];
             $laprIsManaged = (bool) ($laprRelation['is_managed'] ?? false);

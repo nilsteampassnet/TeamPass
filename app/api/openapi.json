@@ -3671,6 +3671,7 @@
             },
             "ItemCreateBody": {
                 "type": "object",
+                "description": "Supply email and url as ASCII strings, or leave them empty. Use Punycode for international domain names and percent-encode non-ASCII characters in URL components. Non-ASCII addresses return 422.",
                 "required": [
                     "label",
                     "folder_id",
@@ -3782,6 +3783,7 @@
             },
             "ItemUpdateBody": {
                 "type": "object",
+                "description": "New email and url values must be ASCII. Use Punycode for international domain names and percent-encode non-ASCII characters in URL components. A changed non-ASCII address returns 422. Omitted or identical legacy addresses are preserved.",
                 "required": [
                     "id"
                 ],

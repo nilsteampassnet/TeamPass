@@ -47,6 +47,7 @@ require_once 'find.functions.php';
 require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/item_addresses.php';
 require_once __DIR__ . '/folder_list_logic.php';
 require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/folder_overview.functions.php';
@@ -241,6 +242,11 @@ switch ($inputData['type']) {
         );
 
         if (is_array($dataReceived) === true && count($dataReceived) > 0) {
+            $addresses = checkItemAddressEncoding($dataReceived);
+            if ($addresses['error'] !== null) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get($addresses['error'])], 'encode');
+                break;
+            }
             try {
                 $post_renewal_period = renewalValidatePeriod($dataReceived['renewal_period'] ?? 0);
             } catch (InvalidArgumentException $exception) {
@@ -1398,6 +1404,14 @@ switch ($inputData['type']) {
                     || (int) $session->get('user-admin') === 1)
                 && $restrictionActive === false)
         ) {
+            $addresses = checkItemAddressEncoding($dataReceived, $dataItem);
+            if ($addresses['error'] !== null) {
+                echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get($addresses['error'])], 'encode');
+                break;
+            }
+            $post_email = $addresses['unchanged']['email'] ?? $post_email;
+            $post_url = $addresses['unchanged']['url'] ?? $post_url;
+
             // Get existing values
             $data = DB::queryFirstRow(
                 'SELECT i.id as id, i.label as label, i.description as description, i.pw as pw, i.pw_iv as pw_iv, i.pw_len as pw_len, i.url as url, i.id_tree as id_tree, i.perso as perso, i.login as login,
