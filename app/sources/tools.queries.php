@@ -135,13 +135,8 @@ case 'perform_fix_pf_items-step1':
     );
 
     // Get user's private folders
-    $userPFRoot = DB::queryFirstRow(
-        'SELECT id
-        FROM ' . prefixTable('nested_tree') . '
-        WHERE title = %i',
-        $userId
-    );
-    if (DB::count() === 0) {
+    $personalRootId = personalRootFolderId((int) $userId);
+    if ($personalRootId === 0) {
         echo prepareExchangedData(
             array(
                 'error' => true,
@@ -154,7 +149,7 @@ case 'perform_fix_pf_items-step1':
     $personalFolders = [];
     $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
     $tree->rebuild();
-    $folders = $tree->getDescendants($userPFRoot['id'], true);
+    $folders = $tree->getDescendants($personalRootId, true);
     foreach ($folders as $folder) {
         array_push($personalFolders, $folder->id);
     }

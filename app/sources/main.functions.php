@@ -61,6 +61,7 @@ require_once __DIR__ . '/item_revisions_logic.php';
 require_once __DIR__ . '/edition_lock.functions.php';
 require_once __DIR__ . '/upgrade_requirement_logic.php';
 require_once __DIR__ . '/folder_cache_logic.php';
+require_once __DIR__ . '/personal_root.functions.php';
 require_once __DIR__ . '/api_auth_logic.php';
 require_once __DIR__ . '/websocket_auth.functions.php';
 require_once __DIR__ . '/ldap_config_logic.php';
@@ -1018,19 +1019,12 @@ function identUserGetPFList(
         (int) $enablePfFeature === 1
         && (int) $globalsPersonalFolders === 1
     ) {
-        $persoFld = DB::queryFirstRow(
-            'SELECT id
-            FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %s AND personal_folder = %i'.
-            (count($allowedFolders) > 0 ? ' AND id NOT IN ('.implode(',', $allowedFolders).')' : ''),
-            $globalsUserId,
-            1
-        );
-        if (empty($persoFld['id']) === false) {
-            array_push($personalFolders, $persoFld['id']);
-            array_push($allowedFolders, $persoFld['id']);
+        $personalRootId = personalRootFolderId((int) $globalsUserId);
+        if ($personalRootId > 0) {
+            array_push($personalFolders, $personalRootId);
+            array_push($allowedFolders, $personalRootId);
             // get all descendants
-            $ids = $tree->getDescendants($persoFld['id'], false, false, true);
+            $ids = $tree->getDescendants($personalRootId, false, false, true);
             foreach ($ids as $id) {
                 //array_push($allowedFolders, $id);
                 array_push($personalFolders, $id);
@@ -1043,13 +1037,6 @@ function identUserGetPFList(
     $where->add('personal_folder=%i', 1);
     if (count($personalFolders) > 0) {
         $where->add('id NOT IN ('.implode(',', $personalFolders).')');
-    }
-    if (
-        (int) $enablePfFeature === 1
-        && (int) $globalsPersonalFolders === 1
-    ) {
-        $where->add('title=%s', $globalsUserId);
-        $where->negateLast();
     }
     $persoFlds = DB::query(
         'SELECT id
@@ -11316,14 +11303,9 @@ function checkAndMigratePersonalItems($userId, $privateKeyDecrypted, $passwordCl
     }
     
     // 2. Check if user actually has personal items to migrate
-    $personalFolderId = DB::queryFirstField(
-        "SELECT id FROM ".prefixTable('nested_tree') ."
-         WHERE personal_folder = 1 
-         AND title = %s",
-        $userId
-    );
+    $personalFolderId = personalRootFolderId((int) $userId);
     
-    if (!$personalFolderId) {
+    if ($personalFolderId === 0) {
         // User has no personal folder, mark as migrated
         DB::update(prefixTable('users'), [
             'personal_items_migrated' => 1

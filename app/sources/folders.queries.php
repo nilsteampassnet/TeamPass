@@ -432,7 +432,7 @@ if (null !== $post_type) {
             }
 
             // check if title is numeric
-            if (is_numeric($inputData['title']) === true) {
+            if (folderTitleIsNumeric((string) $inputData['title']) === true) {
                 echo prepareExchangedData(
                     array(
                         'error' => true,
@@ -1284,6 +1284,18 @@ if (null !== $post_type) {
             )['label'];
             $post_copy_subdirectories = filter_var($dataReceived['copy_subdirectories'], FILTER_SANITIZE_NUMBER_INT);
             $post_copy_items = filter_var($dataReceived['copy_items'], FILTER_SANITIZE_NUMBER_INT);
+
+            // Same rule as add_folder: a number is the title of a personal root folder
+            if (folderTitleIsNumeric($post_folder_label) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('error_only_numbers_in_folder_name'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
 
             // Resolve the folder scope from the database, as getCurrentAccessRights() does: the
             // items are decrypted server-side, so a login-time scope would still let the caller

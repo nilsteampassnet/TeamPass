@@ -1937,15 +1937,10 @@ if (null !== $post_type) {
                     }
                     cleanupUserAvatars($deletedAvatars);
                     // delete personal folder and subfolders
-                    $data = DB::queryFirstRow(
-                        'SELECT id FROM ' . prefixTable('nested_tree') . '
-                        WHERE title = %s AND personal_folder = %i',
-                        $post_id,
-                        '1'
-                    );
+                    $personalRootId = personalRootFolderId((int) $post_id);
                     // Get through each subfolder
-                    if (!empty($data['id'])) {
-                        $folders = $tree->getDescendants($data['id'], true);
+                    if ($personalRootId > 0) {
+                        $folders = $tree->getDescendants($personalRootId, true);
                         foreach ($folders as $folder) {
                             DB::startTransaction();
                             try {
@@ -5868,12 +5863,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         );
 
         // delete personal folder and subfolders
-        $data = DB::queryFirstRow(
-            'SELECT id FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %s AND personal_folder = %i',
-            $userId,
-            '1'
-        );
+        $personalRootId = personalRootFolderId((int) $userId);
 
         // Delete tokens
         DB::delete(
@@ -5884,9 +5874,9 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
 
         $purgedAttachments = [];
         // Get through each subfolder
-        if (!empty($data['id'])) {
+        if ($personalRootId > 0) {
             $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
-            $folders = $tree->getDescendants($data['id'], true);
+            $folders = $tree->getDescendants($personalRootId, true);
             foreach ($folders as $folder) {
                 // delete folder
                 DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');

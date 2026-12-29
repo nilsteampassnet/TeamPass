@@ -34,6 +34,7 @@ use TeampassClasses\SessionManager\SessionManager;
 use TeampassClasses\ConfigManager\ConfigManager;
 
 require_once __DIR__ . '/folder_list_logic.php';
+require_once __DIR__ . '/personal_root.functions.php';
 
 class FolderManager
 {
@@ -570,7 +571,7 @@ class FolderManager
      */
     private function isTitleNumeric($title)
     {
-        return is_numeric($title);
+        return folderTitleIsNumeric((string) $title);
     }
 
     /**

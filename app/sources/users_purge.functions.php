@@ -81,16 +81,11 @@ function tpPurgeDeletedUserById(int $userId, string $uploadDirectory): array
 
         $purgedAttachments = [];
         // Delete personal folder and subfolders
-        $data = DB::queryFirstRow(
-            'SELECT id FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %s AND personal_folder = %i',
-            (string) $userId,
-            1
-        );
+        $personalRootId = personalRootFolderId($userId);
 
-        if (!empty($data['id'])) {
+        if ($personalRootId > 0) {
             $tree = new \TeampassClasses\NestedTree\NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
-            $folders = $tree->getDescendants((int) $data['id'], true);
+            $folders = $tree->getDescendants($personalRootId, true);
             foreach ($folders as $folder) {
                 // delete folder
                 DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', (int) $folder->id, 1);

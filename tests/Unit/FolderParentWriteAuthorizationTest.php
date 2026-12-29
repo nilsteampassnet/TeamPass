@@ -13,6 +13,7 @@ namespace FolderParentWriteRuntime;
 
 use PHPUnit\Framework\TestCase;
 
+require_once __DIR__ . '/../../app/sources/personal_root.functions.php';
 require_once __DIR__ . '/../../app/sources/folder_list_logic.php';
 
 /** Isolate the existing-folder lookup from any real database or mutation. */

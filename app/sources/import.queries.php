@@ -1890,6 +1890,10 @@ function createFolder($folderTitle, $parentId, $folderLevel, $startPathLevel, $l
         ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5,
         'UTF-8'
     );
+    // A number is the title of a personal root folder: keep the group under another name
+    if (folderTitleIsNumeric($folderTitle) === true) {
+        $folderTitle = '_' . $folderTitle;
+    }
 
     //create folder - if not exists at the same level
     DB::query(
