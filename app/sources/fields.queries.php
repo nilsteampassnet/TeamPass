@@ -123,7 +123,7 @@ if (null !== $post_type) {
                 break;
             }
 
-            //$categoriesSelect = '';
+            // Return plain labels for both the table and the edit controls. Decode only the storage layer.
             $arrCategories = $arrFields = array();
             $rows = DB::query(
                 'SELECT *
@@ -150,7 +150,7 @@ if (null !== $post_type) {
                     array_push(
                         $arrayFolders,
                         array(
-                            'title' => $recordF['title'],
+                            'title' => html_entity_decode((string) $recordF['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                             'id' => $recordF['id_folder'],
                         )
                     );
@@ -171,7 +171,7 @@ if (null !== $post_type) {
                     array(
                         'category' => true,
                         'id' => intval($record['id']),
-                        'title' => $record['title'],
+                        'title' => html_entity_decode((string) $record['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                         'order' => intval($record['order']),
                         'folders' => $arrayFolders,
                         //$foldersNumList,
@@ -210,7 +210,7 @@ if (null !== $post_type) {
                                         $arrayRoles,
                                         array(
                                             'id' => $role,
-                                            'title' => $data['title'],
+                                            'title' => html_entity_decode((string) $data['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                                         )
                                     );
                                 }
@@ -222,7 +222,7 @@ if (null !== $post_type) {
                             array(
                                 'category' => false,
                                 'id' => intval($field['id']),
-                                'title' => $field['title'],
+                                'title' => html_entity_decode((string) $field['title'], ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                                 'order' => intval($field['order']),
                                 'encrypted' => intval($field['encrypted_data']),
                                 'type' => $field['type'],
