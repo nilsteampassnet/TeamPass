@@ -195,7 +195,7 @@
         "guzzlehttp/guzzle": "^7.15",
         "league/oauth2-client": "^2.9",
         "moxiecode/plupload": "^3.1",
-        "tecnickcom/tcpdf": "^6.6",
+        "tecnickcom/tcpdf": "~7.0.35",
         "paragonie/random_compat": "^9.99",
         "elegantweb/sanitizer": "^2.1",
         "defuse/php-encryption": "^2.4",

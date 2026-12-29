@@ -840,6 +840,9 @@ if (null !== $post_type) {
                 //Some variables
                 $prev_path = '';
 
+                // TCPDF 7 no longer ships its fonts: use the converted ones kept with TeamPass
+                define('K_PATH_FONTS', TEAMPASS_APP . '/includes/fonts/tcpdf/');
+
                 //Prepare the PDF file
                 require_once TEAMPASS_APP . '/vendor/tecnickcom/tcpdf/tcpdf.php';
 
@@ -886,7 +889,8 @@ if (null !== $post_type) {
                 <style>
                     table {
                         border-collapse: collapse;
-                        margin: 25px 0;
+                        table-layout: fixed;
+                        width: 100%;
                         /*!font-size: 0.9em;
                         font-family: sans-serif;
                         box-shadow: 0 0 20px rgba(0, 0, 0, 0.15);*/
@@ -898,7 +902,8 @@ if (null !== $post_type) {
                     }
                     th,
                     td {
-                        padding: 12px 15px;
+                        padding: 1px 3px;
+                        text-align: left;
                     }
                     tbody tr {
                         border-bottom: 1px solid #dddddd;
@@ -915,12 +920,12 @@ if (null !== $post_type) {
                 <table>
                     <thead>
                         <tr>
-                            <th>Label</th>
-                            <th>Login</th>
-                            <th>Password</th>
-                            <th>URL</th>
-                            <th>Description</th>
-                            <th>Email</th>
+                            <th width="16%">Label</th>
+                            <th width="16%">Login</th>
+                            <th width="18%">Password</th>
+                            <th width="17%">URL</th>
+                            <th width="17%">Description</th>
+                            <th width="16%">Email</th>
                         </tr>
                     </thead>
                     <tbody>';

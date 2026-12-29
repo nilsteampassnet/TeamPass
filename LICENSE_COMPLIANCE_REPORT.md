@@ -1,6 +1,6 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-29 08:54:43
+**Generated:** 2026-12-29 09:06:06
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
@@ -135,7 +135,21 @@
 | teampassclasses/performchecks | dev-composer-update | GPL-3.0-only | ✅ Compatible |
 | teampassclasses/sessionmanager | dev-composer-update | GPL-3.0-only | ✅ Compatible |
 | teampassclasses/superglobal | dev-composer-update | GPL-3.0-only | ✅ Compatible |
-| tecnickcom/tcpdf | 6.11.4 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-barcode | 2.17.11 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-color | 3.2.5 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-file | 3.9.18 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf | 8.94.0 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-encrypt | 2.12.9 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-filter | 2.11.17 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-font | 4.14.0 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-graph | 2.20.2 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-image | 3.16.2 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-page | 4.20.2 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-parser | 3.16.15 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-pdf-sign | 2.0.18 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-unicode | 3.4.2 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tc-lib-unicode-data | 3.1.10 | LGPL-3.0-or-later | ✅ Compatible |
+| tecnickcom/tcpdf | 7.0.35 | LGPL-3.0-or-later | ✅ Compatible |
 | thenetworg/oauth2-azure | v2.2.6 | MIT | ✅ Compatible |
 | tiben/crontab-manager | v1.4.0 | Apache-2.0 | ✅ Compatible |
 | voku/anti-xss | 4.2.5 | MIT | ✅ Compatible |
@@ -158,8 +172,8 @@
 
 ## Summary
 
-- **Total Dependencies:** 143
-- **PHP Dependencies:** 138
+- **Total Dependencies:** 157
+- **PHP Dependencies:** 152
 - **JavaScript Dependencies:** 5
 - **Errors:** 0
 - **Warnings:** 1
@@ -192,4 +206,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-29 08:54:43*
+*Auto-generated report - Last updated: 2026-12-29 09:06:06*
