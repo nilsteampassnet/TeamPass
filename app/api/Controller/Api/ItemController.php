@@ -1131,8 +1131,9 @@ class ItemController extends BaseController
         $arrQueryStringParams = $this->getQueryStringParams();
 
         if (strtoupper($requestMethod) === 'GET') {
-            // Check if URL parameter is provided
-            if (isset($arrQueryStringParams['url']) === false || empty($arrQueryStringParams['url']) === true) {
+            // The request parser has already decoded the query parameter.
+            $searchUrl = $arrQueryStringParams['url'] ?? null;
+            if (!is_string($searchUrl) || $searchUrl === '') {
                 $this->sendProblem(400, 'URL parameter is mandatory');
                 return;
             }
@@ -1160,9 +1161,8 @@ class ItemController extends BaseController
             // item-level restriction has to be applied here too.
             $sql_constraint .= $folderAccessModel->getItemRestrictionSqlConstraint('i', (int) $userData['id']);
 
-            // Decode URL and escape LIKE metacharacters to prevent wildcard injection
-            $searchUrl = urldecode($arrQueryStringParams['url']);
-            $likeUrl = str_replace(['%', '_'], ['\\%', '\\_'], $searchUrl);
+            // Keep literal plus signs and percent escapes inside the URL intact.
+            $likeUrl = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $searchUrl);
 
             try {
                 // Get user's private key from database
