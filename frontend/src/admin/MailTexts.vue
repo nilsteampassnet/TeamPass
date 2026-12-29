@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import Box from './Box.vue'
 import { fill } from './flow.js'
-import { missingTokens, toLines, toStored } from './server.js'
+import { missingTokens, templateReset, toLines, toStored } from './server.js'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -16,6 +16,7 @@ const props = defineProps({
 })
 const { state, flow } = props
 const t = props.config.texts
+const toast = useToast()
 const HANDLER = 'sources/emails_templates.queries.php'
 
 const list = ref(null)
@@ -24,14 +25,18 @@ const text = ref(null)
 const subject = ref('')
 const body = ref('')
 const preview = ref(null)
+const removing = ref(false)
+const reset = computed(() => text.value && templateReset(text.value, t))
 const isChanged = computed(() => text.value !== null && (subject.value !== text.value.subject || body.value !== toLines(text.value.body)))
 const missing = computed(() => text.value === null ? [] : missingTokens(body.value, text.value.required_tokens))
 const isOff = computed(() => !state.pages.emails.rules.find(({ id }) => id === 'custom').on)
-const sent = () => ({ template: text.value.template, language: language.value, subject: subject.value, body: toStored(body.value) })
+const sent = () => ({ template: text.value.template, language: text.value.language, subject: subject.value, body: toStored(body.value) })
 
+let listed = 0
 const load = async () => {
+  const turn = ++listed
   const answer = await flow.read('load_templates_list', { language: language.value }, HANDLER)
-  if (!answer) return
+  if (!answer || turn !== listed) return
   list.value = answer
   language.value = answer.language
 }
@@ -44,26 +49,38 @@ const look = async () => {
   if (answer && turn === asked) preview.value = answer
 }
 let timer
-watch([subject, body], () => { window.clearTimeout(timer); timer = window.setTimeout(look, 400) })
+watch([text, subject, body], () => {
+  ++asked
+  window.clearTimeout(timer)
+  if (text.value) timer = window.setTimeout(look, 400)
+})
 onBeforeUnmount(() => window.clearTimeout(timer))
 // What to do once the text that is not saved is given up
 const next = ref(null)
 const isAsking = computed({ get: () => next.value !== null, set: value => { if (!value) next.value = null } })
 const leaveFor = action => { if (isChanged.value) next.value = action; else action() }
 const giveUp = () => { const action = next.value; next.value = null; action() }
+let selected
+let opened = 0
 const open = async id => {
+  const turn = ++opened
+  selected = id
+  removing.value = false
+  text.value = null
+  preview.value = null
   const answer = await flow.read('get_template', { template: id, language: language.value }, HANDLER)
-  if (!answer) return
+  if (!answer || turn !== opened) return
   text.value = answer
   subject.value = answer.subject
   body.value = toLines(answer.body)
 }
 const choose = id => leaveFor(() => open(id))
 const languages = computed(() => (list.value?.languages ?? []).map(entry => typeof entry === 'string' ? { value: entry, label: entry } : { value: entry.name, label: entry.label ?? entry.name }))
-const speak = name => leaveFor(async () => {
+const languageLabel = computed(() => languages.value.find(entry => entry.value === language.value)?.label ?? language.value)
+const speak = name => leaveFor(() => {
   language.value = name
-  await load()
-  if (text.value) await open(text.value.template)
+  load()
+  if (selected) open(selected)
 })
 
 const area = ref(null)
@@ -75,15 +92,25 @@ const insert = async token => {
   input.focus()
   input.setSelectionRange(at + token.length, at + token.length)
 }
+// A late save or removal must not reopen an email the administrator has left.
+const refresh = current => {
+  if (current.language === language.value) load()
+  if (current === text.value) open(current.template)
+}
 const save = async () => {
+  const current = text.value
   if (!await flow.askFormer('save_template', sent(), {}, HANDLER)) return
-  props.done(fill(t.pilot_saved, { name: text.value.label }), null)
-  await Promise.all([load(), open(text.value.template)])
+  props.done(fill(t.pilot_saved, { name: current.label }), null)
+  refresh(current)
 }
 const restore = async () => {
-  if (!await flow.askFormer('reset_template', { template: text.value.template, language: language.value }, {}, HANDLER)) return
-  props.done(t.pilot_text_restored, null)
-  await Promise.all([load(), open(text.value.template)])
+  const current = text.value
+  if (!removing.value || !current?.customized || isChanged.value) return
+  const answer = await flow.askFormer('reset_template', { template: current.template, language: current.language }, {}, HANDLER)
+  if (!answer) return
+  if (answer.changed) props.done(answer.message, null)
+  else toast.add({ title: answer.message, icon: 'i-lucide-info' })
+  refresh(current)
 }
 const sendMe = async () => {
   const answer = await flow.askFormer('send_test_template', sent(), {}, HANDLER)
@@ -114,6 +141,7 @@ watch(() => props.first, first => { if (first) choose(first.id) })
     <div v-if="text" class="min-w-0 grid grid-cols-1 @5xl:grid-cols-2 gap-5 items-start">
       <Box :title="text.label">
         <p class="text-sm text-muted">{{ text.description }}</p>
+        <p v-if="reset.notice" id="text-inherited" role="status" class="mt-4 rounded-xl bg-elevated p-4 text-highlighted">{{ reset.notice }} {{ t.emails_templates_inherited_help }}</p>
         <form class="mt-4 space-y-4" @submit.prevent="save">
           <UFormField v-if="text.subject_key" :label="t.pilot_text_subject" :help="text.shared_subject_with.length ? t.pilot_text_shared : ''"><UInput id="mail-subject" v-model="subject" size="xl" class="w-full" /></UFormField>
           <UFormField :label="t.pilot_text_body" :help="t.pilot_text_tags"><UTextarea id="mail-body" ref="area" v-model="body" size="xl" :rows="9" autoresize :maxrows="22" class="w-full" /></UFormField>
@@ -122,7 +150,7 @@ watch(() => props.first, first => { if (first) choose(first.id) })
           <div class="flex flex-wrap gap-2">
             <UButton id="save-text" type="submit" size="xl" icon="i-lucide-check" :disabled="!isChanged || missing.length > 0" :loading="state.busy === 'save_template'">{{ t.pilot_save }}</UButton>
             <UButton v-if="isChanged" id="cancel-text" size="xl" color="neutral" variant="ghost" @click="cancel">{{ t.pilot_draft_cancel }}</UButton>
-            <UButton v-else-if="text.customized" id="reset-text" size="xl" color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="state.busy !== ''" @click="restore">{{ t.pilot_text_restore }}</UButton>
+            <UButton v-else-if="text.customized" id="reset-text" size="xl" color="neutral" variant="outline" icon="i-lucide-undo-2" :disabled="state.busy !== ''" @click="removing = true">{{ t.emails_templates_reset }}</UButton>
             <UButton id="send-text" size="xl" color="neutral" variant="outline" icon="i-lucide-send" :disabled="state.busy !== '' || !state.pages.emails.isSet || !state.pages.emails.me" @click="sendMe">{{ t.pilot_text_send }}</UButton>
           </div>
         </form>
@@ -136,6 +164,25 @@ watch(() => props.first, first => { if (first) choose(first.id) })
         </article>
       </section>
     </div>
+    <UModal v-if="text" v-model:open="removing" :description="t.emails_templates_reset_confirm">
+      <template #title><DialogTitle icon="i-lucide-undo-2" tone="warning">{{ t.emails_templates_reset }}</DialogTitle></template>
+      <template #body>
+        <div class="space-y-3">
+          <p class="font-semibold text-highlighted">{{ text.label }} — {{ languageLabel }}</p>
+          <p>{{ t.emails_templates_after_reset }}</p>
+          <ul>
+            <li v-if="reset.subject"><strong>{{ t.pilot_text_subject }}</strong> — {{ reset.subject }}</li>
+            <li><strong>{{ t.pilot_text_body }}</strong> — {{ reset.body }}</li>
+          </ul>
+          <p v-if="text.language === 'english'" class="text-warning">{{ t.emails_templates_reset_english }}</p>
+          <p v-if="reset.shared.length" class="text-warning">{{ t.emails_templates_shared_subject }} {{ reset.shared.join(', ') }}</p>
+        </div>
+      </template>
+      <template #footer>
+        <UButton id="reset-confirm" size="xl" color="error" :loading="state.busy === 'reset_template'" @click="restore">{{ t.emails_templates_reset }}</UButton>
+        <UButton size="xl" color="neutral" variant="outline" @click="removing = false">{{ t.pilot_draft_cancel }}</UButton>
+      </template>
+    </UModal>
     <UModal v-model:open="isAsking" :description="t.pilot_text_lose">
       <template #title><DialogTitle icon="i-lucide-file-pen-line" tone="warning">{{ t.pilot_text_unsaved }}</DialogTitle></template>
       <template #footer><UButton id="give-up" size="xl" @click="giveUp">{{ t.pilot_text_leave }}</UButton><UButton size="xl" color="neutral" variant="outline" @click="isAsking = false">{{ t.pilot_text_stay }}</UButton></template>

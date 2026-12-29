@@ -24,9 +24,9 @@ Two consequences worth remembering:
 
 ### Removing a customization
 
-Select the language and email, then choose **Remove customization**. The confirmation shows which source will supply each field after removal. It also warns you if removing a shared subject affects other emails. The button is disabled when the selected language has no customization for this email.
+Select the language and email, then choose **Remove customization**. In the control centre, open **Emails → What they say** to find the same action. The confirmation shows which source will supply each field after removal. It also warns you if removing a shared subject affects other emails. Removal is available only when the selected language has its own customization for this email.
 
-For example, after removing a French backup report, you may still see an older report saved under English. The editor identifies which fields come from English. **Show the text shipped with TeamPass** lets you compare the current French translation with the active text.
+For example, after removing a French backup report, you may still see an older report saved under English. Both editors identify which fields come from English. In the classic editor, **Show the text shipped with TeamPass** lets you compare the current French translation with the active text.
 
 To restore the shipped translations for languages that inherit this report, select **English** and remove the customization for that report too. This affects all languages that use it. If other recipients still need that English customization, you can instead save a French copy of the shipped text. That copy becomes a customization and will keep its wording across upgrades.
 
