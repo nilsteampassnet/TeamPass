@@ -1260,11 +1260,14 @@ class TaskWorker {
             return;
         }
 
-        $admins = DB::query(
-            'SELECT login, email, user_language FROM ' . prefixTable('users') . " WHERE admin = %i AND disabled = %i AND email != ''",
-            1,
-            0
-        );
+        // The internal TP account is an administrator with a non-empty placeholder email.
+        $excludedIds = teampassGetSystemAccountIds();
+        $sql = 'SELECT login, email, user_language FROM ' . prefixTable('users') . "
+                WHERE admin = %i AND disabled = %i AND email != ''
+                AND (deleted_at IS NULL OR deleted_at IN ('', '0'))";
+        $admins = count($excludedIds) > 0
+            ? DB::query($sql . ' AND id NOT IN %li', 1, 0, $excludedIds)
+            : DB::query($sql, 1, 0);
 
         if (empty($admins)) {
             return;
