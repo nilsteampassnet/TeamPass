@@ -14,6 +14,7 @@
    - [Get JWT Token](#authorize)
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
+   - [Display item and folder text](#item-display-text)
    - [Browse item summaries](#item-summaries)
    - [Synchronize a metadata catalogue](#item-summary-sync)
    - [List items in folders](#list-items-folders)
@@ -353,6 +354,38 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 
 > **Administrator accounts are refused.** Since 3.2.5.1 every `item/*` endpoint answers `403` to an administrator, as the web interface does: administrators manage the vault but never open shared items. Use a non-administrator account for integrations. Administrators keep the endpoints meant for them, such as `user/list`.
 
+### Display item and folder text {#item-display-text}
+
+When a browser extension switches from a list to an open item, the same label
+can have two different representations. Choose the display rule by endpoint
+and field after parsing JSON. Keep the original value separate from any preview.
+
+| Response | Text returned to the client |
+| --- | --- |
+| `item/summaries` | `label`, `login`, `url`, `favicon_url`, `fa_icon` and the comma-separated `tags` are display text. The server decodes one layer of HTML entities. Use the fields present in the response. |
+| `user/favorites` and `item/changes?mode=summary` or `mode=scope` | The item `label` is already display text. These entries do not include the rich description. |
+| `item/findByUrl` | `label`, `login`, `url` and `favicon_url` retain their stored representation. No password, description or custom field values are included. |
+| `item/get`, `item/inFolders` and full `item/changes` entries | `label`, `login`, `folder_label` and joined `tags` can contain stored HTML entities. The server returns `email`, `url`, `favicon_url` and `description` as stored. Each folder name in `path` is escaped for HTML. |
+| `folder/listFolders` and `folder/writableFolders` | `title` and `label` respectively can contain stored entities. The writable list uses the account login for the personal root. |
+| `sync/state?include=folders` | Folder labels are display text. The personal root uses the account login. |
+
+For example, the stored label `R&amp;D &amp;amp;` appears as `R&D &amp;` in a
+summary. Display the summary as received. Decoding it again would change the
+literal text `&amp;` to `&`. For a known entity-encoded field on a full item,
+decode at most one layer for display. Older values may already be plain text.
+Do not infer the encoding from the presence of an ampersand.
+
+Render text with a text-only operation such as `textContent`. Check URL schemes
+before opening links or loading icons. Keep URL percent escapes separate from
+HTML entity handling. Treat passwords, OTP secrets and custom field values as
+opaque data. Never apply a general text decoder to an entire response.
+
+The web editor can store rich descriptions with paragraphs, line breaks, lists
+and links. For a plain preview, preserve line breaks and extract text without
+inserting the source HTML into the page. Sanitize any rich rendering for its
+destination. A preview is lossy. When changing another field, omit
+`description` from the partial `PUT /item/update` to preserve the original.
+
 ### Check permissions and folders {#sync-state}
 
 When `supported.sync_state` and `permissions.synchronization.state` are true,
@@ -411,7 +444,7 @@ Content-Type: application/json
 Cache-Control: no-store
 X-Total-Count: 1
 
-[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7,"login":"demo","url":"https://mail.example.com","has_otp":1,"favicon_url":"","fa_icon":"fa-solid fa-envelope"}]
+[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7,"login":"demo","url":"https://mail.example.com","has_otp":1,"favicon_url":"","fa_icon":"fa-solid fa-envelope","tags":"demo, mail"}]
 ~~~
 
 Only active, readable items with a stored password and a sharekey for the caller qualify.

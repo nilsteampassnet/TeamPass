@@ -3251,6 +3251,7 @@
             },
             "ItemSummarySyncEntry": {
                 "type": "object",
+                "description": "Catalogue label in plain display text. The server has already decoded one layer of HTML entities.",
                 "additionalProperties": false,
                 "required": [
                     "id",
@@ -3360,6 +3361,7 @@
             },
             "ItemListEntryWithFavorite": {
                 "type": "object",
+                "description": "Item list entry with the caller's favorite flag. Text fields are already decoded for display. Escape them for the rendering context.",
                 "additionalProperties": false,
                 "required": [
                     "id",
@@ -3427,6 +3429,7 @@
             },
             "ItemListEntry": {
                 "type": "object",
+                "description": "Item list entry. Text fields are already decoded for display. Escape them for the rendering context.",
                 "additionalProperties": false,
                 "required": [
                     "id",
@@ -3490,6 +3493,7 @@
             },
             "Item": {
                 "type": "object",
+                "description": "Full item. Labels, login and joined tags can contain stored HTML entities. Keep display conversions separate from the original values. Preserve passwords, OTP secrets and custom field values exactly.",
                 "properties": {
                     "is_favorite": { "type": "boolean", "description": "Only on reads with include_favorite=1." },
                     "id": {
@@ -3510,7 +3514,8 @@
                         "type": "string"
                     },
                     "description": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "Stored description, which can include rich HTML. Sanitize rich rendering. Omit this field from a partial update to preserve it unchanged."
                     },
                     "pwd": {
                         "type": "string",
@@ -3612,6 +3617,7 @@
             },
             "ItemSummary": {
                 "type": "object",
+                "description": "URL match from item/findByUrl. Label, login and URLs retain their stored representation. Escape display text and check URL schemes before use.",
                 "properties": {
                     "is_favorite": { "type": "boolean", "description": "Only on reads with include_favorite=1." },
                     "id": {
