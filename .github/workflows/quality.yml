@@ -264,6 +264,11 @@ jobs:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/private_keys_alignment_database.php
+      - name: Resolve personal root folders and restore misplaced items
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/personal_root_database.php
       - name: Purge expired failed email tasks with and without subtasks
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send

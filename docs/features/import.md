@@ -71,6 +71,8 @@ label,login,password,url,comments
 
 ### TOTP secrets
 
+A KeePass group named with only a number is created with a leading underscore (`2024` becomes `_2024`).
+
 A KeePass entry's TOTP is imported with it and enabled on the new item. Three layouts are recognized; when an entry holds several, the first one in this list wins:
 
 | Written by | Entry fields |

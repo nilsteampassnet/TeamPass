@@ -111,6 +111,11 @@ function prefixTable(string $table): string
     return $table;
 }
 
+function personalRootFolderId(int $userId): int
+{
+    return 1;
+}
+
 function logEvents(mixed ...$arguments): void
 {
 }

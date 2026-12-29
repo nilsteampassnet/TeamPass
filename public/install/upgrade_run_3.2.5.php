@@ -277,6 +277,21 @@ if ($managedByRole === false) {
     exit();
 }
 
+// Personal items stored in a folder of another user's personal tree go back to their owner. The
+// owner of that tree may have copied them: the administrator is told whose passwords to renew.
+try {
+    foreach (restoreMisplacedPersonalItems() as $restoredItems) {
+        $restoredLabel = 'personal_items_restored: user #' . $restoredItems['user_id']
+            . ', folder #' . $restoredItems['folder_id'] . ' of user #' . $restoredItems['tree_owner_id']
+            . ', items ' . implode(', ', $restoredItems['items']) . ' - passwords to renew';
+        error_log('TEAMPASS Upgrade 3.2.5 - ' . $restoredLabel);
+        logEvents($SETTINGS, 'admin_action', $restoredLabel, (string) TP_USER_ID, 'TP');
+    }
+} catch (Throwable $e) {
+    // Never blocking: the items stay where they are and the next upgrade tries again.
+    error_log('TEAMPASS Upgrade 3.2.5 - personal items not restored: ' . $e->getMessage());
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

@@ -269,17 +269,13 @@ class FolderModel
                 return $this->apiError(403, 'Personal folders are disabled for this user');
             }
             // Resolve the caller's personal root
-            $personalRoot = DB::queryFirstRow(
-                'SELECT id FROM ' . prefixTable('nested_tree') . '
-                WHERE title = %s AND personal_folder = 1 AND parent_id = 0',
-                (string) $user_id
-            );
-            if ($personalRoot === null) {
+            $personalRootId = personalRootFolderId((int) $user_id);
+            if ($personalRootId === 0) {
                 return $this->apiError(403, 'No personal folder root found for this user');
             }
             if ($parent_id <= 0) {
                 // No parent given: create under the personal root
-                $parent_id = (int) $personalRoot['id'];
+                $parent_id = $personalRootId;
             } else {
                 // A parent was given: it must be inside the caller's own personal tree
                 $parentRow = DB::queryFirstRow(
@@ -558,7 +554,7 @@ class FolderModel
         }
 
         // Numeric title
-        if ($titleProvided === true && is_numeric($provided['title']) === true) {
+        if ($titleProvided === true && folderTitleIsNumeric((string) $provided['title']) === true) {
             return $this->apiError(422, 'Folder name cannot be numeric');
         }
 

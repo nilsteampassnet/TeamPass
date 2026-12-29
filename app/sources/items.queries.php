@@ -4763,7 +4763,7 @@ switch ($inputData['type']) {
             break;
         }
         // check that title is not numeric
-        if (is_numeric($title) === true) {
+        if (folderTitleIsNumeric((string) $title) === true) {
             echo '[ { "error" : "' . $lang->get('error_only_numbers_in_folder_name') . '" } ]';
             break;
         }
@@ -6099,16 +6099,11 @@ switch ($inputData['type']) {
         } elseif ($folder_is_personal === 1) {
 
             // Check if personal folder is owned by user
-            $folder = DB::queryFirstRow(
-                'SELECT id
-                FROM ' . prefixTable('nested_tree') . '
-                WHERE title = %s',
-                $session->get('user-id'),
-            );
+            $personalRootId = personalRootFolderId((int) $session->get('user-id'));
 
-            if ($folder) {
+            if ($personalRootId > 0) {
                 // Get all subfolders of user personal folder
-                $ids = $tree->getDescendants($folder['id'], true, false, true);
+                $ids = $tree->getDescendants($personalRootId, true, false, true);
 
                 // This folder is owned by user
                 if (in_array($inputData['folderId'], $ids))
