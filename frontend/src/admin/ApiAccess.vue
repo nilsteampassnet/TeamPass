@@ -32,13 +32,16 @@ const picked = ref(new Set())
 // Person whose rights are open
 const shown = ref(0)
 const isMany = ref(false)
+// Whose access was just opened or closed here: they stay in the list until another one is asked
+const touched = ref(new Set())
 watch([chosen, term], () => {
   most.value = STEP
   picked.value = new Set()
   isMany.value = false
+  touched.value = new Set()
 })
 const roles = person => person.roles.map(id => names.value[id]).join(', ') || t.pilot_no_role
-const found = computed(() => people(chosen.value).filter(person => plain([person.name, person.login, roles(person)].join(' ')).includes(plain(term.value.trim()))))
+const found = computed(() => page.value.people.filter(person => (ACCESS_TESTS[chosen.value](person) || touched.value.has(person.id)) && plain([person.name, person.login, roles(person)].join(' ')).includes(plain(term.value.trim()))))
 // No key can be made for some accounts yet
 const ready = computed(() => found.value.filter(({ rights }) => rights !== null))
 const isAll = computed(() => ready.value.length > 0 && picked.value.size === ready.value.length)
@@ -50,24 +53,35 @@ const pick = (list, on) => {
 
 const NAMES = { api: more => more.on ? t.pilot_did_api_on : t.pilot_did_api_off, rights: () => t.pilot_did_rights }
 const change = async (list, act, more) => {
+  // Before the answer, which already moves them to another group
+  if (act === 'api') touched.value = new Set([...touched.value, ...list.map(({ id }) => id)])
   const answer = await flow.changeAccounts(list.map(({ id }) => id), act, more)
   if (!answer) return false
   props.done(fill(NAMES[act](more), { who: list.length > 3 ? count(t, 'pilot_people', list.length) : list.map(({ name }) => name).join(', ') }), answer.batch)
   return true
 }
+const chosenOnes = computed(() => ready.value.filter(({ id }) => picked.value.has(id)))
 const changePicked = async (act, more) => {
-  if (!await change(ready.value.filter(({ id }) => picked.value.has(id)), act, more)) return
+  if (!await change(chosenOnes.value, act, more)) return
+  // The rights come right after the access
+  if (act === 'api' && more.on) {
+    openMany(true)
+    return
+  }
   picked.value = new Set()
   isMany.value = false
+}
+const turn = async (person, on) => {
+  if (await change([person], 'api', { on })) shown.value = on ? person.id : 0
 }
 // ---- rights of the people chosen: only what is answered changes
 const KEEP = 'keep'
 const many = ref({})
 const answers = [{ id: KEEP, name: t.pilot_may_keep }, { id: 'yes', name: t.pilot_yes }, { id: 'no', name: t.pilot_no }]
 const asked = computed(() => Object.fromEntries(Object.entries(many.value).filter(([, value]) => value !== KEEP).map(([right, value]) => [right, value === 'yes'])))
-const openMany = () => {
+const openMany = on => {
   many.value = Object.fromEntries(API_RIGHTS.map(right => [right, KEEP]))
-  isMany.value = !isMany.value
+  isMany.value = on
 }
 </script>
 
@@ -85,9 +99,9 @@ const openMany = () => {
         <div v-if="picked.size" id="picked" class="mt-3 rounded-xl bg-(--tint) p-4">
           <div class="flex flex-wrap items-center gap-2">
             <b class="flex-1 basis-40 text-highlighted" role="status">{{ count(t, 'pilot_picked', picked.size) }}</b>
-            <UButton v-if="chosen === 'closed'" id="open-picked" size="lg" color="neutral" variant="outline" icon="i-lucide-lock-open" :disabled="state.busy !== ''" @click="changePicked('api', { on: true })">{{ t.pilot_access_open }}</UButton>
-            <UButton v-else id="close-picked" size="lg" color="neutral" variant="outline" icon="i-lucide-lock" :disabled="state.busy !== ''" @click="changePicked('api', { on: false })">{{ t.pilot_access_close }}</UButton>
-            <UButton id="rights-picked" size="lg" color="neutral" variant="outline" icon="i-lucide-sliders-horizontal" :aria-expanded="isMany" @click="openMany">{{ t.pilot_may_change }}</UButton>
+            <UButton v-if="chosenOnes.some(({ open }) => !open)" id="open-picked" size="lg" color="neutral" variant="outline" icon="i-lucide-lock-open" :disabled="state.busy !== ''" @click="changePicked('api', { on: true })">{{ t.pilot_access_open }}</UButton>
+            <UButton v-if="chosenOnes.some(({ open }) => open)" id="close-picked" size="lg" color="neutral" variant="outline" icon="i-lucide-lock" :disabled="state.busy !== ''" @click="changePicked('api', { on: false })">{{ t.pilot_access_close }}</UButton>
+            <UButton id="rights-picked" size="lg" color="neutral" variant="outline" icon="i-lucide-sliders-horizontal" :aria-expanded="isMany" @click="openMany(!isMany)">{{ t.pilot_may_change }}</UButton>
           </div>
           <div v-if="isMany" class="mt-4">
             <div class="grid grid-cols-1 @lg:grid-cols-2 @3xl:grid-cols-5 gap-3">
@@ -105,7 +119,7 @@ const openMany = () => {
             <span class="flex-1 basis-40 min-w-0"><b class="block text-highlighted break-words">{{ person.name }}</b><span class="block text-sm text-muted">{{ roles(person) }}</span></span>
             <span :id="'may-' + person.id" class="flex-1 basis-52 min-w-0">{{ sayAccess(t, person, language) }}</span>
             <UButton v-if="person.open && person.rights !== null" :id="'rights-' + person.id" size="lg" color="neutral" variant="ghost" :aria-expanded="shown === person.id" :aria-label="fill(t.pilot_may_of, { who: person.name })" @click="shown = shown === person.id ? 0 : person.id">{{ t.pilot_may_rights }}</UButton>
-            <USwitch :id="'access-' + person.id" :model-value="person.open" size="lg" :disabled="state.busy !== '' || person.rights === null" :aria-label="fill(t.pilot_access_of, { who: person.name })" @update:model-value="on => change([person], 'api', { on })" />
+            <USwitch :id="'access-' + person.id" :model-value="person.open" size="lg" :disabled="state.busy !== '' || person.rights === null" :aria-label="fill(t.pilot_access_of, { who: person.name })" @update:model-value="on => turn(person, on)" />
           </div>
           <div v-if="person.open && shown === person.id" :id="'rights-of-' + person.id" class="my-2 rounded-xl bg-muted px-4 py-2">
             <div class="flex flex-wrap gap-x-7">

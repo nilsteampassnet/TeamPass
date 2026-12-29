@@ -434,8 +434,11 @@ const PILOT_FIELDS = [
                 'webauthn_rp_name' => ['kind' => 'text', 'label' => 'webauthn_rp_name', 'help' => 'webauthn_rp_name_tip'],
                 'webauthn_rp_id' => ['kind' => 'text', 'label' => 'webauthn_rp_id', 'help' => 'webauthn_rp_id_tip'],
             ],
-            'factor' => [
+            // Each method of the second factor holds its own fields, under the name of its rule
+            'totp' => [
                 'ga_website_name' => ['kind' => 'text', 'label' => 'pilot_field_issuer', 'help' => 'pilot_field_issuer_help'],
+            ],
+            'duo' => [
                 'duo_host' => ['kind' => 'text', 'label' => 'pilot_field_duo_host'],
                 'duo_ikey' => ['kind' => 'secret', 'label' => 'pilot_field_duo_id'],
                 'duo_skey' => ['kind' => 'secret', 'label' => 'pilot_field_duo_secret'],

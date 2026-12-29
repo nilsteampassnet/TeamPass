@@ -106,6 +106,8 @@ test('the page starts on the folder of the address, then on the last one used', 
   const first = await createPage({ remembered: 1 })
   await first.flow.start({ ...START, folder: 2 })
   assert.equal(first.state.folderId, 2)
+  // The folder in sight is the one found at the next sign-in, even when a link opened it
+  assert.equal(first.remembered, 2)
   const second = await createPage({ remembered: 2 })
   await second.flow.start(START)
   assert.equal(second.state.folderId, 2)
@@ -369,6 +371,7 @@ test('the Back button reopens what the address designates', async () => {
   await page.flow.openItem(10, 1)
   await page.flow.restore({ folder: 2, item: 0, itemFolder: 0, query: '' })
   assert.deepEqual([page.state.folderId, page.state.openId], [2, 0])
+  assert.equal(page.remembered, 2)
   await page.flow.restore({ folder: 2, item: 11, itemFolder: 1, query: '' })
   assert.equal(page.state.openId, 11)
 })

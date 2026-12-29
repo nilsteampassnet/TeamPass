@@ -25,10 +25,14 @@ const changed = computed(() => changedRules(page.value.rules, state.rules[VIEW])
 const names = computed(() => Object.fromEntries(page.value.roles.map(({ id, name }) => [id, name])))
 
 const chosen = ref('factor')
+// Method => its fields were unfolded, or folded, by hand
+const unfolded = ref({})
 // The step that holds the rule asked for
 const wish = () => {
   const line = state.wish?.line
-  const step = page.value.rules.find(({ id }) => id === line)?.at ?? Object.keys(page.value.fields).find(step => page.value.fields[step].some(({ id }) => id === line))
+  const part = Object.keys(page.value.fields).find(part => page.value.fields[part].some(({ id }) => id === line))
+  const step = page.value.rules.find(({ id }) => id === line)?.at ?? (METHODS.includes(part) ? 'factor' : part)
+  if (METHODS.includes(part)) unfolded.value[part] = true
   if (step) chosen.value = step
   state.wish = null
 }
@@ -38,21 +42,30 @@ onMounted(wish)
 // ---- what is typed
 const draft = computed({ get: () => state.fields[VIEW], set: value => { state.fields[VIEW] = value } })
 const typed = computed(() => changedFields(fieldsOf(page.value), draft.value))
-const isTyped = computed(() => Object.keys(typed.value).length > 0)
-const shown = computed(() => page.value.fields[chosen.value] ?? [])
+const held = part => page.value.fields[part] ?? []
+const isTyped = part => held(part).some(({ id }) => typed.value[id] !== undefined)
+// The fields of a method that is off stay folded
+const isUnfolded = method => isTyped(method) || (unfolded.value[method] ?? next.value[method].on)
 const sure = ref(null)
-const save = async () => {
-  if (!await sure.value.ask(questionsOf(typed.value, page.value.sure))) return
+// Each part is saved alone: what is typed in the other ones keeps waiting
+const without = part => Object.fromEntries(Object.entries(draft.value).filter(([id]) => !held(part).some(field => field.id === id)))
+const save = async part => {
+  const fields = changedFields(held(part), draft.value)
+  if (!await sure.value.ask(questionsOf(fields, page.value.sure))) return
   duo.value = null
-  const answer = await flow.writeFields(VIEW, typed.value)
-  if (answer) props.done(t.pilot_fields_saved, answer.batch)
+  const others = without(part)
+  const answer = await flow.writeFields(VIEW, fields)
+  if (!answer) return
+  draft.value = others
+  if (METHODS.includes(part)) unfolded.value[part] = true
+  props.done(t.pilot_fields_saved, answer.batch)
 }
 // The keys of Duo stay on the server: it tries the ones it holds
 const duo = ref(null)
-const canTryDuo = computed(() => !isTyped.value && page.value.fields.factor.every(({ id, value, kept }) => !id.startsWith('duo_') || value || kept))
+const canTryDuo = computed(() => !isTyped('duo') && held('duo').every(({ value, kept }) => value || kept))
 const tryDuo = async () => {
   duo.value = null
-  const host = page.value.fields.factor.find(({ id }) => id === 'duo_host').value
+  const host = held('duo').find(({ id }) => id === 'duo_host').value
   let why = ''
   const answer = await flow.read('run_duo_config_check', { duo_host: host }, 'sources/admin.queries.php', {}, error => { why = error.message })
   if (answer || why) duo.value = { fine: answer !== null, why }
@@ -65,7 +78,8 @@ const person = computed(() => page.value.people.find(({ id }) => id === who.valu
 
 const asked = computed(() => askedFactor(page.value.people, next.value))
 const isAsked = computed(() => person.value && asked.value.includes(person.value))
-const methods = computed(() => METHODS.filter(id => next.value[id].on).map(id => t['pilot_setting_' + { totp: 'google_authentication', duo: 'duo', yubico: 'yubico_authentication' }[id]]))
+const nameOf = id => t['pilot_setting_' + { totp: 'google_authentication', duo: 'duo', yubico: 'yubico_authentication' }[id]]
+const methods = computed(() => METHODS.filter(id => next.value[id].on).map(nameOf))
 const passkey = computed(() => next.value.passkey.knobs.passkey)
 const where = computed(() => page.value.lists.white ? t.pilot_door_listed : page.value.lists.black ? t.pilot_door_unlisted : t.pilot_door_everywhere)
 
@@ -84,7 +98,7 @@ const steps = computed(() => {
     { id: 'pass', icon: 'i-lucide-asterisk', name: t.pilot_door_pass, line: it?.locked ? t.pilot_door_locked : it && it.auth !== 'local' ? t.pilot_door_provider : passkey.value === '2' ? t.pilot_door_or_key : capital(next.value.pass.words.change), state: it ? it.locked ? 'act' : 'good' : '' },
     { id: 'factor', icon: 'i-lucide-smartphone', name: t.pilot_door_step_factor, line: it?.locked ? '' : factorLine(), state: open ? isAsked.value && it.factor ? 'good' : 'watch' : '' },
     { id: 'session', icon: 'i-lucide-hourglass', name: t.pilot_door_session, line: next.value.session.words.time, state: open ? 'good' : '' }
-  ].map(step => ({ state: '', ...step, draft: page.value.rules.some(rule => rule.at === step.id && changed.value[rule.id]) || (page.value.fields[step.id] ?? []).some(({ id }) => typed.value[id] !== undefined) }))
+  ].map(step => ({ state: '', ...step, draft: page.value.rules.some(rule => rule.at === step.id && changed.value[rule.id]) || (step.id === 'factor' ? METHODS : [step.id]).some(isTyped) }))
 })
 const story = computed(() => {
   const it = person.value
@@ -124,14 +138,21 @@ const told = computed(() => {
       </div>
       <p v-if="chosen === 'factor'" class="pt-4 border-t border-default text-muted">{{ methods.length ? fill(t.pilot_door_methods, { list: methods.join(', ') }) : t.pilot_door_no_method }}</p>
       <div v-else-if="chosen !== 'where'" class="border-t border-default" />
-      <Rules :view="VIEW" :at="chosen" bare :config="config" :state="state" :flow="flow" :done="done" :told="told" />
-      <div v-if="shown.length || isTyped" id="door-fields" class="mt-2 pt-5 border-t border-default space-y-4">
+      <Rules :view="VIEW" :at="chosen" bare :boxes="METHODS" :boxes-title="t.pilot_methods" :config="config" :state="state" :flow="flow" :done="done" :told="told">
+        <template v-for="method in METHODS.filter(id => held(id).length)" #[`in-${method}`]>
+          <UButton :id="'set-' + method" class="mt-1 -ms-2.5" size="lg" color="neutral" variant="ghost" :trailing-icon="isUnfolded(method) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" :disabled="isTyped(method)" :aria-expanded="isUnfolded(method)" :aria-label="`${t.pilot_method_set} (${nameOf(method)})`" @click="unfolded[method] = !isUnfolded(method)">{{ t.pilot_method_set }}</UButton>
+          <div v-if="isUnfolded(method)" :id="'fields-' + method" class="mt-3 space-y-4">
+            <Fields v-model="draft" :name="method" :texts="t" :fields="held(method)" :changed="isTyped(method)" :busy="state.busy === 'pilot_fields'" @save="save(method)" @cancel="draft = without(method)" />
+            <div v-if="method === 'duo'" class="flex flex-wrap items-center gap-3">
+              <UButton id="try-duo" size="lg" color="neutral" variant="outline" icon="i-lucide-play" loading-auto :disabled="!canTryDuo || state.busy !== ''" @click="tryDuo">{{ t.pilot_try_duo }}</UButton>
+              <p v-if="duo" id="duo-tried" class="flex-1 basis-60 flex gap-2" role="status"><UIcon :name="duo.fine ? 'i-lucide-check' : 'i-lucide-x'" class="size-5 mt-0.5 shrink-0" :class="duo.fine ? 'text-success' : 'text-error'" />{{ duo.fine ? t.pilot_try_duo_fine : duo.why }}</p>
+            </div>
+          </div>
+        </template>
+      </Rules>
+      <div v-if="chosen !== 'factor' && held(chosen).length" id="door-fields" class="mt-2 pt-5 border-t border-default space-y-4">
         <ul v-if="chosen === 'pass' && page.notes.length" id="passkey-notes" class="space-y-2"><li v-for="note in page.notes" :key="note.text" class="flex gap-2"><UIcon :name="note.serious ? 'i-lucide-triangle-alert' : 'i-lucide-info'" class="size-5 mt-0.5 shrink-0" :class="note.serious ? 'text-warning' : 'text-muted'" /><span>{{ note.text }}</span></li></ul>
-        <Fields v-model="draft" :texts="t" :fields="shown" :changed="isTyped" :busy="state.busy === 'pilot_fields'" @save="save" @cancel="draft = {}" />
-        <div v-if="chosen === 'factor'" class="flex flex-wrap items-center gap-3">
-          <UButton id="try-duo" size="lg" color="neutral" variant="outline" icon="i-lucide-play" loading-auto :disabled="!canTryDuo || state.busy !== ''" @click="tryDuo">{{ t.pilot_try_duo }}</UButton>
-          <p v-if="duo" id="duo-tried" class="flex-1 basis-60 flex gap-2" role="status"><UIcon :name="duo.fine ? 'i-lucide-check' : 'i-lucide-x'" class="size-5 mt-0.5 shrink-0" :class="duo.fine ? 'text-success' : 'text-error'" />{{ duo.fine ? t.pilot_try_duo_fine : duo.why }}</p>
-        </div>
+        <Fields v-model="draft" :texts="t" :fields="held(chosen)" :changed="isTyped(chosen)" :busy="state.busy === 'pilot_fields'" @save="save(chosen)" @cancel="draft = without(chosen)" />
       </div>
     </section>
     <Sure ref="sure" :texts="t" />

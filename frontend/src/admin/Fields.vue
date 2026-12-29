@@ -3,8 +3,10 @@
 defineProps({
   texts: { type: Object, required: true },
   fields: { type: Array, required: true },
-  // Something typed here waits, on this step or on another one
+  // Something typed here waits
   changed: Boolean,
+  // Tells this form from another one of the page
+  name: { type: String, default: '' },
   busy: Boolean
 })
 const draft = defineModel({ type: Object, required: true })
@@ -24,8 +26,8 @@ const set = (id, value) => { draft.value = { ...draft.value, [id]: value } }
       </template>
     </div>
     <div v-if="changed" class="flex flex-wrap items-center gap-3">
-      <UButton id="save-fields" type="submit" size="xl" icon="i-lucide-check" :loading="busy">{{ texts.pilot_fields_save }}</UButton>
-      <UButton id="cancel-fields" size="xl" color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')">{{ texts.pilot_draft_cancel }}</UButton>
+      <UButton :id="'save-fields' + (name && '-' + name)" type="submit" size="xl" icon="i-lucide-check" :loading="busy">{{ texts.pilot_fields_save }}</UButton>
+      <UButton :id="'cancel-fields' + (name && '-' + name)" size="xl" color="neutral" variant="ghost" :disabled="busy" @click="$emit('cancel')">{{ texts.pilot_draft_cancel }}</UButton>
     </div>
   </form>
 </template>
