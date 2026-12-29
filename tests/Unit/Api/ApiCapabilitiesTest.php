@@ -71,7 +71,7 @@ final class ApiCapabilitiesTest extends TestCase
     /** Features carried by item members, a route option or the WebSocket server, without a route of their own. */
     private const FEATURES_WITHOUT_ROUTE = [
         'custom_fields', 'user_restrictions', 'role_restrictions', 'item_revisions',
-        'item_favorite_flag',
+        'item_favorite_flag', 'item_summary_label_terms',
         'optimistic_concurrency', 'summary_sync', 'websocket', 'websocket_bearer',
         'scope_sync', 'access_scope_tracking', 'attachment_delete',
     ];
@@ -177,6 +177,9 @@ final class ApiCapabilitiesTest extends TestCase
         ] as $feature => $path) {
             self::assertSame(isset($spec['paths'][$path]['get']), $body['supported'][$feature], $path);
         }
+        $summaries = array_column($spec['paths']['/item/summaries']['get']['parameters'], null, 'name');
+        self::assertTrue($body['supported']['item_summary_label_terms']);
+        self::assertSame(['all'], $summaries['label_mode']['schema']['enum']);
         $changes = array_column($spec['paths']['/item/changes']['get']['parameters'], null, 'name');
         self::assertSame(in_array('summary', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['summary_sync']);
         self::assertSame(in_array('scope', $changes['mode']['schema']['enum'] ?? [], true), $body['supported']['scope_sync']);

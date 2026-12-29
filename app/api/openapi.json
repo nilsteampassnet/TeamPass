@@ -318,11 +318,17 @@
                     {
                         "name": "label",
                         "in": "query",
-                        "description": "Literal substring of the displayed label, ignoring case and accents. Percent and underscore are ordinary characters.",
+                        "description": "By default, one literal substring of the displayed label, ignoring case and accents. Percent and underscore are ordinary characters.",
                         "schema": {
                             "type": "string",
                             "minLength": 1
                         }
+                    },
+                    {
+                        "name": "label_mode",
+                        "in": "query",
+                        "description": "When supported.item_summary_label_terms is true, use all with label to match every whitespace-separated fragment in the label in any order. Supply 1 to 5 terms of up to 100 Unicode characters each. Control characters are invalid.",
+                        "schema": { "type": "string", "enum": ["all"] }
                     },
                     {
                         "name": "limit",
@@ -4909,12 +4915,13 @@
                     "supported": {
                         "type": "object",
                         "description": "Implemented features, independent of grants and settings. WebSocket support does not guarantee connectivity.",
-                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "attachment_delete", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
+                        "required": ["item_favorite_flag", "user_favorites", "items", "item_summaries", "item_summary_label_terms", "folders", "folder_permissions", "totp", "passkeys", "attachments", "attachment_upload", "attachment_delete", "custom_fields", "user_restrictions", "role_restrictions", "secure_send", "offline_vault", "item_revisions", "optimistic_concurrency", "incremental_sync", "summary_sync", "scope_sync", "access_scope_tracking", "sync_state", "item_leases", "websocket", "websocket_bearer", "device_pairing"],
                         "properties": {
                             "item_favorite_flag": { "type": "boolean" },
                             "user_favorites": { "type": "boolean" },
                             "items": { "type": "boolean" },
                             "item_summaries": { "type": "boolean" },
+                            "item_summary_label_terms": { "type": "boolean", "description": "Supports label_mode=all on item/summaries. The caller still needs permissions.items.summaries." },
                             "folders": { "type": "boolean" },
                             "folder_permissions": { "type": "boolean" },
                             "totp": { "type": "boolean" },

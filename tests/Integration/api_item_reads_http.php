@@ -261,6 +261,32 @@ function checkItemReads(
     attachmentCheck(count($first) === 50 && count($last) === 30
         && array_column(array_merge($first, $last), 'id') === range(301, 380), 'Unstable or duplicate page');
     attachmentCheck($list($reader, 'label=Repeated&offset=80', 80) === [], 'Past last page');
+
+    // The only match for both terms comes after the first page of the broader search.
+    $add(381, 'Repeated Orbit', 10, [42]);
+    $add(382, 'Orbit Demo', 10, [42]);
+    $add(383, 'Démo Orbit', 10, [42]);
+    $add(384, 'Orbit Sample', 10, [42], ['login' => 'Demo', 'url' => 'https://demo.example.test']);
+    $add(385, 'Orbit Demo', 10, [42]);
+    attachmentCheck(array_column($list($reader, 'label=Repeated+orbi&label_mode=all', 1), 'id') === [381],
+        'Terms were applied after paging');
+    attachmentCheck($list($reader, 'label=orbi+demo', 0) === [], 'Default substring search changed');
+    foreach (['orbi demo', 'DÉMO   orbi', "orbi\u{00A0}De\u{0301}mo"] as $label) {
+        $query = 'folders=10&label_mode=all&label=' . rawurlencode($label);
+        attachmentCheck(array_column($list($reader, $query, 3), 'id') === [383, 382, 385], 'Wrong label matches');
+        attachmentCheck(array_column($list($reader, $query . '&offset=1&limit=1', 3), 'id') === [382],
+            'Unstable label page');
+    }
+    attachmentCheck(array_column($list($reader, 'label_mode=all&label=resume+R%26D+%25_', 1), 'id') === [202],
+        'Expected literal terms in the displayed label');
+    attachmentCheck($list($reader, 'label_mode=all&label=resume+amp', 0) === [], 'Matched an encoded entity');
+    attachmentCheck(array_column($list($reader, 'label_mode=all&label=box+mail', 2), 'id') === [201, 209],
+        'Hidden results changed the count');
+    attachmentCheck(array_column($list($readOnly, 'label_mode=all&label=box+mail', 1), 'id') === [209],
+        'Read-only visibility changed');
+    attachmentCheck($list($reader, 'folders=30&label_mode=all&label=orbi+demo', 0) === [], 'Folder filter widened');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target . '&label_mode=all', $reader), 'Missing label');
+
     attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item > 201', prefixTable('log_items')),
         'Browsing created disclosure events');
     attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id > 201 AND (revision <> 0 OR viewed_no <> 0)',

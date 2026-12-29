@@ -48,6 +48,7 @@ final class ApiCapabilitiesModel
             'supported' => [
                 'items' => true,
                 'item_summaries' => true,
+                'item_summary_label_terms' => true,
                 'user_favorites' => true,
                 'item_favorite_flag' => true,
                 'folders' => true,
