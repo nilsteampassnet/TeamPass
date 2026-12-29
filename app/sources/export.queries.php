@@ -847,7 +847,8 @@ if (null !== $post_type) {
                 require_once TEAMPASS_APP . '/vendor/tecnickcom/tcpdf/tcpdf.php';
 
                 $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true, 'UTF-8', false);
-                $pdf->SetProtection(array('print'), $dataReceived['pdf_password'], null);
+                // Mode 4 is AES-256 (PDF 2.0): the default one is RC4 40-bit, which can be broken
+                $pdf->SetProtection(array('print'), $dataReceived['pdf_password'], null, 4);
 
                 // set document information
                 $pdf->SetCreator(PDF_CREATOR);

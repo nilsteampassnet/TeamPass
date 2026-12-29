@@ -21,6 +21,17 @@ class PdfExportFontsTest extends TestCase
         self::assertLessThan(strpos($source, '/vendor/tecnickcom/tcpdf/tcpdf.php'), $define);
     }
 
+    /** The default mode of SetProtection() is RC4 40-bit, too weak for a file holding passwords. */
+    public function testTheExportIsEncryptedWithAes256(): void
+    {
+        $source = (string) file_get_contents(self::ROOT . '/app/sources/export.queries.php');
+
+        self::assertStringContainsString(
+            "SetProtection(array('print'), \$dataReceived['pdf_password'], null, 4);",
+            $source
+        );
+    }
+
     public function testAProtectedPdfIsBuiltWithTheShippedFonts(): void
     {
         $code = <<<'PHP'
@@ -29,7 +40,7 @@ class PdfExportFontsTest extends TestCase
             require $argv[1] . '/app/vendor/autoload.php';
             require_once $argv[1] . '/app/vendor/tecnickcom/tcpdf/tcpdf.php';
             $pdf = new TCPDF('P', 'mm', 'A4', true, 'UTF-8', false);
-            $pdf->SetProtection(['print'], 'secret', null);
+            $pdf->SetProtection(['print'], 'secret', null, 4);
             $pdf->setHeaderFont(['helvetica', '', 10]);
             $pdf->setFooterFont(['helvetica', '', 8]);
             $pdf->addPage('L');
@@ -50,6 +61,8 @@ class PdfExportFontsTest extends TestCase
         self::assertSame(0, proc_close($process));
         self::assertStringStartsWith('%PDF-', $output);
         self::assertStringContainsString('/Encrypt', $output);
+        self::assertStringContainsString('/AESV3', $output);
+        self::assertMatchesRegularExpression('~/R 6\b~', $output);
         self::assertStringContainsString('FreeSerif', $output);
     }
 }
