@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue'
 import LoadingBones from './LoadingBones.vue'
+import SearchInput from './SearchInput.vue'
 
 const props = defineProps({
   words: { type: Object, required: true },
@@ -44,9 +45,9 @@ const onKey = event => {
     :ui="{ content: 'top-[8dvh] translate-y-0 max-w-2xl max-h-[80dvh] flex flex-col divide-y-0' }" @update:open="value => value || palette.close()"
   >
     <template #content>
-      <UInput
-        id="palette" :model-value="state.term" size="xl" variant="none" icon="i-lucide-search" autofocus autocomplete="off" maxlength="100" class="w-full border-b border-default"
-        :placeholder="w.palette_placeholder" :aria-label="w.palette_placeholder" role="combobox" aria-expanded="true" aria-controls="palette-list" :aria-activedescendant="state.groups.length ? 'palette-' + state.chosen : undefined"
+      <SearchInput
+        id="palette" :model-value="state.term" size="xl" variant="none" autofocus maxlength="100" class="w-full border-b border-default"
+        :placeholder="w.palette_placeholder" :clear-label="w.vault_clear_search" :aria-label="w.palette_placeholder" role="combobox" aria-expanded="true" aria-controls="palette-list" :aria-activedescendant="state.groups.length ? 'palette-' + state.chosen : undefined"
         :ui="{ base: 'min-h-14 text-base' }" @update:model-value="palette.type" @keydown="onKey"
       />
       <div id="palette-list" ref="list" role="listbox" :aria-label="w.frame_keys_palette" class="flex-1 min-h-0 overflow-y-auto p-2">

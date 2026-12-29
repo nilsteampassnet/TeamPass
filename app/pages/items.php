@@ -435,13 +435,16 @@ if ((int) $session_user_admin === 1) {
                                 <div class="tp-item-form-section-body" id="form-item-section-fields-body">
                                     <div id="form-item-field" class="hidden">
                                         <?php
-                                            $session_item_fields = $session->get('system-item_fields');//print_r($session_item_fields);
+                                            // Session titles have addslashes() applied on top of any storage entities.
+                                            $fieldTitleHtml = static fn (string $title): string => htmlspecialchars(
+                                                stripslashes($title), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false
+                                            );
+                                            $session_item_fields = $session->get('system-item_fields');
                                             if (isset($session_item_fields) === true) {
                                                 foreach ($session_item_fields as $category) {
-                                                    //print_r($category);
                                                     echo '
                                                 <div class="callout callout-info form-item-category hidden" id="form-item-category-' . $category['id'] . '">
-                                                    <h5>' . $category['title'] . '</h5>
+                                                    <h5>' . $fieldTitleHtml($category['title']) . '</h5>
                                                     <div class="tp-item-form-fields-grid">';
                                                     foreach ($category['fields'] as $field) {
                                                         // One grid cell per field, its regex hint included; a textarea spans both columns
@@ -450,7 +453,7 @@ if ((int) $session_user_admin === 1) {
                                                         if ($field['type'] === 'textarea') {
                                                             echo '
                                                         <div class="form-group mb-3 form-item-field" id="form-item-field-' . $field['id'] . '" data-field-id="' . $field['id'] . '">
-                                                            <label>' . $field['title'],
+                                                            <label>' . $fieldTitleHtml($field['title']),
                                                                 $field['is_mandatory'] === '1' ?
                                                                     '<span class="fa-solid fa-fire text-danger ml-1 infotip" title="' . $lang->get('is_mandatory') . '"></span>' : '',
                                                                 '</label>
@@ -460,7 +463,7 @@ if ((int) $session_user_admin === 1) {
                                                             echo '
                                                         <div class="input-group mb-3 form-item-field" id="form-item-field-' . $field['id'] . '" data-field-id="' . $field['id'] . '">
                                                             <div class="input-group-prepend">
-                                                                <span class="input-group-text">' . $field['title'],
+                                                                <span class="input-group-text">' . $fieldTitleHtml($field['title']),
                                                                 $field['is_mandatory'] === '1' ?
                                                                     '<span class="fa-solid fa-fire text-danger ml-1 infotip" title="' . $lang->get('is_mandatory') . '"></span>' : '',
                                                                 '</span>
@@ -1565,12 +1568,12 @@ if ((int) $session_user_admin === 1) {
                             foreach ($session_item_fields as $elem) {
                                 echo '
                         <div class="card-item-category tp-item-view-category hidden" id="card-item-category-' . $elem['id'] . '">
-                            <h3 class="tp-item-view-category-title">' . $elem['title'] . '</h3>
+                            <h3 class="tp-item-view-category-title">' . $fieldTitleHtml($elem['title']) . '</h3>
                             <div class="list-group tp-item-view-fields-grid">';
                                 foreach ($elem['fields'] as $field) {
                                     echo '
                                 <div class="card-item-field tp-item-view-field hidden" id="card-item-field-' . $field['id'] . '">
-                                    <span class="tp-item-view-key" id="card-item-field-title-' . $field['id'] . '">' . $field['title'] . '</span>
+                                    <span class="tp-item-view-key" id="card-item-field-title-' . $field['id'] . '">' . $fieldTitleHtml($field['title']) . '</span>
                                     <button type="button" class="tp-item-view-btn btn-copy-clipboard-clear" data-clipboard-target="card-item-field-value-' . $field['id'] . '" title="' . $lang->get('copy_to_clipboard') . '" aria-label="' . $lang->get('copy_to_clipboard') . '">
                                         <i class="fa-regular fa-copy" aria-hidden="true"></i>
                                     </button>

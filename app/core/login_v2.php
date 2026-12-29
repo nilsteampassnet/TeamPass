@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Login page of the new interface (setting ui_v2_login). Included by login.php, which has already
+ * Login page of the new interface. Included by login.php, which has already
  * handled the OAuth2 callback and resolved the custom images. This file only passes the settings
  * and the texts to the application built from frontend/ into public/dist/login.js.
  *
@@ -66,6 +66,7 @@ foreach ([
     'webauthn_login_2fa_touch', 'webauthn_login_browser_unsupported', 'webauthn_login_cancelled',
     'webauthn_login_passwordless_button', 'webauthn_login_security_error',
     'webauthn_login_verification_failed', 'your_attention_please', 'yubico_user_id', 'yubico_user_key',
+    'ui_classic_design',
 ] as $loginV2Key) {
     $loginV2Texts[$loginV2Key] = $lang->get($loginV2Key);
 }

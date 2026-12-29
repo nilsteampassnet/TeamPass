@@ -26,6 +26,7 @@ Lets an administrator request a 30-day evaluation licence for the browser extens
 | Handlers | `app/sources/admin.queries.php` → `get_licence_panel`, `refresh_licence_status`, `request_licence_trial`, and the rewritten `get_extension_licence_info` |
 | Tab markup | `app/pages/api.php` (`#licence` pane) |
 | Rendering + throttled buttons | `app/pages/api.js.php` |
+| Control centre (new design) | `frontend/src/admin/Licence.vue` + `licence.js` (same handlers); address lock and key creation in `app/sources/pilot_api.functions.php` |
 | Dashboard widget | `app/pages/admin.js.php` → `loadExtensionLicenceInfo()` |
 | Seat history + refused counter (Statistics → Licence tab) | `licenceTrialNormalizeHistory()` → `get_extension_licence_info` → `renderLicenceStatistics()` (`app/pages/statistics.js.php`) |
 | Settings | `public/install/install-steps/run.step5.php`, `public/install/upgrade_run_3.2.2.php` |

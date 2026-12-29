@@ -14,6 +14,7 @@ import { decodeEntities, fromBase64, toText } from '../shared/text.js'
 import { reduceImage, sendFile } from '../shared/upload.js'
 
 const config = readConfig()
+const LAST_FOLDER = 'tpLastFolder-' + config.user.id
 
 const store = window.store
 const shell = { toast: null, confirmLeave: null }
@@ -119,6 +120,7 @@ const flow = createItemsFlow(state, config, {
     return postForm(url, form)
   },
   cards,
+  catalog: window.TeampassIconCatalog,
   language: document.documentElement.lang || undefined,
   confirmLeave: () => shell.confirmLeave(),
   // csrfprotector.js only completes XMLHttpRequest, which stops with the page
@@ -146,9 +148,25 @@ const flow = createItemsFlow(state, config, {
     if (place.item > 0) query.set('id', place.item)
     history[push ? 'pushState' : 'replaceState']({ tpItems: place }, '', 'index.php?' + query)
   },
-  // Shared with the classic page: both open the folder used last
-  rememberedFolder: () => Number(store.get('teampassApplication')?.selectedFolder) || 0,
-  rememberFolder: id => store.update('teampassApplication', {}, saved => { saved.selectedFolder = id }),
+  // Shared with the classic page: both open the folder used last. That store is emptied at each sign-in,
+  // so the folder is kept aside too, for each account of the browser
+  rememberedFolder: () => {
+    const shared = Number(store.get('teampassApplication')?.selectedFolder)
+    if (shared > 0) return shared
+    try {
+      return Number(window.localStorage.getItem(LAST_FOLDER)) || 0
+    } catch (error) {
+      return 0
+    }
+  },
+  rememberFolder: id => {
+    store.update('teampassApplication', {}, saved => { saved.selectedFolder = id })
+    try {
+      window.localStorage.setItem(LAST_FOLDER, String(id))
+    } catch (error) {
+      // Private browsing: the folder is not remembered
+    }
+  },
   // Shared with the classic page too
   rememberedScope: () => {
     try {

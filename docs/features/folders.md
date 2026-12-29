@@ -52,7 +52,7 @@ Click **New** in the toolbar to open the creation form.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| **Title** | Yes | Display name of the folder |
+| **Title** | Yes | Display name of the folder. It cannot be only a number, copies included |
 | **Parent folder** | Yes | Where to place this folder in the hierarchy. Select *Root* to create a top-level folder |
 | **Password complexity** | Yes | Minimum complexity level required for items stored here. Teampass enforces this on item creation and editing |
 | **Renewal delay (days)** | No | Number of days before items in this folder are considered outdated. `0` disables renewal reminders |
@@ -142,6 +142,9 @@ recycle bin.
 Deleting a folder moves the complete subtree and its items to **Utilities → Recycled
 bin**. It can be restored from there until it is permanently removed from the recycle
 bin. Restoring a protected folder also restores its deletion-protection flag.
+
+The deletion is refused as a whole when the subtree contains a subfolder that you cannot access
+or that is read-only for you. Administrators are not concerned by this check.
 
 Administrators see the whole recycle bin. Managers and HR managers only see, restore and
 permanently delete what they could see in the vault:

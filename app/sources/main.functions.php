@@ -54,6 +54,7 @@ use TeampassClasses\CryptoManager\CryptoManager;
 require_once __DIR__ . '/otp.functions.php';
 require_once __DIR__ . '/renewal_logic.php';
 require_once __DIR__ . '/item_restriction_logic.php';
+require_once __DIR__ . '/custom_field_visibility_logic.php';
 require_once __DIR__ . '/security_posture_logic.php';
 require_once __DIR__ . '/operational_statistics_logic.php';
 require_once __DIR__ . '/log_display_logic.php';
@@ -61,12 +62,14 @@ require_once __DIR__ . '/item_revisions_logic.php';
 require_once __DIR__ . '/edition_lock.functions.php';
 require_once __DIR__ . '/upgrade_requirement_logic.php';
 require_once __DIR__ . '/folder_cache_logic.php';
+require_once __DIR__ . '/personal_root.functions.php';
 require_once __DIR__ . '/api_auth_logic.php';
 require_once __DIR__ . '/websocket_auth.functions.php';
 require_once __DIR__ . '/ldap_config_logic.php';
 require_once __DIR__ . '/branding_logic.php';
 require_once __DIR__ . '/user_keys_task_logic.php';
 require_once __DIR__ . '/secret_settings_logic.php';
+require_once __DIR__ . '/php_binary_logic.php';
 require_once __DIR__ . '/emails_queue_logic.php';
 require_once __DIR__ . '/emails_transport_logic.php';
 require_once __DIR__ . '/sharekeys_repair_logic.php';
@@ -1018,19 +1021,12 @@ function identUserGetPFList(
         (int) $enablePfFeature === 1
         && (int) $globalsPersonalFolders === 1
     ) {
-        $persoFld = DB::queryFirstRow(
-            'SELECT id
-            FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %s AND personal_folder = %i'.
-            (count($allowedFolders) > 0 ? ' AND id NOT IN ('.implode(',', $allowedFolders).')' : ''),
-            $globalsUserId,
-            1
-        );
-        if (empty($persoFld['id']) === false) {
-            array_push($personalFolders, $persoFld['id']);
-            array_push($allowedFolders, $persoFld['id']);
+        $personalRootId = personalRootFolderId((int) $globalsUserId);
+        if ($personalRootId > 0) {
+            array_push($personalFolders, $personalRootId);
+            array_push($allowedFolders, $personalRootId);
             // get all descendants
-            $ids = $tree->getDescendants($persoFld['id'], false, false, true);
+            $ids = $tree->getDescendants($personalRootId, false, false, true);
             foreach ($ids as $id) {
                 //array_push($allowedFolders, $id);
                 array_push($personalFolders, $id);
@@ -1043,13 +1039,6 @@ function identUserGetPFList(
     $where->add('personal_folder=%i', 1);
     if (count($personalFolders) > 0) {
         $where->add('id NOT IN ('.implode(',', $personalFolders).')');
-    }
-    if (
-        (int) $enablePfFeature === 1
-        && (int) $globalsPersonalFolders === 1
-    ) {
-        $where->add('title=%s', $globalsUserId);
-        $where->negateLast();
     }
     $persoFlds = DB::query(
         'SELECT id
@@ -10253,7 +10242,8 @@ function getPHPBinary(): string
     if (class_exists('TeampassClasses\ConfigManager\ConfigManager') === true) {
         $configManager = new ConfigManager();
         $override = (string) ($configManager->getSetting('cli_php_binary_path') ?? '');
-        if ($override !== '' && is_executable($override) === true) {
+        // Checked here too: the value may have been stored before it was checked when saved
+        if ($override !== '' && phpBinaryIsAcceptable($override, phpBinaryFoldersKeptOut($configManager->getAllSettings(), TEAMPASS_ROOT)) === true) {
             return $override;
         }
     }
@@ -11316,14 +11306,9 @@ function checkAndMigratePersonalItems($userId, $privateKeyDecrypted, $passwordCl
     }
     
     // 2. Check if user actually has personal items to migrate
-    $personalFolderId = DB::queryFirstField(
-        "SELECT id FROM ".prefixTable('nested_tree') ."
-         WHERE personal_folder = 1 
-         AND title = %s",
-        $userId
-    );
+    $personalFolderId = personalRootFolderId((int) $userId);
     
-    if (!$personalFolderId) {
+    if ($personalFolderId === 0) {
         // User has no personal folder, mark as migrated
         DB::update(prefixTable('users'), [
             'personal_items_migrated' => 1
@@ -12016,6 +12001,43 @@ function setUserRoles(int $userId, array $roleIds, string $source = 'manual'): v
             addUserRole($userId, (int) $roleId, $source);
         }
     }
+}
+
+/**
+ * List the custom fields with their visibility for a user holding the given roles.
+ *
+ * @param string $userRoles Role ids separated by ';'
+ *
+ * @return array<int, array{id: int, title: string, visible: bool}>
+ */
+function customFieldsWithVisibility(string $userRoles): array
+{
+    return array_map(
+        static fn (array $row): array => [
+            'id' => (int) $row['id'],
+            'title' => (string) $row['title'],
+            'visible' => customFieldIsVisibleToRoles((string) $row['role_visibility'], $userRoles),
+        ],
+        DB::query('SELECT id, title, role_visibility FROM ' . prefixTable('categories') . ' WHERE parent_id != %i', 0)
+    );
+}
+
+/**
+ * List the ids of the custom fields visible to a user holding the given roles.
+ *
+ * @param string $userRoles Role ids separated by ';'
+ *
+ * @return int[]
+ */
+function customFieldsVisibleIds(string $userRoles): array
+{
+    return array_column(
+        array_filter(
+            customFieldsWithVisibility($userRoles),
+            static fn (array $field): bool => $field['visible'] === true
+        ),
+        'id'
+    );
 }
 
 /**
@@ -14278,6 +14300,36 @@ function callerGrantableFolderIds(): array
 }
 
 /**
+ * Returns the folders the caller can open, but on which an access type gives more than they have.
+ *
+ * Nobody but an administrator gives more than their own right on a folder: through one of their
+ * roles, or an account they manage, they would give it to themselves.
+ *
+ * @param string $access Access type about to be given: W, ND, NE, NDNE, R, or '' for none
+ *
+ * @return array<int> Folder ids, always empty for an administrator.
+ */
+function callerFolderIdsBelowRight(string $access): array
+{
+    $session = SessionManager::getSession();
+    if ((int) $session->get('user-admin') === 1) {
+        return [];
+    }
+
+    $folderIds = rolesScopeNormalizeIds((array) $session->get('user-accessible_folders'));
+    $own = resolveFolderAccessTypesByFolder(
+        $folderIds,
+        (array) $session->get('user-roles_array'),
+        (array) $session->get('user-allowed_folders_by_definition')
+    );
+
+    return array_values(array_filter(
+        $folderIds,
+        static fn (int $id): bool => roleAccessIsWithin($access, $own[$id] ?? '') === false
+    ));
+}
+
+/**
  * Reconciles a submitted allowed or forbidden folder list with the caller's scope.
  *
  * A direct folder grant (users_groups) gives full write access to the folder, whatever the
@@ -14287,12 +14339,16 @@ function callerGrantableFolderIds(): array
  * since the form never shows them: saving it must not revoke them. Administrators keep the
  * submitted list as-is.
  *
+ * For the same reason, a folder the caller cannot fully write in is not granted to an account
+ * that does not have it yet. One already granted can be kept or withdrawn.
+ *
  * @param array $currentFolderIds   Folder ids currently stored for the user, empty for a new account.
  * @param array $submittedFolderIds Folder ids coming from the request.
+ * @param bool  $forbidden          Whether the list denies the folders instead of granting them.
  *
  * @return array<int> Folder ids to persist.
  */
-function reconcileUserFolderSet(array $currentFolderIds, array $submittedFolderIds): array
+function reconcileUserFolderSet(array $currentFolderIds, array $submittedFolderIds, bool $forbidden = false): array
 {
     $session = SessionManager::getSession();
     if ((int) $session->get('user-admin') === 1) {
@@ -14300,7 +14356,15 @@ function reconcileUserFolderSet(array $currentFolderIds, array $submittedFolderI
     }
 
     // Same set logic as the roles: honour the submission inside the scope only.
-    return mergeGrantableRoleSets($currentFolderIds, $submittedFolderIds, callerGrantableFolderIds());
+    $folderIds = callerGrantableFolderIds();
+    if ($forbidden === false) {
+        $folderIds = array_diff($folderIds, array_diff(
+            callerFolderIdsBelowRight('W'),
+            rolesScopeNormalizeIds($currentFolderIds)
+        ));
+    }
+
+    return mergeGrantableRoleSets($currentFolderIds, $submittedFolderIds, $folderIds);
 }
 
 /**

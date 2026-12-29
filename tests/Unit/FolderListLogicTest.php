@@ -99,11 +99,12 @@ class FolderListLogicTest extends TestCase
     public function testOnlyAKnownColourIsStored(): void
     {
         self::assertSame('teal', folderColor('teal'));
-        foreach (['', null, 0, true, ['teal'], 'Teal', 'red" onclick="x', '#ff0000'] as $value) {
+        self::assertSame('#0a7f3c', folderColor('#0a7f3c'));
+        foreach (['', null, 0, true, ['teal'], 'Teal', 'red" onclick="x', '#FF0000', '#f00', "#ff0000\n", '#ff0000;x'] as $value) {
             self::assertSame('', folderColor($value));
         }
         // Same names on both sides, and a palette of Tailwind CSS for each
-        $page = (string) file_get_contents(__DIR__ . '/../../frontend/src/items/folders.js');
+        $page = (string) file_get_contents(__DIR__ . '/../../frontend/src/items/look.js');
         preg_match('/FOLDER_COLORS = \[(.+?)\]/s', $page, $list);
         preg_match_all("/'([a-z]+)'/", $list[1], $names);
         self::assertSame(FOLDER_COLORS, $names[1]);

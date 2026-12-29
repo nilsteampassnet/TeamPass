@@ -146,19 +146,36 @@ mysqli_query(
      VALUES ('admin', 'show_new_badge', '0')"
 );
 
-// The pages of the new interface stay off until an administrator opts in, and ask for opinions once on. A replay preserves that choice.
+// The new interface is offered to everyone, and asks for opinions, until an administrator turns it off. A replay preserves that choice.
 mysqli_query(
     $db_link,
     "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
-     VALUES ('admin', 'ui_v2_login', '0'), ('admin', 'ui_v2_items', '0'), ('admin', 'ui_v2_profile', '0'),
-            ('admin', 'ui_v2_search', '0'), ('admin', 'ui_v2_favourites', '0'), ('admin', 'ui_v2_kb', '0'),
-            ('admin', 'ui_v2_dashboard', '0'),
-            ('admin', 'ui_v2_renewal', '0'),
-            ('admin', 'ui_v2_export', '0'),
-            ('admin', 'ui_v2_import', '0'),
-            ('admin', 'ui_v2_feedback', '1')"
+     VALUES ('admin', 'ui_v2', '1'), ('admin', 'ui_v2_feedback', '1')"
+);
+// It had one setting for each page before
+mysqli_query(
+    $db_link,
+    "DELETE FROM `" . $pre . "misc`
+     WHERE `type` = 'admin' AND `intitule` IN ('ui_v2_login', 'ui_v2_items', 'ui_v2_profile', 'ui_v2_search', 'ui_v2_favourites',
+        'ui_v2_kb', 'ui_v2_dashboard', 'ui_v2_renewal', 'ui_v2_export', 'ui_v2_import', 'ui_v2_admin')"
 );
 ConfigManager::invalidateCache();
+
+// Journal of the settings and choices of the administrators, used by their control centre.
+require_once __DIR__ . '/../../app/sources/pilot.functions.php';
+try {
+    $pilotSetup = true;
+    foreach (pilotSchemaSql($pre) as $pilotSql) {
+        $pilotSetup = $pilotSetup && mysqli_query($db_link, $pilotSql);
+    }
+} catch (mysqli_sql_exception) {
+    $pilotSetup = false;
+}
+if ($pilotSetup === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to create the journal of the settings."}]';
+    mysqli_close($db_link);
+    exit();
+}
 
 // Attachment cleanup checks for other references across items, including pending uploads.
 try {
@@ -237,6 +254,44 @@ if ($res === false) {
     exit();
 }
 
+// New interface, or the classic one: choice of each account.
+$res = addColumnIfNotExist($pre . 'users', 'new_design', "TINYINT(1) NOT NULL DEFAULT '1'");
+if ($res === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when adding field new_design to table users: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
+// It holds the id of a role: a TINYINT stopped at 127.
+try {
+    $managedByRole = mysqli_query(
+        $db_link,
+        "ALTER TABLE `" . $pre . "users` MODIFY COLUMN `isAdministratedByRole` INT(12) NOT NULL DEFAULT 0"
+    );
+} catch (mysqli_sql_exception) {
+    $managedByRole = false;
+}
+if ($managedByRole === false) {
+    echo '[{"finish":"1", "msg":"", "error":"An error appears when changing field isAdministratedByRole of table users: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+
+// Personal items stored in a folder of another user's personal tree go back to their owner. The
+// owner of that tree may have copied them: the administrator is told whose passwords to renew.
+try {
+    foreach (restoreMisplacedPersonalItems() as $restoredItems) {
+        $restoredLabel = 'personal_items_restored: user #' . $restoredItems['user_id']
+            . ', folder #' . $restoredItems['folder_id'] . ' of user #' . $restoredItems['tree_owner_id']
+            . ', items ' . implode(', ', $restoredItems['items']) . ' - passwords to renew';
+        error_log('TEAMPASS Upgrade 3.2.5 - ' . $restoredLabel);
+        logEvents($SETTINGS, 'admin_action', $restoredLabel, (string) TP_USER_ID, 'TP');
+    }
+} catch (Throwable $e) {
+    // Never blocking: the items stay where they are and the next upgrade tries again.
+    error_log('TEAMPASS Upgrade 3.2.5 - personal items not restored: ' . $e->getMessage());
+}
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,
@@ -244,8 +299,8 @@ mysqli_query(
      ON DUPLICATE KEY UPDATE `valeur` = VALUES(`valeur`)"
 );
 
-// Encrypt the credential settings still stored in plaintext, the OAuth2 client secret included
-// since 3.2.5 (secret_settings_logic.php). Idempotent and never blocking: a value that cannot be
+// Encrypt the credential settings still stored in plaintext, the OAuth2 client secret and
+// the keys of Duo included since 3.2.5 (secret_settings_logic.php). Idempotent and never blocking: a value that cannot be
 // encrypted is left as it is and keeps working (tpGetSecretSetting() still accepts plaintext).
 $secretSettingsStats = tpEncryptStoredSecretSettings($SETTINGS);
 if ($secretSettingsStats['encrypted'] + $secretSettingsStats['flagged'] + $secretSettingsStats['failed'] > 0) {

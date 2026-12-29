@@ -264,7 +264,15 @@ These permissions prepare a **fresh installation**, with temporary write ownersh
 
 ### Finish the installation
 
-Browse to `https://<your_teampass_domain>/install/install.php` and follow the on-screen wizard.
+Browse to `https://<your_teampass_domain>/install/install.php`, choose **Install TeamPass** and follow the five steps:
+
+1. **Server** — the requirements are checked at once. Only what has to be corrected is shown, with the commands to run. The web address and the `public/` folder are filled in for you.
+2. **Database** — the connection is tried before you go on. A database that already holds a TeamPass instance in use is refused.
+3. **Administrator** — the name, e-mail address and password of the `admin` account. The installation starts when you confirm.
+4. **Installation** — keep the page open until the end. If an operation fails, correct the cause and select **Try again**: the installation goes on from that operation. If the background tasks cannot be scheduled, the line to add to the crontab is shown.
+5. **Going live** — the review of the file permissions, then the removal of the installer.
+
+The assistant is in English and has the new design. The former one stays available: use the link on the first screen, or open `https://<your_teampass_domain>/install/install.php?ui=classic`. It is also served by itself when the files of the new design are missing. Both use the same installation scripts.
 
 The final page requires a file-permission review. Run the proposed administrator
 commands in your server terminal, check again, then finalize. TeamPass verifies

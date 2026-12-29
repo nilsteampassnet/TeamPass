@@ -106,6 +106,8 @@ test('the page starts on the folder of the address, then on the last one used', 
   const first = await createPage({ remembered: 1 })
   await first.flow.start({ ...START, folder: 2 })
   assert.equal(first.state.folderId, 2)
+  // The folder in sight is the one found at the next sign-in, even when a link opened it
+  assert.equal(first.remembered, 2)
   const second = await createPage({ remembered: 2 })
   await second.flow.start(START)
   assert.equal(second.state.folderId, 2)
@@ -369,6 +371,7 @@ test('the Back button reopens what the address designates', async () => {
   await page.flow.openItem(10, 1)
   await page.flow.restore({ folder: 2, item: 0, itemFolder: 0, query: '' })
   assert.deepEqual([page.state.folderId, page.state.openId], [2, 0])
+  assert.equal(page.remembered, 2)
   await page.flow.restore({ folder: 2, item: 11, itemFolder: 1, query: '' })
   assert.equal(page.state.openId, 11)
 })
@@ -457,6 +460,20 @@ test('a dropped item leaves the list, and the user stays in the folder', async (
   assert.equal(page.state.folderId, 1)
   assert.equal(page.state.openId, 10)
   assert.equal(page.requests.filter(request => request.url.endsWith('tree.php')).at(-1).force_refresh, 1)
+})
+
+test('the item view uses the same plain field labels as the form without a second decode', async () => {
+  const definition = { title: 'Clé "R&D" &lt;texte&gt;', category: "Équipe O'Brien <SI> &amp;", categoryId: 2 }
+  const page = await createPage({
+    config: { fields: { 5: definition } },
+    answers: { show_details_item: request => details(request.sent.id, { fields: [{ id: 5, value: 'A&amp;B' }] }) }
+  })
+  await page.flow.start(START)
+  await page.flow.openItem(10, 1)
+  const [field] = page.state.item.fields
+  assert.equal(field.title, definition.title)
+  assert.equal(field.category, definition.category)
+  assert.equal(field.value, 'A&amp;B')
 })
 
 test('the category chosen as the template is known, and the history is readable', async () => {

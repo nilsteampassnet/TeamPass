@@ -1025,7 +1025,7 @@ if (null !== $post_type) {
                 // the caller may grant, like the roles above.
                 setUserRoles($new_user_id, $groups, 'manual');
                 setUserGroups($new_user_id, reconcileUserFolderSet([], (array) $allowed_flds));
-                setUserForbiddenGroups($new_user_id, reconcileUserFolderSet([], (array) $forbidden_flds));
+                setUserForbiddenGroups($new_user_id, reconcileUserFolderSet([], (array) $forbidden_flds, true));
 
                 // Create personnal folder
                 if ((int) $has_personal_folder === 1) {
@@ -1327,20 +1327,8 @@ if (null !== $post_type) {
 
             $post_user_id = (int) filter_input(INPUT_POST, 'user_id', FILTER_SANITIZE_NUMBER_INT);
 
-            // Get info about user to delete
-            $data_user = DB::queryFirstRow(
-                'SELECT admin, isAdministratedByRole, gestionnaire
-                FROM ' . prefixTable('users') . '
-                WHERE id = %i',
-                $post_user_id
-            );
-
             // Is this user allowed to do this?
-            if (
-                (int) $session->get('user-admin') === 1
-                || (in_array($data_user['isAdministratedByRole'], $session->get('user-roles_array')))
-                || ((int) $session->get('user-can_manage_all_users') === 1 && (int) $data_user['admin'] !== 1)
-            ) {
+            if ((int) $session->get('user-read_only') !== 1 && callerMayManageUser($post_user_id) === true) {
                 // Do
                 DB::update(
                     prefixTable('users'),
@@ -1654,11 +1642,15 @@ if (null !== $post_type) {
                 // get FOLDERS ALLOWED
                 $allowedFolders = array();
                 $userAllowFolders = explode(';', $rowUser['groupes_visibles']);
+                $foldersNotGranted = callerFolderIdsBelowRight('W');
                 $tree_desc = $tree->getDescendants();
                 foreach ($tree_desc as $t) {
                     if (
                         in_array($t->id, $session->get('user-accessible_folders')) === true
                         && in_array((int) $t->id, $personalFolderIds, true) === false
+                        // Refused when saving, see reconcileUserFolderSet()
+                        && (in_array((int) $t->id, $foldersNotGranted, true) === false
+                            || in_array($t->id, $userAllowFolders) === true)
                     ) {
                         $selected = '';
                         if (in_array($t->id, $userAllowFolders)) {
@@ -1937,15 +1929,10 @@ if (null !== $post_type) {
                     }
                     cleanupUserAvatars($deletedAvatars);
                     // delete personal folder and subfolders
-                    $data = DB::queryFirstRow(
-                        'SELECT id FROM ' . prefixTable('nested_tree') . '
-                        WHERE title = %s AND personal_folder = %i',
-                        $post_id,
-                        '1'
-                    );
+                    $personalRootId = personalRootFolderId((int) $post_id);
                     // Get through each subfolder
-                    if (!empty($data['id'])) {
-                        $folders = $tree->getDescendants($data['id'], true);
+                    if ($personalRootId > 0) {
+                        $folders = $tree->getDescendants($personalRootId, true);
                         foreach ($folders as $folder) {
                             DB::startTransaction();
                             try {
@@ -2046,7 +2033,7 @@ if (null !== $post_type) {
                     );
                     setUserForbiddenGroups(
                         $post_id,
-                        reconcileUserFolderSet(getUserForbiddenGroups($post_id), (array) $post_forbidden_flds)
+                        reconcileUserFolderSet(getUserForbiddenGroups($post_id), (array) $post_forbidden_flds, true)
                     );
 
                     // CLear cache tree for this user to force tree
@@ -2655,7 +2642,7 @@ if (null !== $post_type) {
                 );
                 setUserForbiddenGroups(
                     (int) $dest_user_id,
-                    reconcileUserFolderSet(getUserForbiddenGroups((int) $dest_user_id), $forbiddenFolders)
+                    reconcileUserFolderSet(getUserForbiddenGroups((int) $dest_user_id), $forbiddenFolders, true)
                 );
 
                 // Update other user fields in users table
@@ -5868,12 +5855,7 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
         );
 
         // delete personal folder and subfolders
-        $data = DB::queryFirstRow(
-            'SELECT id FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %s AND personal_folder = %i',
-            $userId,
-            '1'
-        );
+        $personalRootId = personalRootFolderId((int) $userId);
 
         // Delete tokens
         DB::delete(
@@ -5884,9 +5866,9 @@ function purgeDeletedUserById(int $userId, bool $rebuildTree = true): array
 
         $purgedAttachments = [];
         // Get through each subfolder
-        if (!empty($data['id'])) {
+        if ($personalRootId > 0) {
             $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
-            $folders = $tree->getDescendants($data['id'], true);
+            $folders = $tree->getDescendants($personalRootId, true);
             foreach ($folders as $folder) {
                 // delete folder
                 DB::delete(prefixTable('nested_tree'), 'id = %i AND personal_folder = %i', $folder->id, '1');

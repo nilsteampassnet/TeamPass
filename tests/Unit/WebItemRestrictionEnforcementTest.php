@@ -26,6 +26,17 @@ class WebItemRestrictionEnforcementTest extends TestCase
         return $content;
     }
 
+    /** An item in the recycle bin no longer delivers its TOTP code. */
+    public function testOtpCodeIgnoresDeletedItems(): void
+    {
+        $filter = 'WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)';
+        self::assertStringContainsString($filter, $this->block('items.queries.php', "case 'show_opt_code':", 'cryption('));
+        self::assertStringContainsString(
+            $filter,
+            $this->block('../api/Controller/Api/ItemController.php', 'function getOtpAction(', 'cryption(')
+        );
+    }
+
     /**
      * Returns the part of $file between two markers.
      */
@@ -274,6 +285,21 @@ class WebItemRestrictionEnforcementTest extends TestCase
         self::assertMatchesRegularExpression(
             '/WHERE i\.id = %i AND \' \. securityPostureItemAccessSql\(\(int\) \$subscriber\[\'id\'\], \'i\'\),'
             . '\s*\$item_id\s*\);\s*if \(\(int\) \$canRead === 0\) \{\s*continue;/',
+            $block
+        );
+    }
+
+    /** The manager_edit derogation opens the item card, not the TOTP seed. */
+    public function testManagerDerogationDoesNotReleaseTheOtpSecret(): void
+    {
+        $block = $this->block('items.queries.php', "case 'showDetailsStep2':", "\n    /*\n");
+        $decision = strpos($block, '$canReadOtpSecret = $restrictionActive === false;');
+        $derogation = strpos($block, "(int) \$SETTINGS['manager_edit'] === 1");
+        self::assertIsInt($decision);
+        self::assertIsInt($derogation);
+        self::assertLessThan($derogation, $decision);
+        self::assertMatchesRegularExpression(
+            '/if \(\$canReadOtpSecret === true\) \{\s*try \{\s*\$decryptedOtp = cryption\(/',
             $block
         );
     }

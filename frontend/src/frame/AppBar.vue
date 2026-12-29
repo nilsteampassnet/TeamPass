@@ -2,15 +2,18 @@
 // Bar at the top of every signed-in page: way to the other pages, account, end of the session.
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useSlots, watch } from 'vue'
 import Feedback from './Feedback.vue'
+import Guide from './Guide.vue'
 import Palette from './Palette.vue'
 import Panorama from './Panorama.vue'
 import ScoreRing from './ScoreRing.vue'
 import ThemePanel from './ThemePanel.vue'
+import { opensByItself } from './guide.js'
 import { isCommand, keysOf } from './keys.js'
 import { commandText, pagesKeys } from './pagesKeys.js'
 import { createPalette, createPaletteState } from './palette.js'
 import { createPanorama, createPanoramaState, pageAddress } from './panorama.js'
 import { createNotices } from '../shared/notice.js'
+import { createClient } from '../shared/client.js'
 import { createCodec, post } from '../shared/server.js'
 import { decodeEntities, fromBase64, toText } from '../shared/text.js'
 import { createTheme, themeBrowser } from '../shared/theme.js'
@@ -54,6 +57,9 @@ const themeOpen = ref(false)
 // Null when the administrator turned the opinions off
 const { feedback } = config.frame
 const feedbackOpen = ref(false)
+// Null when there is nothing to set up, and for an administrator
+const { guide } = config.frame
+const guideOpen = ref(false)
 
 const pageName = props.title || words.frame_passwords
 // The first page of an administrator is another one
@@ -165,7 +171,17 @@ const onKey = event => {
 const onShow = event => {
   if (event.persisted && state.open) closeAtOnce()
 }
-const count = () => window.setTimeout(panorama.count, 1000)
+// Seen once, it no longer opens by itself, whatever the user does with it
+const openFirstGuide = () => {
+  if (state.open || document.querySelector('[role=dialog], [role=alertdialog]')) return
+  guideOpen.value = true
+  createClient({ sessionLeft: 0 }, config, env, 'sources/users.queries.php').ask('set_onboarding_completed', {}).catch(() => {})
+}
+const isFirst = opensByItself(guide, props.page, window.location.search)
+const count = () => {
+  window.setTimeout(panorama.count, 1000)
+  if (isFirst) window.setTimeout(openFirstGuide, 1000)
+}
 onMounted(() => {
   if (!panorama) return
   window.addEventListener('keydown', onKey)
@@ -192,6 +208,8 @@ const pagesTitle = computed(() => [
 const fullName = computed(() => props.name || config.user.name)
 const face = computed(() => props.picture ?? config.frame.picture)
 const initials = computed(() => fullName.value.split(/\s+/).filter(Boolean).map(word => word[0]).slice(0, 2).join('').toUpperCase())
+// Kept with the account
+const classicAddress = computed(() => pageAddress(props.page, { ...props.classic, ui: 'classic' }))
 const account = computed(() => [
   [{ label: fullName.value, type: 'label' }],
   [
@@ -199,8 +217,9 @@ const account = computed(() => [
     { label: words.vault_session_left.replace('#minutes#', Math.ceil(props.sessionLeft / 60)), icon: 'i-lucide-clock', onSelect: () => props.extendSession() },
     { label: words.a11y_toggle_theme, icon: theme.state.dark ? 'i-lucide-sun' : 'i-lucide-moon', onSelect: theme.toggle },
     { label: words.theme_title, icon: 'i-lucide-palette', onSelect: () => { themeOpen.value = true } },
+    ...(guide ? [{ label: words.onboarding_replay_menu, icon: 'i-lucide-compass', onSelect: () => { guideOpen.value = true } }] : []),
     ...(feedback ? [{ label: words.frame_feedback, icon: 'i-lucide-message-circle', onSelect: () => { feedbackOpen.value = true } }] : []),
-    { label: words.vault_classic_page, icon: 'i-lucide-undo-2', to: pageAddress(props.page, { ...props.classic, ui: 'classic' }) }
+    { label: words.ui_new_design, icon: 'i-lucide-wand-sparkles', type: 'checkbox', checked: true, onUpdateChecked: () => window.location.assign(classicAddress.value) }
   ],
   [{ label: words.disconnect, icon: 'i-lucide-log-out', to: './includes/core/logout.php?token=' + encodeURIComponent(config.sessionKey) }]
 ])
@@ -229,6 +248,7 @@ watch(sessionEnds, () => nextTick(measure))
       <span class="flex-1" :class="slots.search && !state.open && 'max-lg:hidden'" />
       <UButton v-if="palette && !state.open" id="open-palette" icon="i-lucide-text-search" variant="ghost" color="neutral" class="max-sm:hidden size-11 justify-center text-white hover:bg-white/15 active:bg-white/20" :aria-label="words.frame_keys_palette" :title="`${words.frame_keys_palette} (${commandText('K')})`" @click="search" />
       <slot name="tools" />
+      <UButton v-if="!config.frame.menu" id="former-design" icon="i-lucide-undo-2" variant="ghost" color="neutral" class="min-h-11 text-white hover:bg-white/15 active:bg-white/20" :to="classicAddress" :aria-label="words.ui_classic_design" :title="words.ui_classic_design"><span class="max-md:hidden">{{ words.ui_classic_design }}</span></UButton>
       <UDropdownMenu :items="account" :content="{ align: 'end' }" size="xl">
         <button id="account" type="button" class="size-11 shrink-0 grid place-items-center rounded-full cursor-pointer focus-visible:outline-2" :aria-label="words.vault_account.replace('#name#', () => fullName)">
           <img v-if="face" id="account-picture" :src="face" alt="" class="size-9 rounded-full object-cover bg-white">
@@ -247,6 +267,7 @@ watch(sessionEnds, () => nextTick(measure))
     <Panorama v-if="state.open" ref="view" :words="words" :settings="settings" :state="state" :panorama="panorama" :page="page" :local="local" :top="top" @close="close" @gone="closeAtOnce" />
     <Palette v-if="palette" :words="words" :state="found" :palette="palette" :local="local" />
     <Feedback v-if="feedback" v-model:open="feedbackOpen" :words="words" :form="feedback" :page="page" :page-name="pageName" :covered="state.open" :notify="notices.notify" />
+    <Guide v-if="guide" v-model:open="guideOpen" :words="words" :settings="settings" :names="guide.steps" :local="local" />
     <ThemePanel v-model:open="themeOpen" :words="words" :theme="theme" />
   </div>
 </template>

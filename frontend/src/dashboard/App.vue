@@ -4,6 +4,7 @@ import AppBar from '../frame/AppBar.vue'
 import ScorePanel from './ScorePanel.vue'
 import { INFORMATIVE, SCORED, SORTS, itemAddress } from './flow.js'
 import LoadingBones from '../frame/LoadingBones.vue'
+import SearchInput from '../frame/SearchInput.vue'
 
 const props = defineProps({
   config: { type: Object, required: true },
@@ -125,7 +126,7 @@ const age = seconds => {
                 <p id="count" class="text-sm text-muted" aria-live="polite">{{ state.total ? t.security_dashboard_showing.replace('#shown#', state.rows.length).replace('#total#', state.total) : '' }}</p>
               </div>
               <div class="flex flex-wrap gap-2 mb-3">
-                <UInput id="search" :model-value="state.term" size="lg" class="w-full sm:flex-1 sm:min-w-60" icon="i-lucide-search" autocomplete="off" maxlength="100" :placeholder="t.security_dashboard_search_placeholder" :aria-label="t.security_dashboard_search_placeholder" :ui="{ base: 'min-h-11 text-base' }" @update:model-value="flow.type" @keydown.enter="flow.applyTerm()" />
+                <SearchInput id="search" :model-value="state.term" size="lg" class="w-full sm:flex-1 sm:min-w-60" maxlength="100" :placeholder="t.security_dashboard_search_placeholder" :clear-label="t.vault_clear_search" :aria-label="t.security_dashboard_search_placeholder" :ui="{ base: 'min-h-11 text-base' }" @update:model-value="flow.type" @keydown.enter="flow.applyTerm()" />
                 <USelectMenu id="folder" :model-value="state.filters.folder" value-key="id" label-key="path" size="lg" class="min-h-11 w-full sm:w-64" :items="folders" :search-input="{ placeholder: t.vault_search_folder }" :aria-label="t.security_dashboard_location" @update:model-value="folder => flow.setFilters({ folder })" />
                 <USelect id="sort" :model-value="state.filters.sort" value-key="value" size="lg" class="min-h-11 w-full sm:w-64" :items="sorts" :aria-label="t.security_dashboard_sort" :title="t.security_dashboard_sort" @update:model-value="sort => flow.setFilters({ sort })" />
               </div>

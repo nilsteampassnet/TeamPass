@@ -22,7 +22,7 @@ declare(strict_types=1);
  * Certain components of this file may be under different licenses. For
  * details, see the `licenses` directory or individual file headers.
  * ---
- * Export page of the new interface (setting ui_v2_export). Included by index.php, which has
+ * Export page of the new interface. Included by index.php, which has
  * already checked the setting and the account. This file only passes the account, the settings and
  * the texts to the application built from frontend/ into public/dist/export.js: the
  * files are made by the same handler as on the classic page, which checks each folder and item again.
@@ -71,7 +71,7 @@ foreach ([
     'export_nothing', 'export_password_hint', 'export_plain_text_warning', 'export_selected_folders',
     'export_saved', 'exporting_items', 'file_protection_password', 'filename', 'html',
     'offline', 'password_cannot_be_empty', 'pdf', 'select_all', 'select_folders_to_export',
-    'server_answer_error', 'unselect_all', 'vault_folder_not_found',
+    'server_answer_error', 'unselect_all', 'vault_clear_search', 'vault_folder_not_found',
     'vault_hide', 'vault_no_folder', 'vault_search_folder',
     'vault_session_extended', 'vault_show', 'vault_strength',
 ] as $exportV2Key) {

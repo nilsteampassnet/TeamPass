@@ -34,6 +34,7 @@ use TeampassClasses\SessionManager\SessionManager;
 use TeampassClasses\ConfigManager\ConfigManager;
 
 require_once __DIR__ . '/folder_list_logic.php';
+require_once __DIR__ . '/personal_root.functions.php';
 
 class FolderManager
 {
@@ -302,7 +303,8 @@ class FolderManager
      * No session bookkeeping — user context comes from $context.
      *
      * @param array<int> $folderIds Folder IDs to delete (descendants included automatically)
-     * @param array      $context   user_id (int), user_login (string), SETTINGS (array)
+     * @param array      $context   user_id (int), user_login (string), SETTINGS (array), and
+     *                              can_delete_folder (callable(int): bool), asked for every folder of the subtree
      * @return array{error: bool, reason?: string, deleted_folders?: array<int>, deleted_items_count?: int, message?: string, protected_folders?: int, linked_items?: int, managed_items?: int, credential_items?: int, blocked?: bool, db_error?: bool, parent_id?: int}
      */
     public function deleteFolders(array $folderIds, array $context): array
@@ -369,6 +371,21 @@ class FolderManager
             }
 
             $folderForDel = array_map('intval', array_keys($foldersToDelete));
+
+            // The deletion takes the whole subtree: refuse it when the caller has no write access
+            // to one of the subfolders, which may even be invisible to them.
+            if (isset($context['can_delete_folder']) === true) {
+                foreach ($folderForDel as $folderId) {
+                    if ($context['can_delete_folder']($folderId) === false) {
+                        DB::rollback();
+                        return [
+                            'error' => true,
+                            'reason' => 'subfolder_not_allowed',
+                            'message' => (string) $this->lang->get('error_not_allowed_to'),
+                        ];
+                    }
+                }
+            }
 
             // Lock and re-read the deletion-protection flags so a concurrent admin
             // change cannot race the preflight check.
@@ -570,7 +587,7 @@ class FolderManager
      */
     private function isTitleNumeric($title)
     {
-        return is_numeric($title);
+        return folderTitleIsNumeric((string) $title);
     }
 
     /**

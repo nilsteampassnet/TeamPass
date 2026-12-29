@@ -47,6 +47,7 @@ require_once 'find.functions.php';
 require_once 'classification.functions.php';
 require_once 'lapr.functions.php';
 require_once __DIR__ . '/item_access_logic.php';
+require_once __DIR__ . '/folder_list_logic.php';
 require_once __DIR__ . '/new_badge_logic.php';
 require_once __DIR__ . '/folder_overview.functions.php';
 require_once __DIR__ . '/attachment_pending_storage.php';
@@ -563,7 +564,12 @@ switch ($inputData['type']) {
                         isset($SETTINGS['item_extra_fields']) === true
                         && (int) $SETTINGS['item_extra_fields'] === 1
                     ) {
+                        // A field limited to roles is only written by a user who can see it
+                        $visibleFieldIds = customFieldsVisibleIds((string) $session->get('user-roles'));
                         foreach ($post_fields as $field) {
+                            if (in_array((int) $field['id'], $visibleFieldIds, true) === false) {
+                                continue;
+                            }
                             if (empty($field['value']) === false) {
                                 // should we encrypt the data
                                 $dataTmp = DB::queryFirstRow(
@@ -1715,7 +1721,12 @@ switch ($inputData['type']) {
                 && (int) $SETTINGS['item_extra_fields'] === 1
                 && empty($post_fields) === false
             ) {                
+                // A field limited to roles is only written by a user who can see it
+                $visibleFieldIds = customFieldsVisibleIds((string) $session->get('user-roles'));
                 foreach ($post_fields as $field) {
+                    if (in_array((int) $field['id'], $visibleFieldIds, true) === false) {
+                        continue;
+                    }
                     if (empty($field['value']) === false) {
                         $dataTmpCat = DB::queryFirstRow(
                             'SELECT c.id AS id, c.title AS title, i.data AS data, i.data_iv AS data_iv,
@@ -4168,6 +4179,9 @@ switch ($inputData['type']) {
         // Same decision as show_details_item: an item restricted to roles only (empty
         // restricted_to) stays closed to a user holding none of those roles.
         $restrictionActive = getItemRestrictedUsersList((int) $inputData['id'], (int) $session->get('user-id')) === false;
+        // The manager_edit derogation below opens the item card, never its secrets: the TOTP seed
+        // follows the restriction, as the password and the TOTP code do.
+        $canReadOtpSecret = $restrictionActive === false;
         if (((int) $session->get('user-manager') === 1 || (int) $session->get('user-can_manage_all_users') === 1)
             && (int) $SETTINGS['manager_edit'] === 1
         ) {
@@ -4243,13 +4257,15 @@ switch ($inputData['type']) {
                 : ITEM_TOTP_DEFAULT_PERIOD;
             $returnArray['otp_secret_unreadable'] = false;
             if ((string) $dataItem['otp_secret'] !== '') {
-                try {
-                    $decryptedOtp = cryption((string) $dataItem['otp_secret'], '', 'decrypt');
-                    if ($decryptedOtp['error'] === false) {
-                        $returnArray['otp_secret'] = $decryptedOtp['string'];
+                if ($canReadOtpSecret === true) {
+                    try {
+                        $decryptedOtp = cryption((string) $dataItem['otp_secret'], '', 'decrypt');
+                        if ($decryptedOtp['error'] === false) {
+                            $returnArray['otp_secret'] = $decryptedOtp['string'];
+                        }
+                    } catch (Throwable $exception) {
+                        // The rest of the form can still be edited when OTP decryption fails.
                     }
-                } catch (Throwable $exception) {
-                    // The rest of the form can still be edited when OTP decryption fails.
                 }
                 $returnArray['otp_secret_unreadable'] = $returnArray['otp_secret'] === '';
             }
@@ -4619,7 +4635,8 @@ switch ($inputData['type']) {
         // The code is a second factor of the item: require the same read access as its password,
         // per-item restriction included.
         $otpItemTreeId = DB::queryFirstField(
-            'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i',
+            'SELECT id_tree FROM ' . prefixTable('items') . '
+            WHERE id = %i AND inactif = 0 AND (deleted_at IS NULL OR deleted_at = 0)',
             $inputData['id']
         );
         if ($otpItemTreeId === null
@@ -4746,7 +4763,7 @@ switch ($inputData['type']) {
             break;
         }
         // check that title is not numeric
-        if (is_numeric($title) === true) {
+        if (folderTitleIsNumeric((string) $title) === true) {
             echo '[ { "error" : "' . $lang->get('error_only_numbers_in_folder_name') . '" } ]';
             break;
         }
@@ -4776,6 +4793,22 @@ switch ($inputData['type']) {
             && (int) $session->get('user-read_only') === 1
         ) {
             echo '[{"error" : "' . $lang->get('error_readonly_account') . '"}]';
+            break;
+        }
+
+        // Changing a shared folder requires a folder management right, as in folders.queries.php
+        if (
+            (int) $data['personal_folder'] === 0
+            && folderListUserCanManageSharedFolders(
+                (int) $session->get('user-admin'),
+                (int) $session->get('user-manager'),
+                (int) $session->get('user-can_manage_all_users'),
+                (int) $session->get('user-can_create_root_folder'),
+                (int) ($SETTINGS['enable_user_can_create_folders'] ?? 0),
+                (int) $session->get('user-read_only')
+            ) === false
+        ) {
+            echo '[{"error" : "' . $lang->get('error_not_allowed_to') . '"}]';
             break;
         }
 
@@ -6066,16 +6099,11 @@ switch ($inputData['type']) {
         } elseif ($folder_is_personal === 1) {
 
             // Check if personal folder is owned by user
-            $folder = DB::queryFirstRow(
-                'SELECT id
-                FROM ' . prefixTable('nested_tree') . '
-                WHERE title = %s',
-                $session->get('user-id'),
-            );
+            $personalRootId = personalRootFolderId((int) $session->get('user-id'));
 
-            if ($folder) {
+            if ($personalRootId > 0) {
                 // Get all subfolders of user personal folder
-                $ids = $tree->getDescendants($folder['id'], true, false, true);
+                $ids = $tree->getDescendants($personalRootId, true, false, true);
 
                 // This folder is owned by user
                 if (in_array($inputData['folderId'], $ids))
@@ -7884,10 +7912,17 @@ switch ($inputData['type']) {
             return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
         };
 
+        // The history keeps previous values of custom fields in clear text: leave out the entries
+        // of the fields the caller cannot see.
+        $customFieldRows = customFieldsWithVisibility((string) $session->get('user-roles'));
+
         foreach ($rows as $record) {
             $attachmentNameBase64 = '';
             $parsedReason = parseItemLogReasonSource(isset($record['raison']) === true ? (string) $record['raison'] : null);
             $record['raison'] = $parsedReason['reason'];
+            if (customFieldHistoryEntryIsVisible((string) $record['raison'], $customFieldRows) === false) {
+                continue;
+            }
             $isApiSource = $parsedReason['is_api'];
             $reason = [''];
             if (empty($record['raison']) === false) {

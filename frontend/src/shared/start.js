@@ -27,6 +27,8 @@ export function startPage (App, createState, createFlow, more = () => ({})) {
     codec: createCodec(config.encrypted),
     toText,
     decodeEntities,
+    // Only on the pages that load assets/js/icon-picker.js
+    catalog: window.TeampassIconCatalog,
     notify: notices.notify,
     navigate: url => window.location.assign(url),
     now: () => Date.now(),

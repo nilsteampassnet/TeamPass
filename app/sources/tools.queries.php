@@ -34,7 +34,6 @@ use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use TeampassClasses\Language\Language;
 use TeampassClasses\PerformChecks\PerformChecks;
 use TeampassClasses\ConfigManager\ConfigManager;
-use TeampassClasses\NestedTree\NestedTree;
 use Duo\DuoUniversal\Client;
 use Duo\DuoUniversal\DuoException;
 
@@ -91,218 +90,6 @@ $post_key = filter_input(INPUT_POST, 'key', FILTER_SANITIZE_FULL_SPECIAL_CHARS);
 $post_data = filter_input(INPUT_POST, 'data', FILTER_UNSAFE_RAW);
 
 switch ($post_type) {
-//##########################################################
-//CASE for creating a DB backup
-case 'perform_fix_pf_items-step1':
-    // Check KEY
-    if (!hash_equals((string) $session->get('key'), (string) $post_key)) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('key_is_not_correct'),
-            ),
-            'encode'
-        );
-        break;
-    }
-    // Is admin?
-    if ((int) $session->get('user-admin') !== 1) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('error_not_allowed_to'),
-            ),
-            'encode'
-        );
-        break;
-    }
-
-    // decrypt and retrieve data in JSON format
-    $dataReceived = prepareExchangedData(
-        $post_data,
-        'decode'
-    );
-
-    $userId = filter_var($dataReceived['userId'], FILTER_SANITIZE_NUMBER_INT);
-
-    // Get user info
-    $userInfo = DB::queryFirstRow(
-        'SELECT pk.private_key, u.public_key, u.psk, u.encrypted_psk
-        FROM ' . prefixTable('users') . ' AS u
-        LEFT JOIN ' . prefixTable('user_private_keys') . ' AS pk ON (u.id = pk.user_id AND pk.is_current = 1)
-        WHERE u.id = %i',
-        $userId
-    );
-
-    // Get user's private folders
-    $userPFRoot = DB::queryFirstRow(
-        'SELECT id
-        FROM ' . prefixTable('nested_tree') . '
-        WHERE title = %i',
-        $userId
-    );
-    if (DB::count() === 0) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => 'User has no personal folders',
-            ),
-            'encode'
-        );
-        break;
-    }
-    $personalFolders = [];
-    $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
-    $tree->rebuild();
-    $folders = $tree->getDescendants($userPFRoot['id'], true);
-    foreach ($folders as $folder) {
-        array_push($personalFolders, $folder->id);
-    }
-
-    //Show done
-    echo prepareExchangedData(
-        array(
-            'error' => false,
-            'message' => 'Personal Folders found: ',
-            'personalFolders' => json_encode($personalFolders),
-        ),
-        'encode'
-    );
-    break;
-
-case 'perform_fix_pf_items-step2':
-    // Check KEY
-    if (!hash_equals((string) $session->get('key'), (string) $post_key)) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('key_is_not_correct'),
-            ),
-            'encode'
-        );
-        break;
-    }
-    // Is admin?
-    if ((int) $session->get('user-admin') !== 1) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('error_not_allowed_to'),
-            ),
-            'encode'
-        );
-        break;
-    }
-
-    // decrypt and retrieve data in JSON format
-    $dataReceived = prepareExchangedData(
-        $post_data,
-        'decode'
-    );
-
-    $userId = filter_var($dataReceived['userId'], FILTER_SANITIZE_NUMBER_INT);
-    $personalFolders = filter_var($dataReceived['personalFolders'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-
-    // Delete all private items with sharekeys
-    $pfiSharekeys = DB::queryFirstColumn(
-        'select s.increment_id
-        from ' . prefixTable('sharekeys_items') . ' as s
-        INNER JOIN ' . prefixTable('items') . ' AS i ON (i.id = s.object_id)
-        WHERE s.user_id = %i AND i.perso = 1 AND i.id_tree IN %ls',
-        $userId,
-        $personalFolders
-    );
-    $pfiSharekeysCount = DB::count();
-    if ($pfiSharekeysCount > 0) {
-        DB::delete(
-            prefixTable('sharekeys_items'),
-            "increment_id IN %ls",
-            $pfiSharekeys
-        );
-    }
-
-    
-    //Show done
-    echo prepareExchangedData(
-        array(
-            'error' => false,
-            // No markup here - the caller encodes this message and owns the line break.
-            'message' => 'Number of Sharekeys for private items DELETED: ',
-            'nbDeleted' => $pfiSharekeysCount,
-            'personalFolders' => json_encode($personalFolders),
-        ),
-        'encode'
-    );
-    break;
-
-case 'perform_fix_pf_items-step3':
-    // Check KEY
-    if (!hash_equals((string) $session->get('key'), (string) $post_key)) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('key_is_not_correct'),
-            ),
-            'encode'
-        );
-        break;
-    }
-    // Is admin?
-    if ((int) $session->get('user-admin') !== 1) {
-        echo prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('error_not_allowed_to'),
-            ),
-            'encode'
-        );
-        break;
-    }
-
-    // decrypt and retrieve data in JSON format
-    $dataReceived = prepareExchangedData(
-        $post_data,
-        'decode'
-    );
-
-    $userId = filter_var($dataReceived['userId'], FILTER_SANITIZE_NUMBER_INT);
-    $personalFolders = filter_var($dataReceived['personalFolders'], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
-
-    // Update from items_old to items all the private itemsitems that have been converted to teampass_aes
-    // Get all key back
-    $items = DB::query(
-        "SELECT id
-        FROM " . prefixTable('items') . "
-        WHERE id_tree IN %ls AND encryption_type = %s",
-        $personalFolders,
-        "teampass_aes"
-    );
-    //DB::debugMode(false);
-    $nbItems = DB::count();
-    foreach ($items as $item) {
-        $defusePwd = DB::queryFirstField("SELECT pw FROM " . prefixTable('items_old') . " WHERE id = %i", $item['id']);
-        DB::update(
-            prefixTable('items'),
-            ['pw' => $defusePwd, "encryption_type" => "defuse"],
-            "id = %i",
-            $item['id']
-        );
-    }
-
-    
-    //Show done
-    echo prepareExchangedData(
-        array(
-            'error' => false,
-            // No markup here - the caller encodes this message and owns the line break.
-            'message' => 'Number of items reseted to Defuse: ',
-            'nbItems' => $nbItems,
-            'personalFolders' => json_encode($personalFolders),
-        ),
-        'encode'
-    );
-    break;
-
         /*
         * RESTORE a backup
         */
@@ -371,7 +158,7 @@ case 'perform_fix_pf_items-step3':
                 // Delete all sharekeys for this operation
                 DB::query(
                     'DELETE FROM ' . prefixTable('sharekeys_backup') . '
-                    WHERE operation_code = %i',
+                    WHERE operation_code = %s',
                     $operationCode
                 );
 
@@ -540,12 +327,41 @@ case 'perform_fix_pf_items-step3':
                 $sourceUserId
             );
 
+            // Objects neither the internal account nor the chosen one can open: the keys missing on them
+            // stay missing after this repair. Those nobody holds a key of are lost.
+            $stuck = max(0, $tpMissing - $adminSeedable);
+            $stuckKeys = 0;
+            $lost = 0;
+            if ($stuck > 0) {
+                $stuckKeys = (int) DB::queryFirstField(
+                    'SELECT COUNT(*) FROM ' . $def['from'] . '
+                    INNER JOIN ' . prefixTable($def['table']) . ' AS sk ON (sk.object_id = o.id AND sk.share_key != "")
+                    INNER JOIN ' . prefixTable('users') . ' AS u ON (u.id = sk.user_id AND u.public_key != "" AND u.id NOT IN %li)
+                    LEFT JOIN ' . prefixTable($def['table']) . ' AS tp ON (tp.object_id = o.id AND tp.user_id = ' . TP_USER_ID . ' AND tp.share_key != "")
+                    LEFT JOIN ' . prefixTable($def['table']) . ' AS src ON (src.object_id = o.id AND src.user_id = %i AND src.share_key != "")
+                    WHERE ' . $def['where'] . ' AND tp.increment_id IS NULL AND src.increment_id IS NULL',
+                    $specialUserIds,
+                    $sourceUserId
+                );
+                $lost = (int) DB::queryFirstField(
+                    'SELECT COUNT(*) FROM ' . $def['from'] . '
+                    WHERE ' . $def['where'] . ' AND NOT EXISTS (
+                        SELECT 1 FROM ' . prefixTable($def['table']) . ' AS sk
+                        INNER JOIN ' . prefixTable('users') . ' AS u ON u.id = sk.user_id
+                        WHERE sk.object_id = o.id AND sk.share_key != "" AND u.id NOT IN %li
+                    )',
+                    $specialUserIds
+                );
+            }
+
             $analysis[$scopeName] = [
                 'objects' => $objectsCount,
                 'missing_pairs' => max(0, $objectsCount * $eligibleUsersCount - $existingKeys),
                 'tp_missing' => $tpMissing,
                 'admin_seedable' => $adminSeedable,
-                'unrecoverable' => max(0, $tpMissing - $adminSeedable),
+                'unrecoverable' => $stuck,
+                'stuck_pairs' => max(0, $stuck * $eligibleUsersCount - $stuckKeys),
+                'lost' => $lost,
             ];
         }
 
@@ -642,6 +458,8 @@ case 'perform_fix_pf_items-step3':
 
         $specialUserIds = [OTV_USER_ID, SSH_USER_ID, API_USER_ID];
         $detailsLimit = 100;
+        // Stored escaped, and escaped again by the page that shows them
+        $plain = static fn (string $text): string => html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         // Per-scope label columns (object aliased "o", parent item aliased "i" when joined)
         $detailDefs = [
@@ -701,12 +519,12 @@ case 'perform_fix_pf_items-step3':
             $details[$scopeName] = [
                 'total' => $total,
                 'objects' => array_map(
-                    static function (array $row): array {
+                    static function (array $row) use ($plain): array {
                         return [
                             'id' => (int) $row['object_id'],
-                            'label' => (string) $row['label'],
-                            'extra' => (string) $row['extra'],
-                            'key_holders' => (string) ($row['key_holders'] ?? ''),
+                            'label' => $plain((string) $row['label']),
+                            'extra' => $plain((string) $row['extra']),
+                            'key_holders' => $plain((string) ($row['key_holders'] ?? '')),
                             'key_holders_count' => (int) $row['key_holders_count'],
                         ];
                     },
@@ -753,12 +571,12 @@ case 'perform_fix_pf_items-step3':
             $personalDetails[$scopeName] = [
                 'total' => $total,
                 'objects' => array_map(
-                    static function (array $row): array {
+                    static function (array $row) use ($plain): array {
                         return [
                             'id' => (int) $row['object_id'],
-                            'label' => (string) $row['label'],
-                            'extra' => (string) $row['extra'],
-                            'owner_login' => (string) $row['owner_login'],
+                            'label' => $plain((string) $row['label']),
+                            'extra' => $plain((string) $row['extra']),
+                            'owner_login' => $plain((string) $row['owner_login']),
                             'owner_can_read' => (int) $row['owner_can_read'],
                         ];
                     },

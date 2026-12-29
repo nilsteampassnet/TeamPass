@@ -19,7 +19,7 @@ declare(strict_types=1);
  */
 function tpSecretSettingNames(): array
 {
-    return ['ldap_password', 'email_auth_pwd', 'email_microsoft_client_secret', 'email_google_client_secret', 'oauth2_client_secret'];
+    return ['ldap_password', 'email_auth_pwd', 'email_microsoft_client_secret', 'email_google_client_secret', 'oauth2_client_secret', 'duo_ikey', 'duo_skey'];
 }
 
 /**

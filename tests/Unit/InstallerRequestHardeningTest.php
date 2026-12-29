@@ -207,4 +207,25 @@ final class InstallerRequestHardeningTest extends TestCase
         self::assertTrue(defined($prefix . 'DB_PREFIX'));
         self::assertSame($inputData['tablePrefix'], constant($prefix . 'DB_PREFIX'));
     }
+
+    /**
+     * max_execution_time = 0 means no limit: it was refused as if it were too short.
+     */
+    public function testAnUnlimitedExecutionTimeIsAccepted(): void
+    {
+        $install = self::read('run.step2.php');
+        $upgrade = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../public/install/upgrade_ajax.php'));
+        self::assertSame(1, preg_match('/\$current = \(int\) ini_get.*?\n        if \((.*?)\) \{\n/s', $install, $step));
+        self::assertSame(1, preg_match('/\$current = \(int\) ini_get.*?\n            \$ok = (.*?);/s', $upgrade, $check));
+
+        foreach ([$step[1], $check[1]] as $condition) {
+            $accepts = static function (int $current) use ($condition): bool {
+                $limit = 30;
+                return (bool) eval('return ' . $condition . ';');
+            };
+            self::assertTrue($accepts(0), $condition);
+            self::assertTrue($accepts(30), $condition);
+            self::assertFalse($accepts(29), $condition);
+        }
+    }
 }

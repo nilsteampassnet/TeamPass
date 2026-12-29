@@ -23,8 +23,9 @@ declare(strict_types=1);
  * details, see the `licenses` directory or individual file headers.
  * ---
  * Decides whether a page is served by the new interface (frontend/, built into public/dist/).
- * The interface is replaced page by page: each page has its own setting, off by default, and the
- * classic page always stays reachable.
+ * One setting (ui_v2, on by default) offers it to the users. Administrators always have it. Everyone
+ * can go back to the classic pages: the choice is kept with the account, and by the browser for the
+ * login page.
  *
  * @file      ui_v2_logic.php
  * @author    Nils Laumaillé (nils@teampass.net)
@@ -73,27 +74,31 @@ function uiV2IsBuilt(string $page, string $distDirectory): bool
 }
 
 /**
- * Tell whether a page must be served by the new interface.
+ * Tell whether the new interface is offered: to the users and on the login page when the setting ui_v2
+ * is on, always to the administrators. The setting is on until an administrator turns it off.
  *
- * @param string               $page          Page name (setting ui_v2_<page>)
- * @param array<string, mixed> $SETTINGS      TeamPass settings
- * @param bool                 $classicAsked  This visitor asked for the classic interface
- * @param bool                 $forcedClassic The instance is held on the classic interface
- * @param string               $distDirectory Absolute path of public/dist
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param bool                 $isAdmin  Administrator signed in
  *
  * @return bool
  */
-function uiV2PageIsEnabled(
-    string $page,
-    array $SETTINGS,
-    bool $classicAsked,
-    bool $forcedClassic,
-    string $distDirectory
-): bool {
-    return (int) ($SETTINGS['ui_v2_' . $page] ?? 0) === 1
-        && $classicAsked === false
-        && $forcedClassic === false
-        && uiV2IsBuilt($page, $distDirectory) === true;
+function uiV2IsOffered(array $SETTINGS, bool $isAdmin = false): bool
+{
+    return $isAdmin === true || (int) ($SETTINGS['ui_v2'] ?? 1) === 1;
+}
+
+/**
+ * Tell whether a page can be served by the new interface.
+ *
+ * @param string $page          Page name, also the name of its built files
+ * @param bool   $isOffered     The new interface is offered to this visitor, see uiV2IsOffered()
+ * @param string $distDirectory Absolute path of public/dist
+ *
+ * @return bool
+ */
+function uiV2PageIsEnabled(string $page, bool $isOffered, string $distDirectory): bool
+{
+    return $isOffered === true && uiV2IsBuilt($page, $distDirectory) === true;
 }
 
 /**
@@ -119,8 +124,8 @@ function uiV2AccountIsSettled(array $account, bool $passwordIsValid, bool $migra
 }
 
 /**
- * Custom fields the new passwords page can name, by field id. The session holds them already
- * filtered by role, with titles escaped for the JavaScript of the classic page.
+ * Custom fields visible to the user's roles, by field id. Undo the session's addslashes()
+ * and one layer of storage entities so both the form and the detail view receive plain text.
  *
  * @param mixed $categories Session value system-item_fields
  *
@@ -133,8 +138,8 @@ function uiV2ItemFields(mixed $categories): array
     foreach (is_array($categories) === true ? $categories : [] as $category) {
         foreach ($category['fields'] ?? [] as $field) {
             $fields[(int) $field['id']] = [
-                'title' => stripslashes((string) $field['title']),
-                'category' => stripslashes((string) ($category['title'] ?? '')),
+                'title' => html_entity_decode(stripslashes((string) $field['title']), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
+                'category' => html_entity_decode(stripslashes((string) ($category['title'] ?? '')), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                 'categoryId' => (int) ($category['id'] ?? 0),
                 'order' => $order++,
                 'type' => (string) ($field['type'] ?? 'text'),
@@ -250,12 +255,11 @@ function uiV2SecureSendIdentity(bool $showsName, string $name, string $entity): 
  * @param array<string, mixed> $SETTINGS      TeamPass settings
  * @param array<int, string>   $roles         Role ids of the user
  * @param bool                 $managesUsers  Manager or human resources
- * @param bool                 $isManager     Manager
  * @param bool                 $canManageLapr Allowed to manage the accounts of servers
  *
  * @return array<int, array<string, string>> Groups of entries, page => language key
  */
-function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $isManager, bool $canManageLapr): array
+function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $canManageLapr): array
 {
     $isOn = static fn (string $setting): bool => (int) ($SETTINGS[$setting] ?? 0) === 1;
     $exportRoles = explode(',', str_replace(['"', '[', ']'], '', (string) ($SETTINGS['roles_allowed_to_print_select'] ?? '')));
@@ -268,9 +272,6 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
     if ($isOn('enable_kb')) {
         $pages['kb'] = 'kb_menu';
     }
-    if ($isOn('enable_suggestion') && $isManager) {
-        $pages['suggestion'] = 'suggestion_menu';
-    }
     if ($isOn('security_dashboard_enabled')) {
         $pages['dashboard'] = 'security_dashboard';
     }
@@ -281,13 +282,15 @@ function uiV2ItemsMenu(array $SETTINGS, array $roles, bool $managesUsers, bool $
     }
 
     $lapr = $isOn('lapr_enabled') && $canManageLapr
-        ? ['lapr_endpoints' => 'lapr_endpoints', 'lapr_accounts' => 'lapr_accounts', 'lapr_policies' => 'lapr_policies']
+        // The accounts and the policies are on the same page
+        ? ['lapr_endpoints' => 'linux_title']
         : [];
 
     $management = $managesUsers
         ? [
-            'users' => 'users', 'roles' => 'roles', 'folders' => 'folders', 'reviews' => 'access_reviews',
-            'utilities.database' => 'database', 'utilities.deletion' => 'deletion', 'utilities.logs' => 'logs',
+            // The folders are on the same page as the roles
+            'users' => 'users', 'roles' => 'pilot_topic_rights', 'reviews' => 'pilot_reviews_title',
+            'utilities.database' => 'pilot_now', 'utilities.deletion' => 'pilot_topic_trash', 'utilities.logs' => 'logs',
         ]
         : [];
 

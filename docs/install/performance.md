@@ -86,11 +86,11 @@ request_terminate_timeout = 300
 
 ### TeamPass FPM settings
 
-Two optional settings are available under **Administration > Tasks > Performance / PHP-FPM**:
+Two optional settings are available under **Administration > Tasks > Performance / PHP-FPM**, or in **Server > Tasks > How the tasks run** of the [control centre](../manage/new-interface.md#control-centre-of-the-administrators):
 
 | Setting | Default | Purpose |
 |---|---|---|
-| **PHP CLI binary path** (`cli_php_binary_path`) | *(empty)* | Absolute path to the PHP **CLI** binary used to run background tasks (e.g. `/usr/bin/php8.4`). Leave empty for automatic detection. Set it only if background tasks fail to start — typically under PHP-FPM where auto-detection may resolve to the `php-fpm` binary. |
+| **PHP CLI binary path** (`cli_php_binary_path`) | *(empty)* | Absolute path to the PHP **CLI** binary used to run background tasks (e.g. `/usr/bin/php8.4`). A path that is not a PHP program, or that is inside the folders of TeamPass, is refused. Leave empty for automatic detection. Set it only if background tasks fail to start — typically under PHP-FPM where auto-detection may resolve to the `php-fpm` binary. |
 | **Flush response before triggering tasks** (`enable_fastcgi_finish_request`) | *enabled* | Under PHP-FPM, send the HTTP response to the browser before triggering background tasks, freeing the worker earlier. No effect under Apache mod_php. Disable only if a reverse proxy buffers responses incorrectly. |
 
 ---

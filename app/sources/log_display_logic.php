@@ -83,6 +83,7 @@ function formatAdminLogLabel(string $label, Language $lang): string
         'test_encryption' => 'test_encryption',
         'folder_deletion_protection_enabled' => 'folder_deletion_protection_enabled',
         'folder_deletion_protection_disabled' => 'folder_deletion_protection_disabled',
+        'role_deleted' => 'role_deleted',
         'restore_missing_sharekeys_reference_refused' => 'restore_missing_sharekeys_reference_refused',
         'restore_missing_sharekeys_reference_user' => 'restore_missing_sharekeys_reference_user',
         'restore_missing_sharekeys_started' => 'restore_missing_sharekeys_started',

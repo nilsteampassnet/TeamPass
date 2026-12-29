@@ -66,14 +66,14 @@ final class NewFrameTest extends TestCase
         self::assertSame(['items', 'search', 'utilities.renewal'], self::pages($user));
         self::assertSame(['page' => 'items', 'label' => 'frame_passwords'], $user['menu'][0][0]);
 
-        $settings = ['lapr_enabled' => '1', 'enable_suggestion' => '1'];
+        $settings = ['lapr_enabled' => '1'];
         self::assertNotContains('users', self::pages($this->frame($settings)));
         $manager = self::pages($this->frame($settings, ['manager' => 1]));
-        foreach (['users', 'suggestion', 'utilities.logs'] as $page) {
+        foreach (['users', 'utilities.logs'] as $page) {
             self::assertContains($page, $manager);
         }
-        self::assertNotContains('lapr_accounts', $manager);
-        self::assertContains('lapr_accounts', self::pages($this->frame($settings, ['can_manage_lapr' => 1])));
+        self::assertNotContains('lapr_endpoints', $manager);
+        self::assertContains('lapr_endpoints', self::pages($this->frame($settings, ['can_manage_lapr' => 1])));
         self::assertContains('users', self::pages($this->frame([], ['can_manage_all_users' => 1])));
         // No access to the items, nor to the pages built on them
         self::assertNull($this->frame($settings, ['admin' => 1])['menu']);
@@ -81,13 +81,13 @@ final class NewFrameTest extends TestCase
 
     public function testTheActionsFollowTheSettingsAndTheAccount(): void
     {
-        $settings = ['ui_v2_items' => '1', 'otv_is_enabled' => '1', 'secure_send_allow_notes' => '1'];
+        $settings = ['otv_is_enabled' => '1', 'secure_send_allow_notes' => '1'];
         $offered = static fn (array $frame): array => [$frame['settings']['newItem'], $frame['settings']['sendSecret']];
         self::assertSame([true, true], $offered($this->frame($settings)));
         self::assertSame([false, true], $offered($this->frame($settings, ['read_only' => 1])));
         self::assertSame([true, false], $offered($this->frame(['otv_is_enabled' => '0'] + $settings)));
         // The classic passwords page does not open on an action
-        self::assertSame([false, false], $offered($this->frame(['ui_v2_items' => '0'] + $settings)));
+        self::assertSame([false, false], $offered($this->frame(['ui_v2' => '0'] + $settings)));
 
         // The palette follows the switch of the classic one
         $palette = fn (array $settings, array $user = []): bool => $this->frame($settings, $user)['settings']['palette'];
@@ -100,6 +100,30 @@ final class NewFrameTest extends TestCase
             $length([]), $length(['pwd_default_length' => '4']),
             $length(['pwd_default_length' => '20', 'pwd_maximum_length' => '40']),
             $length(['pwd_default_length' => '20', 'pwd_maximum_length' => '10']),
+        ]);
+    }
+
+    /**
+     * Same conditions as app/core/onboarding.js.php: no step leads to something the user cannot use.
+     */
+    public function testTheSetupGuideOnlyHoldsWhatTheUserCanDo(): void
+    {
+        $all = ['otv_is_enabled' => '1', 'allow_import' => '1', 'api' => '1', 'extension_token_all_auth_types' => '1'];
+        $steps = fn (array $settings, array $user = []): ?array => $this->frame($settings, $user)['guide']['steps'] ?? null;
+        self::assertSame(['item'], $steps([]));
+        self::assertSame(['folder', 'item', 'send', 'import', 'extension'], $steps($all, ['manager' => 1]));
+        self::assertSame(['folder', 'item'], $steps([], ['can_manage_all_users' => 1]));
+        self::assertSame(['send', 'import', 'extension'], $steps($all, ['read_only' => 1]));
+        // The server would refuse the set-up
+        self::assertSame(['item'], $steps(['api' => '1']));
+        self::assertNull($steps([], ['read_only' => 1]));
+        self::assertNull($steps($all, ['admin' => 1]));
+
+        $first = fn (array $user): bool => $this->frame([], $user)['guide']['first'];
+        self::assertSame([true, false, false], [
+            $first(['first_connection' => true]),
+            $first(['first_connection' => true, 'onboarding_completed' => 1]),
+            $first(['first_connection' => false]),
         ]);
     }
 

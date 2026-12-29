@@ -199,11 +199,13 @@ function reportsSecureSendRows(
         $rows[] = ['section' => $scope, 'indicator' => $translate($indicator), 'value' => $value];
     }
     foreach ([
-        'ops_secure_send_link_profile' => ['created', 'public_links', 'public_unprotected'],
-        'ops_secure_send_link_activity' => ['revealed', 'reveal_failed', 'revoked', 'invalidated', 'invalidated_access', 'expired'],
+        'ops_secure_send_link_profile' => [
+            'created', 'senders', 'items', 'notes', 'protected', 'unprotected', 'internal_links', 'public_links', 'public_unprotected',
+        ],
+        'ops_secure_send_link_activity' => ['revealed', 'sends_revealed', 'reveal_failed', 'revoked', 'invalidated', 'invalidated_access', 'expired'],
         'ops_secure_send_attachments' => ['links_with_files', 'files_shared', 'downloads_authorized', 'file_count_unknown'],
         'ops_secure_send_delivery' => [
-            'email_queued', 'email_links_with_files', 'email_files_shared', 'channel_unknown',
+            'email_queued', 'no_email', 'email_links_with_files', 'email_files_shared', 'channel_unknown',
             'email_accepted', 'email_not_submitted', 'email_failed', 'email_indeterminate',
         ],
     ] as $label => $metrics) {
@@ -218,6 +220,46 @@ function reportsSecureSendRows(
     }
 
     return $rows;
+}
+
+/**
+ * How strong the passwords are, and what is known of the leaks.
+ *
+ * @param array<int, array<string, mixed>> $rows   Rows level (-1 when never measured, null without a password), leak
+ *                                                 (hibp_status), items, stale
+ * @param array<int, string>               $labels Lowest level => name, from the weakest
+ *
+ * @return array{strength: array<int, array{id: string, name: string, n: int}>, leaks: array{breached: int, safe: int, unknown: int, stale: int}}
+ *         `name` is '' for the passwords never measured
+ */
+function reportsSolidity(array $rows, array $labels): array
+{
+    ksort($labels);
+    $strength = array_fill_keys(array_keys($labels), 0) + [-1 => 0];
+    $leaks = ['breached' => 0, 'safe' => 0, 'unknown' => 0, 'stale' => 0];
+    foreach ($rows as $row) {
+        // An item without a password is neither weak nor strong
+        if ($row['level'] === null) {
+            continue;
+        }
+        $items = (int) $row['items'];
+        $bucket = -1;
+        foreach (array_keys($labels) as $level) {
+            $bucket = (int) $row['level'] >= $level ? $level : $bucket;
+        }
+        $strength[$bucket] += $items;
+        $leaks[[1 => 'safe', 2 => 'breached'][(int) $row['leak']] ?? 'unknown'] += $items;
+        $leaks['stale'] += (int) $row['stale'];
+    }
+
+    return [
+        'strength' => array_map(
+            static fn (int $level, int $items): array => ['id' => $level < 0 ? 'unknown' : (string) $level, 'name' => $labels[$level] ?? '', 'n' => $items],
+            array_keys($strength),
+            $strength
+        ),
+        'leaks' => $leaks,
+    ];
 }
 
 /**

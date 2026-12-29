@@ -194,7 +194,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
       <UFormField :label="t.label" :error="errors.label" required>
         <div class="flex gap-2">
-          <IconPicker id="pick-icon" v-model="values.icon" :texts="t" fallback="i-lucide-key-round" />
+          <IconPicker id="pick-icon" v-model="values.icon" :texts="t" :list="flow.icons" fallback="i-lucide-key-round" />
           <UInput id="f-label" v-model="values.label" size="xl" class="flex-1" :autofocus="form.isNew" />
         </div>
       </UFormField>

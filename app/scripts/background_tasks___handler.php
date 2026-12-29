@@ -1607,6 +1607,24 @@ class BackgroundTasksHandler {
         $this->cleanAbandonedImportRows();
         $this->cleanAbandonedExportRows();
         $this->cleanLAPRMaintenance();
+        $this->keepPilotFigures();
+    }
+
+    /**
+     * Figures of the day of the control centre of the administrators, which no log keeps. Once a day.
+     *
+     * @return void
+     */
+    private function keepPilotFigures(): void
+    {
+        try {
+            require_once __DIR__ . '/../sources/pilot.functions.php';
+            pilotWatchTheDay($this->settings);
+        } catch (Throwable $e) {
+            if (LOG_TASKS === true) {
+                $this->logger->log('Control centre figures skipped: ' . $e->getMessage(), 'INFO');
+            }
+        }
     }
 
     /**

@@ -45,7 +45,7 @@ class KeepassImportRegressionTest extends TestCase
         return self::between(self::source(), "case 'keepass_create_items':", "case 'keepass_finalize':");
     }
 
-    public function testEntryWithoutTitleOrUserNameGetsEmptyDefaults(): void
+    private static function loadBuildItemDefinition(): void
     {
         if (function_exists(__NAMESPACE__ . '\\buildItemDefinition') === false) {
             eval('namespace ' . __NAMESPACE__ . '; ' . self::between(
@@ -54,6 +54,57 @@ class KeepassImportRegressionTest extends TestCase
                 '/**'
             ));
         }
+    }
+
+    /**
+     * Decode the fields of one entry the way the import handler does.
+     */
+    private static function decodeStrings(string $fields): array
+    {
+        $xml = simplexml_load_string('<Entry>' . $fields . '</Entry>');
+
+        return json_decode((string) json_encode($xml), true)['String'];
+    }
+
+    public function testEntryWithASingleStringFieldIsImported(): void
+    {
+        self::loadBuildItemDefinition();
+
+        $item = buildItemDefinition(
+            self::decodeStrings('<String><Key>Title</Key><Value>Only a title</Value></String>'),
+            7
+        );
+
+        self::assertSame('Only a title', $item['Title']);
+        self::assertSame('', $item['Password']);
+        self::assertSame(7, $item['parentFolderId']);
+    }
+
+    public function testFieldWithAnEmptyKeyOrNoValueDoesNotStopTheImport(): void
+    {
+        self::loadBuildItemDefinition();
+
+        $item = buildItemDefinition(
+            self::decodeStrings(
+                '<String><Key/><Value>unnamed</Value></String>'
+                . '<String><Key>URL</Key></String>'
+                . '<String><Key>Password</Key><Value>secret</Value></String>'
+            ),
+            7
+        );
+
+        self::assertSame('', $item['URL']);
+        self::assertSame('secret', $item['Password']);
+        self::assertNotContains('unnamed', $item);
+
+        // The same unnamed field, alone in its entry
+        $item = buildItemDefinition(self::decodeStrings('<String><Key/><Value>unnamed</Value></String>'), 7);
+        self::assertSame('', $item['Title']);
+    }
+
+    public function testEntryWithoutTitleOrUserNameGetsEmptyDefaults(): void
+    {
+        self::loadBuildItemDefinition();
 
         $item = buildItemDefinition([['Key' => 'Password', 'Value' => 'secret']], 7);
 

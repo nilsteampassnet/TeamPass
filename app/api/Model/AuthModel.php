@@ -806,16 +806,11 @@ class AuthModel
         }
 
         // Add all personal folders
-        $rows = DB::queryFirstRow(
-            'SELECT id
-            FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %i AND personal_folder = 1',
-            $userId
-        );
-        if (empty($rows['id']) === false) {
-            array_push($personalFolders, (int) $rows['id']);
+        $personalRootId = personalRootFolderId((int) $userId);
+        if ($personalRootId > 0) {
+            array_push($personalFolders, $personalRootId);
             // get all descendants
-            $ids = $tree->getDescendants($rows['id'], false, false, true);
+            $ids = $tree->getDescendants($personalRootId, false, false, true);
             foreach ($ids as $id) {
                 array_push($personalFolders, (int) $id);
             }

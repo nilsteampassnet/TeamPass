@@ -86,15 +86,8 @@ function createUserPersonalFolder(): void
     );
     foreach ($users as $user) {
         //if folder doesn't exist then create it
-        $data = DB::queryFirstRow(
-            'SELECT id
-            FROM ' . prefixTable('nested_tree') . '
-            WHERE title = %s AND parent_id = %i',
-            $user['id'],
-            0
-        );
-        $counter = DB::count();
-        if ($counter === 0) {
+        $personalRootId = personalRootFolderId((int) $user['id']);
+        if ($personalRootId === 0) {
             //If not exist then add it
             DB::insert(
                 prefixTable('nested_tree'),
@@ -112,21 +105,11 @@ function createUserPersonalFolder(): void
             // The user gets a new folder: force a new folder tree
             invalidateUserFolderCache([(int) $user['id']]);
         } else {
-            //If exists then update it
-            DB::update(
-                prefixTable('nested_tree'),
-                array(
-                    'personal_folder' => '1',
-                ),
-                'title=%s AND parent_id=%i',
-                $user['id'],
-                0
-            );
             //rebuild fuild tree folder
             $tree->rebuild();
 
             // Get an array of all folders
-            $folders = $tree->getDescendants($data['id'], false, true, true);
+            $folders = $tree->getDescendants($personalRootId, false, true, true);
             foreach ($folders as $folder) {
                 //update PF field for user
                 DB::update(

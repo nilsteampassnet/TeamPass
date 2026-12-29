@@ -2431,11 +2431,6 @@ $lang = new Language($session->get('user-language') ?? 'english');
 
                     rows = (data.html_json === null || data.html_json === '') ? [] : data.html_json;
                     render();
-
-                    // show notification
-                    if (data.existing_suggestions !== 0) {
-                        blink('#menu_button_suggestion', -1, 500, 'ui-state-error');
-                    }
                 }
             );
         }

@@ -648,6 +648,7 @@ function laprEndpointCheckStatus(array $data, SessionInterface $session, int $us
                 date('Y-m-d H:i:s')
             )
             : 0,
+        'hostkey' => laprPresentedHostkey($endpointId, $output),
     ], 'encode');
 }
 
@@ -1062,11 +1063,6 @@ function laprRestoreEndpoint(array $data, SessionInterface $session, int $userId
         return;
     }
 
-    if (laprUserCanUseEndpoint($endpointId, $session) === false) {
-        echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
-        return;
-    }
-
     // The same host:port may have been enrolled again while this endpoint was
     // deleted. Restoring it would create the duplicate target that rotation now
     // refuses permanently (ERR_DUPLICATE_ENDPOINT_TARGET), leaving both accounts
@@ -1079,6 +1075,21 @@ function laprRestoreEndpoint(array $data, SessionInterface $session, int $userId
     );
     if ($deletedEndpoint === null) {
         echo prepareExchangedData(['error' => true, 'message' => $lang->get('lapr_endpoint_not_found')], 'encode');
+        return;
+    }
+    // laprUserCanUseEndpoint() refuses a deleted endpoint: the right to read its credential is checked
+    // here, before anything is told about the host, then again under the lock.
+    $credentialFolder = DB::queryFirstField(
+        'SELECT id_tree FROM ' . prefixTable('items') . ' WHERE id = %i AND perso = 0',
+        (int) $deletedEndpoint['ssh_credential_source']
+    );
+    if ($credentialFolder === null) {
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('lapr_endpoint_credential_unavailable')], 'encode');
+        return;
+    }
+    $credentialId = (int) $deletedEndpoint['ssh_credential_source'];
+    if (laprUserCanReadItem($credentialId, (int) $credentialFolder, $session) === false) {
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
         return;
     }
     if (laprEndpointTargetExists(
@@ -1148,8 +1159,53 @@ function laprRestoreEndpoint(array $data, SessionInterface $session, int $userId
 }
 
 /**
- * Trust a new host key after a mismatch (re-TOFU). Requires a verified test
- * snapshot carrying the new fingerprint.
+ * The key a server showed instead of the known one, with what laprTrustHostkey() needs to accept it.
+ * The check stopped before the login: the SSH credential was not sent to that server.
+ *
+ * @param int                  $endpointId Endpoint id
+ * @param array<string, mixed> $output     Result of the check
+ *
+ * @return array{known: string, presented: string, snapshot: array<string, mixed>, snapshot_sig: string}|null
+ */
+function laprPresentedHostkey(int $endpointId, array $output): ?array
+{
+    $presented = (string) ($output['presented_fingerprint'] ?? '');
+    if ($presented === '') {
+        return null;
+    }
+    $endpoint = DB::queryFirstRow(
+        'SELECT hostname, port, ssh_username, ssh_credential_source, ssh_hostkey_fingerprint
+         FROM ' . prefixTable('lapr_endpoints') . ' WHERE id = %i AND status != %s',
+        $endpointId,
+        'deleted'
+    );
+    if ($endpoint === null || (string) $endpoint['ssh_hostkey_fingerprint'] === $presented) {
+        return null;
+    }
+    $signed = laprSignSnapshot([
+        'purpose' => 'hostkey',
+        'endpoint_id' => $endpointId,
+        'hostname' => (string) $endpoint['hostname'],
+        'port' => (int) $endpoint['port'],
+        'ssh_username' => (string) $endpoint['ssh_username'],
+        'credential_item_id' => (int) $endpoint['ssh_credential_source'],
+        'known_fingerprint' => (string) $endpoint['ssh_hostkey_fingerprint'],
+        'fingerprint' => $presented,
+        'presented_at' => (int) ($output['presented_at'] ?? 0),
+    ]);
+
+    return [
+        'known' => (string) $endpoint['ssh_hostkey_fingerprint'],
+        'presented' => $presented,
+        'snapshot' => $signed['payload'],
+        'snapshot_sig' => $signed['sig'],
+    ];
+}
+
+/**
+ * Trust a new host key after a mismatch. Requires the snapshot signed by
+ * laprPresentedHostkey(): it only serves for the key it replaces, during
+ * LAPR_HOSTKEY_ACCEPT_SECONDS.
  *
  * @param array            $data    Decoded client payload
  * @param SessionInterface $session Current session
@@ -1164,7 +1220,7 @@ function laprTrustHostkey(array $data, SessionInterface $session, int $userId, L
     $snapshotSig = (string) ($data['snapshot_sig'] ?? '');
 
     if ($endpointId <= 0 || $snapshotSig === '' || laprVerifySnapshot($snapshot, $snapshotSig) === false) {
-        echo prepareExchangedData(['error' => true, 'message' => $lang->get('lapr_test_required_before_save')], 'encode');
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('linux_key_stale')], 'encode');
         return;
     }
 
@@ -1175,12 +1231,13 @@ function laprTrustHostkey(array $data, SessionInterface $session, int $userId, L
         return;
     }
 
-    // Bind the verified snapshot to THIS endpoint: the re-TOFU test must have been
+    // Bind the verified snapshot to THIS endpoint: the check must have been
     // run against the same host/port/user/credential we are about to trust. This
     // stops a fingerprint obtained from a different (attacker-controlled) host being
-    // trusted onto an existing endpoint.
+    // trusted onto an existing endpoint. A snapshot of an enrollment, or one whose
+    // known key was replaced since, is refused too.
     $endpoint = DB::queryFirstRow(
-        'SELECT hostname, port, ssh_username, ssh_credential_source
+        'SELECT hostname, port, ssh_username, ssh_credential_source, ssh_hostkey_fingerprint
          FROM ' . prefixTable('lapr_endpoints') . ' WHERE id = %i AND status != %s',
         $endpointId,
         'deleted'
@@ -1190,17 +1247,30 @@ function laprTrustHostkey(array $data, SessionInterface $session, int $userId, L
         || (int) $endpoint['port'] !== (int) ($snapshot['port'] ?? 0)
         || (string) $endpoint['ssh_username'] !== (string) ($snapshot['ssh_username'] ?? '')
         || (int) $endpoint['ssh_credential_source'] !== (int) ($snapshot['credential_item_id'] ?? 0)
+        || ($snapshot['purpose'] ?? '') !== 'hostkey'
+        || (int) ($snapshot['endpoint_id'] ?? 0) !== $endpointId
+        || (string) ($snapshot['fingerprint'] ?? '') === ''
+        || (string) $endpoint['ssh_hostkey_fingerprint'] !== (string) ($snapshot['known_fingerprint'] ?? '')
+        || (int) ($snapshot['presented_at'] ?? 0) < time() - LAPR_HOSTKEY_ACCEPT_SECONDS
     ) {
-        echo prepareExchangedData(['error' => true, 'message' => $lang->get('lapr_test_required_before_save')], 'encode');
+        echo prepareExchangedData(['error' => true, 'message' => $lang->get('linux_key_stale')], 'encode');
         return;
     }
 
     DB::update(prefixTable('lapr_endpoints'), [
-        'ssh_hostkey_fingerprint' => (string) ($snapshot['fingerprint'] ?? ''),
+        'ssh_hostkey_fingerprint' => (string) $snapshot['fingerprint'],
         'ssh_hostkey_verified' => 1,
-        'status' => 'active',
+        'last_error' => null,
         'updated_by' => $userId,
     ], 'id = %i', $endpointId);
+    // A pause is only lifted by laprStartEndpointCheck(), which checks the server first
+    DB::update(
+        prefixTable('lapr_endpoints'),
+        ['status' => 'active'],
+        'id = %i AND status NOT IN %ls',
+        $endpointId,
+        ['disabled', 'deleted']
+    );
 
     laprAuditLog('endpoint_edit', $endpointId, $userId, ['hostkey_trusted' => true], 'success');
 

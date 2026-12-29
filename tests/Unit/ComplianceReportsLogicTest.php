@@ -244,6 +244,26 @@ class ComplianceReportsLogicTest extends TestCase
         $this->assertSame('orphaned', $summary['issues'][3]['issue']);
     }
 
+    public function testSolidityCountsEachPasswordOnceByStrengthAndByLeak(): void
+    {
+        $solidity = reportsSolidity([
+            ['level' => null, 'leak' => 0, 'items' => 9, 'stale' => 0],
+            ['level' => '-1', 'leak' => '0', 'items' => '4', 'stale' => '0'],
+            ['level' => '0', 'leak' => '2', 'items' => '3', 'stale' => '1'],
+            ['level' => '45', 'leak' => '1', 'items' => '2', 'stale' => '2'],
+            ['level' => '60', 'leak' => '1', 'items' => '1', 'stale' => '0'],
+        ], [38 => 'Strong', 0 => 'Weak', 60 => 'Heavy']);
+
+        $this->assertSame([
+            ['id' => '0', 'name' => 'Weak', 'n' => 3],
+            // A level between two names has the lowest one
+            ['id' => '38', 'name' => 'Strong', 'n' => 2],
+            ['id' => '60', 'name' => 'Heavy', 'n' => 1],
+            ['id' => 'unknown', 'name' => '', 'n' => 4],
+        ], $solidity['strength']);
+        $this->assertSame(['breached' => 3, 'safe' => 3, 'unknown' => 4, 'stale' => 3], $solidity['leaks']);
+    }
+
     public function testPostureSummaryWithNoItemsHasZeroPercent(): void
     {
         $summary = reportsPostureSummary(['weak' => 0], 0, ['reused' => 0], 0, 0);

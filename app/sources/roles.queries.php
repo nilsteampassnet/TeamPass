@@ -139,6 +139,9 @@ if (null !== $post_type) {
             // folders ARE in accessible_folders, so the exclusion list has to be resolved here.
             $personalFolderIds = getPersonalFolderIdsWithDescendants();
 
+            // Nor the folders the caller can only read: through one of their own roles,
+            // they would give themselves more rights on them.
+
             // Read permissions once; paths come from the same in-memory tree snapshot.
             $permissions = DB::query(
                 'SELECT folder_id, type FROM ' . prefixTable('roles_values') . ' WHERE role_id = %i',
@@ -147,7 +150,11 @@ if (null !== $post_type) {
             $arrData = roleMatrixBuild(
                 $tree->getDescendants(),
                 (array) $session->get('user-accessible_folders'),
-                array_merge($personalFolderIds, (array) $session->get('user-no_access_folders')),
+                array_merge(
+                    $personalFolderIds,
+                    (array) $session->get('user-no_access_folders'),
+                    (array) $session->get('user-read_only_folders')
+                ),
                 $permissions
             );
 
@@ -221,11 +228,18 @@ if (null !== $post_type) {
                 break;
             }
 
-            // Recheck the same scope on save, including hidden rows and propagation.
+            // Recheck the same scope on save, including hidden rows and propagation. The folders on
+            // which this right exceeds the caller's own are out of it: refused when selected,
+            // skipped by the propagation.
             $matrix = roleMatrixBuild(
                 $tree->getDescendants(),
                 (array) $session->get('user-accessible_folders'),
-                array_merge(getPersonalFolderIdsWithDescendants(), (array) $session->get('user-no_access_folders')),
+                array_merge(
+                    getPersonalFolderIdsWithDescendants(),
+                    (array) $session->get('user-no_access_folders'),
+                    (array) $session->get('user-read_only_folders'),
+                    callerFolderIdsBelowRight((string) $post_access)
+                ),
                 []
             );
             $allFolderIds = roleMatrixTargets($matrix, $post_selectedFolders, $post_propagate === 1);
@@ -617,6 +631,12 @@ if (null !== $post_type) {
                 break;
             }
 
+            // Its name is gone afterwards
+            $roleTitle = (string) DB::queryFirstField(
+                'SELECT title FROM ' . prefixTable('roles_title') . ' WHERE id = %i',
+                $post_roleId
+            );
+
             // Delete roles
             DB::delete(
                 prefixTable('roles_title'),
@@ -652,6 +672,39 @@ if (null !== $post_type) {
                 prefixTable('restriction_to_roles'),
                 'role_id = %i',
                 $post_roleId
+            );
+
+            // No group of the directory gives it any more
+            DB::delete(
+                prefixTable('ldap_groups_roles'),
+                'role_id = %i',
+                $post_roleId
+            );
+
+            // The accounts it managed go back to the administrators, the next ones too
+            DB::update(
+                prefixTable('users'),
+                ['isAdministratedByRole' => 0],
+                'isAdministratedByRole = %i',
+                $post_roleId
+            );
+            DB::update(
+                prefixTable('misc'),
+                ['valeur' => '0'],
+                'type = %s AND intitule IN %ls AND valeur = %s',
+                'admin',
+                ['ldap_new_user_is_administrated_by', 'oauth_new_user_is_administrated_by', 'oauth_selfregistered_user_belongs_to_role'],
+                (string) $post_roleId
+            );
+            ConfigManager::invalidateCache();
+
+            logEvents(
+                $SETTINGS,
+                'admin_action',
+                'role_deleted',
+                (string) $session->get('user-id'),
+                (string) $session->get('user-login'),
+                'role_id=' . $post_roleId . '; ' . $roleTitle
             );
 
             // ensure categories are set
