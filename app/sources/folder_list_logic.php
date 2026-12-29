@@ -151,9 +151,14 @@ const FOLDER_COLORS = [
  *
  * @param mixed $color Value received or read back
  *
- * @return string A name of FOLDER_COLORS, or an empty string for the usual colour
+ * @return string A name of FOLDER_COLORS or a colour as #rrggbb, an empty string for the usual colour
  */
 function folderColor(mixed $color): string
 {
-    return in_array($color, FOLDER_COLORS, true) === true ? $color : '';
+    if (in_array($color, FOLDER_COLORS, true) === true) {
+        return $color;
+    }
+
+    // Chosen with the colour window of the browser: nothing else fits in a style attribute
+    return is_string($color) === true && preg_match('/^#[0-9a-f]{6}$/D', $color) === 1 ? $color : '';
 }

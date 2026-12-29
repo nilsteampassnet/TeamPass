@@ -1,6 +1,7 @@
 // Data and decisions of the control centre: indicators, decisions, map of the instance, replay of the last days.
 // Nothing here touches the DOM: the browser is reached through `env`, so the tests run in Node.
 
+import { createIconList } from '../items/icons.js'
 import { createClient, sessionLeft } from '../shared/client.js'
 import { PAGES, changedFields, changedRules, fieldsOf, isWithin } from './pages.js'
 
@@ -479,6 +480,8 @@ export function createPilotFlow (state, config, env) {
   }
 
   return {
+    // Every icon a folder can have
+    icons: createIconList(env, config.sessionKey),
     start: async () => {
       await load()
       if (state.page !== null) await Promise.all([askRelease(), askDirectories()])

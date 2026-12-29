@@ -4790,6 +4790,7 @@ return array(
     'vault_file_type' => 'This type of file is not allowed',
     'vault_folder_color' => 'Choose the colour',
     'vault_folder_color_default' => 'Usual colour',
+    'vault_folder_color_custom' => 'Other colour',
     'vault_folder_copied' => 'Folder copied',
     'vault_folder_copy' => 'Copy the folder',
     'vault_folder_copy_help' => 'Only the label, the description, the login, the password and the address are copied.',

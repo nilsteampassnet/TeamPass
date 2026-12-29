@@ -95,7 +95,7 @@ const makeCopy = async () => {
             <div class="flex gap-2">
               <UInput id="sheet-name" v-model="form.name" size="xl" class="flex-1" autocomplete="off" :autofocus="!entry" :disabled="fixed" />
               <template v-if="!fixed">
-                <IconPicker id="sheet-icon" v-model="form.icon" :texts="t" :color="form.color" fallback="i-lucide-folder" />
+                <IconPicker id="sheet-icon" v-model="form.icon" :texts="t" :list="flow.icons" :color="form.color" fallback="i-lucide-folder" />
                 <ColorPicker id="sheet-color" v-model="form.color" :texts="t" :names="config.frame.texts" />
               </template>
             </div>

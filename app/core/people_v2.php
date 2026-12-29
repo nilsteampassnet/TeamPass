@@ -217,8 +217,8 @@ foreach ([
     'pilot_role_hide_draft', 'pilot_role_level', 'pilot_role_move', 'pilot_role_root', 'pilot_role_show',
     'pilot_rule_several_moves_many', 'pilot_rule_several_moves_one', 'pilot_rule_several_nobody',
     'pilot_rule_winner_permissive', 'pilot_rule_winner_restrictive', 'pilot_save', 'pilot_saved',
-    'pilot_topic_rights', 'role_allow_security_posture_fix', 'vault_copy_name', 'vault_folder_color',
-    'vault_folder_color_default', 'vault_folder_copy', 'vault_folder_copy_help', 'vault_folder_copy_missing',
+    'pilot_topic_rights', 'role_allow_security_posture_fix', 'vault_copy_name', 'vault_folder_color', 'vault_folder_color_custom', 'vault_folder_color_default', 'icon_picker_all', 'icon_picker_brands',
+    'icon_picker_no_result', 'icon_picker_search', 'icon_picker_search_placeholder', 'vault_folder_copy', 'vault_folder_copy_help', 'vault_folder_copy_missing',
     'vault_folder_delete', 'vault_folder_same_place', 'vault_folder_with_items', 'vault_folder_with_subfolders',
     'vault_icon', 'vault_icon_choose', 'vault_icon_default',
 ] as $peopleV2Key) {
@@ -255,6 +255,7 @@ $peopleV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
     'assets/js/secure-clipboard-cleaner.js',
+    'assets/js/icon-picker.js',
 ];
 ?>
 <!DOCTYPE html>

@@ -505,7 +505,8 @@ foreach ([
     'pilot_role_drop_effect_one', 'pilot_role_drop_final', 'pilot_role_drop_keep', 'pilot_role_drop_sure',
     'pilot_role_dropped', 'pilot_role_from', 'pilot_role_from_help', 'pilot_role_from_none', 'pilot_role_held_many',
     'pilot_role_held_none', 'pilot_role_held_one', 'role_allow_security_posture_fix', 'vault_copy_name',
-    'vault_folder_color', 'vault_folder_color_default', 'vault_folder_copy', 'vault_folder_copy_help',
+    'vault_folder_color', 'vault_folder_color_custom', 'vault_folder_color_default', 'icon_picker_all', 'icon_picker_brands',
+    'icon_picker_no_result', 'icon_picker_search', 'icon_picker_search_placeholder', 'vault_folder_copy', 'vault_folder_copy_help',
     'vault_folder_copy_missing', 'vault_folder_delete', 'vault_folder_same_place', 'vault_folder_with_items',
     'vault_folder_with_subfolders', 'vault_icon', 'vault_icon_choose', 'vault_icon_default',
 ] as $adminV2Key) {
@@ -545,6 +546,7 @@ $adminV2Scripts = [
     'assets/lib/cryptojs/crypto-js.js',
     'assets/lib/cryptojs/encryption.js',
     'assets/js/secure-clipboard-cleaner.js',
+    'assets/js/icon-picker.js',
     'plugins/qrcodejs/qrcode.min.js',
 ];
 ?>

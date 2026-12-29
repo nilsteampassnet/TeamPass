@@ -173,6 +173,8 @@ test('the colour of a folder can be chosen, and only a known one is drawn', asyn
   assert.equal(tint('violet').style['--tint'], 'var(--color-violet-600)')
   for (const color of ['', undefined, 'red;x', 'brand']) assert.deepEqual(tint(color), {})
   assert.equal(FOLDER_COLORS.length, 17)
+  assert.equal(tint('#0a7f3c').style['--tint'], '#0a7f3c')
+  for (const color of ['#0A7F3C', '#fff', '#0a7f3c;x']) assert.deepEqual(tint(color), {})
 })
 
 test('the filter keeps the folders whose name matches, and those above them', async () => {

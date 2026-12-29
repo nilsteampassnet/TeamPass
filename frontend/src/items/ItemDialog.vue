@@ -165,7 +165,7 @@ const alert = { title: 'text-highlighted', description: 'text-default opacity-10
         <template v-else-if="['folder-add', 'folder-edit', 'folder-copy'].includes(type)">
           <UFormField :label="t.vault_folder_name">
             <div class="flex gap-2">
-              <IconPicker v-if="type !== 'folder-copy'" id="d-icon" v-model="dialog.icon" :texts="t" :color="dialog.color" fallback="i-lucide-folder" />
+              <IconPicker v-if="type !== 'folder-copy'" id="d-icon" v-model="dialog.icon" :texts="t" :list="flow.icons" :color="dialog.color" fallback="i-lucide-folder" />
               <ColorPicker v-if="type !== 'folder-copy'" id="d-color" v-model="dialog.color" :texts="t" :names="config.frame.texts" />
               <UInput id="d-title" v-model="dialog.label" size="xl" class="flex-1" maxlength="250" autocomplete="off" autofocus />
             </div>
