@@ -128,9 +128,11 @@ $directKbId = (int) $request->query->get('id', 0);
                 <p class="text-muted mb-0 mt-2"><?php echo $lang->get('kb_page_subtitle'); ?></p>
             </div>
             <div class="col-sm-4 text-right">
+                <?php if ((int) $session->get('user-read_only') !== 1) { ?>
                 <button type="button" class="btn btn-primary" id="button-kb-new">
                     <i class="fa-solid fa-plus mr-1"></i><?php echo $lang->get('kb_add_entry'); ?>
                 </button>
+                <?php } ?>
             </div>
         </div>
     </div>
