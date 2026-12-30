@@ -78,6 +78,60 @@ function fieldCategorySubfolders(array $parents, array $selected, array $removed
 }
 
 /**
+ * Both category editors accept rules only on explicitly selected folders.
+ *
+ * @return array{array<int, int>, array<int, int>|null} Selected folder IDs and optional rule roots, keyed by ID.
+ */
+function fieldCategorySelection(array $input): array
+{
+    $selected = fieldCategoryFolderIds($input['folders'] ?? null);
+    // Missing means a pre-upgrade form. Never clear rules it could not display.
+    $inherit = array_key_exists('inheritFolders', $input) ? fieldCategoryFolderIds($input['inheritFolders']) : null;
+    if ($inherit !== null && array_diff_key($inherit, $selected) !== []) {
+        throw new InvalidArgumentException('A rule requires an explicit folder link');
+    }
+
+    return [$selected, $inherit];
+}
+
+/**
+ * Apply a link diff and its rules in the caller's transaction.
+ *
+ * @param int[] $add New links, including any one-time assignments
+ * @param int[] $remove Links removed by the administrator
+ * @param array<int, int> $selected Explicit selection keyed by folder ID
+ * @param array<int, int>|null $inherit Enabled roots keyed by ID, or null for an older form
+ */
+function writeFieldCategoryLinks(int $id, array $add, array $remove, array $selected, ?array $inherit): void
+{
+    foreach (array_chunk($remove, 500) as $batch) {
+        DB::delete(prefixTable('categories_folders'), 'id_category = %i AND id_folder IN %li', $id, $batch);
+    }
+    foreach (array_chunk($add, 500) as $batch) {
+        DB::insert(prefixTable('categories_folders'), array_map(
+            static fn (int $folder): array => ['id_category' => $id, 'id_folder' => $folder],
+            $batch
+        ));
+    }
+
+    // Change only the selected roots. Materialized links are ordinary assignments.
+    if ($inherit !== null) {
+        foreach ([0 => array_diff_key($selected, $inherit), 1 => $inherit] as $enabled => $folders) {
+            foreach (array_chunk($folders, 500) as $batch) {
+                DB::update(
+                    prefixTable('categories_folders'),
+                    ['inherit_subfolders' => $enabled],
+                    'id_category = %i AND id_folder IN %li AND inherit_subfolders <> %i',
+                    $id,
+                    $batch,
+                    $enabled
+                );
+            }
+        }
+    }
+}
+
+/**
  * Save an administrator's category definition and its shared folder links atomically.
  * The editor may have been open while other folders were linked or recycled.
  */
@@ -92,12 +146,7 @@ function saveFieldCategory(array $input, bool $edit): string
         $position = fieldCategoryId($position);
     }
     $id = $edit ? fieldCategoryId($input['categoryId'] ?? null) : 0;
-    $selected = fieldCategoryFolderIds($input['folders'] ?? null);
-    // Missing means a pre-upgrade form. Never clear rules it could not display.
-    $inherit = array_key_exists('inheritFolders', $input) ? fieldCategoryFolderIds($input['inheritFolders']) : null;
-    if ($inherit !== null && array_diff_key($inherit, $selected) !== []) {
-        throw new InvalidArgumentException('A rule requires an explicit folder link');
-    }
+    [$selected, $inherit] = fieldCategorySelection($input);
 
     DB::startTransaction();
     try {
@@ -154,31 +203,7 @@ function saveFieldCategory(array $input, bool $edit): string
         DB::update(prefixTable('categories'), ['title' => $label], 'id = %i', $id);
         placeFieldCategory($id, $position);
 
-        foreach (array_chunk($remove, 500) as $batch) {
-            DB::delete(prefixTable('categories_folders'), 'id_category = %i AND id_folder IN %li', $id, $batch);
-        }
-        foreach (array_chunk($add, 500) as $batch) {
-            DB::insert(prefixTable('categories_folders'), array_map(
-                static fn (int $folder): array => ['id_category' => $id, 'id_folder' => $folder],
-                $batch
-            ));
-        }
-
-        // Change only the selected roots. Materialized links are ordinary assignments.
-        if ($inherit !== null) {
-            foreach ([0 => array_diff_key($selected, $inherit), 1 => $inherit] as $enabled => $folders) {
-                foreach (array_chunk($folders, 500) as $batch) {
-                    DB::update(
-                        prefixTable('categories_folders'),
-                        ['inherit_subfolders' => $enabled],
-                        'id_category = %i AND id_folder IN %li AND inherit_subfolders <> %i',
-                        $id,
-                        $batch,
-                        $enabled
-                    );
-                }
-            }
-        }
+        writeFieldCategoryLinks($id, $add, $remove, $selected, $inherit);
 
         // An empty list means ALL folders to the legacy refresh helper.
         if ($affected !== []) {

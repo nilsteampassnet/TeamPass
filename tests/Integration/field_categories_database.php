@@ -253,28 +253,71 @@ categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories
     && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
     'Moves and inheritance must not change values or keys');
 
-// The control centre edits the same links without sending inheritance settings.
+// The control centre and the classic editor must agree on each rule.
 require_once $root . '/app/sources/pilot_shape.functions.php';
+require_once $root . '/app/sources/pilot_pages_logic.php';
 
 /** Limit the control centre fixture to the shared folders available to its editor. */
 function pilotFolderSheets(): array
 {
-    return [['id' => 4], ['id' => 5], ['id' => 30]];
+    return [
+        ['id' => 4, 'name' => 'Clients', 'depth' => 0],
+        ['id' => 5, 'name' => 'Internal', 'depth' => 0],
+        ['id' => 30, 'name' => 'Archive', 'depth' => 1],
+    ];
 }
 
+/** Role choices are independent of category assignment. */
+function pilotRoleSheets(): array { return []; }
+
+/** Supply settings labels without loading the rest of the administration controller. */
+function pilotSay(TeampassClasses\Language\Language $lang): callable { return $lang->get(...); }
+
+/** Read the rules as sent to the control centre. */
+function groupRules(int $id): array
+{
+    $page = pilotFieldsPage([], new TeampassClasses\Language\Language('english'));
+    $groups = array_column($page['groups'], null, 'id');
+    return $groups[$id]['inheritFolders'];
+}
+
+DB::query('ALTER TABLE ' . prefixTable('categories') . ' ADD regex TEXT');
+DB::query('ALTER TABLE ' . prefixTable('categories_items') . ' ADD item_id INT');
 DB::insert($table, ['id_category' => $second, 'id_folder' => 99]);
-categoryCheck(pilotWriteGroup($second, 'Renamed', [4, 30], 'Admin') === '', 'Control centre rename failed');
+$group = ['id' => $second, 'name' => 'Renamed'];
+categoryCheck(groupRules($second) === [4], 'Missing rule from the classic editor');
+categoryCheck(pilotWriteGroup($group + ['folders' => [4, 30]], 'Admin') === '', 'Legacy control centre rename failed');
 categoryCheck((int) DB::queryFirstField(
     "SELECT inherit_subfolders FROM $table WHERE id_category = %i AND id_folder = 4", $second
 ) === 1, 'Renaming a group in the control centre disabled its rule');
-categoryCheck(pilotWriteGroup($second, 'Renamed', [5, 30], 'Admin') === '', 'Control centre edit failed');
+categoryCheck(pilotWriteGroup($group + ['folders' => [5, 30], 'inheritFolders' => []], 'Admin') === '', 'Control centre edit failed');
 categoryCheck(categoryFolders($second) === [5, 30, 99]
     && (int) DB::queryFirstField("SELECT SUM(inherit_subfolders) FROM $table WHERE id_category = %i", $second) === 0,
     'Removing the root must remove its rule and preserve links outside the editor');
-categoryCheck(pilotWriteGroup($second, 'Renamed', [4, 5, 30], 'Admin') === ''
+categoryCheck(pilotWriteGroup($group + ['folders' => [4, 5, 30], 'inheritFolders' => []], 'Admin') === ''
     && categoryFolders($second) === [4, 5, 30, 99]
     && (int) DB::queryFirstField("SELECT SUM(inherit_subfolders) FROM $table WHERE id_category = %i", $second) === 0,
     'Selecting a former root again must not restore its rule');
+
+foreach ([[5], [99], ['4x'], [true], null] as $invalidRule) {
+    categoryCheck(pilotWriteGroup($group + ['folders' => [4], 'inheritFolders' => $invalidRule], 'Admin') === 'pilot_field_refused'
+        && categoryFolders($second) === [4, 5, 30, 99] && groupRules($second) === [],
+        'An invalid or unselected rule changed the group');
+}
+categoryCheck(pilotWriteGroup($group + ['folders' => [4, 5], 'originalFolders' => [4, 5], 'inheritFolders' => [5]], 'Admin') === ''
+    && categoryFolders($second) === [4, 5, 30, 99] && groupRules($second) === [5],
+    'Switching a rule changed a concurrent or unavailable link');
+categoryCheck(pilotWriteGroup($group + ['folders' => [4, 5, 30], 'inheritFolders' => []], 'Admin') === ''
+    && categoryFolders($second) === [4, 5, 30, 99] && groupRules($second) === [],
+    'Disabling a rule removed ordinary assignments');
+categoryCheck(pilotWriteGroup(['id' => 0, 'name' => 'New group', 'folders' => [4, 5], 'inheritFolders' => [4]], 'Admin') === '',
+    'Creating a group with a rule failed');
+$newGroup = (int) DB::queryFirstField('SELECT id FROM ' . prefixTable('categories') . ' WHERE title = %s', 'New group');
+categoryCheck(groupRules($newGroup) === [4], 'New rule was not returned to the control centre');
+$batch = new FieldCategoryInheritance();
+$create(34, 4);
+$create(35, 5);
+categoryCheck(categoryFolders($newGroup) === [4, 5, 34], 'New rule applied to the wrong parent');
 
 // Categories keep their place, whatever gaps or ties earlier versions left in the numbers.
 DB::query('DELETE FROM ' . prefixTable('categories'));
