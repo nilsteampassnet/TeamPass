@@ -743,8 +743,13 @@ curl -X GET "https://your-teampass.com/api/index.php/item/get?description=%25ser
 | **Endpoint** | `item/findByUrl` |
 | **Method** | GET |
 | **URL** | `<Teampass URL>/api/index.php/item/findByUrl?url=https://example.com` |
-| **Parameters** | `url`: URL to search (required) |
+| **Parameters** | `url`: URL or literal URL fragment to search for (required) |
 | **Headers** | `Authorization: Bearer <token>` |
+
+Encode the query parameter once. For example, send `url=a%2Bb` to find `a+b` and
+`url=a%252Bb` to find `a%2Bb`. With `URLSearchParams`, pass the original value
+directly. Remove any extra encoding used to compensate for earlier servers.
+Percent signs and underscores match literal characters.
 
 **Response (success):**
 ```json

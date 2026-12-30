@@ -150,8 +150,26 @@ function checkItemReads(
         prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
     DB::delete(prefixTable('items_revisions'), 'item_id = 201');
 
+    // The browser encodes the whole URL once, including any escapes in its path or query.
+    $storedUrl = 'https://mail.example.test/été/a+b/%2B/%20/%25/%252B/a_b?next=b%26c%3Dd&x=a+b';
+    DB::update(prefixTable('items'), ['url' => $storedUrl], 'id = 201');
+    $find = '/api/index.php/v1/item/findByUrl?url=';
+    foreach ([$storedUrl, '/a+b/', '/%2B/', '/%20/', '/%25/', '/%252B/', '0', 'a_b?next=b%26c%3Dd&x=a+b'] as $term) {
+        [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $find . rawurlencode($term), $reader),
+            'Find a literal URL fragment');
+        $matches = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        attachmentCheck(array_column($matches, 'id') === [201] && $matches[0]['url'] === $storedUrl
+            && !array_key_exists('pwd', $matches[0]), 'URL match or projection changed');
+    }
+    foreach (['/a%2Bb/', '/a b/', '/a\\+b/', '/a%b?', '/a_b/', '/a%_?'] as $term) {
+        [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $find . rawurlencode($term), $reader),
+            'Reject a different URL fragment');
+        attachmentCheck($body === '[]', 'Matched a decoded fragment or a LIKE wildcard');
+    }
+    attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/findByUrl?url[]=mail', $reader),
+        'Reject an array URL');
+
     // Both projections are served by the same four legacy routes.
-    DB::update(prefixTable('items'), ['url' => 'https://mail.example.test'], 'id = 201');
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_favourites', 'valeur' => '1']);
     foreach (['include_favorite=0', 'include_favorite=true', 'include_favorite=1&include_favorite=1'] as $invalid) {
         attachmentExpect(400, attachmentRequest($base, 'GET', $route . '?folders=10&' . $invalid, $reader),
@@ -162,7 +180,7 @@ function checkItemReads(
             attachmentCheck(changeWebFavorite(42, 201, true) === true, 'Web favorite missing');
         }
         foreach (['summaries?folders=10', 'get?id=201', 'get?label=Mailbox', 'inFolders?folders=10',
-            'findByUrl?url=mail.example.test'] as $projection) {
+            'findByUrl?url=mail.example.test', 'findByUrl?url=' . rawurlencode($storedUrl)] as $projection) {
             $url = '/api/index.php/v1/item/' . $projection;
             [, $plain] = attachmentExpect(200, attachmentRequest($base, 'GET', $url, $reader), 'Original projection');
             [, $enriched] = attachmentExpect(200, attachmentRequest($base, 'GET', $url . '&include_favorite=1', $reader),
