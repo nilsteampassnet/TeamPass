@@ -65,6 +65,22 @@ test('a folder brings the ones below it, and no other', async () => {
   assert.deepEqual(branchOf(folders, 9), [])
 })
 
+test('a group keeps draft switches when a branch is reselected but sends only selected roots', async () => {
+  const { groupDraft, groupChange } = await load()
+  const group = { id: 8, name: 'R&D', folders: [1, 2, 3], inheritFolders: [1, 3] }
+  const draft = groupDraft(group)
+  draft.folders.delete(3)
+  draft.inheritFolders.add(2)
+  assert.deepEqual(groupChange(draft), {
+    do: 'group', id: 8, name: 'R&D', originalFolders: [1, 2, 3], folders: [1, 2], inheritFolders: [1, 2]
+  })
+  draft.folders.add(3)
+  draft.inheritFolders.delete(1)
+  assert.deepEqual(groupChange(draft).inheritFolders.sort(), [2, 3])
+  assert.deepEqual(groupChange(groupDraft(group)).inheritFolders, [1, 3])
+  assert.deepEqual(groupChange(groupDraft(null)).inheritFolders, [])
+})
+
 test('a setting is found by any of its words, whatever the accents', async () => {
   const { findSettings } = await load()
   const list = [{ text: 'Durée de la session' }, { text: 'Fuseau horaire timezone' }]

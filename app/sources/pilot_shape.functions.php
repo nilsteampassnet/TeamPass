@@ -35,6 +35,7 @@ declare(strict_types=1);
 use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_shape_logic.php';
+require_once __DIR__ . '/field_categories.php';
 require_once __DIR__ . '/branding_logic.php';
 require_once __DIR__ . '/php_binary_logic.php';
 require_once __DIR__ . '/storage_folder_logic.php';
@@ -74,9 +75,15 @@ function pilotFieldsPage(array $SETTINGS, Language $lang): array
 {
     $read = static fn (mixed $text): string => html_entity_decode((string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
     $folders = array_map(static fn (array $folder): array => ['id' => $folder['id'], 'name' => $folder['name'], 'depth' => $folder['depth']], pilotFolderSheets());
-    $asked = [];
-    foreach (DB::query('SELECT id_category, id_folder FROM ' . prefixTable('categories_folders') . ' WHERE id_folder IN %li', array_column($folders, 'id') ?: [0]) as $row) {
+    $asked = $inherit = [];
+    foreach (DB::query(
+        'SELECT id_category, id_folder, inherit_subfolders FROM ' . prefixTable('categories_folders') . ' WHERE id_folder IN %li',
+        array_column($folders, 'id') ?: [0]
+    ) as $row) {
         $asked[(int) $row['id_category']][] = (int) $row['id_folder'];
+        if ((int) $row['inherit_subfolders'] === 1) {
+            $inherit[(int) $row['id_category']][] = (int) $row['id_folder'];
+        }
     }
     $filled = DB::query('SELECT field_id, COUNT(DISTINCT item_id) AS items FROM ' . prefixTable('categories_items') . ' WHERE data <> %s GROUP BY field_id', '');
     $filled = array_column($filled, 'items', 'field_id');
@@ -84,7 +91,10 @@ function pilotFieldsPage(array $SETTINGS, Language $lang): array
     foreach (DB::query('SELECT * FROM ' . prefixTable('categories') . ' ORDER BY `order` ASC, id ASC') as $row) {
         $id = (int) $row['id'];
         if ((int) $row['level'] === 0) {
-            $groups[] = ['id' => $id, 'name' => $read($row['title']), 'folders' => $asked[$id] ?? []];
+            $groups[] = [
+                'id' => $id, 'name' => $read($row['title']), 'folders' => $asked[$id] ?? [],
+                'inheritFolders' => $inherit[$id] ?? [],
+            ];
             continue;
         }
         $fields[(int) $row['parent_id']][] = [
@@ -127,35 +137,49 @@ function pilotFieldsChanged(string $action, string $label, string $login): void
 /**
  * Create or change a group of fields.
  *
- * @param int             $id      Group, 0 for a new one
- * @param string          $name    Name
- * @param array<int, int> $folders Folders its fields are asked in
- * @param string          $login   Login of the administrator
+ * @param array<string, mixed> $asked Group name, folder selection and optional rules
+ * @param string               $login Login of the administrator
  *
  * @return string Language key of a refusal, '' when done
  */
-function pilotWriteGroup(int $id, string $name, array $folders, string $login): string
+function pilotWriteGroup(array $asked, string $login): string
 {
+    $name = is_string($asked['name'] ?? null) ? $asked['name'] : '';
     $title = htmlspecialchars(trim($name), ENT_QUOTES, 'UTF-8');
-    if ($title === '' || mb_strlen($title) > 255 || array_diff($folders, array_column(pilotFolderSheets(), 'id')) !== []) {
+    try {
+        $id = in_array($asked['id'] ?? 0, [0, '0'], true) ? 0 : fieldCategoryId($asked['id']);
+        [$selected, $inherit] = fieldCategorySelection($asked);
+        $original = array_key_exists('originalFolders', $asked) ? fieldCategoryFolderIds($asked['originalFolders']) : null;
+    } catch (InvalidArgumentException) {
         return 'pilot_field_refused';
     }
-    if ($id !== 0 && DB::queryFirstField('SELECT id FROM ' . prefixTable('categories') . ' WHERE id = %i AND level = 0', $id) === null) {
-        return 'pilot_settled_meanwhile';
+    $available = array_column(pilotFolderSheets(), 'id', 'id');
+    if ($title === '' || mb_strlen($title) > 255 || array_diff_key($selected, $available) !== []) {
+        return 'pilot_field_refused';
     }
     DB::startTransaction();
     try {
+        $linked = [];
         if ($id === 0) {
             $last = (int) DB::queryFirstField('SELECT MAX(`order`) FROM ' . prefixTable('categories') . ' WHERE level = 0');
             DB::insert(prefixTable('categories'), ['parent_id' => 0, 'title' => $title, 'level' => 0, 'order' => $last + 1]);
             $id = (int) DB::insertId();
         } else {
+            if (DB::queryFirstField(
+                'SELECT id FROM ' . prefixTable('categories') . ' WHERE id = %i AND level = 0 FOR UPDATE', $id
+            ) === null) {
+                DB::rollback();
+                return 'pilot_settled_meanwhile';
+            }
             DB::update(prefixTable('categories'), ['title' => $title], 'id = %i', $id);
-            DB::delete(prefixTable('categories_folders'), 'id_category = %i', $id);
+            $linked = fieldCategoryFolderIds(DB::queryFirstColumn(
+                'SELECT id_folder FROM ' . prefixTable('categories_folders') . ' WHERE id_category = %i FOR UPDATE',
+                $id
+            ));
         }
-        foreach ($folders as $folder) {
-            DB::insert(prefixTable('categories_folders'), ['id_category' => $id, 'id_folder' => $folder]);
-        }
+        // Keep assignments created after the editor opened and folders outside its scope.
+        $removed = array_diff_key(array_intersect_key($linked, $available, $original ?? $linked), $selected);
+        writeFieldCategoryLinks($id, array_diff_key($selected, $linked), $removed, $selected, $inherit);
         DB::commit();
     } catch (Throwable $error) {
         DB::rollback();
