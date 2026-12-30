@@ -43,6 +43,15 @@ final class DB
         return $row === null ? null : reset($row);
     }
 
+    /** Store one customization, replacing the previous one. */
+    public static function insertUpdate(string $table, array $row): void
+    {
+        self::$connection->exec(self::bind(
+            'REPLACE INTO ' . $table . ' (' . implode(',', array_keys($row)) . ') VALUES %ls',
+            [array_map('strval', array_values($row))]
+        ));
+    }
+
     /** Return the number of rows removed by the actual reset predicate. */
     public static function delete(string $table, string $where, mixed ...$params): int
     {

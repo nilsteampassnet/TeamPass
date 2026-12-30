@@ -415,9 +415,26 @@ switch ($post_type) {
             break;
         }
 
-        $customized = emailsTemplatesUpsert($bodyKey, $language, $body, $userId);
+        // The editor always submits both fields. One that still holds the text it
+        // inherits is not a customization: storing it would freeze a copy of it.
+        $targetLang = new Language($language);
+        $stored = emailsTemplatesStoredRows($language);
+        $fields = [$bodyKey => [$body, emailsTemplatesNormalizeBody($targetLang->get($bodyKey), $antiXss)]];
         if ($subjectKey !== '') {
-            $customized = emailsTemplatesUpsert($subjectKey, $language, $subject, $userId) || $customized;
+            $fields[$subjectKey] = [
+                $subject,
+                emailsTemplatesNormalizeSubject(getEmailTemplateSubject($templateId, $targetLang)),
+            ];
+        }
+
+        $customized = false;
+        $written = false;
+        foreach ($fields as $key => [$submitted, $inherited]) {
+            if (isset($stored[$key]) === false && $submitted === $inherited) {
+                continue;
+            }
+            $written = true;
+            $customized = emailsTemplatesUpsert($key, $language, $submitted, $userId) || $customized;
         }
 
         // Optional tokens that are no longer used: saved, but worth telling.
@@ -427,13 +444,15 @@ switch ($post_type) {
             (array) $template['required_tokens']
         );
 
-        logEvents(
-            $SETTINGS,
-            'admin_action',
-            'at_email_template_updated:' . $templateId . ':' . $language,
-            (string) $userId,
-            (string) $session->get('user-login')
-        );
+        if ($written === true) {
+            logEvents(
+                $SETTINGS,
+                'admin_action',
+                'at_email_template_updated:' . $templateId . ':' . $language,
+                (string) $userId,
+                (string) $session->get('user-login')
+            );
+        }
 
         echo (string) prepareExchangedData(
             [

@@ -21,6 +21,7 @@ Two consequences worth remembering:
 
 - **Customizing only English is enough to change every language.** Users who read TeamPass in German get your English text until you write a German version.
 - **Emptying a field removes its customization.** The next source in the list applies.
+- **Only the field you change is stored.** If you rewrite the body and leave an inherited subject as it is, the subject keeps following its source.
 
 ### Removing a customization
 

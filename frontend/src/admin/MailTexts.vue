@@ -66,8 +66,11 @@ const open = async id => {
   const turn = ++opened
   selected = id
   removing.value = false
-  text.value = null
-  preview.value = null
+  // The same email read again stays on screen meanwhile
+  if (text.value?.template !== id || text.value.language !== language.value) {
+    text.value = null
+    preview.value = null
+  }
   const answer = await flow.read('get_template', { template: id, language: language.value }, HANDLER)
   if (!answer || turn !== opened) return
   text.value = answer

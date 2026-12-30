@@ -32,6 +32,9 @@ final class EmailTemplateResetTest extends TestCase
         $source = file_get_contents(TEAMPASS_APP . '/sources/emails_templates.queries.php');
         eval(functionSource($source, 'emailsTemplatesLanguageExists'));
         eval(functionSource($source, 'emailsTemplatesStoredRows'));
+        eval(functionSource($source, 'emailsTemplatesUpsert'));
+        require_once TEAMPASS_APP . '/sources/emails_templates_logic.php';
+        define('EMAILS_TEMPLATES_MAX_LENGTH', 65536);
         $this->actions = substr($source, strpos($source, 'switch ($post_type)'));
 
         DB::$connection = new SQLite3(':memory:');
@@ -45,10 +48,11 @@ final class EmailTemplateResetTest extends TestCase
     }
 
     /** Exercise the controller after authentication and capture the response. */
-    private function request(string $post_type, string $language, string $template = 'scheduled_backup_report'): array
+    private function request(string $post_type, string $language, string $template = 'scheduled_backup_report', array $texts = []): array
     {
         $emailsCatalog = require __DIR__ . '/../../app/config/emails_templates.php';
-        $post_data = compact('language', 'template');
+        $post_data = compact('language', 'template') + $texts;
+        $antiXss = new \voku\helper\AntiXSS();
         $userId = 1;
         $session = new class {
             /** Supply the audit actor. */
@@ -140,6 +144,35 @@ final class EmailTemplateResetTest extends TestCase
         self::assertSame(['customized' => false, 'english_after_reset' => true], $page['fields']['subject']);
         self::assertSame(['customized' => true, 'english_after_reset' => false], $page['fields']['body']);
         self::assertTrue($page['customized']);
+    }
+
+    /** Saving one field must not turn the text inherited by the other one into a customization. */
+    public function testSaveStoresOnlyTheFieldThatChanged(): void
+    {
+        DB::$connection->exec("INSERT INTO editor_emails_templates (template_key, language, content) VALUES
+            ('email_subject_scheduled_backup_report', 'english', 'English subject')");
+        $page = $this->request('get_template', 'french');
+        $texts = ['subject' => $page['subject'], 'body' => $page['body']];
+        self::assertSame('English subject', $page['subject']);
+
+        self::assertFalse($this->request('save_template', 'french', texts: $texts)['customized']);
+        self::assertSame([], DB::$events);
+
+        $texts['body'] .= '<p>Added</p>';
+        self::assertTrue($this->request('save_template', 'french', texts: $texts)['customized']);
+        self::assertSame(['at_email_template_updated:scheduled_backup_report:french'], DB::$events);
+        $after = $this->request('get_template', 'french');
+        self::assertStringContainsString('Added', $after['body']);
+        self::assertSame(['customized' => false, 'english_after_reset' => true], $after['fields']['subject']);
+        self::assertTrue($after['fields']['body']['customized']);
+
+        // A field that is already customized is still written, and emptying it removes it.
+        $texts['subject'] = 'Local subject';
+        $this->request('save_template', 'french', texts: $texts);
+        self::assertSame('Local subject', $this->request('get_template', 'french')['subject']);
+        $texts['subject'] = '';
+        $this->request('save_template', 'french', texts: $texts);
+        self::assertSame('English subject', $this->request('get_template', 'french')['subject']);
     }
 
     /** A fragment only has a body. Disabled customizations never appear as an active fallback. */
