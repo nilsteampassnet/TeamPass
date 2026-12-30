@@ -54,7 +54,7 @@ function profileActivityQuery(int $userId, array $tables, string $filter = 'all'
 {
     // Compare qui as text because it also holds IP addresses.
     $system = 'SELECT CAST(date AS SIGNED) AS event_time, 0 AS is_item, id AS event_id,
-            type, label, field_1, NULL AS item_id, NULL AS item_action
+            type, label, field_1, NULL AS item_action
         FROM %b WHERE qui = %s';
     $limit = ' ORDER BY event_time DESC, event_id DESC LIMIT 40';
     if ($filter === 'connections') {
@@ -72,7 +72,7 @@ function profileActivityQuery(int $userId, array $tables, string $filter = 'all'
         default => ['at_access', 'at_shown', 'at_modification'],
     };
     $items = 'SELECT CAST(l.date AS SIGNED) AS event_time, 1 AS is_item, l.increment_id AS event_id,
-            NULL AS type, NULL AS label, NULL AS field_1, i.id AS item_id, l.action AS item_action
+            NULL AS type, NULL AS label, NULL AS field_1, l.action AS item_action
         FROM %b AS l
         INNER JOIN %b AS i ON i.id = l.id_item
         WHERE l.id_user = %i AND l.action IN %ls' . $limit;
@@ -129,14 +129,14 @@ function profileActivityText(string $type, string $action, Language $lang): stri
 }
 
 /**
- * Build a plain-text entry for both profile pages. Only sign-ins and sign-outs have
- * a channel. Revoking a session from the profile is a separate account action.
+ * Build a plain-text entry for both profile pages. Only item events and sign-ins
+ * or sign-outs have a channel. Revoking a session is a separate account action.
  *
  * @param array<string, mixed> $row Journal row.
- * @param array<int, string> $items Readable item titles, indexed by id.
+ * @param array<int, array{title: string, channel: string}> $itemEvents Readable titles and sources by journal entry.
  * @return array{time: string, text: string, item: string, kind: string, channel: string}
  */
-function profileActivityEntry(array $row, array $items, Language $lang, string $timeFormat): array
+function profileActivityEntry(array $row, array $itemEvents, Language $lang, string $timeFormat): array
 {
     $type = (string) $row['type'];
     $label = (string) $row['label'];
@@ -152,7 +152,9 @@ function profileActivityEntry(array $row, array $items, Language $lang, string $
             default => ['activity', 'profile_activity_other'],
         };
         $text = storedTextSearchDecode($lang->getShipped($key));
-        $item = storedTextSearchDecode($items[(int) $row['item_id']] ?? '');
+        $event = $itemEvents[(int) $row['event_id']] ?? null;
+        $item = storedTextSearchDecode($event['title'] ?? '');
+        $channel = $event['channel'] ?? '';
     } elseif ($legacyApi || ($type === 'user_connection' && in_array($label, ['connection', 'user_connection', 'disconnect'], true))) {
         $api = $legacyApi || logsSystemRowIsApi($type, $label, $detail);
         $channel = $api ? 'api' : 'web';
@@ -184,7 +186,7 @@ function profileActivityEntry(array $row, array $items, Language $lang, string $
 }
 
 /** Group ordered events by calendar day in the same timezone as their displayed times. */
-function profileActivityDays(array $rows, array $items, Language $lang, array $settings): array
+function profileActivityDays(array $rows, array $itemEvents, Language $lang, array $settings): array
 {
     $days = [];
     foreach ($rows as $row) {
@@ -195,13 +197,13 @@ function profileActivityDays(array $rows, array $items, Language $lang, array $s
             'date' => date($settings['date_format'] ?? 'd/m/Y', $timestamp),
             'entries' => [],
         ];
-        $days[$day]['entries'][] = profileActivityEntry($row, $items, $lang, $settings['time_format'] ?? 'H:i:s');
+        $days[$day]['entries'][] = profileActivityEntry($row, $itemEvents, $lang, $settings['time_format'] ?? 'H:i:s');
     }
 
     return array_values($days);
 }
 
-/** Resolve readable titles in one query, only for the signed-in user's selected events. */
+/** Resolve sources and currently readable titles for at most 40 selected events. */
 function profileActivityTimeline(int $userId, Language $lang, array $settings, string $filter = 'all'): array
 {
     if ($userId <= 0) {
@@ -213,17 +215,24 @@ function profileActivityTimeline(int $userId, Language $lang, array $settings, s
         'items' => prefixTable('items'),
     ], $filter);
     $rows = DB::query($sql, ...$args);
-    $itemIds = array_values(array_unique(array_filter(array_column($rows, 'item_id'))));
-    $items = [];
-    if ($itemIds !== []) {
+    $eventIds = array_column(array_filter($rows, static fn (array $row): bool => (int) $row['is_item'] === 1), 'event_id');
+    $itemEvents = [];
+    if ($eventIds !== []) {
+        // Keep reasons out of the journal scan. The source belongs to the event,
+        // even when the user can no longer read the item's current title.
         foreach (DB::query(
-            'SELECT i.id, i.label FROM ' . prefixTable('items') . ' AS i
-            WHERE i.id IN %li AND i.inactif = 0 AND i.deleted_at IS NULL AND ' . securityPostureItemAccessSql($userId),
-            $itemIds
-        ) as $item) {
-            $items[(int) $item['id']] = (string) $item['label'];
+            'SELECT l.increment_id, l.raison, i.label FROM ' . prefixTable('log_items') . ' AS l
+            LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = l.id_item
+                AND i.inactif = 0 AND i.deleted_at IS NULL AND ' . securityPostureItemAccessSql($userId) . '
+            WHERE l.id_user = %i AND l.increment_id IN %li',
+            $userId, $eventIds
+        ) as $event) {
+            $itemEvents[(int) $event['increment_id']] = [
+                'title' => (string) $event['label'],
+                'channel' => parseItemLogReasonSource($event['raison'])['is_api'] ? 'api' : 'web',
+            ];
         }
     }
 
-    return profileActivityDays($rows, $items, $lang, $settings);
+    return profileActivityDays($rows, $itemEvents, $lang, $settings);
 }

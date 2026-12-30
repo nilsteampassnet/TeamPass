@@ -26,7 +26,7 @@ final class ProfileActivityTest extends TestCase
         ], [], new Language($language), 'U');
     }
 
-    public function testOnlyConnectionsHaveAChannelAndPasskeysDoNotExposeCredentialIds(): void
+    public function testOnlyConnectionsAmongAccountEventsHaveAChannelAndPasskeysDoNotExposeCredentialIds(): void
     {
         $web = $this->entry('user_connection', 'connection');
         self::assertSame(['time' => '1700000000', 'text' => 'Connexion', 'item' => '', 'kind' => 'connection', 'channel' => 'web'], $web);
@@ -118,7 +118,7 @@ final class ProfileActivityTest extends TestCase
 
     public function testItemEventsOnlyShowTitlesResolvedForTheCurrentReader(): void
     {
-        $row = ['is_item' => 1, 'item_id' => 7, 'event_time' => 1700000000, 'type' => null, 'label' => null, 'field_1' => null];
+        $row = ['is_item' => 1, 'event_id' => 7, 'event_time' => 1700000000, 'type' => null, 'label' => null, 'field_1' => null];
         $lang = new Language('french');
         foreach ([
             'at_access' => ['request', 'Demande d’accès', 'Access requested'],
@@ -126,14 +126,20 @@ final class ProfileActivityTest extends TestCase
             'at_modification' => ['edit', 'Élément modifié', 'Item edited'],
         ] as $action => [$kind, $french, $english]) {
             $row['item_action'] = $action;
-            $entry = profileActivityEntry($row, [7 => 'R&amp;D O&#039;Brien &quot;&lt;app&gt;&quot;'], $lang, 'U');
+            $entry = profileActivityEntry($row, [7 => [
+                'title' => 'R&amp;D O&#039;Brien &quot;&lt;app&gt;&quot;', 'channel' => 'web',
+            ]], $lang, 'U');
             self::assertSame($kind, $entry['kind']);
             self::assertSame($french, $entry['text']);
-            self::assertSame('', $entry['channel']);
+            self::assertSame('web', $entry['channel']);
             self::assertSame('R&D O\'Brien "<app>"', $entry['item']);
-            $hidden = profileActivityEntry($row, [8 => 'Other'], new Language('english'), 'U');
+            $hidden = profileActivityEntry($row, [7 => ['title' => '', 'channel' => 'api']], new Language('english'), 'U');
             self::assertSame($english, $hidden['text']);
+            self::assertSame('api', $hidden['channel']);
             self::assertSame('', $hidden['item']);
+            $missing = profileActivityEntry($row, [8 => ['title' => 'Other', 'channel' => 'web']], $lang, 'U');
+            self::assertSame('', $missing['item']);
+            self::assertSame('', $missing['channel']);
         }
         self::assertSame([], profileActivityTimeline(0, $lang, []));
     }

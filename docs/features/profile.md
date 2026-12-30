@@ -120,7 +120,9 @@ The list uses existing log entries. If your administrator turns off **Log passwo
 
 An item event shows the current title only if you can still read the item. The activity list omits field values and passwords. A single save can produce several entries when TeamPass records the changes separately.
 
-**Web** identifies a browser sign-in or sign-out. A passwordless sign-in also says that you used a passkey. **API** identifies a sign-in through the REST API, including the browser extension and other clients. Revoking an API session from your profile appears as a separate action. An API session ending or expiring does not create a sign-out entry here.
+Item views, edits and access requests carry the same **Web** and **API** badges as sign-ins. **API** includes the browser extension and other REST API clients. TeamPass shows **Web** for item events without an API marker, including older entries where the source was never recorded. The badge stays visible even if you lose access to the item.
+
+A passwordless sign-in also says that you used a passkey. Signing out of the web interface creates a **Web** entry. Revoking an API session from your profile appears as a separate action. An API session ending or expiring does not create a sign-out entry here.
 
 ---
 

@@ -85,25 +85,43 @@ try {
     foreach (['at_shown' => 'views', 'at_modification' => 'edits'] as $action => $filter) {
         DB::query("INSERT INTO %b SELECT id, '1700000000', 42, %s, id, 'private detail', 'previous value' FROM %b",
             prefixTable('log_items'), $action, prefixTable('items'));
-        DB::query("INSERT INTO %b VALUES (9,'1800000000',43,%s,1,'','')", prefixTable('log_items'), $action);
+        DB::query("UPDATE %b SET raison = 'private detail | tp_src=api' WHERE increment_id IN (1, 8)", prefixTable('log_items'));
+        DB::query("INSERT INTO %b VALUES (9,'1800000000',43,%s,1,'tp_src=api','')", prefixTable('log_items'), $action);
         $lang = new Language('english');
         $groups = profileActivityTimeline(42, $lang, [], $filter);
         profileExpect(count($groups) === 1 && array_column($groups[0]['entries'], 'item') === [
             '', '', '', '', '', 'Personal', '', 'R&D O\'Brien "<app>"',
         ], 'Only currently readable titles should be present.');
+        profileExpect(array_column($groups[0]['entries'], 'channel') === [
+            'api', 'web', 'web', 'web', 'web', 'web', 'web', 'api',
+        ], 'An item source must remain visible independently of title access.');
         $payload = json_encode($groups, JSON_THROW_ON_ERROR);
-        profileExpect(!str_contains($payload, 'private detail') && !str_contains($payload, 'previous value'), 'Journal detail reached the page.');
+        profileExpect(!str_contains($payload, 'private detail') && !str_contains($payload, 'previous value')
+            && !str_contains($payload, 'tp_src'), 'Journal detail reached the page.');
         $admin = profileActivityTimeline(43, $lang, []);
         profileExpect(count($admin) === 1 && array_column($admin[0]['entries'], 'kind') === [
             $filter === 'views' ? 'view' : 'edit', 'connection',
         ], 'Events from both journals must stay scoped and ordered.');
         profileExpect($admin[0]['entries'][0]['item'] === '', 'An administrator without a folder grant saw a title.');
+        profileExpect(array_column($admin[0]['entries'], 'channel') === ['api', 'web'], 'Item and sign-in sources were mixed.');
         DB::query("UPDATE %b SET restricted_to = '43' WHERE id = 1", prefixTable('items'));
         $restricted = profileActivityTimeline(42, $lang, [], $filter);
         profileExpect($restricted[0]['entries'][7]['item'] === '', 'A new restriction must hide a previously readable title.');
+        profileExpect($restricted[0]['entries'][7]['channel'] === 'api', 'Losing access changed the source of the event.');
         DB::query("UPDATE %b SET restricted_to = '' WHERE id = 1", prefixTable('items'));
         DB::query('DELETE FROM %b', prefixTable('log_items'));
     }
+    // Same user, item and second. An API marker must be a complete part of the reason.
+    DB::query("INSERT INTO %b VALUES
+        (1,'1700000000',42,'at_shown',1,'tp_src=api',''),
+        (2,'1700000000',42,'at_shown',1,NULL,''),
+        (3,'1700000000',42,'at_modification',1,'private detail | tp_src=api',''),
+        (4,'1700000000',42,'at_modification',1,'at_label : tp_src=api-example',''),
+        (5,'1700000000',42,'at_access',1,'','')", prefixTable('log_items'));
+    $events = profileActivityTimeline(42, new Language('french'), []);
+    profileExpect(array_column($events[0]['entries'], 'channel') === ['web', 'web', 'api', 'web', 'api'],
+        'Each action on the same item must keep its own source.');
+    profileExpect($events[1]['entries'][0]['channel'] === 'web', 'An item log ID shadowed a sign-in with the same ID.');
     echo "Profile activity scope and item titles passed.\n";
 } finally {
     unlink($settingsFile);
