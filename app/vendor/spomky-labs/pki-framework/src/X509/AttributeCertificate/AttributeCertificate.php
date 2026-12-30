@@ -6,9 +6,11 @@ namespace SpomkyLabs\Pki\X509\AttributeCertificate;
 
 use RuntimeException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
+use SpomkyLabs\Pki\ASN1\Util\ElementBudget;
 use SpomkyLabs\Pki\CryptoBridge\Crypto;
 use SpomkyLabs\Pki\CryptoEncoding\PEM;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSAAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\SignatureAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKeyInfo;
 use SpomkyLabs\Pki\CryptoTypes\Signature\Signature;
@@ -74,10 +76,12 @@ final class AttributeCertificate implements Stringable
      */
     public static function fromDER(string $data): self
     {
-        [$seq, $acInfoDER] = self::decodeSignedDER($data, 'AttributeCertificate');
-        // Keep the attribute certificate exactly as it arrived, so that verify() checks the signature over the
-        // bytes the issuer signed rather than over what the parser produced, and toDER() returns those bytes.
-        return self::decode($seq, $data, $acInfoDER);
+        return ElementBudget::share(static function () use ($data): self {
+            [$seq, $acInfoDER] = self::decodeSignedDER($data, 'AttributeCertificate');
+            // Keep the attribute certificate exactly as it arrived, so that verify() checks the signature over the
+            // bytes the issuer signed rather than over what the parser produced, and toDER() returns those bytes.
+            return self::decode($seq, $data, $acInfoDER);
+        });
     }
 
     /**
@@ -206,6 +210,7 @@ final class AttributeCertificate implements Stringable
         $acinfo = AttributeCertificateInfo::fromASN1($infoSeq);
         $algoSeq = $seq->at(1)
             ->asSequence();
+        MLDSAAlgorithmIdentifier::refuseSignatureParameters($algoSeq);
         $algo = AlgorithmIdentifier::fromASN1($algoSeq);
         if (! $algo instanceof SignatureAlgorithmIdentifier) {
             throw new UnexpectedValueException('Unsupported signature algorithm ' . $algo->oid() . '.');

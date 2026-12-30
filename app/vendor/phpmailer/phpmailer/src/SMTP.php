@@ -36,7 +36,7 @@ class SMTP
      * @var string
      * @deprecated This constant will be removed in PHPMailer 8.0. Use `PHPMailer::VERSION` instead.
      */
-    const VERSION = '7.5.0';
+    const VERSION = '7.5.2';
 
     /**
      * SMTP line break constant.
@@ -388,7 +388,7 @@ class SMTP
         //Get any announcement
         $this->last_reply = $this->get_lines();
         $this->edebug('SERVER -> CLIENT: ' . $this->last_reply, self::DEBUG_SERVER);
-        $responseCode = (int)substr($this->last_reply, 0, 3);
+        $responseCode = (int) substr($this->last_reply, 0, 3);
         if ($responseCode === 220) {
             return true;
         }
@@ -490,7 +490,7 @@ class SMTP
         //SMTP server can take longer to respond, give longer timeout for first read
         //Windows does not have support for this timeout function
         if (strpos(PHP_OS, 'WIN') !== 0) {
-            $max = (int)ini_get('max_execution_time');
+            $max = (int) ini_get('max_execution_time');
             //Don't bother if unlimited, or if set_time_limit is disabled
             if (0 !== $max && $timeout > $max && strpos(ini_get('disable_functions'), 'set_time_limit') === false) {
                 @set_time_limit($timeout);
@@ -675,7 +675,7 @@ class SMTP
                 } catch (\Exception $e) {
                     // We catch all exceptions and convert them to PHPMailer exceptions to be able to
                     // handle them correctly later
-                    throw new Exception("SMTP authentication error", 0, $e);
+                    throw new Exception('SMTP authentication error', 0, $e);
                 }
                 /*
                  * An SMTP command line can have a maximum length of 512 bytes, including the command name,
@@ -754,7 +754,7 @@ class SMTP
         }
         $key = str_pad($key, $bytelen, chr(0x00));
         $ipad = str_pad('', $bytelen, chr(0x36));
-        $opad = str_pad('', $bytelen, chr(0x5c));
+        $opad = str_pad('', $bytelen, chr(0x5C));
         $k_ipad = $key ^ $ipad;
         $k_opad = $key ^ $opad;
 
@@ -989,20 +989,23 @@ class SMTP
                 continue;
             }
             $fields = explode(' ', $s);
-            if (!empty($fields)) {
+            if ($fields !== []) {
                 if (!$n) {
                     $name = $type;
                     $fields = $fields[0];
                 } else {
-                    $name = array_shift($fields);
+                    //Extension keywords are not case-sensitive (RFC 5321 section 2.4)
+                    $name = strtoupper(array_shift($fields));
                     switch ($name) {
                         case 'SIZE':
-                            $fields = ($fields ? $fields[0] : 0);
+                            $fields = ($fields !== [] ? $fields[0] : 0);
                             break;
                         case 'AUTH':
                             if (!is_array($fields)) {
                                 $fields = [];
                             }
+                            //SASL mechanism names are not case-sensitive either (RFC 4954 section 3)
+                            $fields = array_map('strtoupper', $fields);
                             break;
                         default:
                             $fields = true;
@@ -1123,7 +1126,7 @@ class SMTP
                 }
             }
 
-            if (!empty($notify)) {
+            if ($notify !== []) {
                 $rcpt .= ' NOTIFY=' . implode(',', $notify);
             }
         }
@@ -1173,9 +1176,9 @@ class SMTP
      */
     public function xclient(array $vars)
     {
-        $xclient_options = "";
+        $xclient_options = '';
         foreach ($vars as $key => $value) {
-            if (!in_array($key, SMTP::$xclient_allowed_attributes)) {
+            if (!in_array($key, self::$xclient_allowed_attributes)) {
                 $this->setError("Invalid XCLIENT attribute name: $key");
                 return false;
             }

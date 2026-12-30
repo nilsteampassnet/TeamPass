@@ -19,6 +19,12 @@ use Webauthn\PublicKeyCredentialRequestOptions;
 use Webauthn\PublicKeyCredentialSource;
 
 /**
+ * Accepts an HTTPS origin whose host is the Relying Party ID (or the facet of the appid extension) or one of its
+ * subdomains, and an HTTP origin for the secured Relying Party IDs. The ceremonies use it when no allowed origin is set.
+ *
+ * 6.0.0 removes it: without allowed origins, the ceremonies then only accept an HTTPS origin on the host of the
+ * request ({@see CheckSameOrigin}). Accepting any other origin triggers a deprecation.
+ *
  * @deprecated since 5.2.0 and will be removed in 6.0.0. Will be replaced by CheckAllowedOrigins
  */
 final readonly class CheckOrigin implements CeremonyStep
@@ -68,6 +74,37 @@ final readonly class CheckOrigin implements CeremonyStep
             '.' . $clientDataRpId,
             -($rpIdLength + 1)
         ) === '.' . $facetId || throw AuthenticatorResponseVerificationException::create('rpId mismatch.');
+        $this->checkSameOrigin($credentialRecord, $authenticatorResponse, $publicKeyCredentialOptions, $userHandle, $host);
+    }
+
+    /**
+     * Triggers a deprecation when the origin is not an HTTPS origin on the host of the request, the only origin 6.0.0
+     * accepts when no allowed origin is set.
+     */
+    private function checkSameOrigin(
+        CredentialRecord $credentialRecord,
+        AuthenticatorAssertionResponse|AuthenticatorAttestationResponse $authenticatorResponse,
+        PublicKeyCredentialRequestOptions|PublicKeyCredentialCreationOptions $publicKeyCredentialOptions,
+        ?string $userHandle,
+        string $host
+    ): void {
+        try {
+            (new CheckSameOrigin())->process(
+                $credentialRecord,
+                $authenticatorResponse,
+                $publicKeyCredentialOptions,
+                $userHandle,
+                $host
+            );
+        } catch (AuthenticatorResponseVerificationException) {
+            trigger_deprecation(
+                'web-auth/webauthn-lib',
+                '5.4.0',
+                'The origin "%s" is accepted because no allowed origin is set, but it is not an HTTPS origin on the host of the request ("%s"), the only one 6.0.0 accepts in that case. Set the allowed origins with "CeremonyStepManagerFactory::setAllowedOrigins()", or with "withAllowedOrigins()" on the verification helpers of the Symfony bundle.',
+                $authenticatorResponse->clientDataJSON->origin,
+                $host
+            );
+        }
     }
 
     private function getFacetId(

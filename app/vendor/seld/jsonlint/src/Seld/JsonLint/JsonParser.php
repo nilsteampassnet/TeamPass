@@ -431,14 +431,18 @@ class JsonParser
         $len = \count($this->vstack) - 1;
         switch ($yystate) {
         case 1:
-            $yytext = preg_replace_callback('{(?:\\\\["bfnrt/\\\\]|\\\\u[a-fA-F0-9]{4})}', array($this, 'stringInterpolation'), $yytext);
+            $yytext = preg_replace_callback('{(?:\\\\u[dD][89abAB][a-fA-F0-9]{2}\\\\u[dD][c-fC-F][a-fA-F0-9]{2}|\\\\["bfnrt/\\\\]|\\\\u[a-fA-F0-9]{4})}', array($this, 'stringInterpolation'), $yytext);
             $token = $yytext;
             break;
         case 2:
-            if (strpos($yytext, 'e') !== false || strpos($yytext, 'E') !== false) {
+            if (strpbrk($yytext, 'eE.') !== false) {
                 $token = \floatval($yytext);
             } else {
-                $token = strpos($yytext, '.') === false ? \intval($yytext) : \floatval($yytext);
+                $token = \intval($yytext);
+                // intval() caps an integer outside of the int range, where json_decode() gives a float
+                if ((string) $token !== $yytext && $yytext !== '-0') {
+                    $token = \floatval($yytext);
+                }
             }
             break;
         case 3:
@@ -478,8 +482,10 @@ class JsonParser
                 $token = array();
                 $token[$property] = $this->vstack[$len][1];
             } else {
+                $value = $this->vstack[$len][1];
+                $this->failOnInvalidPropertyName($property, $yylineno);
                 $token = new stdClass;
-                $token->$property = $this->vstack[$len][1];
+                $token->$property = $value;
             }
             break;
         case 17:
@@ -519,6 +525,7 @@ class JsonParser
                 } else {
                     $key = $pair[0];
                 }
+                $this->failOnInvalidPropertyName($key, $yylineno);
                 if (($this->flags & self::DETECT_KEY_CONFLICTS) && isset($this->vstack[$len-2]->$key)) {
                     $errStr = 'Parse error on line ' . ($yylineno+1) . ":\n";
                     $errStr .= $this->lexer->showPosition() . "\n";
@@ -590,7 +597,26 @@ class JsonParser
         case '\/':
             return "/";
         default:
-            return html_entity_decode('&#x'.ltrim(substr($match[0], 2), '0').';', ENT_QUOTES, 'UTF-8');
+            $codePoint = (int) hexdec(substr($match[0], 2, 4));
+            if (\strlen($match[0]) === 12) {
+                // surrogate pair
+                $codePoint = 0x10000 + (($codePoint - 0xD800) << 10) + ((int) hexdec(substr($match[0], 8, 4)) - 0xDC00);
+            } elseif ($codePoint >= 0xD800 && $codePoint <= 0xDFFF) {
+                // unpaired surrogate, which has no UTF-8 encoding
+                return html_entity_decode('&#x'.substr($match[0], 2).';', ENT_QUOTES, 'UTF-8');
+            }
+
+            if ($codePoint < 0x80) {
+                return \chr($codePoint);
+            }
+            if ($codePoint < 0x800) {
+                return \chr(0xC0 | ($codePoint >> 6)).\chr(0x80 | ($codePoint & 0x3F));
+            }
+            if ($codePoint < 0x10000) {
+                return \chr(0xE0 | ($codePoint >> 12)).\chr(0x80 | (($codePoint >> 6) & 0x3F)).\chr(0x80 | ($codePoint & 0x3F));
+            }
+
+            return \chr(0xF0 | ($codePoint >> 18)).\chr(0x80 | (($codePoint >> 12) & 0x3F)).\chr(0x80 | (($codePoint >> 6) & 0x3F)).\chr(0x80 | ($codePoint & 0x3F));
         }
     }
 
@@ -606,6 +632,23 @@ class JsonParser
             array_pop($this->stack);
             array_pop($this->vstack);
             array_pop($this->lstack);
+        }
+    }
+
+    /**
+     * PHP objects cannot have a property name starting with NUL, json_decode() fails the same way
+     *
+     * @param string $key
+     * @param int    $yylineno
+     * @return void
+     */
+    private function failOnInvalidPropertyName($key, $yylineno)
+    {
+        if (isset($key[0]) && $key[0] === "\0") {
+            $errStr = 'Parse error on line ' . ($yylineno+1) . ":\n";
+            $errStr .= $this->lexer->showPosition() . "\n";
+            $errStr .= 'The decoded property name is invalid, it cannot start with \\u0000 unless parsing to associative arrays';
+            throw new ParsingException($errStr, array('line' => $yylineno+1));
         }
     }
 

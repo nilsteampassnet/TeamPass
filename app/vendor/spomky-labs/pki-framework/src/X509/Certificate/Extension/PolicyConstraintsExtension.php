@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X509\Certificate\Extension;
 
+use const E_USER_DEPRECATED;
 use LogicException;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
@@ -66,6 +67,10 @@ final class PolicyConstraintsExtension extends Extension
         return $this->inhibitPolicyMapping;
     }
 
+    /**
+     * requireExplicitPolicy and inhibitPolicyMapping count certificates, so neither can be negative. A negative value
+     * is still read as it is, with a deprecation notice naming the field, and will be refused in 2.0.0.
+     */
     protected static function fromDER(string $data, bool $critical): static
     {
         $seq = UnspecifiedType::fromDER($data)->asSequence();
@@ -76,10 +81,24 @@ final class PolicyConstraintsExtension extends Extension
         if ($seq->hasTagged(0)) {
             $require_explicit_policy = $seq->getTagged(0)
                 ->asImplicit(Element::TYPE_INTEGER)->asInteger()->intNumber();
+            if ($require_explicit_policy < 0) {
+                @trigger_error(
+                    'A negative requireExplicitPolicy in policyConstraints is deprecated and will be refused '
+                    . 'in 2.0.0.',
+                    E_USER_DEPRECATED
+                );
+            }
         }
         if ($seq->hasTagged(1)) {
             $inhibit_policy_mapping = $seq->getTagged(1)
                 ->asImplicit(Element::TYPE_INTEGER)->asInteger()->intNumber();
+            if ($inhibit_policy_mapping < 0) {
+                @trigger_error(
+                    'A negative inhibitPolicyMapping in policyConstraints is deprecated and will be refused '
+                    . 'in 2.0.0.',
+                    E_USER_DEPRECATED
+                );
+            }
         }
         return self::create($critical, $require_explicit_policy, $inhibit_policy_mapping);
     }

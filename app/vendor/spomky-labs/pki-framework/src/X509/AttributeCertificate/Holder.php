@@ -185,6 +185,9 @@ final class Holder
 
     /**
      * Check whether Holder identifies given certificate.
+     *
+     * Only baseCertificateID and entityName are checked here; ObjectDigestInfo::identifiesPKC() checks the
+     * objectDigestInfo.
      */
     public function identifiesPKC(Certificate $cert): bool
     {

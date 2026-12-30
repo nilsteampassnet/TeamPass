@@ -70,13 +70,10 @@ final class TargetInformationExtension extends Extension implements Countable, I
      */
     public function targets(): Targets
     {
-        if ($this->merged === null) {
-            $a = [];
-            foreach ($this->targets as $targets) {
-                $a = array_merge($a, $targets->all());
-            }
-            $this->merged = Targets::create(...$a);
-        }
+        $this->merged ??= Targets::create(...array_merge(
+            [],
+            ...array_values(array_map(static fn (Targets $targets): array => $targets->all(), $this->targets))
+        ));
         return $this->merged;
     }
 

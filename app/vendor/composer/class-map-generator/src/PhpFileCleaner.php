@@ -20,6 +20,8 @@ use Composer\Pcre\Preg;
  */
 class PhpFileCleaner
 {
+    private const SPECIAL_CHARS = '?"\'`</#';
+
     /** @var array<array{string, int, non-empty-string}> */
     private static $typeConfig;
 
@@ -69,7 +71,7 @@ class PhpFileCleaner
             ];
         }
 
-        self::$rejectChars = '?"\'`</#'.implode('', array_keys(self::$typeConfig));
+        self::$rejectChars = self::SPECIAL_CHARS.implode('', array_keys(self::$typeConfig));
     }
 
     /**
@@ -86,6 +88,8 @@ class PhpFileCleaner
     public function clean(): string
     {
         $clean = '';
+        // Only stop at possible declaration keywords when we can return after the first one.
+        $rejectChars = $this->maxMatches === 1 ? self::$rejectChars : self::SPECIAL_CHARS;
 
         while ($this->index < $this->len) {
             $this->skipToPhp();
@@ -125,6 +129,8 @@ class PhpFileCleaner
 
                     if ($this->peek('*')) {
                         $this->skipComment();
+                        // a comment separates tokens like a space, e.g. in class/* comment */Foo
+                        $clean .= ' ';
                         continue;
                     }
                 }
@@ -140,7 +146,7 @@ class PhpFileCleaner
                 }
 
                 $this->index += 1;
-                $skip = strcspn($this->contents, self::$rejectChars, $this->index);
+                $skip = strcspn($this->contents, $rejectChars, $this->index);
                 if ($skip > 0) {
                     $clean .= $char . substr($this->contents, $this->index, $skip);
                     $this->index += $skip;
@@ -191,17 +197,8 @@ class PhpFileCleaner
 
     private function skipComment(): void
     {
-        $this->index += 2;
-        while ($this->index < $this->len) {
-            $this->index += strcspn($this->contents, '*', $this->index);
-
-            if ($this->peek('/')) {
-                $this->index += 2;
-                break;
-            }
-
-            $this->index += 1;
-        }
+        $end = strpos($this->contents, '*/', $this->index + 2);
+        $this->index = $end === false ? $this->len : $end + 2;
     }
 
     /**

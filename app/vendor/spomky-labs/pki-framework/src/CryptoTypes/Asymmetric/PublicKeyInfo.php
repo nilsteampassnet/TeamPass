@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\CryptoTypes\Asymmetric;
 
 use function chr;
+use function count;
+use const E_USER_DEPRECATED;
 use InvalidArgumentException;
 use function ord;
 use RuntimeException;
@@ -14,8 +16,10 @@ use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\CryptoEncoding\PEM;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\ECPublicKeyAlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSAAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\AlgorithmIdentifierType;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\EC\ECPublicKey;
+use SpomkyLabs\Pki\CryptoTypes\Asymmetric\MLDSA\MLDSAPublicKey;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\RFC8410\Curve25519\Ed25519PublicKey;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\RFC8410\Curve25519\X25519PublicKey;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\RFC8410\Curve448\Ed448PublicKey;
@@ -47,12 +51,22 @@ final class PublicKeyInfo
 
     /**
      * Initialize from ASN.1.
+     *
+     * SubjectPublicKeyInfo has two fields (RFC 5280 section 4.1). Elements after them are ignored, with a
+     * deprecation notice, and will be refused in 2.0.0.
      */
     public static function fromASN1(Sequence $seq): self
     {
         $algo = AlgorithmIdentifier::fromASN1($seq->at(0)->asSequence());
         $key = $seq->at(1)
             ->asBitString();
+        if (count($seq) > 2) {
+            @trigger_error(
+                'A SubjectPublicKeyInfo with ' . count($seq) . ' elements is deprecated and will be refused in 2.0.0. '
+                . 'Only the first 2 elements are read.',
+                E_USER_DEPRECATED
+            );
+        }
         return self::create($algo, $key);
     }
 
@@ -102,6 +116,11 @@ final class PublicKeyInfo
 
     /**
      * Get public key.
+     *
+     * A key restricted to RSASSA-PSS is the same RSAPublicKey as an rsaEncryption key, only the algorithm identifier
+     * differs (RFC 4055 section 1.2): it is read as an RSAPublicKey that keeps id-RSASSA-PSS and its parameters.
+     *
+     * @see https://datatracker.ietf.org/doc/html/rfc4055#section-1.2
      */
     public function publicKey(): PublicKey
     {
@@ -110,6 +129,8 @@ final class PublicKeyInfo
             // RSA
             case AlgorithmIdentifier::OID_RSA_ENCRYPTION:
                 return RSAPublicKey::fromDER($this->publicKey->string());
+            case AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION:
+                return RSAPublicKey::fromDER($this->publicKey->string())->withAlgorithmIdentifier($algo);
                 // Elliptic Curve
             case AlgorithmIdentifier::OID_EC_PUBLIC_KEY:
                 if (! $algo instanceof ECPublicKeyAlgorithmIdentifier) {
@@ -135,6 +156,13 @@ final class PublicKeyInfo
                 // X448
             case AlgorithmIdentifier::OID_X448:
                 return X448PublicKey::create($this->publicKey->string());
+            case AlgorithmIdentifier::OID_ML_DSA_44:
+            case AlgorithmIdentifier::OID_ML_DSA_65:
+            case AlgorithmIdentifier::OID_ML_DSA_87:
+                if (! $algo instanceof MLDSAAlgorithmIdentifier) {
+                    throw new UnexpectedValueException('Not an ML-DSA algorithm.');
+                }
+                return MLDSAPublicKey::create($algo, $this->publicKey->string());
         }
         throw new RuntimeException('Public key ' . $algo->name() . ' not supported.');
     }

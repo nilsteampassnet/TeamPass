@@ -7,12 +7,18 @@ namespace SpomkyLabs\Pki\X501\ASN1;
 use ArrayIterator;
 use function count;
 use Countable;
+use const E_USER_DEPRECATED;
 use IteratorAggregate;
+use const SORT_STRING;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Set;
+use SpomkyLabs\Pki\ASN1\Type\StringType;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\X501\ASN1\AttributeValue\AttributeValue;
+use SpomkyLabs\Pki\X501\StringPrep\SpaceHandlingDeprecation;
 use Stringable;
+use function strlen;
 use UnexpectedValueException;
+use WeakMap;
 
 /**
  * Implements *RelativeDistinguishedName* ASN.1 type.
@@ -27,6 +33,13 @@ final class RDN implements Countable, IteratorAggregate, Stringable
      * @var AttributeTypeAndValue[]
      */
     private readonly array $_attribs;
+
+    /**
+     * Key of each RDN found equal to another, as 2.0.0 will compute it.
+     *
+     * @var null|WeakMap<self, array{null|string}>
+     */
+    private static ?WeakMap $strictComparisonKeys = null;
 
     /**
      * @param AttributeTypeAndValue ...$attribs One or more attributes
@@ -67,14 +80,19 @@ final class RDN implements Countable, IteratorAggregate, Stringable
 
     /**
      * Initialize from ASN.1.
+     *
+     * Attributes not in ascending order of their encodings are deprecated.
      */
     public static function fromASN1(Set $set): self
     {
         $attribs = array_map(
-            static fn (UnspecifiedType $el) => AttributeTypeAndValue::fromASN1($el->asSequence()),
+            self::attributeFromASN1(...),
             $set->elements()
         );
-        return self::create(...$attribs);
+        $rdn = self::create(...$attribs);
+        SetOfOrder::check($set, 'attributes in a relative distinguished name');
+
+        return $rdn;
     }
 
     /**
@@ -126,24 +144,55 @@ final class RDN implements Countable, IteratorAggregate, Stringable
                 }
                 --$counts[$key];
             }
+            $strictKey = $this->strictComparisonKey();
+            if ($strictKey !== null && $strictKey !== $other->strictComparisonKey()) {
+                SpaceHandlingDeprecation::trigger();
+            }
 
             return true;
         }
-        $unmatched = $other->_attribs;
-        foreach ($this->_attribs as $tv1) {
-            $matched = false;
-            foreach ($unmatched as $idx => $tv2) {
-                if ($tv1->equals($tv2)) {
-                    unset($unmatched[$idx]);
-                    $matched = true;
-                    break;
-                }
-            }
-            if (! $matched) {
-                return false;
-            }
+
+        return SpaceHandlingDeprecation::deferUntilEqual(fn (): bool => $this->pairsOff($other));
+    }
+
+    /**
+     * Get the key two RDNs share when 2.0.0 will find them equal, where a space followed by a combining mark is kept
+     * as it is, or null when no attribute carries one and the key of today decides.
+     *
+     * Whether an attribute carries one is read from its key of today: two RDNs whose attributes have the same keys
+     * both get null or both get a key. Meant for an RDN whose attributes all have a key.
+     *
+     * @internal
+     */
+    public function strictComparisonKey(): ?string
+    {
+        self::$strictComparisonKeys ??= new WeakMap();
+        self::$strictComparisonKeys[$this] ??= [$this->computeStrictComparisonKey()];
+
+        return self::$strictComparisonKeys[$this][0];
+    }
+
+    /**
+     * Decode an attribute, with a deprecation notice when its value is a constructed string.
+     *
+     * DER encodes a string as a primitive (X.690 section 10.2), and RFC 5280 section 4.1 requires DER for the names
+     * of a certificate. The value read is the concatenation of the segments, so the name compares as before, but one
+     * signed name then has many encodings.
+     */
+    private static function attributeFromASN1(UnspecifiedType $element): AttributeTypeAndValue
+    {
+        $sequence = $element->asSequence();
+        $attribute = AttributeTypeAndValue::fromASN1($sequence);
+        $value = $sequence->at(1);
+        if ($value->isConstructed() && $value->asElement() instanceof StringType) {
+            @trigger_error(
+                "A constructed string as the value of attribute {$attribute->oid()} in a name is deprecated and will "
+                . 'be refused in 2.0.0. Names must be encoded with primitive strings.',
+                E_USER_DEPRECATED
+            );
         }
-        return true;
+
+        return $attribute;
     }
 
     /**
@@ -165,6 +214,45 @@ final class RDN implements Countable, IteratorAggregate, Stringable
         }
 
         return $counts;
+    }
+
+    /**
+     * Whether each attribute pairs off with an attribute of the other RDN that equals it.
+     */
+    private function pairsOff(self $other): bool
+    {
+        $unmatched = $other->_attribs;
+        foreach ($this->_attribs as $tv1) {
+            $matched = false;
+            foreach ($unmatched as $idx => $tv2) {
+                if ($tv1->equals($tv2)) {
+                    unset($unmatched[$idx]);
+                    $matched = true;
+                    break;
+                }
+            }
+            if (! $matched) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function computeStrictComparisonKey(): ?string
+    {
+        foreach ($this->_attribs as $attribute) {
+            if (SpaceHandlingDeprecation::concerns((string) $attribute->comparisonKey())) {
+                $keys = array_map(
+                    static fn (AttributeTypeAndValue $tv): string => (string) $tv->strictComparisonKey(),
+                    $this->_attribs
+                );
+                sort($keys, SORT_STRING);
+
+                return implode('', array_map(static fn (string $key): string => pack('N', strlen($key)) . $key, $keys));
+            }
+        }
+
+        return null;
     }
 
     /**

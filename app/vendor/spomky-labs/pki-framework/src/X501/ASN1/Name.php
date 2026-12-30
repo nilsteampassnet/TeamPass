@@ -8,6 +8,7 @@ use ArrayIterator;
 use function count;
 use Countable;
 use IteratorAggregate;
+use function preg_match;
 use RangeException;
 use const SORT_STRING;
 use SpomkyLabs\Pki\ASN1\Element;
@@ -16,6 +17,7 @@ use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\X501\ASN1\AttributeValue\AttributeValue;
 use SpomkyLabs\Pki\X501\DN\DNParser;
 use SpomkyLabs\Pki\X501\StringPrep\Exception\StringPreparationException;
+use SpomkyLabs\Pki\X501\StringPrep\SpaceHandlingDeprecation;
 use Stringable;
 use function strlen;
 use WeakMap;
@@ -46,6 +48,13 @@ final class Name implements Countable, IteratorAggregate, Stringable
      * @var null|WeakMap<self, array{null|string}>
      */
     private static ?WeakMap $comparisonKeys = null;
+
+    /**
+     * Key of each name found equal to another, as 2.0.0 will compute it.
+     *
+     * @var null|WeakMap<self, array{null|string}>
+     */
+    private static ?WeakMap $strictComparisonKeys = null;
 
     /**
      * @param RDN ...$rdns RDN components
@@ -123,7 +132,9 @@ final class Name implements Countable, IteratorAggregate, Stringable
     /**
      * Whether name is semantically equal to other.
      *
-     * Comparison conforms to RFC 4518 string preparation algorithm.
+     * Comparison conforms to RFC 4518 string preparation algorithm, except that a space followed by a combining mark
+     * is handled like any other space. When two names are equal only because of it, a deprecation notice is raised:
+     * 2.0.0 will tell them apart.
      *
      * @see https://tools.ietf.org/html/rfc4518
      *
@@ -142,17 +153,19 @@ final class Name implements Countable, IteratorAggregate, Stringable
         if ($key !== null) {
             $otherKey = $other->comparisonKey();
             if ($otherKey !== null) {
-                return $key === $otherKey;
+                if ($key !== $otherKey) {
+                    return false;
+                }
+                $strictKey = $this->strictComparisonKey();
+                if ($strictKey !== null && $strictKey !== $other->strictComparisonKey()) {
+                    SpaceHandlingDeprecation::trigger();
+                }
+
+                return true;
             }
         }
-        for ($i = count($this) - 1; $i >= 0; --$i) {
-            $rdn1 = $this->rdns[$i];
-            $rdn2 = $other->rdns[$i];
-            if (! $rdn1->equals($rdn2)) {
-                return false;
-            }
-        }
-        return true;
+
+        return SpaceHandlingDeprecation::deferUntilEqual(fn (): bool => $this->rdnsEqual($other));
     }
 
     /**
@@ -239,13 +252,51 @@ final class Name implements Countable, IteratorAggregate, Stringable
         return self::$comparisonKeys[$this][0];
     }
 
-    private function computeComparisonKey(): ?string
+    /**
+     * Whether each RDN equals the RDN of the other name at the same position.
+     */
+    private function rdnsEqual(self $other): bool
+    {
+        for ($i = count($this) - 1; $i >= 0; --$i) {
+            $rdn1 = $this->rdns[$i];
+            $rdn2 = $other->rdns[$i];
+            if (! $rdn1->equals($rdn2)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Get the key comparisonKey() will return in 2.0.0, where a space followed by a combining mark is kept as it is,
+     * or null when the key of today has no space followed by an octet outside ASCII, a combining mark never being
+     * ASCII: that key then decides.
+     *
+     * Called once comparisonKey() has given a key, so that every value prepares. Two names with the same key of
+     * today both get null or both get a key.
+     */
+    private function strictComparisonKey(): ?string
+    {
+        self::$strictComparisonKeys ??= new WeakMap();
+        self::$strictComparisonKeys[$this] ??= [
+            preg_match('/ [\x80-\xFF]/', (string) $this->comparisonKey()) === 1
+                ? $this->computeComparisonKey(true)
+                : null,
+        ];
+
+        return self::$strictComparisonKeys[$this][0];
+    }
+
+    /**
+     * @param bool $strict Whether to key the attributes as 2.0.0 will, keeping a space followed by a combining mark
+     */
+    private function computeComparisonKey(bool $strict = false): ?string
     {
         $key = '';
         foreach ($this->rdns as $rdn) {
             $attributeKeys = [];
             foreach ($rdn->all() as $attribute) {
-                $attributeKey = $attribute->comparisonKey();
+                $attributeKey = $strict ? $attribute->strictComparisonKey() : $attribute->comparisonKey();
                 if ($attributeKey === null) {
                     return null;
                 }

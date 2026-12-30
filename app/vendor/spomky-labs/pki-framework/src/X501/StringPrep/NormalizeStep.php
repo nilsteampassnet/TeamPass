@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\X501\StringPrep;
 
+use function function_exists;
 use const MB_CASE_FOLD;
 use Normalizer;
 use SpomkyLabs\Pki\X501\StringPrep\Exception\StringPreparationException;
@@ -42,8 +43,23 @@ final class NormalizeStep implements PrepareStep
         return $normalized;
     }
 
+    /**
+     * Normalise to NFKC with the intl extension, or with symfony/polyfill-intl-normalizer where intl is missing.
+     *
+     * The library requires the polyfill, but an application whose autoloader skips the files of its dependencies
+     * does not load it. Calling the missing function would raise an Error, which escapes every catch (Exception) a
+     * caller wrote around the comparison, so its absence is reported like any other failure to prepare the string.
+     *
+     * @throws StringPreparationException If neither intl nor the polyfill is loaded, or if the normalisation fails.
+     */
     private static function normalize(string $string): string
     {
+        if (! function_exists('normalizer_normalize')) {
+            throw new StringPreparationException(
+                'Cannot normalize a string for comparison: normalizer_normalize() is not available. Install the intl'
+                . ' extension or load symfony/polyfill-intl-normalizer.'
+            );
+        }
         $normalized = normalizer_normalize($string, Normalizer::NFKC);
         if ($normalized === false) {
             // declared as returning a string, so a failure here would surface as a TypeError, which is an Error

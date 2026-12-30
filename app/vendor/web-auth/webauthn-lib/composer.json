@@ -21,7 +21,6 @@
     ],
     "require": {
         "php": ">=8.2",
-        "ext-json": "*",
         "ext-openssl": "*",
         "paragonie/constant_time_encoding": "^2.6|^3.0",
         "phpdocumentor/reflection-docblock": "^5.3|^6.0",
@@ -36,7 +35,7 @@
         "symfony/property-access": "^6.4|^7.0|^8.0",
         "symfony/serializer": "^6.4|^7.0|^8.0",
         "symfony/deprecation-contracts": "^3.2",
-        "web-auth/cose-lib": "^4.8"
+        "web-auth/cose-lib": "^4.9"
     },
     "autoload": {
         "psr-4": {

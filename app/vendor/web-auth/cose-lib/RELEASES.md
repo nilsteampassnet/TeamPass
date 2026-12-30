@@ -12,13 +12,8 @@ Such releases will be considered as "pre-releases".
 
 ## Minor Release Support Matrix
 
-This matrix is the single source of truth for the branches under support; [SECURITY.md](SECURITY.md) refers to it.
-
-| Version | Supported                           |
-|---------|-------------------------------------|
-| 4.9.x   | :white_check_mark: (in development) |
-| 4.8.x   | :white_check_mark:                  |
-| < 4.8.x | :x:                                 |
+The maintained versions, and until when each one receives bug and security fixes, are listed on the
+[roadmap](https://docs.spomky-labs.com/roadmap/#calendar).
 
 ## Upgrading
 

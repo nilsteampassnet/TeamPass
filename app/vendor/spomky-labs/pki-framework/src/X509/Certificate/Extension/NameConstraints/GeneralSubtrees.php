@@ -27,6 +27,13 @@ final class GeneralSubtrees implements Countable, IteratorAggregate
      */
     private readonly array $subtrees;
 
+    /**
+     * Subtrees grouped by form, computed on first use.
+     *
+     * @var array<int, list<GeneralSubtree>>|null
+     */
+    private ?array $forms = null;
+
     private function __construct(GeneralSubtree ...$subtrees)
     {
         $this->subtrees = $subtrees;
@@ -60,6 +67,28 @@ final class GeneralSubtrees implements Countable, IteratorAggregate
     public function all(): array
     {
         return $this->subtrees;
+    }
+
+    /**
+     * Get the subtrees grouped by the tag of their GeneralName form.
+     *
+     * A name is only ever compared with the subtrees of its own form, so the name constraint checks look the form
+     * up here instead of walking every subtree for every name.
+     *
+     * @internal
+     *
+     * @return array<int, list<GeneralSubtree>>
+     */
+    public function forms(): array
+    {
+        if ($this->forms === null) {
+            $forms = [];
+            foreach ($this->subtrees as $subtree) {
+                $forms[$subtree->base()->tag()][] = $subtree;
+            }
+            $this->forms = $forms;
+        }
+        return $this->forms;
     }
 
     /**

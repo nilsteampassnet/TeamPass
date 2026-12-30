@@ -10,6 +10,8 @@ use function chr;
 use function count;
 use function in_array;
 use const INF;
+use InvalidArgumentException;
+use function is_string;
 use LogicException;
 use function mb_strlen;
 use function ord;
@@ -146,6 +148,9 @@ final class Real extends Element implements Stringable
     private ?bool $_special = null;
 
     /**
+     * A number given as a string that ends with a newline is refused with every brick/math version, as 0.18 and
+     * later do.
+     *
      * @param BigInteger|int|string $mantissa Integer mantissa
      * @param BigInteger|int|string $exponent Integer exponent
      * @param int $base Base, 2 or 10
@@ -159,6 +164,11 @@ final class Real extends Element implements Stringable
         $this->_strictDer = true;
         $this->_mantissa = BigInt::create($mantissa);
         $this->_exponent = BigInt::create($exponent);
+        foreach ([$mantissa, $exponent] as $number) {
+            if (is_string($number) && str_ends_with($number, "\n")) {
+                throw new InvalidArgumentException('Unable to convert to integer.');
+            }
+        }
         $this->_base = $base;
     }
 

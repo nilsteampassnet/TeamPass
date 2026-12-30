@@ -13,6 +13,8 @@ namespace GuzzleHttp\Promise;
  */
 class Promise implements PromiseInterface
 {
+    private const WAIT_LIST_LIMIT = 32;
+
     private $state = self::PENDING;
     private $result;
     private $cancelFn;
@@ -38,23 +40,21 @@ class Promise implements PromiseInterface
         ?callable $onRejected = null
     ): PromiseInterface {
         if ($this->state === self::PENDING) {
-            $p = new Promise(null, [$this, 'cancel']);
+            $p = new Promise();
+            $p->cancelFn = get_class($this) === self::class ? $this : [$this, 'cancel'];
             $this->handlers[] = [$p, $onFulfilled, $onRejected];
-            $p->waitList = $this->waitList;
+            $p->waitList = isset($this->waitList[self::WAIT_LIST_LIMIT - 1]) ? $this->nestWaitList() : $this->waitList;
             $p->waitList[] = $this;
 
             return $p;
         }
 
-        // Return a fulfilled promise and immediately invoke any callbacks.
         if ($this->state === self::FULFILLED) {
             $promise = Create::promiseFor($this->result);
 
             return $onFulfilled ? $promise->then($onFulfilled) : $promise;
         }
 
-        // It's either cancelled or rejected, so return a rejected promise
-        // and immediately invoke any callbacks.
         $rejection = Create::rejectionFor($this->result);
 
         return $onRejected ? $rejection->then(null, $onRejected) : $rejection;
@@ -88,26 +88,49 @@ class Promise implements PromiseInterface
 
     public function cancel(): void
     {
-        if ($this->state !== self::PENDING) {
-            return;
+        // Recursing would retain a quadratic number of trace frames.
+        $promise = $this;
+        $chain = [];
+        $failure = null;
+        try {
+            while ($promise->state === self::PENDING) {
+                $promise->waitFn = $promise->waitList = null;
+                $fn = $promise->cancelFn;
+                $promise->cancelFn = null;
+                $chain[] = $promise;
+                if ($fn instanceof self && get_class($fn) === self::class) {
+                    $promise = $fn;
+                    continue;
+                }
+                if ($fn) {
+                    $fn();
+                }
+                break;
+            }
+        } catch (\Throwable $e) {
+            $failure = $e;
         }
 
-        $this->waitFn = $this->waitList = null;
-
-        if ($this->cancelFn) {
-            $fn = $this->cancelFn;
-            $this->cancelFn = null;
+        while ($chain) {
+            $promise = array_pop($chain);
             try {
-                $fn();
+                if ($failure !== null) {
+                    $reason = $failure;
+                    $failure = null;
+                    $promise->reject($reason);
+                }
+
+                // Reject the promise only if it wasn't rejected in a then callback.
+                if ($promise->state === self::PENDING) {
+                    $promise->reject(new CancellationException('Promise has been cancelled'));
+                }
             } catch (\Throwable $e) {
-                $this->reject($e);
+                $failure = $e;
             }
         }
 
-        // Reject the promise only if it wasn't rejected in a then callback.
-        /** @psalm-suppress RedundantCondition */
-        if ($this->state === self::PENDING) {
-            $this->reject(new CancellationException('Promise has been cancelled'));
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 
@@ -252,6 +275,35 @@ class Promise implements PromiseInterface
         }
     }
 
+    private function nestWaitList(): array
+    {
+        $waitList = $this->waitList;
+        $lists = [];
+        if (is_array($waitList[0])) {
+            $lists = $waitList[0];
+            // array_shift() could run a destructor with the list in its stack trace.
+            $waitList = array_slice($waitList, 1);
+        }
+        if (isset($lists[self::WAIT_LIST_LIMIT - 1])) {
+            $lists = [$lists];
+        }
+        // Full lists are grouped because PHP frees nested arrays recursively.
+        $lists[] = $waitList;
+
+        return [$lists];
+    }
+
+    private function flattenWaitList(): array
+    {
+        $levels = [[array_slice($this->waitList, 1)]];
+        for ($lists = $this->waitList[0]; is_array($lists[0][0]); $lists = $lists[0]) {
+            $levels[] = array_slice($lists, 1);
+        }
+        $levels[] = $lists;
+
+        return array_merge(...array_merge(...array_reverse($levels)));
+    }
+
     private function waitIfPending(): void
     {
         if ($this->state !== self::PENDING) {
@@ -297,7 +349,7 @@ class Promise implements PromiseInterface
 
     private function invokeWaitList(): void
     {
-        $waitList = $this->waitList;
+        $waitList = is_array($this->waitList[0]) ? $this->flattenWaitList() : $this->waitList;
         $this->waitList = null;
 
         foreach ($waitList as $result) {

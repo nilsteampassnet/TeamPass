@@ -6,10 +6,17 @@ namespace SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier;
 
 use function array_key_exists;
 use function count;
+use const E_USER_DEPRECATED;
+use RuntimeException;
+use SpomkyLabs\Pki\ASN1\Exception\TooManyElementsException;
 use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
+use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\ECPublicKeyAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\Ed25519AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\Ed448AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSA44AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSA65AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\MLDSA87AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\RSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\X25519AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\X448AlgorithmIdentifier;
@@ -30,6 +37,8 @@ use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Hash\SHA224AlgorithmIdentifie
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Hash\SHA256AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Hash\SHA384AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Hash\SHA512AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\PBE\PBES2AlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\PBE\PBKDF2AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\ECDSAWithSHA1AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\ECDSAWithSHA224AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\ECDSAWithSHA256AlgorithmIdentifier;
@@ -38,6 +47,7 @@ use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\ECDSAWithSHA512Algo
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\MD2WithRSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\MD4WithRSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\MD5WithRSAEncryptionAlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\RSASSAPSSAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA1WithRSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA224WithRSAEncryptionAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\SHA256WithRSAEncryptionAlgorithmIdentifier;
@@ -68,12 +78,17 @@ final class AlgorithmIdentifierFactory
         AlgorithmIdentifier::OID_X448 => X448AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_ED25519 => Ed25519AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_ED448 => Ed448AlgorithmIdentifier::class,
+        AlgorithmIdentifier::OID_ML_DSA_44 => MLDSA44AlgorithmIdentifier::class,
+        AlgorithmIdentifier::OID_ML_DSA_65 => MLDSA65AlgorithmIdentifier::class,
+        AlgorithmIdentifier::OID_ML_DSA_87 => MLDSA87AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_DES_CBC => DESCBCAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_DES_EDE3_CBC => DESEDE3CBCAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_RC2_CBC => RC2CBCAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_AES_128_CBC => AES128CBCAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_AES_192_CBC => AES192CBCAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_AES_256_CBC => AES256CBCAlgorithmIdentifier::class,
+        AlgorithmIdentifier::OID_PBKDF2 => PBKDF2AlgorithmIdentifier::class,
+        AlgorithmIdentifier::OID_PBES2 => PBES2AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_HMAC_WITH_SHA1 => HMACWithSHA1AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_HMAC_WITH_SHA224 => HMACWithSHA224AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_HMAC_WITH_SHA256 => HMACWithSHA256AlgorithmIdentifier::class,
@@ -93,6 +108,7 @@ final class AlgorithmIdentifierFactory
         AlgorithmIdentifier::OID_SHA256_WITH_RSA_ENCRYPTION => SHA256WithRSAEncryptionAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_SHA384_WITH_RSA_ENCRYPTION => SHA384WithRSAEncryptionAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_SHA512_WITH_RSA_ENCRYPTION => SHA512WithRSAEncryptionAlgorithmIdentifier::class,
+        AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION => RSASSAPSSAlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA1 => ECDSAWithSHA1AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA224 => ECDSAWithSHA224AlgorithmIdentifier::class,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA256 => ECDSAWithSHA256AlgorithmIdentifier::class,
@@ -160,10 +176,35 @@ final class AlgorithmIdentifierFactory
             ->oid();
         $params = $seq->has(1) ? $seq->at(1) : null;
         $cls = $this->getClass($oid);
+        if ($cls === RSASSAPSSAlgorithmIdentifier::class) {
+            return self::parseRSASSAPSS($params);
+        }
         if ($cls !== null) {
             return $cls::fromASN1Params($params);
         }
 
         return GenericAlgorithmIdentifier::create($oid, $params);
+    }
+
+    /**
+     * Until its parameters were modelled, id-RSASSA-PSS was read as a GenericAlgorithmIdentifier whatever they held.
+     * A key whose parameters do not decode is still read that way; a signed structure refuses it as it did, since a
+     * generic identifier names no signature algorithm. An input beyond the limit of `Element::setMaxElements()` is
+     * refused, whichever value goes beyond it.
+     */
+    private static function parseRSASSAPSS(?UnspecifiedType $params): AlgorithmIdentifier
+    {
+        try {
+            return RSASSAPSSAlgorithmIdentifier::fromASN1Params($params);
+        } catch (TooManyElementsException $e) {
+            throw $e;
+        } catch (RuntimeException $e) {
+            @trigger_error(sprintf(
+                'RSASSA-PSS parameters that cannot be decoded are deprecated and will be refused in 2.0.0. They are '
+                . 'kept as they are, in a GenericAlgorithmIdentifier. %s',
+                $e->getMessage()
+            ), E_USER_DEPRECATED);
+            return GenericAlgorithmIdentifier::create(AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION, $params);
+        }
     }
 }

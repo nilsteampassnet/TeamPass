@@ -1,23 +1,23 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-18 09:04:02
+**Generated:** 2026-12-29 08:54:43
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
 
 | Package | Version | License | Status |
 |---------|---------|---------|--------|
-| bjeavons/zxcvbn-php | 1.4.2 | MIT | ✅ Compatible |
+| bjeavons/zxcvbn-php | 1.4.3 | MIT | ✅ Compatible |
 | brick/math | 0.14.8 | MIT | ✅ Compatible |
 | carbonphp/carbon-doctrine-types | 3.2.1 | MIT | ✅ Compatible |
 | composer/ca-bundle | 1.6.2 | MIT | ✅ Compatible |
-| composer/class-map-generator | 1.9.0 | MIT | ✅ Compatible |
+| composer/class-map-generator | 1.9.2 | MIT | ✅ Compatible |
 | composer/composer | 2.11.4 | MIT | ✅ Compatible |
 | composer/metadata-minifier | 1.0.1 | MIT | ✅ Compatible |
 | composer/pcre | 3.4.0 | MIT | ✅ Compatible |
-| composer/semver | 3.6.0 | MIT | ✅ Compatible |
+| composer/semver | 3.6.2 | MIT | ✅ Compatible |
 | composer/spdx-licenses | 1.6.0 | MIT | ✅ Compatible |
-| composer/xdebug-handler | 3.1.0 | MIT | ✅ Compatible |
+| composer/xdebug-handler | 3.1.1 | MIT | ✅ Compatible |
 | defuse/php-encryption | v2.4.0 | MIT | ✅ Compatible |
 | directorytree/ldaprecord | v3.8.6 | MIT | ✅ Compatible |
 | dittertp/gibberish-aes-php | 4.0.0 | MIT | ✅ Compatible |
@@ -26,42 +26,42 @@
 | doctrine/lexer | 3.0.3 | MIT | ✅ Compatible |
 | dragonmantank/cron-expression | v3.6.1 | MIT | ✅ Compatible |
 | duosecurity/duo_universal_php | 1.2.0 | BSD-3-Clause | ✅ Compatible |
-| egulias/email-validator | 4.0.5 | MIT | ✅ Compatible |
+| egulias/email-validator | 4.0.7 | MIT | ✅ Compatible |
 | elegantweb/sanitizer | v2.4.0 | MIT | ✅ Compatible |
 | evenement/evenement | v3.0.2 | MIT | ✅ Compatible |
 | ezimuel/php-secure-session | dev-composer-update | BSD-3-Clause | ✅ Compatible |
 | ezyang/htmlpurifier | v4.19.1 | LGPL-2.1-or-later | ✅ Compatible |
-| firebase/php-jwt | v7.3.0 | BSD-3-Clause | ✅ Compatible |
+| firebase/php-jwt | v7.3.1 | BSD-3-Clause | ✅ Compatible |
 | goodby/csv | 1.3.0 | MIT | ✅ Compatible |
-| guzzlehttp/guzzle | 7.19.1 | MIT | ✅ Compatible |
-| guzzlehttp/promises | 2.6.2 | MIT | ✅ Compatible |
-| guzzlehttp/psr7 | 2.13.8 | MIT | ✅ Compatible |
+| guzzlehttp/guzzle | 7.19.2 | MIT | ✅ Compatible |
+| guzzlehttp/promises | 2.6.5 | MIT | ✅ Compatible |
+| guzzlehttp/psr7 | 2.13.9 | MIT | ✅ Compatible |
 | hackzilla/password-generator | 1.7.2 | MIT | ✅ Compatible |
-| illuminate/collections | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/conditionable | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/container | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/contracts | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/filesystem | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/macroable | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/reflection | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/support | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/translation | v12.76.0 | MIT | ✅ Compatible |
-| illuminate/validation | v12.76.0 | MIT | ✅ Compatible |
+| illuminate/collections | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/conditionable | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/container | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/contracts | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/filesystem | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/macroable | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/reflection | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/support | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/translation | v12.78.0 | MIT | ✅ Compatible |
+| illuminate/validation | v12.78.0 | MIT | ✅ Compatible |
 | justinrainbow/json-schema | 6.16.0 | MIT | ✅ Compatible |
 | league/oauth2-client | 2.9.1 | MIT | ✅ Compatible |
 | marc-mabe/php-enum | v4.7.2 | BSD-3-Clause | ✅ Compatible |
 | moxiecode/plupload | v3.1.5 | (GPL-2.0 or OEM) | ✅ Compatible |
 | neitanod/forceutf8 | v2.0.4 | BSD-3-Clause | ✅ Compatible |
-| nesbot/carbon | 3.15.2 | MIT | ✅ Compatible |
+| nesbot/carbon | 3.17.0 | MIT | ✅ Compatible |
 | owasp/csrf-protector-php | v1.0.2 | Apache-2.0 | ✅ Compatible |
 | paragonie/constant_time_encoding | v3.1.5 | MIT | ✅ Compatible |
 | paragonie/random_compat | v9.99.100 | MIT | ✅ Compatible |
 | peppeocchi/php-cron-scheduler | v4.0 | MIT | ✅ Compatible |
 | phpdocumentor/reflection-common | 2.2.1 | MIT | ✅ Compatible |
 | phpdocumentor/reflection-docblock | 6.0.3 | MIT | ✅ Compatible |
-| phpdocumentor/type-resolver | 2.1.0 | MIT | ✅ Compatible |
-| phpmailer/phpmailer | v7.5.0 | LGPL-2.1-only | ✅ Compatible |
-| phpseclib/phpseclib | 3.0.59 | MIT | ✅ Compatible |
+| phpdocumentor/type-resolver | 2.1.1 | MIT | ✅ Compatible |
+| phpmailer/phpmailer | v7.5.2 | LGPL-2.1-only | ✅ Compatible |
+| phpseclib/phpseclib | 3.0.60 | MIT | ✅ Compatible |
 | phpstan/phpdoc-parser | 2.6.1 | MIT | ✅ Compatible |
 | psr/cache | 3.0.0 | MIT | ✅ Compatible |
 | psr/clock | 1.0.0 | MIT | ✅ Compatible |
@@ -81,14 +81,14 @@
 | react/socket | v1.17.0 | MIT | ✅ Compatible |
 | react/stream | v1.4.0 | MIT | ✅ Compatible |
 | robthree/twofactorauth | v2.1.0 | MIT | ✅ Compatible |
-| seld/jsonlint | 1.12.3 | MIT | ✅ Compatible |
+| seld/jsonlint | 1.12.5 | MIT | ✅ Compatible |
 | seld/phar-utils | 1.2.3 | MIT | ✅ Compatible |
 | seld/signal-handler | 2.0.2 | MIT | ✅ Compatible |
 | sergeytsalkov/meekrodb | v2.5.2 | LGPL-3.0 | ✅ Compatible |
-| spomky-labs/aes-key-wrap | v7.0.1 | MIT | ✅ Compatible |
-| spomky-labs/cbor-php | 3.5.0 | MIT | ✅ Compatible |
-| spomky-labs/otphp | 11.6.0 | MIT | ✅ Compatible |
-| spomky-labs/pki-framework | 1.6.4 | MIT | ✅ Compatible |
+| spomky-labs/aes-key-wrap | 7.0.2 | MIT | ✅ Compatible |
+| spomky-labs/cbor-php | 3.5.1 | MIT | ✅ Compatible |
+| spomky-labs/otphp | 11.6.1 | MIT | ✅ Compatible |
+| spomky-labs/pki-framework | 1.7.0 | MIT | ✅ Compatible |
 | symfony/clock | v7.4.21 | MIT | ✅ Compatible |
 | symfony/console | v7.4.27 | MIT | ✅ Compatible |
 | symfony/contracts | v3.8.1 | MIT | ✅ Compatible |
@@ -138,11 +138,12 @@
 | tecnickcom/tcpdf | 6.11.4 | LGPL-3.0-or-later | ✅ Compatible |
 | thenetworg/oauth2-azure | v2.2.6 | MIT | ✅ Compatible |
 | tiben/crontab-manager | v1.4.0 | Apache-2.0 | ✅ Compatible |
-| voku/anti-xss | 4.1.50 | MIT | ✅ Compatible |
-| voku/portable-ascii | 2.1.1 | MIT | ✅ Compatible |
-| voku/portable-utf8 | 6.1.2 | (Apache-2.0 or GPL-2.0) | ✅ Compatible |
-| web-auth/cose-lib | 4.9.0 | MIT | ✅ Compatible |
-| web-auth/webauthn-lib | 5.3.18 | MIT | ✅ Compatible |
+| voku/anti-xss | 4.2.5 | MIT | ✅ Compatible |
+| voku/portable-ascii | 2.1.2 | MIT | ✅ Compatible |
+| voku/portable-utf8 | 7.2.5 | (Apache-2.0 or GPL-2.0) | ✅ Compatible |
+| voku/portable-utf8-emoji-data | 1.1.1 | (Apache-2.0 OR GPL-2.0-only) | ✅ Compatible |
+| web-auth/cose-lib | 4.9.1 | MIT | ✅ Compatible |
+| web-auth/webauthn-lib | 5.4.2 | MIT | ✅ Compatible |
 | webmozart/assert | 2.6.0 | MIT | ✅ Compatible |
 
 ## JavaScript/CSS Dependencies
@@ -157,8 +158,8 @@
 
 ## Summary
 
-- **Total Dependencies:** 142
-- **PHP Dependencies:** 137
+- **Total Dependencies:** 143
+- **PHP Dependencies:** 138
 - **JavaScript Dependencies:** 5
 - **Errors:** 0
 - **Warnings:** 1
@@ -191,4 +192,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-18 09:04:02*
+*Auto-generated report - Last updated: 2026-12-29 08:54:43*

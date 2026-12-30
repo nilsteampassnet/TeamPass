@@ -12,6 +12,7 @@ use function preg_match;
 use function sort;
 use const SORT_STRING;
 use SpomkyLabs\Pki\X501\ASN1\RDN;
+use SpomkyLabs\Pki\X501\StringPrep\SpaceHandlingDeprecation;
 use SpomkyLabs\Pki\X509\Certificate\Extension\NameConstraints\GeneralSubtree;
 use SpomkyLabs\Pki\X509\CertificationPath\Exception\PathValidationException;
 use SpomkyLabs\Pki\X509\GeneralName\DirectoryName;
@@ -372,12 +373,15 @@ final class NameConstraintsMatcher
         if (count($baseRDNs) > count($nameRDNs)) {
             return false;
         }
-        foreach ($baseRDNs as $i => $rdn) {
-            if (! self::rdnEquals($rdn, $nameRDNs[$i])) {
-                return false;
+
+        return SpaceHandlingDeprecation::deferUntilEqual(static function () use ($baseRDNs, $nameRDNs): bool {
+            foreach ($baseRDNs as $i => $rdn) {
+                if (! self::rdnEquals($rdn, $nameRDNs[$i])) {
+                    return false;
+                }
             }
-        }
-        return true;
+            return true;
+        });
     }
 
     /**
@@ -393,8 +397,15 @@ final class NameConstraintsMatcher
         if ($baseKey === false || $nameKey === false) {
             return $base->equals($name);
         }
+        if ($baseKey !== $nameKey) {
+            return false;
+        }
+        $strictKey = $base->strictComparisonKey();
+        if ($strictKey !== null && $strictKey !== $name->strictComparisonKey()) {
+            SpaceHandlingDeprecation::trigger();
+        }
 
-        return $baseKey === $nameKey;
+        return true;
     }
 
     /**

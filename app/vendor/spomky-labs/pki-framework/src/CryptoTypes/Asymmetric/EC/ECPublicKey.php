@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\CryptoTypes\Asymmetric\EC;
 
 use function array_key_exists;
+use const E_USER_DEPRECATED;
 use function in_array;
 use InvalidArgumentException;
 use LogicException;
@@ -20,6 +21,7 @@ use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\ECPublicKeyAlgorit
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\AlgorithmIdentifierType;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKey;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKeyInfo;
+use function sprintf;
 use UnexpectedValueException;
 
 /**
@@ -29,6 +31,34 @@ use UnexpectedValueException;
  */
 final class ECPublicKey extends PublicKey
 {
+    /**
+     * Curves whose size fromCoordinates() used before 1.7.0: a coordinate larger than their field is refused.
+     *
+     * @var list<string>
+     */
+    private const CURVES_REFUSING_LARGE_COORDINATES = [
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME192V1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME192V2,
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME192V3,
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME239V1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME239V2,
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME239V3,
+        ECPublicKeyAlgorithmIdentifier::CURVE_PRIME256V1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP112R1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP112R2,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP128R1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP128R2,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP160K1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP160R1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP160R2,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP192K1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP224K1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP224R1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP256K1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP384R1,
+        ECPublicKeyAlgorithmIdentifier::CURVE_SECP521R1,
+    ];
+
     /**
      * Elliptic curve public key.
      */
@@ -47,6 +77,7 @@ final class ECPublicKey extends PublicKey
             throw new InvalidArgumentException('Invalid ECPoint.');
         }
         $this->ecPoint = $ecPoint;
+        $this->checkLength();
     }
 
     public static function create(string $ecPoint, ?string $namedCurve = null): self
@@ -56,6 +87,10 @@ final class ECPublicKey extends PublicKey
 
     /**
      * Initialize from curve point coordinates.
+     *
+     * Without `$bits`, the coordinates are padded to the field size of a known curve. On a curve sized since 1.7.0,
+     * a coordinate larger than the field is still kept unpadded, as before, with a deprecation notice, and will be
+     * refused in 2.0.0.
      *
      * @param int|string $x X coordinate as a base10 number
      * @param int|string $y Y coordinate as a base10 number
@@ -68,13 +103,11 @@ final class ECPublicKey extends PublicKey
         ?string $named_curve = null,
         ?int $bits = null
     ): self {
-        // if bitsize is not explicitly set, check from supported curves
-        if (! isset($bits) && isset($named_curve)) {
-            $bits = self::_curveSize($named_curve);
-        }
         $mlen = null;
         if (isset($bits)) {
             $mlen = (int) ceil($bits / 8);
+        } elseif (isset($named_curve)) {
+            $mlen = self::coordinateLength($named_curve, $x, $y);
         }
         $x_os = ECConversion::integerToOctetString(Integer::create($x), $mlen)->string();
         $y_os = ECConversion::integerToOctetString(Integer::create($y), $mlen)->string();
@@ -126,6 +159,9 @@ final class ECPublicKey extends PublicKey
     /**
      * Get curve point coordinates in octet string representation.
      *
+     * A point with an odd number of bytes after its first one is still split ignoring its last byte, with a
+     * deprecation notice, and will be refused in 2.0.0.
+     *
      * @return string[] tuple of X and Y field elements as a string
      */
     public function curvePointOctets(): array
@@ -137,6 +173,13 @@ final class ECPublicKey extends PublicKey
         $length = (int) floor(mb_strlen($str, '8bit') / 2);
         if ($length < 1) {
             throw new RuntimeException('Invalid EC point.');
+        }
+        if (mb_strlen($str, '8bit') % 2 !== 0) {
+            @trigger_error(sprintf(
+                'Reading the coordinates of an uncompressed EC point of %d bytes is deprecated and will be refused '
+                . 'in 2.0.0. They cannot have the same length: the last byte is ignored.',
+                mb_strlen($this->ecPoint, '8bit')
+            ), E_USER_DEPRECATED);
         }
         [$x, $y] = mb_str_split($str, $length, '8bit');
         return [$x, $y];
@@ -196,6 +239,67 @@ final class ECPublicKey extends PublicKey
     {
         // ECPoint is directly mapped to subjectPublicKey
         return BitString::create($this->ecPoint);
+    }
+
+    /**
+     * A point on a curve whose field takes n bytes is encoded in 1 + 2n bytes uncompressed and in 1 + n bytes
+     * compressed (SEC 1 section 2.3.3, RFC 5480 section 2.2). Another length on a curve of known size is still
+     * accepted, with a deprecation notice, and will be refused in 2.0.0.
+     */
+    private function checkLength(): void
+    {
+        if ($this->namedCurve === null) {
+            return;
+        }
+        $bits = self::_curveSize($this->namedCurve);
+        if ($bits === null) {
+            return;
+        }
+        $fieldSize = (int) ceil($bits / 8);
+        $compressed = $this->isCompressed();
+        $expected = $compressed ? 1 + $fieldSize : 1 + 2 * $fieldSize;
+        $length = mb_strlen($this->ecPoint, '8bit');
+        if ($length !== $expected) {
+            @trigger_error(sprintf(
+                'An EC point of %d bytes in %s form on curve %s is deprecated and will be refused in 2.0.0. This '
+                . 'curve takes %d bytes in that form.',
+                $length,
+                $compressed ? 'compressed' : 'uncompressed',
+                $this->namedCurve,
+                $expected
+            ), E_USER_DEPRECATED);
+        }
+    }
+
+    /**
+     * Length fromCoordinates() pads the coordinates to on a named curve, null to keep them unpadded. The constructor
+     * reports an unpadded point of another length than the curve's; one of the same length is reported here.
+     */
+    private static function coordinateLength(string $namedCurve, int|string $x, int|string $y): ?int
+    {
+        $bits = self::_curveSize($namedCurve);
+        if ($bits === null) {
+            return null;
+        }
+        $mlen = (int) ceil($bits / 8);
+        if (in_array($namedCurve, self::CURVES_REFUSING_LARGE_COORDINATES, true)) {
+            return $mlen;
+        }
+        $xLength = mb_strlen(ECConversion::numberToOctets($x), '8bit');
+        $yLength = mb_strlen(ECConversion::numberToOctets($y), '8bit');
+        if (max($xLength, $yLength) <= $mlen) {
+            return $mlen;
+        }
+        if ($xLength + $yLength === 2 * $mlen) {
+            @trigger_error(sprintf(
+                'A coordinate of %d bytes on curve %s is deprecated and will be refused in 2.0.0. This curve takes '
+                . '%d bytes per coordinate.',
+                max($xLength, $yLength),
+                $namedCurve,
+                $mlen
+            ), E_USER_DEPRECATED);
+        }
+        return null;
     }
 
     /**

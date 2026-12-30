@@ -13,6 +13,7 @@ return array(
     'ZxcvbnPhp\\' => array($vendorDir . '/bjeavons/zxcvbn-php/src'),
     'Webmozart\\Assert\\' => array($vendorDir . '/webmozart/assert/src'),
     'Webauthn\\' => array($vendorDir . '/web-auth/webauthn-lib/src'),
+    'Voku\\PortableUtf8EmojiData\\' => array($vendorDir . '/voku/portable-utf8-emoji-data/src'),
     'TiBeN\\' => array($vendorDir . '/tiben/crontab-manager/src'),
     'TheNetworg\\OAuth2\\Client\\' => array($vendorDir . '/thenetworg/oauth2-azure/src'),
     'TeampassWebSocket\\' => array($baseDir . '/app/websocket/src'),

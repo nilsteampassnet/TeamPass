@@ -51,18 +51,18 @@
     "require": {
         "php": ">=8.1",
         "ext-mbstring": "*",
-        "brick/math": "^0.10|^0.11|^0.12|^0.13|^0.14|^0.15|^0.16|^0.17|^0.18|^0.19|^0.20|^1.0"
+        "brick/math": "^0.10|^0.11|^0.12|^0.13|^0.14|^0.15|^0.16|^0.17|^0.18|^0.19|^0.20|^1.0",
+        "symfony/polyfill-intl-normalizer": "^1.20"
     },
     "require-dev": {
         "ext-gmp": "*",
         "ext-openssl": "*",
-        "roave/security-advisories": "dev-latest",
         "symfony/string": "^6.4|^7.0|^8.0",
         "symfony/var-dumper": "^6.4|^7.0|^8.0"
     },
     "suggest": {
         "ext-openssl": "For OpenSSL based cyphering",
-        "ext-sodium": "To verify Ed25519 signatures where the OpenSSL extension has no EdDSA",
+        "ext-sodium": "To verify Ed25519 signatures and derive missing Ed25519 and X25519 public keys where the OpenSSL extension cannot",
         "ext-gmp": "For better performance (or BCMath)",
         "ext-bcmath": "For better performance (or GMP)"
     },

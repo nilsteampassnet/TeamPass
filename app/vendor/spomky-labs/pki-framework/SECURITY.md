@@ -2,13 +2,8 @@
 
 ## Supported Versions
 
-Only the latest stable release line receives security fixes. If you run an older one, upgrade before reporting: a fix
-will not be backported to it.
-
-| Version | Supported          |
-|---------|--------------------|
-| 1.6.x   | :white_check_mark: |
-| < 1.6   | :x:                |
+The maintained versions, and until when each one receives bug and security fixes, are listed on the
+[roadmap](https://docs.spomky-labs.com/roadmap/#calendar).
 
 ## Reporting a Vulnerability
 

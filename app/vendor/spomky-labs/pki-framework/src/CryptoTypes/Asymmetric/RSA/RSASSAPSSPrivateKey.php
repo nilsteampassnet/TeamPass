@@ -8,16 +8,22 @@ use SpomkyLabs\Pki\ASN1\Type\Constructed\Sequence;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\Integer;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\CryptoEncoding\PEM;
-use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\RSAPSSSSAEncryptionAlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\AlgorithmIdentifierType;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\RSASSAPSSAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PrivateKey;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKey;
 use UnexpectedValueException;
 
 /**
- * Implements PKCS #1 RSASSAPSSPrivateKey ASN.1 type.
+ * RSA private key restricted to RSASSA-PSS.
+ *
+ * The key itself is a PKCS #1 RSAPrivateKey: only the algorithm identifier of its PrivateKeyInfo, id-RSASSA-PSS with
+ * its optional parameters, tells it apart from an rsaEncryption key. Such a key only exists as a PrivateKeyInfo, so
+ * that is what `toPEM()` writes, and a key read from one keeps its algorithm identifier as it was read.
  *
  * @see https://datatracker.ietf.org/doc/html/rfc8017#section-8.1
+ * @see https://datatracker.ietf.org/doc/html/rfc4055#section-3.1
  */
 final class RSASSAPSSPrivateKey extends PrivateKey
 {
@@ -27,6 +33,7 @@ final class RSASSAPSSPrivateKey extends PrivateKey
      * @param string $exponent1 First factor exponent
      * @param string $exponent2 Second factor exponent
      * @param string $coefficient CRT coefficient of the second factor
+     * @param null|AlgorithmIdentifierType $algorithmIdentifier Algorithm identifier the key was read with
      */
     private function __construct(
         private readonly string $modulus,
@@ -36,7 +43,8 @@ final class RSASSAPSSPrivateKey extends PrivateKey
         private readonly string $prime2,
         private readonly string $exponent1,
         private readonly string $exponent2,
-        private readonly string $coefficient
+        private readonly string $coefficient,
+        private readonly ?AlgorithmIdentifierType $algorithmIdentifier = null
     ) {
     }
 
@@ -179,17 +187,48 @@ final class RSASSAPSSPrivateKey extends PrivateKey
         return $this->coefficient;
     }
 
+    /**
+     * The algorithm identifier the key was read with, parameters included, or id-RSASSA-PSS without parameters for a
+     * key created from its components.
+     */
     public function algorithmIdentifier(): AlgorithmIdentifierType
     {
-        return RSAPSSSSAEncryptionAlgorithmIdentifier::create();
+        return $this->algorithmIdentifier ?? RSASSAPSSAlgorithmIdentifier::fromASN1Params();
     }
 
     /**
+     * Get self with the algorithm identifier of the PrivateKeyInfo the key was read from.
+     *
+     * @internal
+     */
+    public function withAlgorithmIdentifier(AlgorithmIdentifierType $algorithmIdentifier): self
+    {
+        if ($algorithmIdentifier->oid() !== AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION) {
+            throw new UnexpectedValueException('Not an RSASSA-PSS algorithm identifier.');
+        }
+        return new self(
+            $this->modulus,
+            $this->publicExponent,
+            $this->privateExponent,
+            $this->prime1,
+            $this->prime2,
+            $this->exponent1,
+            $this->exponent2,
+            $this->coefficient,
+            $algorithmIdentifier
+        );
+    }
+
+    /**
+     * The public key carries the algorithm identifier of the private key, so that its PublicKeyInfo stays restricted
+     * to RSASSA-PSS.
+     *
      * @return RSAPublicKey
      */
     public function publicKey(): PublicKey
     {
-        return RSAPublicKey::create($this->modulus, $this->publicExponent);
+        return RSAPublicKey::create($this->modulus, $this->publicExponent)
+            ->withAlgorithmIdentifier($this->algorithmIdentifier());
     }
 
     /**
@@ -216,8 +255,13 @@ final class RSASSAPSSPrivateKey extends PrivateKey
             ->toDER();
     }
 
+    /**
+     * Write the key as a PrivateKeyInfo, the only form an RSASSA-PSS key has: a PKCS #1 structure has no room for the
+     * algorithm identifier.
+     */
     public function toPEM(): PEM
     {
-        return PEM::create(PEM::TYPE_PRIVATE_KEY, $this->toDER());
+        return $this->privateKeyInfo()
+            ->toPEM();
     }
 }
