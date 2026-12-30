@@ -194,7 +194,12 @@ parameters only. Empty pairs and unknown options are ignored. Duplicate supporte
 parameters, malformed filters and missing filters return `400`. Use unsigned decimal
 integers without leading zeros. `limit` defaults to 50 (1–500) and `offset` to 0.
 
-Returns an array of `{ id, folder_id, label, revision, login, url, has_otp, favicon_url, fa_icon }` ordered by decoded label then ID,
+`label_mode=all` (announced by `supported.item_summary_label_terms`) requires every
+whitespace-separated term of `label`, in any order, before counting and paging. It takes
+1 to 5 terms of at most 100 characters. More terms, any other mode or a missing `label`
+return `400`, so a client sending raw user input needs a fallback.
+
+Returns an array of `{ id, folder_id, label, revision, login, url, has_otp, favicon_url, fa_icon, tags }` ordered by decoded label then ID,
 with `Cache-Control: no-store` and `X-Total-Count` before pagination. The same live folder
 and item restrictions as `item/get` apply. Only items with a stored password and a
 non-empty sharekey for the caller qualify. Unknown and inaccessible folders contribute
