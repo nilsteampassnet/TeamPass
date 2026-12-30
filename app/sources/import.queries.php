@@ -922,6 +922,7 @@ switch ($inputData['type']) {
         }
 
         if (count($folderCreationError) > 0) {
+            rebuildAfterImportFailure($targetFolderId, (int) $session->get('user-id'));
             $errorMessage = [];
             $existingPaths = [];
             foreach ($folderCreationError as $error) {
@@ -1604,6 +1605,7 @@ switch ($inputData['type']) {
                     $categoryInheritance
                 );
             } catch (Throwable $error) {
+                rebuildAfterImportFailure($destinationFolderId, (int) $session->get('user-id'));
                 echo prepareExchangedData(['error' => true, 'message' => $lang->get('import_error_folder_creation')], 'encode');
                 break 2;
             }
@@ -2057,6 +2059,17 @@ function createFolder(
     }
 
     return $existingId;
+}
+
+/**
+ * Earlier folders are already committed and the client may never reach finalization.
+ * Rebuild outside the failed transaction before readers refresh their folder cache.
+ */
+function rebuildAfterImportFailure(int $destinationId, int $userId): void
+{
+    $tree = new NestedTree(prefixTable('nested_tree'), 'id', 'parent_id', 'title');
+    $tree->rebuild();
+    invalidateCacheForFolderUsers($destinationId, [$userId]);
 }
 
 /**

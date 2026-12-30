@@ -354,6 +354,39 @@ class FolderSpecialOptionsTest extends TestCase
         self::assertSame([], DB::$writes);
     }
 
+    /** A failed second insert must not leave the committed first folder outside the tree. */
+    public function testPartialKeePassImportRebuildsAfterRollbackBeforeReportingFailure(): void
+    {
+        DB::reset();
+        DB::$failFolder = 'Second';
+        $loop = sourceBetween(productionSource('app/sources/import.queries.php'),
+            '$categoryInheritance = new FieldCategoryInheritance();', '// KEEPASS - CREATE ITEMS');
+        evaluateSource('switch (1) { case 1: ' . $loop . '}', [
+            'destinationFolderId' => 7, 'startPathLevel' => 0, 'arrFolders' => [],
+            'destinationFolderInfos' => ['importPF' => false, 'levelPwComplexity' => 60],
+            'post_folders' => [
+                ['uuid' => 'a', 'parentFolderId' => 'root', 'folderName' => 'First', 'level' => 1],
+                ['uuid' => 'b', 'parentFolderId' => 'a', 'folderName' => 'Second', 'level' => 2],
+            ],
+            'session' => new TestSession(), 'lang' => new TestSession(),
+        ]);
+        self::assertSame(['commit', [100, []], 'rollback', 'rebuild', [7, [1]], 'error'], DB::$events);
+    }
+
+    /** A CSV batch can report several errors. Repair the tree only once for the batch. */
+    public function testCsvFolderFailuresRebuildOnceBeforeReturningErrors(): void
+    {
+        DB::reset();
+        $failure = ['path' => 'A', 'folderName' => 'A', 'parentId' => 7, 'message' => 'failed'];
+        $handler = sourceBetween(productionSource('app/sources/import.queries.php'),
+            'if (count($folderCreationError) > 0)', "case 'import_csv_items':");
+        evaluateSource('switch (1) { case 1: ' . $handler . '}', [
+            'targetFolderId' => 7, 'session' => new TestSession(), 'itemsPath' => [1, 2],
+            'folderCreationError' => [$failure, $failure], 'folderIdMap' => [],
+        ]);
+        self::assertSame(['rebuild', [7, [1]], 'error'], DB::$events);
+    }
+
     /** Combine operation, exception flags, folder privacy and required strength. */
     public static function passwordCases(): iterable
     {
