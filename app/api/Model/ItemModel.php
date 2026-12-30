@@ -786,7 +786,8 @@ class ItemModel
             $data[$field] = (string) filter_var($data[$field], FILTER_SANITIZE_FULL_SPECIAL_CHARS);
         }
 
-        $data['tags'] = htmlspecialchars($data['tags']);
+        // Existing entities are kept, as for label and login: a client may send back what it read.
+        $data['tags'] = htmlspecialchars($data['tags'], double_encode: false);
         $data['email'] = (string) filter_var(htmlspecialchars_decode($data['email']), FILTER_SANITIZE_EMAIL);
         $data['url'] = $this->sanitizeItemUrl($data['url']);
 
@@ -2541,8 +2542,9 @@ class ItemModel
                     $itemId
                 );
 
-                // Add new tags — encoded like the web form does, a tag is rendered as markup
-                $this->addTags($itemId, htmlspecialchars((string) $params['tags']));
+                // Add new tags — encoded because a tag is rendered as markup. Existing entities
+                // are kept, so resending the tags as read does not encode them twice.
+                $this->addTags($itemId, htmlspecialchars((string) $params['tags'], double_encode: false));
             }
 
             // Handle custom fields update

@@ -3103,6 +3103,7 @@
             },
             "ItemScopeSyncEntry": {
                 "type": "object",
+                "description": "Catalogue entry with its scope reference. The label is plain display text. The server has already decoded one layer of HTML entities.",
                 "additionalProperties": false,
                 "required": [
                     "id",
@@ -4088,6 +4089,7 @@
             },
             "FolderNode": {
                 "type": "object",
+                "description": "Folder tree node. The title retains its stored representation and can contain HTML entities. The personal root title is the user ID.",
                 "properties": {
                     "id": {
                         "type": "integer"
@@ -4119,6 +4121,7 @@
             },
             "WritableFolder": {
                 "type": "object",
+                "description": "Flat folder entry. The label can contain stored HTML entities. The personal root uses the account login.",
                 "required": [
                     "id",
                     "label",
@@ -4849,6 +4852,7 @@
             },
             "SyncFolder": {
                 "type": "object",
+                "description": "Folder entry. The label is plain display text. The personal root uses the account login.",
                 "additionalProperties": false,
                 "required": [
                     "id",
