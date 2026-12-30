@@ -27,6 +27,9 @@ final class FieldCategoryInheritance
     /** @var array<int, int> Shared folder ID to parent ID. */
     private array $parents = [];
 
+    /** @var array<int, array<int, int>> Category IDs on parents used in this batch. */
+    private array $links = [];
+
     /**
      * Load only active rules. Most installations initially have none.
      */
@@ -90,12 +93,23 @@ final class FieldCategoryInheritance
             }
             $this->parents[$folderId] = $parentId;
             $seen = [];
+            $rules = [];
             $ancestor = $parentId;
             while ($ancestor !== 0 && isset($this->parents[$ancestor]) && !isset($seen[$ancestor])) {
                 $seen[$ancestor] = true;
-                $ids += $this->rules[$ancestor] ?? [];
+                $rules += $this->rules[$ancestor] ?? [];
                 $ancestor = $this->parents[$ancestor];
             }
+            if ($rules !== []) {
+                // A rule higher up must not undo the exclusion of the direct parent.
+                $this->links[$parentId] ??= array_column(DB::query(
+                    'SELECT id_category FROM ' . prefixTable('categories_folders') . ' WHERE id_folder = %i',
+                    $parentId
+                ), 'id_category', 'id_category');
+                $ids += array_intersect_key($rules, $this->links[$parentId]);
+            }
+            // A later row of the same import can use this folder as its parent.
+            $this->links[$folderId] = $ids;
         }
         if ($ids === []) {
             return;

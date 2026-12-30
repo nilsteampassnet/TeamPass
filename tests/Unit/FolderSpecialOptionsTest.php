@@ -173,12 +173,15 @@ class FolderSpecialOptionsTest extends TestCase
     private function inheritanceRows(): array
     {
         return [
-            [['id_folder' => 6, 'id_category' => 4], ['id_folder' => 8, 'id_category' => 5]],
+            [['id_folder' => 6, 'id_category' => 4], ['id_folder' => 6, 'id_category' => 9],
+                ['id_folder' => 8, 'id_category' => 5]],
             [
                 ['id' => 7, 'parent_id' => 6, 'personal_folder' => 0],
                 ['id' => 6, 'parent_id' => 0, 'personal_folder' => 0],
                 ['id' => 8, 'parent_id' => 0, 'personal_folder' => 0],
             ],
+            // The direct parent has 4 and 5, but only 4 also has a rule in this branch.
+            [['id_category' => 4], ['id_category' => 5]],
         ];
     }
 

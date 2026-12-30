@@ -1538,7 +1538,7 @@ return array(
     'restrict_visibility_to' => 'Restrict visibility to',
     'every_roles' => 'Every roles',
     'fields_inherit_subfolders' => 'Future subfolders',
-    'fields_inherit_subfolders_help' => 'Choose which folders should automatically pass this category on to new subfolders at every level.',
+    'fields_inherit_subfolders_help' => 'Turn on a rule for a folder. New subfolders below it receive this category only if their direct parent has it. Use Apply once to include existing subfolders.',
     'fields_stop_inheritance' => 'Turning off a rule keeps the category on all folders that already have it.',
     'fields_inheritance_upgrade_error' => 'Unable to configure custom field category inheritance.',
     'masked_text' => 'Masked text',

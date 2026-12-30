@@ -408,7 +408,7 @@ return array(
     'restrict_visibility_to' => 'Uniquement visible par',
     'every_roles' => 'Tous les rôles',
     'fields_inherit_subfolders' => 'Futurs sous-dossiers',
-    'fields_inherit_subfolders_help' => 'Activez l’ajout automatique pour les dossiers de votre choix. Leurs nouveaux sous-dossiers recevront la catégorie à tous les niveaux.',
+    'fields_inherit_subfolders_help' => 'Activez une règle sur un dossier. Les nouveaux sous-dossiers ne reçoivent la catégorie que si leur parent direct la possède. Pour inclure les sous-dossiers existants, cochez « Appliquer une seule fois ».',
     'fields_stop_inheritance' => 'Désactiver la règle ne retire la catégorie d’aucun dossier.',
     'fields_inheritance_upgrade_error' => 'Impossible de configurer l’héritage des catégories de champs personnalisés.',
     'masked_text' => 'Texte masqué',

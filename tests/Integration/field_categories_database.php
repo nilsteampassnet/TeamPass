@@ -189,7 +189,7 @@ categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories
     && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
     'Existing values and keys must stay unchanged');
 
-// A rule can cross a pre-existing, unassigned intermediate folder.
+// Enabling a root does not opt excluded subfolders back into the category.
 $roots = ['folders' => [1, 4], 'inheritFolders' => [1]];
 saveFieldCategory($roots + $edit, true);
 categoryCheck(categoryFolders(1) === [1, 4, 99], 'Enabling a rule changed existing descendants');
@@ -204,16 +204,23 @@ $create = static function (int $id, int $parent, array $copied = []) use (&$batc
     DB::query('INSERT INTO ' . prefixTable('nested_tree') . ' (id, parent_id) VALUES (%i, %i)', $id, $parent);
     $batch->assign($parent, $id, $copied);
 };
+$create(32, 3);
+$create(33, 32);
+categoryCheck(categoryFolders(1) === [1, 4, 99], 'A direct parent without the category must stop inheritance');
+
+// An ordinary link on the parent and an active ancestor rule are both required.
+saveFieldCategory(['folders' => [1, 3, 4, 5]] + $roots + $edit, true);
+$batch = new FieldCategoryInheritance();
 $create(21, 3);
 $create(22, 21);
 $create(23, 4);
 $create(31, 7);
-categoryCheck(categoryFolders(1) === [1, 4, 21, 22, 99] && isset(categoryCache(22)['categories'][11]),
+categoryCheck(categoryFolders(1) === [1, 3, 4, 5, 21, 22, 99] && isset(categoryCache(22)['categories'][11]),
     'Future descendants must inherit only under the checked root');
-saveFieldCategory(['folders' => [1, 4, 21], 'inheritFolders' => [1, 21], 'originalFolders' => [1, 4]] + $edit, true);
+saveFieldCategory(['folders' => [1, 3, 4, 5, 21], 'inheritFolders' => [1, 21], 'originalFolders' => [1, 3, 4, 5]] + $edit, true);
 $batch = new FieldCategoryInheritance();
 $create(24, 22, [1, 1]);
-categoryCheck(categoryFolders(1) === [1, 4, 21, 22, 24, 99], 'Copy plus two ancestors must produce one link');
+categoryCheck(categoryFolders(1) === [1, 3, 4, 5, 21, 22, 24, 99], 'Copy plus two ancestors must produce one link');
 categoryCheck(array_map('intval', DB::queryFirstColumn(
     "SELECT id_folder FROM $table WHERE inherit_subfolders = 1 ORDER BY id_folder"
 )) === [1, 21], 'Propagated or copied links became rules');
@@ -225,9 +232,9 @@ $batch = new FieldCategoryInheritance();
 $create(25, 3);
 $create(26, 5);
 $create(27, 21);
-categoryCheck(categoryFolders(1) === [1, 4, 21, 22, 24, 26, 27, 99], 'Move changed old links or lost a local rule');
+categoryCheck(categoryFolders(1) === [1, 3, 4, 5, 21, 22, 24, 26, 27, 99], 'Move changed old links or lost a local rule');
 
-saveFieldCategory(['folders' => [1, 4], 'inheritFolders' => [], 'originalFolders' => [1, 4, 21]] + $edit, true);
+saveFieldCategory(['folders' => [1, 4], 'inheritFolders' => [], 'originalFolders' => [1, 3, 4, 5, 21]] + $edit, true);
 $batch = new FieldCategoryInheritance();
 $create(28, 26);
 $create(29, 21);

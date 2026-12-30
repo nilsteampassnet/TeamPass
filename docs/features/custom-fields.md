@@ -55,7 +55,9 @@ Use the action icons in the categories table. Deleting a category also removes a
 
 In the classic category editor, under **Future subfolders**, turn on the switch for each folder where new subfolders should receive the category automatically.
 For example, select **Clients** and **Internal** and turn on only **Clients**. Both folders receive the category.
-Only new shared folders below **Clients** receive it automatically, even below an existing intermediate folder.
+Below **Clients**, a new shared folder receives the category only if its direct parent has it.
+For example, if you leave **Clients / Archive** out, creating a folder in **Archive** will not add the category.
+To cover the whole branch, include the existing subfolders first.
 Switches start off after an upgrade and for new assignments.
 
 The control centre keeps the rules on folders that stay selected when you edit a group.
@@ -67,7 +69,8 @@ both **Clients** and **Internal**. The switch for **Internal** stays off.
 - New folders created on the web, by the API or by import receive one ordinary link per category, even if several ancestors specify it.
   Personal folders are excluded. Normal role restrictions and mandatory field validation still apply.
 - Moving a folder preserves its links and any rules attached to it. Later creations follow the new ancestry.
-  Duplicating shared folders copies their categories and applies destination rules. It does not copy propagation rules.
+  Duplicating shared folders into a shared destination copies their categories and applies destination rules.
+  It does not copy propagation rules. Copying a shared folder into a personal folder does not copy its categories.
 - Turning off a folder's switch or removing its assignment stops that rule for future creations. Other ancestors may still apply.
   Already assigned folders keep their links. Removing a link can hide values in that folder, but leaves the values and keys intact.
 
