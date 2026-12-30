@@ -114,7 +114,9 @@ Click **Save** to apply every change of the section.
 
 ## Activity section
 
-A chronological log of your own recent actions (sign-ins, items opened, etc.), limited to the last 40. It is a personal audit trail — only your actions are shown, not other users'.
+This section shows up to 40 recent events for your account, grouped by day with the newest first. It includes recorded sign-ins, sign-outs, account changes and requests for access to items. Recorded item views count towards **Items opened** in the overview but do not appear here.
+
+**Web** identifies a browser sign-in or sign-out. A passwordless sign-in also says that you used a passkey. **API** identifies a sign-in through the REST API, including the browser extension and other clients. Revoking an API session from your profile appears as a separate action. An API session ending or expiring does not create a sign-out entry here.
 
 ---
 

@@ -60,13 +60,14 @@ if ($profileV2Access->checkSession() === false || $profileV2Access->userAccessPa
 }
 
 require_once TEAMPASS_APP . '/sources/device_pairing.functions.php';
+require_once TEAMPASS_APP . '/sources/profile_activity.php';
 // The page holds the API key of the user
 header('Cache-Control: no-store');
 date_default_timezone_set($SETTINGS['timezone'] ?? 'UTC');
 
 $profileV2Texts = [];
 foreach ([
-    'api_session_revoke', 'api_session_revoke_confirm', 'avatar_deleted',
+    'api', 'api_session_revoke', 'api_session_revoke_confirm', 'avatar_deleted',
     'avatar_upload_hint', 'cancel', 'clipboard_error', 'close', 'complex_level1', 'complex_level2',
     'complex_level3', 'complex_level4', 'complex_level5', 'confirm', 'copy', 'created_items', 'current_password',
     'delete', 'delete_current_avatar', 'delete_current_avatar_confirm', 'device_pairing_approve',
@@ -88,10 +89,10 @@ foreach ([
     'extension_token_revoke', 'extension_token_revoke_confirm', 'extension_tokens', 'index_change_pw',
     'index_new_pw', 'index_pw_error_identical', 'items_opened', 'language', 'loading',
     'lastname', 'me_api_key_replace', 'me_classic_only', 'me_identity_managed', 'me_last_sign_in',
-    'me_none', 'me_password_again', 'me_password_changed', 'me_password_changed_today', 'me_password_rule',
+    'logs_channel_web', 'me_none', 'me_password_again', 'me_password_changed', 'me_password_changed_today', 'me_password_rule',
     'me_picture_choose', 'me_roles', 'me_search', 'modification_performed', 'my_profile', 'name', 'password',
     'password_cannot_be_empty', 'password_policy_not_met', 'passwords_seen', 'personal_sharekeys_selfrepair_none',
-    'personal_sharekeys_selfrepair_report', 'profile_activity_tip', 'profile_advanced_notice',
+    'no_recent_activity', 'personal_sharekeys_selfrepair_report', 'profile_activity_tip', 'profile_advanced_notice',
     'profile_api_connections_none', 'profile_api_connections_tip', 'profile_api_connections_title',
     'profile_api_key_generate', 'profile_api_key_tip', 'profile_api_key_title', 'profile_extension_access_title',
     'profile_extension_setup_tip', 'profile_extension_setup_title', 'profile_extension_status_absent',
@@ -216,29 +217,7 @@ foreach (DB::query(
     $profileV2Counters[$profileV2Row['action']] = (int) $profileV2Row['total'];
 }
 
-// `qui` also stores IP addresses: compared as an integer, '10.0.0.5' would match user 10
-$profileV2Timeline = [];
-foreach (DB::query(
-    'SELECT label AS action, date, NULL AS item
-    FROM ' . prefixTable('log_system') . '
-    WHERE qui = %s
-    UNION
-    SELECT l.action, l.date, i.label
-    FROM ' . prefixTable('log_items') . ' AS l
-    INNER JOIN ' . prefixTable('items') . ' AS i ON (l.id_item = i.id)
-    WHERE l.id_user = %i AND l.action = %s
-    ORDER BY date DESC
-    LIMIT 40',
-    (string) $profileV2UserId,
-    $profileV2UserId,
-    'at_access'
-) as $profileV2Row) {
-    $profileV2Timeline[] = [
-        'date' => date($profileV2DateFormat . ' ' . $profileV2TimeFormat, (int) $profileV2Row['date']),
-        'text' => $profileV2Decode($lang->get((string) preg_replace('/^at_/', '', (string) $profileV2Row['action']))),
-        'item' => $profileV2Decode($profileV2Row['item']),
-    ];
-}
+$profileV2Timeline = profileActivityTimeline($profileV2UserId, $lang, $SETTINGS);
 
 $profileV2Timezone = (string) $session->get('user-timezone');
 $profileV2Timezones = timezone_list();
