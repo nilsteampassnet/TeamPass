@@ -263,6 +263,28 @@ function teampassGetActiveAdministrators(bool $withPassword = false): array
 }
 
 /**
+ * Tell whether disabling or deleting these accounts would leave no human
+ * administrator able to sign in. An administrator without an email still counts
+ * as remaining: signing in does not need one.
+ *
+ * @param array<int> $userIds Accounts about to be disabled or deleted.
+ * @return bool
+ */
+function teampassWouldRemoveLastAdministrator(array $userIds): bool
+{
+    $rows = DB::query(
+        'SELECT id FROM ' . prefixTable('users') . "
+        WHERE admin = %i AND disabled = %i
+        AND (deleted_at IS NULL OR deleted_at IN ('', '0'))",
+        1,
+        0
+    );
+    $activeIds = array_diff(array_map('intval', array_column($rows, 'id')), teampassGetSystemAccountIds());
+
+    return $activeIds !== [] && array_diff($activeIds, array_map('intval', $userIds)) === [];
+}
+
+/**
  * Build the system-health snapshot shared by the admin dashboard and Health.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings.

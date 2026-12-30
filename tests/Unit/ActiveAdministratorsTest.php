@@ -53,10 +53,12 @@ final class ActiveAdministratorsTest extends TestCase
     protected function setUp(): void
     {
         self::$systemIds = [90];
-        if (!function_exists(__NAMESPACE__ . '\teampassGetActiveAdministrators')) {
-            $source = (string) file_get_contents(self::SOURCES . 'main.functions.php');
-            // Trusted input: the repository's own source, never user data.
-            eval('namespace ' . __NAMESPACE__ . '; ' . functionSource($source, 'teampassGetActiveAdministrators'));
+        $source = (string) file_get_contents(self::SOURCES . 'main.functions.php');
+        foreach (['teampassGetActiveAdministrators', 'teampassWouldRemoveLastAdministrator'] as $name) {
+            if (!function_exists(__NAMESPACE__ . '\\' . $name)) {
+                // Trusted input: the repository's own source, never user data.
+                eval('namespace ' . __NAMESPACE__ . '; ' . functionSource($source, $name));
+            }
         }
         if (!extension_loaded('pdo_sqlite')) {
             return;
@@ -106,13 +108,50 @@ final class ActiveAdministratorsTest extends TestCase
         self::assertSame([5, 6, 7], $this->ids());
     }
 
+    #[RequiresPhpExtension('pdo_sqlite')]
+    public function testDisablingOrDeletingKeepsOneActiveAdministrator(): void
+    {
+        // 1 has no email but can sign in: it remains
+        self::assertFalse(teampassWouldRemoveLastAdministrator([5, 6, 7]));
+        self::assertTrue(teampassWouldRemoveLastAdministrator([1, 5, 6, 7]));
+
+        DB::$connection->exec('DELETE FROM custom_users WHERE id IN (1, 5, 6)');
+        self::assertTrue(teampassWouldRemoveLastAdministrator([7]));
+        self::assertTrue(teampassWouldRemoveLastAdministrator([4, 7]));
+        self::assertFalse(teampassWouldRemoveLastAdministrator([2, 3, 4]));
+        self::assertFalse(teampassWouldRemoveLastAdministrator([]));
+
+        // Nobody left to protect: the accounts can still be cleaned up
+        DB::$connection->exec('DELETE FROM custom_users WHERE id = 7');
+        self::assertFalse(teampassWouldRemoveLastAdministrator([2]));
+    }
+
+    /** Every handler that disables or deletes accounts asks first, before it writes. */
+    public function testDisableAndDeleteHandlersAreGuarded(): void
+    {
+        $users = (string) file_get_contents(self::SOURCES . 'users.queries.php');
+        $handlers = [
+            "case 'delete_user':" => "'deleted_at' => \$timestamp",
+            "case 'manage_user_disable_status':" => "'disabled' => empty(",
+            'case "disable_users_batch":' => 'disableUsersBatch($userIds',
+            'case "delete_users_batch":' => 'deleteUsersBatch($userIds',
+        ];
+        foreach ($handlers as $case => $write) {
+            $start = strpos($users, $case);
+            self::assertIsInt($start, $case);
+            $end = strpos($users, $write, $start);
+            self::assertIsInt($end, $case);
+            self::assertStringContainsString('teampassWouldRemoveLastAdministrator(', substr($users, $start, $end - $start), $case);
+        }
+    }
+
     /** Both call sites must go through the shared list. */
     public function testCallSitesUseTheSharedList(): void
     {
         $users = (string) file_get_contents(self::SOURCES . 'users.queries.php');
-        $guardEnd = strpos($users, "'at_least_one_administrator_is_requested'");
-        self::assertIsInt($guardEnd);
-        self::assertStringContainsString('teampassGetActiveAdministrators(true)', substr($users, $guardEnd - 900, 900));
+        $guard = strpos($users, 'teampassGetActiveAdministrators(true)');
+        self::assertIsInt($guard);
+        self::assertStringContainsString("'at_least_one_administrator_is_requested'", substr($users, $guard, 500));
 
         $identify = (string) file_get_contents(self::SOURCES . 'identify.php');
         $mail = strpos($identify, "'enable_send_email_on_user_login'");

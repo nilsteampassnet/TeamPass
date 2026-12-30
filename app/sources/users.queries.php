@@ -1212,6 +1212,17 @@ if (null !== $post_type) {
                 throw new Exception($lang->get('error_user_not_exists'));
             }
 
+            if (teampassWouldRemoveLastAdministrator([(int) $userId]) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             DB::startTransaction();
             try {
                 // Is this user allowed to do this?
@@ -4098,6 +4109,18 @@ if (null !== $post_type) {
                 );
                 break;
             }
+
+            if (empty($post_user_disabled) === false && teampassWouldRemoveLastAdministrator([(int) $post_id]) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             // Check if user already exists
             DB::query(
                 'SELECT id
@@ -4805,6 +4828,18 @@ if (null !== $post_type) {
                 break;
             }
 
+            // Refused as a whole, before the first account is written
+            if (teampassWouldRemoveLastAdministrator($userIds) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             echo prepareExchangedData(
                 disableUsersBatch($userIds, 1, $SETTINGS),
                 'encode'
@@ -4854,6 +4889,18 @@ if (null !== $post_type) {
                     array(
                         'error' => true,
                         'message' => $lang->get('error_empty_data'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
+            // Refused as a whole, before the first account is written
+            if (teampassWouldRemoveLastAdministrator($userIds) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
                     ),
                     'encode'
                 );
