@@ -205,6 +205,7 @@ honor `Retry-After` on `429` and defer discovery on service errors.
 | **Content-Type** | `application/json` or `application/x-www-form-urlencoded` |
 
 Send the password exactly as entered, including any leading or trailing spaces.
+In JSON, `password` must be a string: a number is refused with `400`, even for an all-digit password.
 For form data, encode a literal `+` as `%2B` to distinguish it from a space.
 
 **Request Body (JSON):**
