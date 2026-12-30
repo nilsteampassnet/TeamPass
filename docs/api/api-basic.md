@@ -838,11 +838,11 @@ payload returns `409`. A duplicate request still processing returns `409` and `R
 | `folder_id` | integer | ✅ | Parent folder ID |
 | `password` | string | ✅ | Password (will be encrypted) |
 | `description` | string | ❌ | Detailed description |
-| `login` | string | ❌ | Login identifier |
+| `login` | string | ✅ | Login identifier, or an empty string. |
 | `email` | string | ✅ | ASCII email address, or an empty string. See [item addresses](#item-addresses). |
 | `url` | string | ✅ | ASCII URL, or an empty string. See [item addresses](#item-addresses). |
-| `tags` | string | ❌ | Tags separated by spaces or commas. Each tag is lowercased and capped at 30 characters. |
-| `anyone_can_modify` | integer | ❌ | Anyone can modify (0/1, default: 0) |
+| `tags` | string | ✅ | Tags separated by spaces or commas, or an empty string. Each tag is lowercased and capped at 30 characters. |
+| `anyone_can_modify` | integer | ✅ | Whether anyone can modify the item (0 or 1). |
 | `renewal_period` | integer | ❌ | Individual password renewal period in days (1–36500); 0 disables it (default). Works for personal and shared items even when folder expiration is disabled. The shortest active item/folder period applies. |
 | `icon` | string | ❌ | FontAwesome icon code |
 | `totp` | string | ❌ | Base32 TOTP secret or `otpauth://totp` provisioning URI. Spaces and hyphens are separators and are stripped, so the secret can be sent exactly as the service displays it |

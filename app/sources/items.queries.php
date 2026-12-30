@@ -1404,7 +1404,7 @@ switch ($inputData['type']) {
                     || (int) $session->get('user-admin') === 1)
                 && $restrictionActive === false)
         ) {
-            $addresses = checkItemAddressEncoding($dataReceived, $dataItem);
+            $addresses = checkItemAddressEncoding($dataReceived, $dataItem, fromWebForm: true);
             if ($addresses['error'] !== null) {
                 echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get($addresses['error'])], 'encode');
                 break;

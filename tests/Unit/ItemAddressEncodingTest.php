@@ -28,7 +28,7 @@ final class ItemAddressEncodingTest extends TestCase
         }
     }
 
-    /** Accept only an exact resubmission of a previously stored international address. */
+    /** The API accepts only an exact resubmission of a stored international address. */
     public function testLegacyAddresses(): void
     {
         $stored = ['email' => 'élève+test@example.test', 'url' => 'https://école.test/été'];
@@ -38,5 +38,34 @@ final class ItemAddressEncodingTest extends TestCase
         self::assertSame(['error' => 'item_url_ascii_required', 'unchanged' => []],
             checkItemAddressEncoding(['url' => 'https://école.test/été2'] + $stored, $stored));
         self::assertSame(['error' => null, 'unchanged' => []], checkItemAddressEncoding(['url' => ''], $stored));
+    }
+
+    /** Web forms escape ampersands, but saving an unrelated field must keep the original bytes. */
+    public function testUnchangedLegacyUrlFromWebForm(): void
+    {
+        $stored = ['url' => 'https://e.test/été?a=1&b=2'];
+        $escaped = ['url' => 'https://e.test/été?a=1&amp;b=2'];
+
+        self::assertSame(
+            ['error' => null, 'unchanged' => $stored],
+            checkItemAddressEncoding($escaped, $stored, fromWebForm: true)
+        );
+        self::assertSame(
+            ['error' => null, 'unchanged' => $escaped],
+            checkItemAddressEncoding($stored, $escaped, fromWebForm: true)
+        );
+        self::assertSame('item_url_ascii_required', checkItemAddressEncoding($escaped, $stored)['error']);
+    }
+
+    /** Only one layer of HTML escaping may differ on the web. */
+    public function testChangedLegacyUrlFromWebForm(): void
+    {
+        $stored = ['url' => 'https://e.test/été?a=1&b=2'];
+        foreach (['https://e.test/été?a=1&amp;b=3', 'https://e.test/été?a=1&amp;amp;b=2'] as $url) {
+            self::assertSame(
+                ['error' => 'item_url_ascii_required', 'unchanged' => []],
+                checkItemAddressEncoding(['url' => $url], $stored, fromWebForm: true)
+            );
+        }
     }
 }
