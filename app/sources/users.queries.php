@@ -1783,14 +1783,12 @@ if (null !== $post_type) {
             // If user removes administrator role on administrator user
             // then ensure that it exists still one administrator
             if ((int) $data_user['admin'] === 1 && (int) $post_is_admin !== 1) {
-                // count number of admins
-                $users = DB::query(
-                    'SELECT id
-                    FROM ' . prefixTable('users') . '
-                    WHERE admin = 1 AND email != "" AND pw != "" AND id != %i',
-                    $post_id
+                // Another active administrator must remain, internal accounts do not count
+                $otherAdminIds = array_diff(
+                    array_map('intval', array_column(teampassGetActiveAdministrators(true), 'id')),
+                    [$post_id]
                 );
-                if (DB::count() === 0) {
+                if (count($otherAdminIds) === 0) {
                     echo prepareExchangedData(
                         array(
                             'error' => true,

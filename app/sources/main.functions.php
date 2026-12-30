@@ -242,6 +242,27 @@ function teampassGetSystemAccountIds(): array
 }
 
 /**
+ * List the human administrators who can act on the instance: enabled, not
+ * deleted, with an email. The internal accounts are left out, because TP is an
+ * administrator whose placeholder email ('none') is not empty.
+ *
+ * @param bool $withPassword Keep only the accounts that have a password.
+ * @return array<int, array<string, mixed>> Rows holding id and email, oldest account first.
+ */
+function teampassGetActiveAdministrators(bool $withPassword = false): array
+{
+    $excludedIds = teampassGetSystemAccountIds();
+    $sql = 'SELECT id, email FROM ' . prefixTable('users') . "
+        WHERE admin = %i AND disabled = %i AND email != ''
+        AND (deleted_at IS NULL OR deleted_at IN ('', '0'))"
+        . ($withPassword === true ? " AND pw != ''" : '');
+
+    return count($excludedIds) > 0
+        ? DB::query($sql . ' AND id NOT IN %li ORDER BY id', 1, 0, $excludedIds)
+        : DB::query($sql . ' ORDER BY id', 1, 0);
+}
+
+/**
  * Build the system-health snapshot shared by the admin dashboard and Health.
  *
  * @param array<string, mixed> $SETTINGS TeamPass settings.
