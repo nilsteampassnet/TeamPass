@@ -26,6 +26,23 @@ require_once dirname(__DIR__, 2) . '/app/sources/install_security_logic.php';
  */
 final class InstallSecurityLogicTest extends TestCase
 {
+    /** The upgrade used to compare a number such as 50744, which never was too old. */
+    public function testAnOldDatabaseServerIsRefused(): void
+    {
+        foreach ([
+            '5.7.44-log' => [false, 'MySQL 5.7.44, 8.0.13 or later is required'],
+            '8.0.12' => [false, 'MySQL 8.0.12, 8.0.13 or later is required'],
+            '8.0.13' => [true, 'MySQL 8.0.13'],
+            '8.0.36-0ubuntu0.22.04.1' => [true, 'MySQL 8.0.36'],
+            '8.4.3' => [true, 'MySQL 8.4.3'],
+            '10.1.48-MariaDB' => [false, 'MariaDB 10.1.48, 10.2.1 or later is required'],
+            '10.11.6-MariaDB-log' => [true, 'MariaDB 10.11.6'],
+            '' => [false, 'MySQL of an unknown version, 8.0.13 or later is required'],
+        ] as $version => [$ok, $found]) {
+            self::assertSame(['ok' => $ok, 'found' => $found], setupDatabaseVersion((string) $version, '8.0.13', '10.2.1'), (string) $version);
+        }
+    }
+
     /** The reason of a refused path names its owner, and says nothing outside TeamPass. */
     public function testTheReasonOfARefusedPathStaysInsideTeamPass(): void
     {

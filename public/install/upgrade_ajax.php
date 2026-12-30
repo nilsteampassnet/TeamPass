@@ -555,13 +555,13 @@ if (isset($post_type)) {
             $checks[] = ['id' => 'upg-chk-php-version', 'status' => $ok ? 'ok' : 'error', 'fix' => '', 'found' => 'PHP ' . PHP_VERSION . ($ok ? '' : ', ' . MIN_PHP_VERSION . ' or later is required')];
 
             // MySQL / MariaDB version
-            $mysqlOk   = version_compare((string) $db_link->server_version, MIN_MYSQL_VERSION, '>=');
-            $mariadbOk = version_compare((string) $db_link->server_version, MIN_MARIADB_VERSION, '>=');
-            $ok = $mysqlOk || $mariadbOk;
+            $versionRow = mysqli_fetch_row(mysqli_query($db_link, 'SELECT VERSION()'));
+            $dbServer = setupDatabaseVersion((string) ($versionRow[0] ?? ''), MIN_MYSQL_VERSION, MIN_MARIADB_VERSION);
+            $ok = $dbServer['ok'];
             if (!$ok) {
                 $okExtensions = false;
             }
-            $checks[] = ['id' => 'upg-chk-mysql-version', 'status' => $ok ? 'ok' : 'error', 'fix' => '', 'found' => $db_link->server_info . ($ok ? '' : ', MySQL ' . MIN_MYSQL_VERSION . ' or MariaDB ' . MIN_MARIADB_VERSION . ' is required')];
+            $checks[] = ['id' => 'upg-chk-mysql-version', 'status' => $ok ? 'ok' : 'error', 'fix' => '', 'found' => $dbServer['found']];
 
             // Database storage engine — every TeamPass table must be InnoDB.
             // MyISAM caps an index key at 1000 bytes while the upgrade scripts create

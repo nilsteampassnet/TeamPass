@@ -29,7 +29,7 @@ export const CHECKS = {
   'upg-chk-curl': extension('curl'),
   'upg-chk-exec-time': { group: 'PHP', name: 'PHP time limit', say: `max_execution_time must be 30 seconds or more. ${PHP_INI}` },
   'upg-chk-php-version': { group: 'PHP', name: 'PHP version', say: 'PHP is too old for this release.' },
-  'upg-chk-mysql-version': { group: 'Database', name: 'Database server version', say: 'MySQL or MariaDB is too old for this release.' },
+  'upg-chk-mysql-version': { group: 'Database', name: 'Database server version', say: 'MySQL or MariaDB is too old for this release. Upgrade the database server first.' },
   'upg-chk-db-engine': { group: 'Database', name: 'Tables that do not use InnoDB', say: 'Convert each one with ALTER TABLE <table> ENGINE=InnoDB;', detail: true },
   'upg-chk-encrypt-key': { group: 'TeamPass', name: 'Encryption key', say: 'The key file is missing from the secrets folder, or PHP cannot read it.' },
   'upg-chk-tasks': { group: 'TeamPass', name: 'Background tasks are running', say: 'Wait a few minutes until they finish, then check again.' },

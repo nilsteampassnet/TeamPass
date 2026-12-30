@@ -135,6 +135,19 @@ function checks($inputData)
             ];
         }
 
+        // Same rule as the upgrade, which would refuse this server later
+        $dbServer = setupDatabaseVersion(
+            (string) DB::queryFirstField('SELECT VERSION()'),
+            MIN_MYSQL_VERSION,
+            MIN_MARIADB_VERSION
+        );
+        if ($dbServer['ok'] === false) {
+            return [
+                'success' => false,
+                'message' => 'The database server is too old: ' . $dbServer['found'] . '.',
+            ];
+        }
+
         // Create install table
         DB::query(
             'CREATE TABLE IF NOT EXISTS `_install` (

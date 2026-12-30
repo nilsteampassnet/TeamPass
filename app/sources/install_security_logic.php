@@ -368,3 +368,25 @@ function setupAccessReason(string $path, string $root): string
     return sprintf('It belongs to %s:%s with the permissions %04o', $user($owner), $groupName, $mode & 07777)
         . ($hasPosix ? ', and PHP runs as ' . $user(posix_geteuid()) : '') . '.';
 }
+
+/**
+ * Compares the version of the database server with the oldest one that TeamPass supports.
+ *
+ * @param string $serverVersion Answer of SELECT VERSION(), such as "8.0.36" or "10.11.6-MariaDB-log"
+ * @param string $minMysql      Oldest MySQL version
+ * @param string $minMariadb    Oldest MariaDB version
+ * @return array{ok: bool, found: string} What was found, with what is required when it is too old
+ */
+function setupDatabaseVersion(string $serverVersion, string $minMysql, string $minMariadb): array
+{
+    $isMariadb = stripos($serverVersion, 'mariadb') !== false;
+    $number = preg_match('/^\d+(?:\.\d+)*/', $serverVersion, $matches) === 1 ? $matches[0] : '0';
+    $minimum = $isMariadb ? $minMariadb : $minMysql;
+    $name = $isMariadb ? 'MariaDB' : 'MySQL';
+    $ok = version_compare($number, $minimum, '>=');
+
+    return [
+        'ok' => $ok,
+        'found' => $name . ' ' . ($number === '0' ? 'of an unknown version' : $number) . ($ok ? '' : ', ' . $minimum . ' or later is required'),
+    ];
+}
