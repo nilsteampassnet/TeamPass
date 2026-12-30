@@ -116,6 +116,9 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         setTimeout(() => document.querySelector('.select2-container--open .select2-dropdown .select2-search__field')?.focus(), 0);
     });
 
+    // Keep each switch until the category form is saved or discarded, even if its folder is hidden.
+    let draftInheritance = new Set();
+
     /**
      * NEW CATEGORY
      */
@@ -123,6 +126,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         // Hide table
         $('#table-fields').addClass('hidden');
 
+        draftInheritance.clear();
         $('#form-category-folders, #form-category-list').val('').change();
         $('#form-category-label').val('');
         $('#button-save-category').data('edit', false).data('originalFolders', []);
@@ -132,8 +136,6 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         $('#form-category').removeClass('hidden');
     });
 
-
-
     function selectedInheritanceFolders() {
         return $('#category-inheritance input:checked').map(function() {
             return this.value;
@@ -141,8 +143,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     }
 
     // Keep an independent checkbox per selected folder, including equal names in different branches.
-    function renderInheritanceFolders(enabled) {
-        const checked = new Set(enabled.map(String));
+    function renderInheritanceFolders() {
         const list = document.createDocumentFragment();
         const names = new Map();
         const folders = Array.from(document.getElementById('form-category-folders').selectedOptions, option => {
@@ -154,7 +155,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             const id = 'category-inherit-' + Number(value);
             const control = $('<div>', { class: 'custom-control custom-switch' });
             $('<input>', { type: 'checkbox', role: 'switch', id, class: 'custom-control-input', value })
-                .prop('checked', checked.has(value)).appendTo(control);
+                .prop('checked', draftInheritance.has(value)).appendTo(control);
             $('<label>', { for: id, class: 'custom-control-label text-break' })
                 .text(names.get(name) > 1 ? name + ' (#' + Number(value) + ')' : name).appendTo(control);
             list.appendChild(control[0]);
@@ -162,9 +163,14 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         document.getElementById('category-inheritance').replaceChildren(list);
     }
 
-    $('#form-category-folders').on('change', function() {
-        renderInheritanceFolders(selectedInheritanceFolders());
+    $('#category-inheritance').on('change', 'input', function() {
+        if (this.checked) {
+            draftInheritance.add(this.value);
+        } else {
+            draftInheritance.delete(this.value);
+        }
     });
+    $('#form-category-folders').on('change', renderInheritanceFolders);
 
     /**
      * NEW FIELD
@@ -522,8 +528,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 .val(categoryText)
                 .data('id', categoryId);
             $('#form-category-list').val(categoryOrder).change();
+            draftInheritance = new Set((row.data('inheritFolders') || []).map(String));
             $('#form-category-folders').val(categoryFolders).change();
-            renderInheritanceFolders(row.data('inheritFolders') || []);
 
             // Show
             $('#table-fields').addClass('hidden');

@@ -62,10 +62,11 @@ Switches start off after an upgrade and for new assignments.
 
 In the control centre, create or edit a group of fields. Ticking a folder selects its existing branch.
 Untick any subfolders you want to leave out. The switch beside each selected folder controls future subfolders.
-Clearing a selection and restoring it before saving keeps the switch as you left it.
+
+In both interfaces, clearing a selection and restoring it before saving keeps the switch as you left it.
 Saving without the folder removes its rule. Selecting it again later creates an ordinary link.
 
-To include existing subfolders as well, check **Apply once**. In this example, that one-time action covers
+In the classic editor, check **Apply once** to include existing subfolders as well. In this example, that one-time action covers
 both **Clients** and **Internal**. The switch for **Internal** stays off.
 
 - New folders created on the web, by the API or by import receive one ordinary link per category, even if several ancestors specify it.
