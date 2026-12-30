@@ -73,6 +73,21 @@ export const branchOf = (folders, id) => {
   return folders.slice(at, end < 0 ? undefined : end).map(folder => folder.id)
 }
 
+/** Keep the initial selection for concurrent edits and each switch for the lifetime of the draft. */
+export const groupDraft = group => ({
+  id: group?.id ?? 0,
+  name: group?.name ?? '',
+  originalFolders: group?.folders ?? [],
+  folders: new Set(group?.folders),
+  inheritFolders: new Set(group?.inheritFolders)
+})
+
+/** Only an explicitly selected folder can keep a rule on save. */
+export const groupChange = ({ id, name, originalFolders, folders, inheritFolders }) => ({
+  do: 'group', id, name, originalFolders, folders: [...folders],
+  inheritFolders: [...inheritFolders].filter(folder => folders.has(folder))
+})
+
 /**
  * Settings that answer what is typed: every word has to be found, in any order.
  *

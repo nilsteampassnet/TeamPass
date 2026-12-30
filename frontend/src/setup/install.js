@@ -161,7 +161,7 @@ export function createInstallFlow (state, config, env) {
         state.error = explain(answer)
         return
       }
-      found.push({ id, status: answer.body.success === true ? 'ok' : optional ? 'warning' : 'error', fix })
+      found.push({ id, status: answer.body.success === true ? 'ok' : optional ? 'warning' : 'error', fix, found: answer.body.found })
     }
     state.checks = sortChecks(found, root.replace(/\/+$/, ''))
   }

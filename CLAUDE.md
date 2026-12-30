@@ -8,7 +8,7 @@ TeamPass is a collaborative on-premise password manager built in PHP. It emphasi
 
 **Tech Stack:**
 - PHP 8.1+ (strict typing throughout)
-- MySQL 5.7+ / MariaDB 10.7+
+- MySQL 8.0.13+ / MariaDB 10.2.1+ (`MIN_MYSQL_VERSION` / `MIN_MARIADB_VERSION`)
 - MeekroDB for database abstraction
 - Symfony components (Session, PasswordHasher, HttpFoundation)
 - AdminLTE 3 / Bootstrap / jQuery frontend

@@ -270,7 +270,7 @@ Findings are triaged, fixed and published as GitHub Security Advisories with CVE
 
 | | |
 |---|---|
-| **Database** | MySQL 5.7+ or MariaDB 10.7+ |
+| **Database** | MySQL 8.0.13+ or MariaDB 10.2.1+ |
 | **PHP** | 8.2 or newer (tested against 8.3) |
 | **Required extensions** | `openssl` `mysqli` `mbstring` `bcmath` `iconv` `xml` `gd` `curl` `gmp` — plus `ldap` for LDAP/AD |
 | **Recommended extensions** | `apcu` (config cache) · `opcache` (performance) · `redis` (HA sessions) · `pcntl` + `posix` (WebSocket daemon) |

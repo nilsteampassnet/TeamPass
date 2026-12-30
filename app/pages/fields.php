@@ -225,6 +225,20 @@ $tree->rebuild();
                                         <output id="category-subfolders-count" for="category-subfolders form-category-folders"
                                             aria-live="polite" data-children="<?php echo htmlspecialchars(json_encode($sharedChildren, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>"></output>
                                     </section>
+                                    <section class="category-scope" aria-labelledby="category-future-title">
+                                        <h4 class="h6 font-weight-bold" id="category-future-title">
+                                            <i class="fas fa-folder-plus mr-1" aria-hidden="true"></i>
+                                            <?php echo htmlspecialchars($lang->get('fields_inherit_subfolders'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </h4>
+                                        <p id="category-inheritance-help"><?php
+                                            echo htmlspecialchars($lang->get('fields_inherit_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                        ?></p>
+                                        <div id="category-inheritance" class="overflow-auto" role="group"
+                                            aria-labelledby="category-future-title" aria-describedby="category-inheritance-help category-inheritance-note"></div>
+                                        <p class="mb-0 mt-2" id="category-inheritance-note"><?php
+                                            echo htmlspecialchars($lang->get('fields_stop_inheritance'), ENT_QUOTES, 'UTF-8');
+                                        ?></p>
+                                    </section>
                                 </div>
                             </div>
 

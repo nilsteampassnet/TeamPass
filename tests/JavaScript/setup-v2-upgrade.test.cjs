@@ -70,6 +70,20 @@ test('a missing requirement still shows the checks', async () => {
   assert.equal(page.state.checks.blocking.length, 1)
 })
 
+test('each check has a title, and says what was found on the server', async () => {
+  const { CHECKS, byGroup, sortChecks } = await load('checks.js')
+  const sorted = sortChecks(Object.keys(CHECKS).map(id => ({ id, status: 'ok', fix: '' })), '/srv')
+  const groups = byGroup(sorted.good)
+  assert.deepEqual(groups.map(({ name }) => name), ['Folders and files', 'PHP', 'Database', 'TeamPass'])
+  assert.equal(groups.flatMap(({ checks }) => checks).length, Object.keys(CHECKS).length)
+  const { blocking, good } = sortChecks([
+    { id: 'upg-chk-exec-time', status: 'error', fix: '', found: '20 seconds' }, { id: 'upg-chk-curl', status: 'ok', fix: '' }, { id: 'unknown', status: 'ok' }
+  ], '/srv')
+  assert.equal(blocking[0].found, '20 seconds')
+  assert.equal(good[0].found, '')
+  assert.equal(byGroup(good).flatMap(({ checks }) => checks).length, 2)
+})
+
 test('nothing starts before the disclaimer is accepted', async () => {
   const page = await assistant([], { agreed: false })
   await page.flow.start()

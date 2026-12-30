@@ -1,5 +1,7 @@
 <!-- docs/install/upgrade.md -->
 
+> :warning: **MySQL 8.0.13 or MariaDB 10.2.1 is the minimum.** The upgrade stops on an older database server, MySQL 5.7 included. Check yours with `SELECT VERSION();` **before copying the new files**: once they are in place, TeamPass stays closed until the upgrade has run. If the server is too old, back up the database, upgrade the database server by following the guide of its publisher, then upgrade TeamPass.
+
 ## Upgrading an existing 3.2.x installation
 
 > You are **already running 3.2.x** and want to move to a newer 3.2.x release (e.g. `3.2.0.4` → `3.2.0.5`). This is the common, recurring case.

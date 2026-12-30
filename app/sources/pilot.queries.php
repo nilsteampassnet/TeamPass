@@ -395,7 +395,7 @@ switch ((string) $request->request->get('type', '')) {
     case 'pilot_shape':
         $id = (int) ($data['id'] ?? 0);
         $refusal = match ($text('do')) {
-            'group' => pilotWriteGroup($id, $text('name'), pilotIds($data['folders'] ?? null), $userLogin),
+            'group' => pilotWriteGroup($data, $userLogin),
             'field' => pilotWriteField($data, $userLogin),
             'order' => pilotOrderFields($id, pilotIds($data['ids'] ?? null), $userLogin),
             'drop' => pilotDropField($id, $userId, $userLogin),

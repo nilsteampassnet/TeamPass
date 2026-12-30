@@ -60,6 +60,38 @@ test('a text is written in lines, and goes back as it was', async () => {
   assert.deepEqual(missingTokens('Hello #login#', ['#login#', '#password#']), ['#password#'])
 })
 
+const labels = {
+  emails_templates_english_source: 'English',
+  emails_templates_shipped_source: 'Shipped',
+  emails_templates_inherited_subject: 'Subject',
+  emails_templates_inherited_body: 'Body',
+  emails_templates_inherited_from_english: 'Both'
+}
+
+test('removing a local email can reveal English for just one field', async () => {
+  const { templateReset } = await load()
+  const subject = { customized: true, english_after_reset: false }
+  const body = { customized: true, english_after_reset: true }
+  const text = { fields: { subject, body }, shared_subject_with: ['Other email'] }
+  assert.deepEqual(templateReset(text, labels), { notice: '', subject: 'Shipped', body: 'English', shared: ['Other email'] })
+  subject.customized = false
+  body.customized = false
+  assert.deepEqual(templateReset(text, labels), { notice: 'Body', subject: 'Shipped', body: 'English', shared: [] })
+  subject.english_after_reset = true
+  assert.equal(templateReset(text, labels).notice, 'Both')
+  body.customized = true
+  assert.equal(templateReset(text, labels).notice, 'Subject')
+})
+
+test('an email fragment has only a body and inherits nothing when customizations are off', async () => {
+  const { templateReset } = await load()
+  const body = { customized: false, english_after_reset: true }
+  const text = { fields: { body }, shared_subject_with: [] }
+  assert.deepEqual(templateReset(text, labels), { notice: 'Body', subject: null, body: 'English', shared: [] })
+  body.english_after_reset = false
+  assert.deepEqual(templateReset(text, labels), { notice: '', subject: null, body: 'Shipped', shared: [] })
+})
+
 test('the last night that has a backup, and sizes in words', async () => {
   const { lastBackup, sizeOf } = await load()
   assert.deepEqual([lastBackup([{ file: null }, { file: {} }, { file: null }]), lastBackup([{ file: null }])], [1, -1])

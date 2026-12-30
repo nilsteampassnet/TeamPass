@@ -444,7 +444,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                                         <code>public/assets/avatars/</code> <span class="badge badge-light border">optional</span>
                                         <span id="upg-chk-avatars" style="min-width:20px" class="ml-2"></span>
                                         <div class="text-muted small">User avatar images — only needed if avatar upload is enabled.</div>
-                                        <div id="upg-chk-avatars-hint" class="text-warning small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chmod 0750 public/assets/avatars</code></div>
+                                        <div id="upg-chk-avatars-hint" class="text-warning small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chown www-data:www-data public/assets/avatars &amp;&amp; chmod 0750 public/assets/avatars</code></div>
                                     </div>
                                 </div>
                             </li>
@@ -454,7 +454,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                                         <code>storage/files/</code> <span class="badge badge-secondary">required</span>
                                         <span id="upg-chk-files" style="min-width:20px" class="ml-2"></span>
                                         <div class="text-muted small">Background task trigger/lock files and restore logs.</div>
-                                        <div id="upg-chk-files-hint" class="text-danger small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chmod 0750 storage/files</code></div>
+                                        <div id="upg-chk-files-hint" class="text-danger small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chown www-data:www-data storage/files &amp;&amp; chmod 0750 storage/files</code></div>
                                     </div>
                                 </div>
                             </li>
@@ -464,7 +464,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                                         <code>storage/upload/</code> <span class="badge badge-light border">optional</span>
                                         <span id="upg-chk-upload" style="min-width:20px" class="ml-2"></span>
                                         <div class="text-muted small">Encrypted file attachments — only needed if file upload is enabled.</div>
-                                        <div id="upg-chk-upload-hint" class="text-warning small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chmod 0750 storage/upload</code></div>
+                                        <div id="upg-chk-upload-hint" class="text-warning small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chown www-data:www-data storage/upload &amp;&amp; chmod 0750 storage/upload</code></div>
                                     </div>
                                 </div>
                             </li>
@@ -474,7 +474,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                                         <code>storage/backups/</code> <span class="badge badge-light border">optional</span>
                                         <span id="upg-chk-backups" style="min-width:20px" class="ml-2"></span>
                                         <div class="text-muted small">SQL backup files generated before schema migrations.</div>
-                                        <div id="upg-chk-backups-hint" class="text-warning small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chmod 0750 storage/backups</code></div>
+                                        <div id="upg-chk-backups-hint" class="text-warning small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chown www-data:www-data storage/backups &amp;&amp; chmod 0750 storage/backups</code></div>
                                     </div>
                                 </div>
                             </li>
@@ -488,7 +488,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                                         <code>storage/</code> <span class="badge badge-secondary">required — writable</span>
                                         <span id="upg-chk-storage-writable" style="min-width:20px" class="ml-2"></span>
                                         <div class="text-muted small">Parent runtime directory — must be writable so PHP can create sub-directories at runtime.</div>
-                                        <div id="upg-chk-storage-writable-hint" class="text-danger small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chmod 0750 storage</code></div>
+                                        <div id="upg-chk-storage-writable-hint" class="text-danger small d-none mt-1"><i class="fas fa-wrench"></i>Fix: <code>chown www-data:www-data storage &amp;&amp; chmod 0750 storage</code></div>
                                     </div>
                                 </div>
                             </li>
@@ -539,7 +539,7 @@ if (!isset($_GET['step']) && !isset($post_step)) {
                                 <li class="mb-1 ml-3"></span><span class="text-muted">MySQL &ge; '.MIN_MYSQL_VERSION.' / MariaDB &ge; '.MIN_MARIADB_VERSION.'</span> <span class="badge badge-secondary">required</span><span id="upg-chk-mysql-version" style="min-width:20px" class="ml-2"></li>
                                 <li class="mb-1 ml-3"><span class="text-muted">Database storage engine (all tables on <code>InnoDB</code>)</span> <span class="badge badge-secondary">required</span><span id="upg-chk-db-engine" style="min-width:20px" class="ml-2"></span><div id="upg-chk-db-engine-hint" class="text-danger small d-none mt-1"><i class="fas fa-wrench mr-1"></i>The following tables use an unsupported engine: <code id="upg-chk-db-engine-list"></code>. Convert each one with <code>ALTER TABLE &lt;table&gt; ENGINE=InnoDB;</code> before upgrading.</div></li>
                                 <li class="mb-1 ml-3"></span><span class="text-muted">Encryption key (TEAMPASS_SECRETS)</span> <span class="badge badge-secondary">required</span><span id="upg-chk-encrypt-key" style="min-width:20px" class="ml-2"></li>
-                                <li class="mb-1 ml-3"><span class="text-muted">Background tasks queue is empty</span> <span class="badge badge-secondary">required</span><span id="upg-chk-tasks" style="min-width:20px" class="ml-2"></span></li>
+                                <li class="mb-1 ml-3"><span class="text-muted">No background task is running</span> <span class="badge badge-secondary">required</span><span id="upg-chk-tasks" style="min-width:20px" class="ml-2"></span></li>
                                 <li class="mb-1 ml-3"><span class="text-muted">User password hashes compatibility</span> <span class="badge badge-light border">verified</span><span id="upg-chk-passwords" style="min-width:20px" class="ml-2"></span><div id="upg-chk-passwords-hint" class="text-danger small d-none mt-1"><i class="fas fa-wrench mr-1"></i><code>Some users still have their password hashed with the old algorithm. They need to log in to have their password automatically updated.</code></div></li>
                                 <li class="mb-1 ml-3"><span class="text-muted">PHP extension <code>posix</code></span> <span class="badge badge-light border">optional &mdash; WebSocket</span><span id="upg-chk-posix" style="min-width:20px" class="ml-2"></span></li>
                                 <li class="mb-1 ml-3"><span class="text-muted">PHP extension <code>pcntl</code></span> <span class="badge badge-light border">optional &mdash; WebSocket</span><span id="upg-chk-pcntl" style="min-width:20px" class="ml-2"></span></li>

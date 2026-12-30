@@ -92,6 +92,28 @@ export const toStored = text => text.replace(/\r\n/g, '\n').replace(new RegExp(`
 /** @param {string} text Text of an email @param {Array<string>} tokens Marks it must hold @returns {Array<string>} The ones it lacks */
 export const missingTokens = (text, tokens) => tokens.filter(token => !text.includes(token))
 
+/**
+ * A local customization can hide an English one until removal. A fragment has no subject.
+ *
+ * @param {object} text Template returned by get_template
+ * @param {object} t Texts of the page
+ * @returns {object} Current inheritance and the effect of removing this language's customization
+ */
+export function templateReset (text, t) {
+  const { subject, body } = text.fields
+  const inherited = field => field?.english_after_reset && !field.customized
+  const source = field => field.english_after_reset ? t.emails_templates_english_source : t.emails_templates_shipped_source
+  let notice = ''
+  if (inherited(subject)) notice = inherited(body) ? t.emails_templates_inherited_from_english : t.emails_templates_inherited_subject
+  else if (inherited(body)) notice = t.emails_templates_inherited_body
+  return {
+    notice,
+    subject: subject ? source(subject) : null,
+    body: source(body),
+    shared: subject?.customized ? text.shared_subject_with : []
+  }
+}
+
 /** @param {Array<object>} nights Nights, the oldest first @returns {number} The last one that has a backup, -1 for none */
 export const lastBackup = nights => nights.findLastIndex(({ file }) => file !== null)
 

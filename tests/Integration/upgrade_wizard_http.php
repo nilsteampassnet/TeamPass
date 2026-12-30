@@ -208,6 +208,28 @@ try {
             'start' => $step['start'], 'total' => $step['start'], 'nb' => 1000, 'info' => $info], $expected);
     };
 
+    // No task starts between the copy of the files and the upgrade: only a running one may block.
+    $taskCheck = static function (?array $task) use ($send, $root): array {
+        $table = prefixTable('background_tasks');
+        DB::query('DELETE FROM ' . $table);
+        if ($task !== null) {
+            DB::insert($table, $task + ['created_at' => time(), 'process_type' => 'fixture', 'arguments' => '{}']);
+        }
+        $checks = array_column($send('upgrade_ajax.php', ['type' => 'step1', 'abspath' => $root])['checks'], null, 'id');
+        DB::query('DELETE FROM ' . $table);
+
+        return [$checks['upg-chk-tasks']['status'], $checks['upg-chk-tasks']['found']];
+    };
+    foreach ([
+        'none' => [null, ['ok', '']],
+        'waiting' => [['is_in_progress' => 0], ['ok', '1 waiting, for after the upgrade']],
+        'running' => [['is_in_progress' => 1, 'updated_at' => time()], ['error', '1 running']],
+        'abandoned' => [['is_in_progress' => 1, 'updated_at' => time() - 86400], ['ok', '']],
+        'finished' => [['is_in_progress' => -1, 'updated_at' => time(), 'finished_at' => time()], ['ok', '']],
+    ] as $case => [$task, $expected]) {
+        wizardTest($taskCheck($task) === $expected, 'Wrong check of the background tasks: ' . $case);
+    }
+
     $preparation = ['type' => 'step2', 'fullurl' => 'https://wizard.example.test'];
     $setting = static function (string $name, string $value) use ($misc): void {
         DB::insertUpdate($misc, ['type' => 'admin', 'intitule' => $name, 'valeur' => $value], ['valeur' => $value]);

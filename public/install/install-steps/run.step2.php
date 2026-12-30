@@ -81,6 +81,8 @@ switch ($type) {
         $path = $inputData['path'] ?? '';
         if ($path && is_writable($path)) {
             $response['success'] = true;
+        } else {
+            $response['found'] = setupAccessReason((string) $path, TEAMPASS_ROOT);
         }
         break;
 
@@ -106,8 +108,11 @@ switch ($type) {
         break;
 
     case 'php_version':
+        $response['found'] = 'PHP ' . PHP_VERSION;
         if (version_compare(phpversion(), MIN_PHP_VERSION, '>=')) {
             $response['success'] = true;
+        } else {
+            $response['found'] .= ', ' . MIN_PHP_VERSION . ' or later is required';
         }
         break;
 
@@ -115,6 +120,7 @@ switch ($type) {
         $limit = (int) ($inputData['limit'] ?? 0);
         // 0 means no limit
         $current = (int) ini_get('max_execution_time');
+        $response['found'] = $current === 0 ? 'no limit' : $current . ' seconds';
         if ($limit > 0 && ($current === 0 || $current >= $limit)) {
             $response['success'] = true;
         }
@@ -124,6 +130,8 @@ switch ($type) {
         // Check that the Zend OPcache extension is present and enabled for the web SAPI
         if (extension_loaded('Zend OPcache') && filter_var(ini_get('opcache.enable'), FILTER_VALIDATE_BOOLEAN)) {
             $response['success'] = true;
+        } else {
+            $response['found'] = 'missing or turned off';
         }
         break;
 
@@ -138,6 +146,8 @@ switch ($type) {
         // Check that APCu extension is present and enabled for the web SAPI
         if (extension_loaded('apcu') && filter_var(ini_get('apc.enabled'), FILTER_VALIDATE_BOOLEAN)) {
             $response['success'] = true;
+        } else {
+            $response['found'] = 'missing or turned off';
         }
         break;
 

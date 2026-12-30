@@ -453,10 +453,10 @@ if (isset($post_type)) {
                 '/app/config/'                         => ['id' => 'upg-chk-config',     'optional' => false, 'fix' => 'chown www-data:www-data app/config && chmod 0750 app/config'],
                 '/app/includes/libraries/csrfp/libs/' => ['id' => 'upg-chk-csrfp-libs', 'optional' => false, 'fix' => 'chown www-data:www-data app/includes/libraries/csrfp/libs && chmod 0750 app/includes/libraries/csrfp/libs'],
                 '/app/includes/libraries/csrfp/log/'  => ['id' => 'upg-chk-csrfp-log',  'optional' => false, 'fix' => 'chown www-data:www-data app/includes/libraries/csrfp/log && chmod 0750 app/includes/libraries/csrfp/log'],
-                '/public/assets/avatars/'              => ['id' => 'upg-chk-avatars',    'optional' => true,  'fix' => 'chmod 0750 public/assets/avatars'],
-                '/storage/files/'                      => ['id' => 'upg-chk-files',      'optional' => false, 'fix' => 'chmod 0750 storage/files'],
-                '/storage/upload/'                     => ['id' => 'upg-chk-upload',     'optional' => true,  'fix' => 'chmod 0750 storage/upload'],
-                '/storage/backups/'                    => ['id' => 'upg-chk-backups',    'optional' => true,  'fix' => 'chmod 0750 storage/backups'],
+                '/public/assets/avatars/'              => ['id' => 'upg-chk-avatars',    'optional' => true,  'fix' => 'chown www-data:www-data public/assets/avatars && chmod 0750 public/assets/avatars'],
+                '/storage/files/'                      => ['id' => 'upg-chk-files',      'optional' => false, 'fix' => 'chown www-data:www-data storage/files && chmod 0750 storage/files'],
+                '/storage/upload/'                     => ['id' => 'upg-chk-upload',     'optional' => true,  'fix' => 'chown www-data:www-data storage/upload && chmod 0750 storage/upload'],
+                '/storage/backups/'                    => ['id' => 'upg-chk-backups',    'optional' => true,  'fix' => 'chown www-data:www-data storage/backups && chmod 0750 storage/backups'],
             ];
 
             $tab = array(
@@ -483,6 +483,7 @@ if (isset($post_type)) {
                     'id'       => $meta['id'],
                     'status'   => $ok ? 'ok' : ($meta['optional'] ? 'warning' : 'error'),
                     'fix'      => $ok ? '' : $meta['fix'],
+                    'found'    => $ok ? '' : setupAccessReason($elem, $abspath),
                 ];
             }
 
@@ -495,7 +496,8 @@ if (isset($post_type)) {
             $checks[] = [
                 'id'     => 'upg-chk-storage-writable',
                 'status' => $storageWritable ? 'ok' : 'error',
-                'fix'    => $storageWritable ? '' : 'chmod 0750 storage',
+                'fix'    => $storageWritable ? '' : 'chown www-data:www-data storage && chmod 0750 storage',
+                'found'  => $storageWritable ? '' : setupAccessReason($abspath . '/storage', $abspath),
             ];
 
             // /secrets/ must be readable by the web server (encryption key access)
@@ -507,6 +509,7 @@ if (isset($post_type)) {
                 'id'     => 'upg-chk-secrets-readable',
                 'status' => $secretsReadable ? 'ok' : 'error',
                 'fix'    => $secretsReadable ? '' : 'chmod 0750 secrets && chown www-data:www-data secrets',
+                'found'  => $secretsReadable ? '' : setupAccessReason(TEAMPASS_SECRETS, dirname(TEAMPASS_SECRETS)),
             ];
 
             // /app/ must NOT be writable by the web server (security: protect source code)
@@ -515,6 +518,7 @@ if (isset($post_type)) {
                 'id'     => 'upg-chk-app-safe',
                 'status' => $appWritable ? 'warning' : 'ok',
                 'fix'    => $appWritable ? 'chown root:www-data app && chmod g-w,o-w app' : '',
+                'found'  => $appWritable ? setupAccessReason($abspath . '/app', $abspath) : '',
             ];
 
             // /public/ must NOT be writable by the web server (security: protect webroot)
@@ -523,6 +527,7 @@ if (isset($post_type)) {
                 'id'     => 'upg-chk-public-safe',
                 'status' => $publicWritable ? 'warning' : 'ok',
                 'fix'    => $publicWritable ? 'chown root:www-data public && chmod g-w,o-w public' : '',
+                'found'  => $publicWritable ? setupAccessReason($abspath . '/public', $abspath) : '',
             ];
 
             // ── PHP extensions ────────────────────────────────────────────
@@ -540,23 +545,23 @@ if (isset($post_type)) {
             if (!$ok) {
                 $okExtensions = false;
             }
-            $checks[] = ['id' => 'upg-chk-exec-time', 'status' => $ok ? 'ok' : 'error', 'fix' => ''];
+            $checks[] = ['id' => 'upg-chk-exec-time', 'status' => $ok ? 'ok' : 'error', 'fix' => '', 'found' => $current === 0 ? 'no limit' : $current . ' seconds'];
 
             // PHP version
             $ok = version_compare(phpversion(), MIN_PHP_VERSION, '>=');
             if (!$ok) {
                 $okExtensions = false;
             }
-            $checks[] = ['id' => 'upg-chk-php-version', 'status' => $ok ? 'ok' : 'error', 'fix' => ''];
+            $checks[] = ['id' => 'upg-chk-php-version', 'status' => $ok ? 'ok' : 'error', 'fix' => '', 'found' => 'PHP ' . PHP_VERSION . ($ok ? '' : ', ' . MIN_PHP_VERSION . ' or later is required')];
 
             // MySQL / MariaDB version
-            $mysqlOk   = version_compare((string) $db_link->server_version, MIN_MYSQL_VERSION, '>=');
-            $mariadbOk = version_compare((string) $db_link->server_version, MIN_MARIADB_VERSION, '>=');
-            $ok = $mysqlOk || $mariadbOk;
+            $versionRow = mysqli_fetch_row(mysqli_query($db_link, 'SELECT VERSION()'));
+            $dbServer = setupDatabaseVersion((string) ($versionRow[0] ?? ''), MIN_MYSQL_VERSION, MIN_MARIADB_VERSION);
+            $ok = $dbServer['ok'];
             if (!$ok) {
                 $okExtensions = false;
             }
-            $checks[] = ['id' => 'upg-chk-mysql-version', 'status' => $ok ? 'ok' : 'error', 'fix' => ''];
+            $checks[] = ['id' => 'upg-chk-mysql-version', 'status' => $ok ? 'ok' : 'error', 'fix' => '', 'found' => $dbServer['found']];
 
             // Database storage engine — every TeamPass table must be InnoDB.
             // MyISAM caps an index key at 1000 bytes while the upgrade scripts create
@@ -589,16 +594,18 @@ if (isset($post_type)) {
             $okEncryptKey = file_exists(TEAMPASS_SECRETS.'/'.SECUREFILE) && is_readable(TEAMPASS_SECRETS.'/'.SECUREFILE);
             $checks[] = ['id' => 'upg-chk-encrypt-key', 'status' => $okEncryptKey ? 'ok' : 'error', 'fix' => ''];
 
-            // Tasks manager
-            $tableProcessesExists = mysqli_query(
-                $db_link,
-                "SELECT * FROM information_schema.tables WHERE table_schema = '$database' AND table_name = '" . $pre . "processes'"
-            );
-            if ($tableProcessesExists === true) {
-                @mysqli_query($db_link, "SELECT * FROM `" . $pre . "processes` WHERE finished_at = ''");
-                $okTasksManager = @mysqli_affected_rows($db_link) === 0;
-            }
-            $checks[] = ['id' => 'upg-chk-tasks', 'status' => $okTasksManager ? 'ok' : 'error', 'fix' => ''];
+            // Tasks manager. Only a running task blocks: the handler starts none between the copy of
+            // the new files and the upgrade, so a waiting one could never leave the queue.
+            $tasks = upgradeUnfinishedTasks($db_link, $pre);
+            $okTasksManager = $tasks['running'] === 0;
+            $checks[] = [
+                'id'     => 'upg-chk-tasks',
+                'status' => $okTasksManager ? 'ok' : 'error',
+                'fix'    => '',
+                'found'  => $okTasksManager === false
+                    ? $tasks['running'] . ' running'
+                    : ($tasks['waiting'] > 0 ? $tasks['waiting'] . ' waiting, for after the upgrade' : ''),
+            ];
 
             // User password hashes
             @mysqli_query($db_link, "SELECT * FROM `" . $pre . "users` WHERE pw LIKE '\$2y\$10\$%'");
@@ -610,6 +617,7 @@ if (isset($post_type)) {
                 'id'     => 'upg-chk-passwords',
                 'status' => ($oldHashCount === 0) ? 'ok' : 'warning',
                 'fix'    => ($oldHashCount > 0 ? $oldHashCount : ''),
+                'found'  => ($oldHashCount > 0 ? $oldHashCount . ($oldHashCount === 1 ? ' account' : ' accounts') : ''),
             ];
 
             // ── Optional extensions ───────────────────────────────────────
@@ -624,6 +632,7 @@ if (isset($post_type)) {
             }
 
             // OPcache
+            $opcacheMemMb = 0;
             $opcacheEnabled = extension_loaded('Zend OPcache') && filter_var(ini_get('opcache.enable'), FILTER_VALIDATE_BOOLEAN);
             if ($opcacheEnabled) {
                 $opcacheMemMb = (int) ini_get('opcache.memory_consumption');
@@ -631,14 +640,14 @@ if (isset($post_type)) {
             } else {
                 $opcacheStatus = 'warning';
             }
-            $checks[] = ['id' => 'upg-chk-opcache', 'status' => $opcacheStatus, 'fix' => ''];
+            $checks[] = ['id' => 'upg-chk-opcache', 'status' => $opcacheStatus, 'fix' => '', 'found' => $opcacheEnabled ? $opcacheMemMb . ' MB' : 'missing or turned off'];
 
             // PHP-FPM
             $checks[] = ['id' => 'upg-chk-fpm', 'status' => PHP_SAPI === 'fpm-fcgi' ? 'ok' : 'info', 'fix' => ''];
 
             // APCu
             $apcuEnabled = extension_loaded('apcu') && filter_var(ini_get('apc.enabled'), FILTER_VALIDATE_BOOLEAN);
-            $checks[] = ['id' => 'upg-chk-apcu', 'status' => $apcuEnabled ? 'ok' : 'warning', 'fix' => ''];
+            $checks[] = ['id' => 'upg-chk-apcu', 'status' => $apcuEnabled ? 'ok' : 'warning', 'fix' => '', 'found' => $apcuEnabled ? '' : 'missing or turned off'];
 
             // redis
             $checks[] = ['id' => 'upg-chk-redis', 'status' => extension_loaded('redis') ? 'ok' : 'info', 'fix' => ''];
