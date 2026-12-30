@@ -176,7 +176,7 @@ final class KbArticleDatePersistenceTest extends TestCase
     public static function setUpBeforeClass(): void
     {
         self::$source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/kb.queries.php'));
-        foreach (['kbIsAdmin', 'kbCanEdit', 'kbCanDelete', 'kbTrashEntry', 'kbMarkArticleUpdated', 'kbLoadDeletedEntries'] as $function) {
+        foreach (['kbIsAdmin', 'kbIsReadOnly', 'kbCanEdit', 'kbCanDelete', 'kbTrashEntry', 'kbMarkArticleUpdated', 'kbLoadDeletedEntries'] as $function) {
             $start = strpos(self::$source, 'function ' . $function . '(');
             self::assertNotFalse($start);
             $end = strpos(self::$source, "\n}", $start) + 2;
