@@ -114,7 +114,9 @@ Click **Save** to apply every change of the section.
 
 ## Activity section
 
-**All activities** shows your most recent sign-ins, sign-outs, account changes, access requests, item views and edits. Events are grouped by day, newest first. Choose **Logins and logouts**, **Item views** or **Item edits** to see up to 40 events of that kind. A sign-in is still easy to find after you open many items.
+**All activities** shows your most recent sign-ins, sign-outs, account changes, access requests, item views and edits. Events are grouped by day, newest first. Choose **Logins and logouts**, **Item views** or **Item edits** to see up to 40 events of that kind. Each filter searches the full history, so you can still find a sign-in after more than 40 item views.
+
+The list uses existing log entries. If your administrator turns off **Log password item views by users**, opening an item in the web interface no longer adds a view. Earlier views stay in the log. API clients can also generate item views.
 
 An item event shows the current title only if you can still read the item. The activity list omits field values and passwords. A single save can produce several entries when TeamPass records the changes separately.
 
