@@ -146,10 +146,8 @@ function saveFieldCategory(array $input, bool $edit): string
             ]);
             $id = (int) DB::insertId();
         }
-        DB::update(prefixTable('categories'), [
-            'title' => $label,
-            'order' => calculateOrder($id, $position),
-        ], 'id = %i', $id);
+        DB::update(prefixTable('categories'), ['title' => $label], 'id = %i', $id);
+        placeFieldCategory($id, $position);
 
         foreach (array_chunk($remove, 500) as $batch) {
             DB::delete(prefixTable('categories_folders'), 'id_category = %i AND id_folder IN %li', $id, $batch);
@@ -174,7 +172,37 @@ function saveFieldCategory(array $input, bool $edit): string
     return $label;
 }
 
-/** Calculate the new display position and reorder existing categories. */
+/**
+ * Put a category at the top, at the bottom or before another one, and number them all from 1.
+ * A category placed before itself stays where it is.
+ *
+ * @param int|string $position 'top', 'bottom' or the ID of the category that follows
+ */
+function placeFieldCategory(int $id, int|string $position): void
+{
+    $orders = [];
+    foreach (DB::query(
+        'SELECT c.id, c.order AS position FROM ' . prefixTable('categories') . ' AS c WHERE c.level = 0 ORDER BY c.order ASC, c.id ASC'
+    ) as $row) {
+        $orders[(int) $row['id']] = (int) $row['position'];
+    }
+
+    $sorted = array_keys($orders);
+    if ($position !== $id) {
+        $sorted = array_values(array_diff($sorted, [$id]));
+        $before = is_int($position) ? array_search($position, $sorted, true) : false;
+        $index = $before !== false ? $before : ($position === 'top' ? 0 : count($sorted));
+        array_splice($sorted, $index, 0, [$id]);
+    }
+
+    foreach ($sorted as $index => $category) {
+        if ($orders[$category] !== $index + 1) {
+            DB::update(prefixTable('categories'), ['order' => $index + 1], 'id = %i', $category);
+        }
+    }
+}
+
+/** Calculate the display position of a field. */
 function calculateOrder($id, $position): int
 {
     if ($position === 'top') {

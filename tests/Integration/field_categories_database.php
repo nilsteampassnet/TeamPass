@@ -151,6 +151,24 @@ try {
     categoryCheck(!in_array(9, categoryFolders(1), true), 'Invalid option expanded selection');
 }
 
+// Categories keep their place, whatever gaps or ties earlier versions left in the numbers.
+DB::query('DELETE FROM ' . prefixTable('categories'));
+DB::query('INSERT INTO ' . prefixTable('categories') . ' (id,parent_id,level,title,`order`)
+    VALUES (101,0,0,"D",1), (102,0,0,"C",2), (103,0,0,"B",2), (104,0,0,"A",7)');
+foreach ([
+    [103, 104, [101, 102, 103, 104]],
+    [103, 103, [101, 102, 103, 104]],
+    [101, 104, [102, 103, 101, 104]],
+    [104, 103, [102, 104, 103, 101]],
+    [102, 'bottom', [104, 103, 101, 102]],
+    [101, 'top', [101, 104, 103, 102]],
+] as [$moved, $position, $expected]) {
+    saveFieldCategory(['label' => 'Moved', 'categoryId' => $moved, 'folders' => [1], 'position' => $position], true);
+    $orders = DB::query('SELECT id, `order` AS place FROM ' . prefixTable('categories') . ' ORDER BY `order`');
+    categoryCheck(array_map('intval', array_column($orders, 'id')) === $expected
+        && array_map('intval', array_column($orders, 'place')) === [1, 2, 3, 4], 'Wrong place for category ' . $moved);
+}
+
 categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
     && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
     'Existing values and keys must stay unchanged');

@@ -465,14 +465,16 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
         if (action === 'edit') {
             var categoryId = row.data('category'),
-                categoryOrder = row.data('order') - 1,
+                categoryRows = $('#table-fields tr.category'),
+                categoryIndex = categoryRows.index(row),
+                categoryOrder = categoryRows.eq(categoryIndex + 1).data('category'),
                 categoryText = $(row).find('td:eq(1)').text(),
                 categoryFolders = [];
 
-            // This to manage Top and Bottom
-            if (categoryOrder === 0) {
+            // Select the current place: top, bottom or before the next category
+            if (categoryIndex === 0) {
                 categoryOrder = 'top';
-            } else if ($('#form-category-list').children('option').length - 2 === categoryOrder) {
+            } else if (categoryIndex === categoryRows.length - 1) {
                 categoryOrder = 'bottom';
             }
 
