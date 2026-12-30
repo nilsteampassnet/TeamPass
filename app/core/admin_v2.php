@@ -172,6 +172,7 @@ foreach ([
     'pilot_field_asked_in', 'pilot_field_down', 'pilot_field_drop', 'pilot_field_drop_of', 'pilot_field_dropped',
     'pilot_field_folders', 'pilot_field_free', 'pilot_field_group_add', 'pilot_field_group_edit',
     'pilot_field_group_help', 'pilot_field_groups', 'pilot_field_hidden', 'pilot_field_is_clear',
+    'fields_inherit_subfolders', 'fields_stop_inheritance', 'pilot_field_rule_for', 'pilot_field_rule_help',
     'pilot_field_is_sealed', 'pilot_field_it_is', 'pilot_field_keep', 'pilot_field_kept', 'pilot_field_kind',
     'pilot_field_kind_text', 'pilot_field_kind_textarea', 'pilot_field_loses_many', 'pilot_field_loses_none',
     'pilot_field_loses_one', 'pilot_field_must', 'pilot_field_name', 'pilot_field_no_group', 'pilot_field_none',

@@ -60,8 +60,10 @@ For example, if you leave **Clients / Archive** out, creating a folder in **Arch
 To cover the whole branch, include the existing subfolders first.
 Switches start off after an upgrade and for new assignments.
 
-The control centre keeps the rules on folders that stay selected when you edit a group.
-Removing a folder also removes its rule. Selecting it again creates an ordinary link.
+In the control centre, create or edit a group of fields. Ticking a folder selects its existing branch.
+Untick any subfolders you want to leave out. The switch beside each selected folder controls future subfolders.
+Clearing a selection and restoring it before saving keeps the switch as you left it.
+Saving without the folder removes its rule. Selecting it again later creates an ordinary link.
 
 To include existing subfolders as well, check **Apply once**. In this example, that one-time action covers
 both **Clients** and **Internal**. The switch for **Internal** stays off.
