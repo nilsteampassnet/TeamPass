@@ -1,0 +1,56 @@
+name: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - 'main'
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  test-php:
+    name: Test on php ${{ matrix.php-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php-version: ["8.2", "8.3", "8.4", "8.5", "8.6"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Use php ${{ matrix.php-version }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php-version }}
+          coverage: pcov
+          extensions: bcmath, curl, date, gd, hash, imagick, json, mbstring, openssl, pcre, zlib
+          ini-values: display_errors=on, error_reporting=-1, zend.assertions=1
+      - name: Install poppler-utils (pdftotext, pdfinfo)
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - name: List php modules
+        run: php -m
+      - name: List php modules using "no php ini" mode
+        run: php -m -n
+      - name: Cache module
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.composer/cache/
+          key: ${{ runner.os }}-php-${{ matrix.php-version }}-composer-${{ hashFiles('**/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-php-${{ matrix.php-version }}-composer-
+      - name: Install dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make deps
+      - name: Run all tests
+        run: make qa
