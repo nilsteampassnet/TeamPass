@@ -70,6 +70,11 @@ function profileActivityText(string $type, string $action, Language $lang): stri
         }
     }
 
+    // The control centre journals its actions under their own translation key.
+    if (str_starts_with($action, 'pilot_') && $lang->getShipped($action) !== $action) {
+        return storedTextSearchDecode($lang->getShipped($action));
+    }
+
     return storedTextSearchDecode($lang->getShipped('profile_activity_other'));
 }
 

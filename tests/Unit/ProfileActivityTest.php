@@ -99,6 +99,23 @@ final class ProfileActivityTest extends TestCase
         self::assertSame('Other account activity', $this->entry('user_mngt', 'at_unknown', '', 'english')['text']);
     }
 
+    public function testControlCentreActionsKeepTheirOwnLabel(): void
+    {
+        foreach ([
+            'admin_action' => ['pilot_applied', 'pilot_undone', 'pilot_watched', 'pilot_names_shown', 'pilot_item_freed',
+                'pilot_disconnected', 'pilot_log_written', 'pilot_log_cleaned', 'pilot_search_written', 'pilot_rights_changed'],
+            'user_mngt' => ['pilot_roles_changed', 'pilot_card_changed', 'pilot_factor_changed'],
+        ] as $type => $labels) {
+            foreach ($labels as $label) {
+                $text = $this->entry($type, $label, 'private detail', 'english')['text'];
+                self::assertNotContains($text, ['', $label, 'Other account activity'], $label);
+                self::assertStringNotContainsString('private detail', $text);
+            }
+        }
+        self::assertSame('Change made from the control centre', $this->entry('admin_action', 'pilot_applied', '', 'english')['text']);
+        self::assertSame('Other account activity', $this->entry('admin_action', 'pilot_not_in_the_catalog', '', 'english')['text']);
+    }
+
     public function testAccessRequestsOnlyShowTitlesResolvedForTheCurrentReader(): void
     {
         $row = ['is_item' => 1, 'item_id' => 7, 'event_time' => 1700000000, 'type' => null, 'label' => null, 'field_1' => null];
