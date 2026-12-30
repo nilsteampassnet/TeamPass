@@ -262,7 +262,7 @@ personal items outside the caller's own personal tree. An entry in
 
 Find items by URL match.
 
-**Params:** `url` (string). The `%` and `_` characters are escaped before the LIKE query.
+**Params:** `url` (non-empty string, otherwise `400`), encoded once by the client. `getQueryStringParams()` already decodes it: never call `urldecode()` on it again, or `+` and `%2B` stop matching. The `\`, `%` and `_` characters are escaped before the LIKE query.
 
 **Response:** array of `{ id, revision, revision_changed_at, label, login, url, folder_id, has_otp, favicon_url }`. Empty result → `200` + `[]`.
 
