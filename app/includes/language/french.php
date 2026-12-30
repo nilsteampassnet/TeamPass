@@ -3538,6 +3538,8 @@ return array(
     'item_renewal_period' => 'Délai de renouvellement de l’élément (jours)',
     'item_renewal_help' => 'Disponible pour les éléments personnels et partagés, même si l’expiration des dossiers est désactivée. Le délai actif le plus court s’applique. Désactiver cette option conserve toute règle active du dossier.',
     'renewal_period_invalid' => 'Saisissez un nombre entier de 1 à 36500 jours, ou désactivez le renouvellement individuel.',
+    'item_email_ascii_required' => 'Saisissez une adresse e-mail en caractères ASCII. Utilisez le Punycode pour les noms de domaine internationalisés.',
+    'item_url_ascii_required' => 'Saisissez une URL en caractères ASCII. Utilisez le Punycode pour le domaine et encodez les caractères non ASCII du chemin, des paramètres et du fragment avec le signe %.',
     'at_renewal_period' => 'Délai de renouvellement de l’élément modifié (jours ; 0 = désactivé)',
     'renewal_notice_effective' => 'Délai de renouvellement effectif : #days# jours.',
     'renewal_notice_source_item' => 'La règle individuelle de l’élément s’applique.',

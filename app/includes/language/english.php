@@ -1280,6 +1280,8 @@ return array(
     'item_view_show_less' => 'Show less',
     'item_view_show_older' => 'Show the %s older events',
     'renewal_period_invalid' => 'Enter a whole number from 1 to 36500 days, or disable the individual renewal option.',
+    'item_email_ascii_required' => 'Use an ASCII email address. International domain names must be in Punycode.',
+    'item_url_ascii_required' => 'Use an ASCII URL. Use Punycode for the domain and percent-encode non-ASCII characters in the path, query and fragment.',
     'at_renewal_period' => 'Item renewal period changed (days; 0 = disabled)',
     'renewal_notice_effective' => 'Effective renewal period: #days# days.',
     'renewal_notice_source_item' => 'The individual item policy applies.',

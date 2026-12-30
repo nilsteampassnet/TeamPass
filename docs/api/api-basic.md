@@ -894,11 +894,11 @@ payload returns `409`. A duplicate request still processing returns `409` and `R
 | `folder_id` | integer | ✅ | Parent folder ID |
 | `password` | string | ✅ | Password (will be encrypted) |
 | `description` | string | ❌ | Detailed description |
-| `login` | string | ❌ | Login identifier |
-| `email` | string | ❌ | Email address |
-| `url` | string | ❌ | Associated URL |
-| `tags` | string | ❌ | Tags separated by spaces or commas. Each tag is lowercased and capped at 30 characters. |
-| `anyone_can_modify` | integer | ❌ | Anyone can modify (0/1, default: 0) |
+| `login` | string | ✅ | Login identifier, or an empty string. |
+| `email` | string | ✅ | ASCII email address, or an empty string. See [item addresses](#item-addresses). |
+| `url` | string | ✅ | ASCII URL, or an empty string. See [item addresses](#item-addresses). |
+| `tags` | string | ✅ | Tags separated by spaces or commas, or an empty string. Each tag is lowercased and capped at 30 characters. |
+| `anyone_can_modify` | integer | ✅ | Whether anyone can modify the item (0 or 1). |
 | `renewal_period` | integer | ❌ | Individual password renewal period in days (1–36500); 0 disables it (default). Works for personal and shared items even when folder expiration is disabled. The shortest active item/folder period applies. |
 | `icon` | string | ❌ | FontAwesome icon code |
 | `totp` | string | ❌ | Base32 TOTP secret or `otpauth://totp` provisioning URI. Spaces and hyphens are separators and are stripped, so the secret can be sent exactly as the service displays it |
@@ -1116,6 +1116,23 @@ acquisition response, wait for expiry and acquire again. After a lost save respo
 reconcile the current revision or replay an eligible idempotent request before
 resuming edits. Never retry by silently dropping a lease header.
 
+### Item addresses {#item-addresses}
+
+When creating an item or changing its `email` or `url`, supply ASCII addresses.
+The API returns `422` for raw non-ASCII characters so that a save cannot silently
+drop them. No existing items are converted.
+
+- Use the ASCII domain name (Punycode), e.g. `xn--cole-9oa.test` for `école.test`.
+- Percent-encode UTF-8 bytes within URL components, e.g.
+  `https://example.test/%C3%A9t%C3%A9?q=a+b&x=%2B` for a path of `/été`.
+  Leave existing escapes intact.
+- A mailbox such as `eleve+test@example.test` is supported. A non-ASCII local
+  part such as `élève` requires SMTPUTF8 and cannot be saved as a new address.
+  Do not remove accents or apply Punycode to the local part.
+
+On a partial update, omit unchanged fields. An existing international address
+sent back byte for byte is also preserved.
+
 ### Update an item {#update-item}
 
 > 📋 Updates an existing item based upon provided parameters and item ID
@@ -1148,8 +1165,8 @@ resuming edits. Never retry by silently dropping a lease header.
 | `password` | string | ❌ | New password |
 | `description` | string | ❌ | New description |
 | `login` | string | ❌ | New login identifier |
-| `email` | string | ❌ | New email address |
-| `url` | string | ❌ | New URL |
+| `email` | string | ❌ | New ASCII email address. See [item addresses](#item-addresses). |
+| `url` | string | ❌ | New ASCII URL. See [item addresses](#item-addresses). |
 | `tags` | string | ❌ | New tags, separated by spaces or commas (replaces existing tags). Each tag is lowercased and capped at 30 characters. |
 | `anyone_can_modify` | integer | ❌ | Anyone can modify (0/1) |
 | `renewal_period` | integer | ❌ | Individual password renewal period in days (1–36500); 0 disables only the individual policy. Omission preserves it. Changing the period does not reset password age. While LAPR is enabled, changes are rejected with HTTP 409 for managed account items and endpoint credential items; omitting or resending the current value is allowed. |

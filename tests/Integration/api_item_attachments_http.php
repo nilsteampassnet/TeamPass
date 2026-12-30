@@ -972,6 +972,8 @@ try {
     attachmentCheck($payload['folder_id'] === 10 && array_keys($payload) === ['folder_id', 'server_timestamp'],
         'API edit invalidation exposed item or author metadata');
 
+    require_once __DIR__ . '/api_item_addresses_http.php';
+    checkItemAddresses($base, $writer);
     require_once __DIR__ . '/api_read_only_account_http.php';
     checkReadOnlyAccount($base, $signingKey, $readOnly, $writer);
     checkLeaseRevocation($base, $signingKey);
