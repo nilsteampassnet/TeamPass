@@ -202,7 +202,10 @@ honor `Retry-After` on `429` and defer discovery on service errors.
 | **Endpoint** | `authorize` |
 | **Method** | POST |
 | **URL** | `<Teampass URL>/api/index.php/authorize` |
-| **Content-Type** | `application/json` |
+| **Content-Type** | `application/json` or `application/x-www-form-urlencoded` |
+
+Send the password exactly as entered, including any leading or trailing spaces.
+For form data, encode a literal `+` as `%2B` to distinguish it from a space.
 
 **Request Body (JSON):**
 ```json

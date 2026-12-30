@@ -48,19 +48,15 @@ class AuthModel
      */
     public function getUserAuth(string $login, string $password, string $apikey): array
     {
-        // Sanitize
-        // IMPORTANT: Password should NOT be escaped/sanitized - treat as opaque binary data
-        // Only trim whitespace which is safe and expected (fix 3.1.5.10)
+        // Keep the password unchanged for both verification and private key decryption.
         include_once API_ROOT_PATH . '/../sources/main.functions.php';
         $inputData = dataSanitizer(
             [
                 'login' => $login,
-                'password' => $password,
                 'apikey' => $apikey,
             ],
             [
                 'login' => 'trim|escape|strip_tags',
-                'password' => 'trim', // Only trim, NO escape/sanitization
                 'apikey' => 'trim|escape|strip_tags',
             ]
         );
@@ -70,7 +66,7 @@ class AuthModel
         $SETTINGS = $configManager->getAllSettings();
 
         // Check apikey and credentials
-        if (empty($inputData['login']) === true || empty($inputData['apikey']) === true || empty($inputData['password']) === true) {
+        if (empty($inputData['login']) === true || empty($inputData['apikey']) === true || $password === '') {
             return ["error" => "Login failed.", "info" => "Missing credentials"];
         }
 
@@ -94,10 +90,8 @@ class AuthModel
 
         // Check password
         $passwordManager = new PasswordManager();
-        if ($passwordManager->verifyPassword($userInfo['pw'], $inputData['password']) === true) {
-            // Correct credentials
-            // get user keys
-            $privateKeyClear = decryptPrivateKey($inputData['password'], (string) $userInfo['private_key']);
+        if ($passwordManager->verifyPassword($userInfo['pw'], $password) === true) {
+            $privateKeyClear = decryptPrivateKey($password, (string) $userInfo['private_key']);
 
             // The password matches but does not open the private key (typically a directory
             // password change awaiting re-encryption): the API key cannot even be checked.

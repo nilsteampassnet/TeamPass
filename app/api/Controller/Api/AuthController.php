@@ -54,10 +54,15 @@ class AuthController extends BaseController
 
             // Proceed only if no security violation detected
             if (empty($strErrorDesc)) {
-                $arrQueryStringParams = $this->getQueryStringParams();
+                $credentials = $this->getQueryStringParams();
+                // JSON values are already preserved. The shared parser trims all form fields.
+                if ($request->getContentTypeFormat() !== 'json') {
+                    $credentials['password'] = $request->request->all()['password'] ?? null;
+                }
 
                 // Validate required parameters are present
-                if (empty($arrQueryStringParams['login']) || empty($arrQueryStringParams['password']) || empty($arrQueryStringParams['apikey'])) {
+                if (empty($credentials['login']) || empty($credentials['apikey'])
+                    || !is_string($credentials['password'] ?? null) || $credentials['password'] === '') {
                     $strErrorDesc = 'Missing required parameters: login, password, and apikey must be provided in request body';
                     $strErrorHeader = 'HTTP/1.1 400 Bad Request';
                 } else {
@@ -65,9 +70,9 @@ class AuthController extends BaseController
                     try {
                         $authModel = new AuthModel();
                         $arrUser = $authModel->getUserAuth(
-                            $arrQueryStringParams['login'],
-                            $arrQueryStringParams['password'],
-                            $arrQueryStringParams['apikey']
+                            $credentials['login'],
+                            $credentials['password'],
+                            $credentials['apikey']
                         );
                         if (array_key_exists("token", $arrUser)) {
                             $responseData = json_encode($arrUser);
