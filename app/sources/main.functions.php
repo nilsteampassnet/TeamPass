@@ -602,7 +602,7 @@ function identifyUserRights(
         )
         :
         identUser(
-            $SETTINGS, /** @scrutinizer ignore-type */
+            $SETTINGS,
             $tree,
             $groupesInterditsUser,
             $idFonctions

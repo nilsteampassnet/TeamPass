@@ -200,7 +200,7 @@ class FileIntegrityLogicTest extends TestCase
         self::assertFalse(tpFileScopeIsRepositoryArtifact('docker/docker-compose/.env'));
         self::assertFalse(tpFileScopeIsRepositoryArtifact('docker/docker-compose/.env.example'));
 
-        // app/includes/.externals is runtime configuration, not tooling metadata.
+        // No longer shipped: a copy left by an older release must still be reported.
         self::assertFalse(tpFileScopeIsRepositoryArtifact('app/includes/.externals/settings.php'));
         self::assertFalse(tpFileScopeIsRepositoryArtifact('app/includes/.externals/tp.config.php'));
 

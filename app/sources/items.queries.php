@@ -8075,7 +8075,7 @@ switch ($inputData['type']) {
 
         // order previous passwords by date
         $key_values = array_column($previous_passwords, 'date'); 
-        array_multisort($key_values, /** @scrutinizer ignore-type */SORT_DESC, $previous_passwords);
+        array_multisort($key_values, SORT_DESC, $previous_passwords);
 
         // send data
         // deepcode ignore ServerLeak: Data is encrypted before being sent

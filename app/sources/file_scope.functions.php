@@ -75,8 +75,8 @@ function tpFileScopeRepositoryArtifactRules(): array
             'phpunit.xml.dist',
         ],
         // Directory names carrying repository, CI or editor metadata, matched on
-        // any path segment. `.externals` is deliberately absent: it is a runtime
-        // directory (app/includes/.externals) and must stay protected.
+        // any path segment. Only known names are listed: any other hidden
+        // directory inside the application tree stays protected.
         'segments' => [
             '.circleci',
             '.devcontainer',
