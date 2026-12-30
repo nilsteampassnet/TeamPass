@@ -26,6 +26,24 @@ require_once dirname(__DIR__, 2) . '/app/sources/install_security_logic.php';
  */
 final class InstallSecurityLogicTest extends TestCase
 {
+    /** The reason of a refused path names its owner, and says nothing outside TeamPass. */
+    public function testTheReasonOfARefusedPathStaysInsideTeamPass(): void
+    {
+        $root = sys_get_temp_dir() . '/tp-reason-' . bin2hex(random_bytes(6));
+        mkdir($root . '/storage', 0700, true);
+        chmod($root . '/storage', 0550);
+        try {
+            self::assertStringContainsString('with the permissions 0550', setupAccessReason($root . '/storage/', $root . '/'));
+            self::assertStringContainsString('does not exist', setupAccessReason($root . '/missing', $root));
+            self::assertSame('', setupAccessReason('/etc/passwd', $root));
+            self::assertSame('', setupAccessReason($root . '/../', $root));
+            self::assertSame('', setupAccessReason($root . '-other/storage', $root));
+        } finally {
+            rmdir($root . '/storage');
+            rmdir($root);
+        }
+    }
+
     /** The actual fresh-install schedule must be executable through the secure dispatcher. */
     public function testEveryScheduledSchemaActionIsExplicitlyAllowed(): void
     {

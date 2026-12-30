@@ -335,3 +335,36 @@ function installIsValidSecureFileName(string $name): bool
 {
     return preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z/', $name) === 1;
 }
+
+/**
+ * Says why PHP cannot write in (or read) a path: missing, or owned by another account.
+ *
+ * Only answers for the paths of TeamPass: the installation page is open to anyone until the end.
+ *
+ * @param string $path Path that was checked
+ * @param string $root Folder of TeamPass
+ * @return string Sentence in English, empty when nothing can be said
+ */
+function setupAccessReason(string $path, string $root): string
+{
+    $path = rtrim($path, '/');
+    if (str_starts_with($path, rtrim($root, '/') . '/') === false || str_contains($path, '..') === true) {
+        return '';
+    }
+    clearstatcache(true, $path);
+    if (file_exists($path) === false) {
+        return 'It does not exist, or PHP cannot enter the folder that holds it.';
+    }
+    $owner = @fileowner($path);
+    $group = @filegroup($path);
+    $mode = @fileperms($path);
+    if ($owner === false || $group === false || $mode === false) {
+        return '';
+    }
+    $hasPosix = function_exists('posix_getpwuid') && function_exists('posix_getgrgid') && function_exists('posix_geteuid');
+    $user = static fn (int $id): string => (string) (($hasPosix ? posix_getpwuid($id) : false)['name'] ?? $id);
+    $groupName = (string) (($hasPosix ? posix_getgrgid($group) : false)['name'] ?? $group);
+
+    return sprintf('It belongs to %s:%s with the permissions %04o', $user($owner), $groupName, $mode & 07777)
+        . ($hasPosix ? ', and PHP runs as ' . $user(posix_geteuid()) : '') . '.';
+}
