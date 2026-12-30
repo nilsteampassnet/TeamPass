@@ -184,6 +184,10 @@ function emailsTemplatesStoredRows(string $language): array
         $language
     );
     foreach ($rows as $row) {
+        // Language ignores blank overrides, including rows left by older imports.
+        if (trim((string) $row['content']) === '') {
+            continue;
+        }
         $stored[(string) $row['template_key']] = [
             'content' => (string) $row['content'],
             'updated_at' => (int) ($row['updated_at'] ?? 0),
@@ -296,12 +300,22 @@ switch ($post_type) {
         // selected language, so the page can show the diff.
         $targetLang = new Language($language);
         $stored = emailsTemplatesStoredRows($language);
-        $englishStored = $language === 'english' ? $stored : emailsTemplatesStoredRows('english');
+        // Ask the resolver whether English will take over each field, even when
+        // a local customization currently hides it. This respects the global switch.
+        $english = $language === 'english' ? null : new Language('english');
 
+        $fields = [];
         $lastUpdate = 0;
         $lastAuthor = '';
-        foreach ([$subjectKey, $bodyKey] as $key) {
-            if ($key !== '' && isset($stored[$key]) === true && $stored[$key]['updated_at'] > $lastUpdate) {
+        foreach (['subject' => $subjectKey, 'body' => $bodyKey] as $field => $key) {
+            if ($key === '') {
+                continue;
+            }
+            $fields[$field] = [
+                'customized' => isset($stored[$key]),
+                'english_after_reset' => $english !== null && $english->isCustomized($key),
+            ];
+            if (isset($stored[$key]) === true && $stored[$key]['updated_at'] > $lastUpdate) {
                 $lastUpdate = $stored[$key]['updated_at'];
                 $lastAuthor = $stored[$key]['updated_by'];
             }
@@ -343,11 +357,7 @@ switch ($post_type) {
                 'required_tokens' => array_values((array) $template['required_tokens']),
                 'customized' => isset($stored[$bodyKey]) === true
                     || ($subjectKey !== '' && isset($stored[$subjectKey]) === true),
-                // No row in this language but one in English: the English
-                // customization is what will actually be sent.
-                'inherited_from_english' => $language !== 'english'
-                    && isset($stored[$bodyKey]) === false
-                    && isset($englishStored[$bodyKey]) === true,
+                'fields' => $fields,
                 'updated_at' => $lastUpdate === 0
                     ? '' : date($SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'], $lastUpdate),
                 'updated_by' => $lastAuthor,
@@ -437,8 +447,8 @@ switch ($post_type) {
         break;
 
     /*
-     * RESET one template for one language: the rows are deleted and the
-     * shipped strings apply again.
+     * RESET one template for one language. An English customization may
+     * still take precedence over the shipped text.
      */
     case 'reset_template':
         $dataReceived = prepareExchangedData($post_data, 'decode');
@@ -459,23 +469,31 @@ switch ($post_type) {
             $keys[] = (string) $template['subject_key'];
         }
 
-        DB::delete(
+        $deleted = DB::delete(
             prefixTable('emails_templates'),
             'language = %s AND template_key IN %ls',
             $language,
             $keys
         );
 
-        logEvents(
-            $SETTINGS,
-            'admin_action',
-            'at_email_template_reset:' . $templateId . ':' . $language,
-            (string) $userId,
-            (string) $session->get('user-login')
-        );
+        // A second tab may already have reset this template. Only the DELETE
+        // that actually removed a row should produce an audit entry.
+        if ($deleted > 0) {
+            logEvents(
+                $SETTINGS,
+                'admin_action',
+                'at_email_template_reset:' . $templateId . ':' . $language,
+                (string) $userId,
+                (string) $session->get('user-login')
+            );
+        }
 
         echo (string) prepareExchangedData(
-            ['error' => false, 'message' => $lang->get('done')],
+            [
+                'error' => false,
+                'changed' => $deleted > 0,
+                'message' => $lang->get($deleted > 0 ? 'done' : 'emails_templates_nothing_to_reset'),
+            ],
             'encode'
         );
         break;
