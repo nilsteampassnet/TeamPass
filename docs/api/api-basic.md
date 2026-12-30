@@ -366,7 +366,7 @@ and field after parsing JSON. Keep the original value separate from any preview.
 | `user/favorites` and `item/changes?mode=summary` or `mode=scope` | The item `label` is already display text. These entries do not include the rich description. |
 | `item/findByUrl` | `label`, `login`, `url` and `favicon_url` retain their stored representation. No password, description or custom field values are included. |
 | `item/get`, `item/inFolders` and full `item/changes` entries | `label`, `login`, `folder_label` and joined `tags` can contain stored HTML entities. The server returns `email`, `url`, `favicon_url` and `description` as stored. Each folder name in `path` is escaped for HTML. |
-| `folder/listFolders` and `folder/writableFolders` | `title` and `label` respectively can contain stored entities. The writable list uses the account login for the personal root. |
+| `folder/listFolders` and `folder/writableFolders` | `title` and `label` respectively can contain stored entities. The writable list uses the account login for the personal root. The folder tree returns its stored title, which is the user ID. |
 | `sync/state?include=folders` | Folder labels are display text. The personal root uses the account login. |
 
 For example, the stored label `R&amp;D &amp;amp;` appears as `R&D &amp;` in a
@@ -385,6 +385,12 @@ and links. For a plain preview, preserve line breaks and extract text without
 inserting the source HTML into the page. Sanitize any rich rendering for its
 destination. A preview is lossy. When changing another field, omit
 `description` from the partial `PUT /item/update` to preserve the original.
+
+The same applies to `label`, `login` and `tags`: omit the ones you do not change.
+If you resend one unchanged, send the original value and not its display text. The
+server keeps existing entities, so the display text `R&D &amp;` would be stored as
+`R&D &`. Up to 3.2.5.3, resent `tags` were encoded a second time: always omit
+unchanged tags with these versions.
 
 ### Check permissions and folders {#sync-state}
 
