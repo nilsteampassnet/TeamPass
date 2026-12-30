@@ -29,6 +29,19 @@ final class ItemSummaryTest extends TestCase
             ItemSummaryModel::parseQuery('&&_=123&label=x&&folders=12&debug&_=456&'));
     }
 
+    /** Keep spaces literal unless the caller explicitly requests all terms. */
+    public function testLabelTerms(): void
+    {
+        $label = " DÉMO  orbi\u{00A0}0 + " . str_repeat('é', 100) . ' ';
+        $query = 'label=' . rawurlencode($label);
+        $literal = ItemSummaryModel::parseQuery($query);
+        self::assertSame($label, $literal['label']);
+        self::assertArrayNotHasKey('terms', $literal);
+        self::assertSame(['DÉMO', 'orbi', '0', '+', str_repeat('é', 100)],
+            ItemSummaryModel::parseQuery($query . '&label_mode=all')['terms']);
+        self::assertSame(['0'], ItemSummaryModel::parseQuery('label_mode=all&label=0')['terms']);
+    }
+
     /** A cache buster alone cannot authorize an unfiltered listing. */
     public function testMissingFilterMessage(): void
     {
@@ -55,6 +68,10 @@ final class ItemSummaryTest extends TestCase
             'label=x&folders=[bad]', 'label=x&limit=0', 'folders=1&limit=501', 'label=x&limit=',
             'label=x&offset=-1', 'label=x&offset=1.0', 'label=x&offset=' . PHP_INT_MAX . '0',
             'label=x&folders=' . PHP_INT_MAX . '0',
+            'folders=1&label_mode=all', 'label=x&label_mode=', 'label=x&label_mode=any',
+            'label=x&label_mode=all&label%5Fmode=all', 'label=x&label_mode%5B%5D=all',
+            'label_mode=all&label=a+b+c+d+e+f', 'label_mode=all&label=' . rawurlencode(str_repeat('é', 101)),
+            'label_mode=all&label=x+%CC%81',
         ] as $query) {
             yield $query => [$query];
         }

@@ -428,8 +428,20 @@ or a label search on `item/get`. Both can return decrypted secrets and log each 
 | --- | --- |
 | `folders` | Positive decimal folder IDs, e.g. `12`, `12,34` or `[12,34]`. Subfolders are excluded unless listed. |
 | `label` | A non-blank UTF-8 substring of the displayed label. Matching ignores case and accents. Encode query values once, e.g. `R%26D` for `R&D`. Both `%25` and `_` match literal characters. |
+| `label_mode` | Optional. With `all`, every whitespace-separated term must appear in the label, in any order. Without it, the entire label filter is one substring. |
 | `limit` | Page size from 1 to 500, default 50. |
 | `offset` | Number of visible matches to skip, default 0. |
+
+Use `label_mode=all` only if `misc/capabilities` reports both
+`supported.item_summary_label_terms` and `permissions.items.summaries`.
+Older servers can ignore unknown parameters. For example,
+`?label=orbi%20demo&label_mode=all` matches both `Orbit Demo` and
+`Démo Orbit`, even when the words are far apart. Only the displayed label
+counts. All terms are applied before counting and paging.
+
+This mode requires a label with 1 to 5 terms of at most 100 Unicode characters
+each. Repeated spaces and non-breaking spaces separate terms. Control characters
+remain invalid. Invalid modes, missing labels and out-of-range terms return `400`.
 
 Send a GET request without a body. Supply at least one filter in the query string.
 When both are present the label must match within a listed folder. Empty pairs and
