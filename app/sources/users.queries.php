@@ -1212,6 +1212,17 @@ if (null !== $post_type) {
                 throw new Exception($lang->get('error_user_not_exists'));
             }
 
+            if (teampassWouldRemoveLastAdministrator([(int) $userId]) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             DB::startTransaction();
             try {
                 // Is this user allowed to do this?
@@ -1783,14 +1794,12 @@ if (null !== $post_type) {
             // If user removes administrator role on administrator user
             // then ensure that it exists still one administrator
             if ((int) $data_user['admin'] === 1 && (int) $post_is_admin !== 1) {
-                // count number of admins
-                $users = DB::query(
-                    'SELECT id
-                    FROM ' . prefixTable('users') . '
-                    WHERE admin = 1 AND email != "" AND pw != "" AND id != %i',
-                    $post_id
+                // Another active administrator must remain, internal accounts do not count
+                $otherAdminIds = array_diff(
+                    array_map('intval', array_column(teampassGetActiveAdministrators(true), 'id')),
+                    [$post_id]
                 );
-                if (DB::count() === 0) {
+                if (count($otherAdminIds) === 0) {
                     echo prepareExchangedData(
                         array(
                             'error' => true,
@@ -4100,6 +4109,18 @@ if (null !== $post_type) {
                 );
                 break;
             }
+
+            if (empty($post_user_disabled) === false && teampassWouldRemoveLastAdministrator([(int) $post_id]) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             // Check if user already exists
             DB::query(
                 'SELECT id
@@ -4807,6 +4828,18 @@ if (null !== $post_type) {
                 break;
             }
 
+            // Refused as a whole, before the first account is written
+            if (teampassWouldRemoveLastAdministrator($userIds) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
             echo prepareExchangedData(
                 disableUsersBatch($userIds, 1, $SETTINGS),
                 'encode'
@@ -4856,6 +4889,18 @@ if (null !== $post_type) {
                     array(
                         'error' => true,
                         'message' => $lang->get('error_empty_data'),
+                    ),
+                    'encode'
+                );
+                break;
+            }
+
+            // Refused as a whole, before the first account is written
+            if (teampassWouldRemoveLastAdministrator($userIds) === true) {
+                echo prepareExchangedData(
+                    array(
+                        'error' => true,
+                        'message' => $lang->get('at_least_one_administrator_is_requested'),
                     ),
                     'encode'
                 );
