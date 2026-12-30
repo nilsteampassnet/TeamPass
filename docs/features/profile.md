@@ -114,7 +114,9 @@ Click **Save** to apply every change of the section.
 
 ## Activity section
 
-This section shows up to 40 recent events for your account, grouped by day with the newest first. It includes recorded sign-ins, sign-outs, account changes and requests for access to items. Recorded item views count towards **Items opened** in the overview but do not appear here.
+**All activities** shows your most recent sign-ins, sign-outs, account changes, access requests, item views and edits. Events are grouped by day, newest first. Choose **Logins and logouts**, **Item views** or **Item edits** to see up to 40 events of that kind. A sign-in is still easy to find after you open many items.
+
+An item event shows the current title only if you can still read the item. The activity list omits field values and passwords. A single save can produce several entries when TeamPass records the changes separately.
 
 **Web** identifies a browser sign-in or sign-out. A passwordless sign-in also says that you used a passkey. **API** identifies a sign-in through the REST API, including the browser extension and other clients. Revoking an API session from your profile appears as a separate action. An API session ending or expiring does not create a sign-out entry here.
 

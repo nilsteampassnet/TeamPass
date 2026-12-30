@@ -116,15 +116,48 @@ final class ProfileActivityTest extends TestCase
         self::assertSame('Other account activity', $this->entry('admin_action', 'pilot_not_in_the_catalog', '', 'english')['text']);
     }
 
-    public function testAccessRequestsOnlyShowTitlesResolvedForTheCurrentReader(): void
+    public function testItemEventsOnlyShowTitlesResolvedForTheCurrentReader(): void
     {
         $row = ['is_item' => 1, 'item_id' => 7, 'event_time' => 1700000000, 'type' => null, 'label' => null, 'field_1' => null];
         $lang = new Language('french');
-        $entry = profileActivityEntry($row, [7 => 'R&amp;D O&#039;Brien &quot;&lt;app&gt;&quot;'], $lang, 'U');
-        self::assertSame('Demande d’accès', $entry['text']);
-        self::assertSame('R&D O\'Brien "<app>"', $entry['item']);
-        self::assertSame('', profileActivityEntry($row, [8 => 'Other'], $lang, 'U')['item']);
+        foreach ([
+            'at_access' => ['request', 'Demande d’accès', 'Access requested'],
+            'at_shown' => ['view', 'Élément consulté', 'Item viewed'],
+            'at_modification' => ['edit', 'Élément modifié', 'Item edited'],
+        ] as $action => [$kind, $french, $english]) {
+            $row['item_action'] = $action;
+            $entry = profileActivityEntry($row, [7 => 'R&amp;D O&#039;Brien &quot;&lt;app&gt;&quot;'], $lang, 'U');
+            self::assertSame($kind, $entry['kind']);
+            self::assertSame($french, $entry['text']);
+            self::assertSame('', $entry['channel']);
+            self::assertSame('R&D O\'Brien "<app>"', $entry['item']);
+            $hidden = profileActivityEntry($row, [8 => 'Other'], new Language('english'), 'U');
+            self::assertSame($english, $hidden['text']);
+            self::assertSame('', $hidden['item']);
+        }
         self::assertSame([], profileActivityTimeline(0, $lang, []));
+    }
+
+    public function testProfileFiltersOnlyOfferKnownLinksAndKeepTheTimelineOpen(): void
+    {
+        foreach ([null, ['connections'], 'unknown', 'at_password_shown', 1] as $input) {
+            self::assertSame('all', profileActivityFilter($input));
+        }
+        foreach (['english', 'french'] as $locale) {
+            $lang = new Language($locale);
+            foreach (['all', 'connections', 'views', 'edits'] as $filter) {
+                $links = profileActivityLinks(profileActivityFilter($filter), $lang);
+                self::assertCount(4, $links);
+                self::assertSame(1, count(array_filter(array_column($links, 'active'))));
+                foreach ($links as $link) {
+                    parse_str((string) parse_url($link['href'], PHP_URL_QUERY), $query);
+                    self::assertSame('profile', $query['page']);
+                    self::assertSame('timeline', $query['tab']);
+                    self::assertSame($filter === ($query['activity'] ?? 'all'), $link['active']);
+                    self::assertNotContains($link['label'], ['', ...array_values(PROFILE_ACTIVITY_FILTERS)]);
+                }
+            }
+        }
     }
 
     #[RequiresPhpExtension('sqlite3')]
@@ -154,8 +187,13 @@ final class ProfileActivityTest extends TestCase
                 (1, '1700000000', 'at_access', 42, 7),
                 (2, '1700000004', 'at_access', 43, 7),
                 (3, '1700000005', 'at_shown', 42, 7),
-                (4, '1700000006', 'at_access', 42, 8)");
-        [$sql, $args] = profileActivityQuery(42, ['log_system' => 'sys', 'log_items' => 'actions', 'items' => 'entries']);
+                (4, '1700000006', 'at_access', 42, 8),
+                (5, '1700000005', 'at_modification', 42, 7),
+                (6, '1700000007', 'at_password_shown', 42, 7),
+                (7, '1700000008', 'at_modification', 43, 7),
+                (8, '1700000009', 'at_shown', 43, 7)");
+        $tables = ['log_system' => 'sys', 'log_items' => 'actions', 'items' => 'entries'];
+        [$sql, $args] = profileActivityQuery(42, $tables);
         $query = $parser->parse($sql, ...$args);
         self::assertStringContainsString("qui = '42'", $query);
         $result = $db->query($query);
@@ -163,12 +201,36 @@ final class ProfileActivityTest extends TestCase
         while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
             $ids[] = [$row['is_item'], $row['event_id']];
         }
-        self::assertSame([[1, 1], [0, 3], [0, 2], [0, 1]], $ids);
+        self::assertSame([[1, 5], [1, 3], [1, 1], [0, 3], [0, 2], [0, 1]], $ids);
         for ($i = 1; $i <= 41; ++$i) {
             $db->exec("INSERT INTO sys (date, type, label, qui) VALUES ('1800000000', 'user_connection', 'connection', '42')");
         }
         $summary = $db->querySingle("SELECT COUNT(*), MAX(event_id), MIN(event_id) FROM ($query)", true);
         self::assertSame([40, 47, 8], array_values($summary));
+        $db->exec("INSERT INTO sys VALUES
+            (48, '1800000001', 'user_connection', 'disconnect', '', '42'),
+            (49, '1800000002', 'api', 'user_connection', '', '42'),
+            (50, '1800000003', 'user_connection', 'user_connection', 'api', '42'),
+            (51, '1800000004', 'user_connection', 'at_2fa_google_code_send_by_email', '', '42'),
+            (52, '1800000005', 'user_connection', 'connection', '', '43')");
+        for ($i = 9; $i <= 50; ++$i) {
+            $db->exec("INSERT INTO actions VALUES ($i, '1900000000', 'at_shown', 42, 7)");
+        }
+        foreach ([
+            'all' => range(50, 11),
+            'views' => range(50, 11),
+            'edits' => [5],
+            'connections' => range(50, 11),
+        ] as $filter => $expected) {
+            [$sql, $args] = profileActivityQuery(42, $tables, $filter);
+            $result = $db->query($parser->parse($sql, ...$args));
+            $ids = [];
+            while ($row = $result->fetchArray(SQLITE3_ASSOC)) {
+                self::assertSame($filter === 'connections' ? 0 : 1, $row['is_item']);
+                $ids[] = $row['event_id'];
+            }
+            self::assertSame($expected, $ids, $filter);
+        }
         $db->close();
     }
 }
