@@ -151,6 +151,10 @@ try {
     categoryCheck(!in_array(9, categoryFolders(1), true), 'Invalid option expanded selection');
 }
 
+categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
+    && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
+    'Existing values and keys must stay unchanged');
+
 // Categories keep their place, whatever gaps or ties earlier versions left in the numbers.
 DB::query('DELETE FROM ' . prefixTable('categories'));
 DB::query('INSERT INTO ' . prefixTable('categories') . ' (id,parent_id,level,title,`order`)
@@ -168,8 +172,4 @@ foreach ([
     categoryCheck(array_map('intval', array_column($orders, 'id')) === $expected
         && array_map('intval', array_column($orders, 'place')) === [1, 2, 3, 4], 'Wrong place for category ' . $moved);
 }
-
-categoryCheck(DB::queryFirstColumn('SELECT data FROM ' . prefixTable('categories_items') . ' ORDER BY id') === ['plain', 'opaque']
-    && DB::queryFirstColumn('SELECT share_key FROM ' . prefixTable('sharekeys_fields')) === ['placeholder'],
-    'Existing values and keys must stay unchanged');
 echo "Field category assignments passed.\n";
