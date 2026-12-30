@@ -499,6 +499,58 @@ class ImportFormatTest extends TestCase
         $this->assertSame('a@x.example', $item['email']);
     }
 
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function csvCellProvider(): iterable
+    {
+        foreach (['=HYPERLINK("https://x.example","x")', '+1', '-1', '@SUM(A1)', "\t=1", "\r=1", '  =1', "\u{FF1D}1", "\u{FF0B}1", "\u{FF0D}1", "\u{FF20}1", "'=1", "''=1"] as $value) {
+            yield json_encode($value) ?: $value => [$value, true];
+        }
+        foreach (['', "'", "'quoted'", 'a=1', 'user@x.example', "\u{E9}t\u{E9}", "\xEF\xBC\x81", "\xE9="] as $value) {
+            yield 'kept ' . bin2hex($value) => [$value, false];
+        }
+    }
+
+    /**
+     * @dataProvider csvCellProvider
+     */
+    public function testExportedCellIsProtectedAndReadBackUnchanged(string $value, bool $isProtected): void
+    {
+        $cell = ImportFormat::protectCsvCell($value);
+
+        $this->assertSame($isProtected ? "'" . $value : $value, $cell);
+        $this->assertSame($value, ImportFormat::restoreCsvCell($cell));
+    }
+
+    /** The row goes through the writer of export.queries.php, then through the import. */
+    public function testTeampassExportKeepsEveryValueWhenImportedBack(): void
+    {
+        $source = str_replace("\r\n", "\n", (string) file_get_contents(__DIR__ . '/../../app/sources/export.queries.php'));
+        $this->assertSame(1, preg_match('/^function array2csv\(.*?^}$/ms', $source, $match));
+        eval('namespace ExportCsvRuntime; use ' . ImportFormat::class . '; ' . $match[0]);
+
+        $columns = ['id', 'label', 'description', 'pw', 'login', 'restricted_to', 'perso', 'url', 'email', 'kb', 'tag', 'folder', 'totp'];
+        $values = [12, '=HYPERLINK("https://x.example","x")', "- one\n- two", "'=p\"w ", '@admin', null, 'False', '', '', '', '', '+Folder/Sub', ''];
+        $csv = \ExportCsvRuntime\array2csv($values);
+        $this->assertStringContainsString("\"'=HYPERLINK(", $csv);
+
+        $item = ImportFormat::mapTeampassCsvRow($columns, str_getcsv($csv, ',', '"', ''));
+        $this->assertSame($values[1], $item['label']);
+        $this->assertSame($values[2], $item['description']);
+        $this->assertSame($values[3], $item['pwd']);
+        $this->assertSame($values[4], $item['login']);
+        $this->assertSame($values[11], $item['folder']);
+    }
+
+    /** A file from somewhere else may hold a password that really starts with a quote. */
+    public function testQuoteOfAFileWrittenByHandIsKept(): void
+    {
+        $item = ImportFormat::mapTeampassCsvRow(['label', 'password'], ['Item', "'=secret"]);
+
+        $this->assertSame("'=secret", $item['pwd']);
+    }
+
     public function testGenericCsvHeaderIsCaseInsensitiveAndBomStripped(): void
     {
         $header = ImportFormat::normaliseTeampassCsvHeader(

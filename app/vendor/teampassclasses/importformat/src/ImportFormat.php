@@ -79,6 +79,12 @@ class ImportFormat
     ];
 
     /**
+     * Start of a cell a spreadsheet may take for a formula, already protected or not.
+     * The last bytes are the full-width forms of = + - @ in UTF-8.
+     */
+    private const CSV_FORMULA_START = '/^\'*\s*(?:[=+\-@\t\r\n]|\xEF\xBC[\x9D\x8B\x8D\xA0])/';
+
+    /**
      * Return the list of supported format identifiers.
      *
      * @return array<int,string>
@@ -392,12 +398,39 @@ class ImportFormat
     }
 
     /**
+     * Protect a cell of the TeamPass CSV export: a spreadsheet must not run it as a formula.
+     *
+     * @param string $value Raw value.
+     *
+     * @return string The value, after a single quote when it could be taken for a formula.
+     */
+    public static function protectCsvCell(string $value): string
+    {
+        return preg_match(self::CSV_FORMULA_START, $value) === 1 ? "'" . $value : $value;
+    }
+
+    /**
+     * Exact inverse of protectCsvCell(), so that an export imported back keeps every value.
+     *
+     * @param string $value Cell of a TeamPass CSV export.
+     *
+     * @return string Raw value.
+     */
+    public static function restoreCsvCell(string $value): string
+    {
+        return str_starts_with($value, "'") && preg_match(self::CSV_FORMULA_START, $value) === 1
+            ? substr($value, 1)
+            : $value;
+    }
+
+    /**
      * Map one data row of a TeamPass generic CSV file onto a normalised row.
      *
      * The row is padded or cut to the header length, so a short or long line
      * is still imported. Accepts the documented column names and those of the
      * TeamPass CSV export (see TEAMPASS_CSV_COLUMNS). Every field but the
-     * password is trimmed.
+     * password is trimmed. The quote added by the TeamPass export is removed; a
+     * file written by hand is read as it is.
      *
      * @param array<int,string> $header Normalised header (normaliseTeampassCsvHeader()).
      * @param array<int,mixed>  $row    Data cells.
@@ -409,12 +442,15 @@ class ImportFormat
         $colCount = count($header);
         $cells = array_slice(array_pad(array_values($row), $colCount, ''), 0, $colCount);
 
+        // Only the TeamPass export writes these two columns
+        $isExport = array_diff(['restricted_to', 'perso'], $header) === [];
         $assoc = [];
         foreach ($header as $index => $key) {
             if ($key === '') {
                 continue;
             }
-            $assoc[$key] = (string) ($cells[$index] ?? '');
+            $cell = (string) ($cells[$index] ?? '');
+            $assoc[$key] = $isExport ? self::restoreCsvCell($cell) : $cell;
         }
 
         $columns = self::TEAMPASS_CSV_COLUMNS;
