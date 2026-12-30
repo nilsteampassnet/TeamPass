@@ -115,6 +115,16 @@ try {
     wizardTest($hasFileIndex(), 'Fresh install did not index attachment references');
     $db->query("ALTER TABLE `{$files}` DROP INDEX idx_files_file");
 
+    $logItems = prefixTable('log_items');
+    $hasActivityIndex = static fn (): bool => $db->query(
+        "SHOW INDEX FROM `{$logItems}` WHERE Key_name = 'idx_log_items_user_action'
+            AND Column_name = 'action' AND Seq_in_index = 2 AND Sub_part = 30"
+    )->num_rows === 1;
+    wizardTest($hasActivityIndex(), 'Fresh install did not index the action prefix');
+    // On COMPACT tables the 3.1 upgrade could not index the full utf8mb4 action column.
+    $db->query("ALTER TABLE `{$logItems}` DROP INDEX idx_log_items_user_action,
+        DROP INDEX log_items_item_action_user_idx, ROW_FORMAT=COMPACT");
+
     $misc = prefixTable('misc');
     $users = prefixTable('users');
     foreach (['teampass_version' => '3.2.3', 'teampass_version_full' => '3.2.3.3', 'maintenance_mode' => '0'] as $name => $value) {
@@ -390,10 +400,13 @@ PHP);
         $categories = $apply($result['checkpoint'])['checkpoint'];
         // The scripts of the later lines follow 3.2.4 in the manifest.
         while ($categories['phase'] === 'manifest') {
-            $categories = $apply($categories)['checkpoint'];
+            $migration = $apply($categories);
+            wizardTest(isset($migration['checkpoint']), 'A migration returned no checkpoint for ' . $categories['file'] . ' / ' . $categories['operation']);
+            $categories = $migration['checkpoint'];
         }
         wizardTest($categories['phase'] === 'categories', 'A cosmetic migration failure blocked the upgrade');
         wizardTest($hasFileIndex(), 'Upgrade did not index attachment references');
+        wizardTest($hasActivityIndex(), 'Upgrade did not index the action prefix on a COMPACT journal');
         wizardTest(str_contains($server->getErrorOutput(), 'sanitizeLegacySettingEntities failed: '), 'The cosmetic failure was not logged');
     } finally {
         $db->query('DROP TRIGGER wizard_fail_cosmetic_setting');

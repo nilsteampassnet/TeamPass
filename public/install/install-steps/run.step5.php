@@ -469,7 +469,7 @@ class DatabaseInstaller
             `encryption_type` VARCHAR(20) NOT NULL DEFAULT 'not_set',
             PRIMARY KEY (`increment_id`),
             INDEX log_items_item_action_user_idx (`id_item`, `action`, `id_user`),
-            INDEX idx_log_items_user_action (`id_user`, `action`, `date`, `id_item`),
+            INDEX idx_log_items_user_action (`id_user`, `action`(30), `date`, `id_item`),
             INDEX idx_log_items_item_action_raison (`id_item`, `action`(30), `raison`(10))
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );

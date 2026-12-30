@@ -190,11 +190,12 @@ if ($fileIndex === false) {
 }
 
 // The profile reads one user's activity across items. The other indexes start with the item.
+// The full utf8mb4 action column exceeds the 767-byte limit on legacy COMPACT tables.
 try {
     $activityIndex = checkIndexExist(
         $pre . 'log_items',
         'idx_log_items_user_action',
-        'ADD INDEX idx_log_items_user_action (`id_user`, `action`, `date`, `id_item`)'
+        'ADD INDEX idx_log_items_user_action (`id_user`, `action`(30), `date`, `id_item`)'
     );
 } catch (mysqli_sql_exception) {
     $activityIndex = false;
