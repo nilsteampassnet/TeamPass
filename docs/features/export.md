@@ -40,6 +40,8 @@ The `CSV` file holds one row per item the user can access, with the columns `id`
 
 A value holding a line break, a comma, a space or a quote is enclosed in double quotes. A multi-line value, such as a multi-line description, is written whole inside its quotes, and a quote inside a value is marked by doubling it (`""`), the standard CSV rule read by the TeamPass [CSV import](import.md) and by other password managers. Backslashes are written as they are. The file can be imported back into TeamPass: the import accepts its `description` and `pw` column names.
 
+A value a spreadsheet could run as a formula, because it starts with `=`, `+`, `-`, `@`, a tab or a line break, is written after a single quote (`'`). **This applies to passwords too**: leave that quote out when you copy one from the file, or when you import the file into another password manager. The TeamPass import removes it by itself, provided the `restricted_to` and `perso` columns are still in the file.
+
 The `totp` column is filled only when TOTP is enabled on the item:
 
 * the bare Base32 secret for the standard profile (SHA-1, 6 digits, 30 seconds), which password managers accept as is;

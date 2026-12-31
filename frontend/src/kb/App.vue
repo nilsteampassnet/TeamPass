@@ -123,7 +123,7 @@ watch(() => state.dialog, dialog => { if (dialog) question.value = deletions[dia
               <h1 class="text-2xl font-bold text-highlighted">{{ t.kb_page_title }}</h1>
               <p id="count" class="text-sm text-muted" aria-live="polite">{{ state.loaded ? counted(found.length) : t.loading }}</p>
             </div>
-            <UButton id="new-article" size="lg" class="min-h-11" icon="i-lucide-plus" @click="flow.create()">{{ t.kb_add_entry }}</UButton>
+            <UButton v-if="config.settings.canCreate" id="new-article" size="lg" class="min-h-11" icon="i-lucide-plus" @click="flow.create()">{{ t.kb_add_entry }}</UButton>
             <div v-if="state.entries.length" class="flex gap-2 max-sm:w-full">
               <USelect id="category" :model-value="state.category ?? 'all'" value-key="value" size="lg" class="min-h-11 flex-1 sm:w-52 lg:hidden" :items="choices" :aria-label="t.category" @update:model-value="value => { state.category = value === 'all' ? null : value }" />
               <USelect id="sort" v-model="state.sort" value-key="value" size="lg" class="min-h-11 flex-1 sm:w-52" :items="sorts" :aria-label="t.find_sort" :title="t.find_sort" />

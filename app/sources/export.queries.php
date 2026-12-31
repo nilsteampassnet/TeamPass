@@ -37,6 +37,7 @@ use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use TeampassClasses\Language\Language;
 use TeampassClasses\PerformChecks\PerformChecks;
 use TeampassClasses\ConfigManager\ConfigManager;
+use TeampassClasses\ImportFormat\ImportFormat;
 
 
 // Load functions
@@ -1152,7 +1153,7 @@ if (null !== $post_type) {
 //SPECIFIC FUNCTIONS FOR FPDF
 
 /**
- * Converts an array to CSV format.
+ * Converts an array to CSV format. No cell can be run as a formula by a spreadsheet.
  *
  * @param array  $fields      Array of fields
  * @param string $delimiter   What delimiter is used in CSV
@@ -1167,6 +1168,7 @@ function array2csv($fields, $delimiter = ',', $enclosure = '"', $escape_char = '
     if ($buffer === false) {
         return "";
     }
+    $fields = array_map(static fn ($field): string => ImportFormat::protectCsvCell((string) $field), $fields);
     fputcsv($buffer, $fields, $delimiter, $enclosure, $escape_char);
     rewind($buffer);
     // The whole record: a quoted field can hold line breaks, so it may span lines
