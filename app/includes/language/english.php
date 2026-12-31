@@ -4361,6 +4361,8 @@ return array(
     'profile_activity_title' => 'Recent activity',
     'profile_activity_tip' => 'Up to 40 recent events per filter. You only see the titles of items you can still open.',
     'profile_activity_edits' => 'Item edits',
+    'profile_activity_creations_and_edits' => 'Item creations and edits',
+    'profile_activity_created' => 'Item created',
     'profile_activity_edited' => 'Item edited',
     'profile_activity_passkey' => 'Signed in with a passkey',
     'profile_activity_reencrypted' => 'Private key automatically re-encrypted',

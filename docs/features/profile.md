@@ -114,13 +114,15 @@ Click **Save** to apply every change of the section.
 
 ## Activity section
 
-**All activities** shows your most recent sign-ins, sign-outs, account changes, access requests, item views and edits. Events are grouped by day, newest first. Choose **Logins and logouts**, **Item views** or **Item edits** to see up to 40 events of that kind. Each filter searches the full history, so you can still find a sign-in after more than 40 item views.
+**All activities** shows your most recent sign-ins, sign-outs, account changes, access requests, item views, creations and edits. Events are grouped by day, newest first. Choose **Logins and logouts**, **Item views** or **Item creations and edits** to see up to 40 matching events. Each filter searches the full history, so you can still find a sign-in after more than 40 item views.
+
+**Item created** and **Item edited** share a filter and have separate labels. The web interface opens a new item after saving it. The profile groups the creator’s first Web view with the Web creation if it immediately follows the creation in the same second or the next. The audit log keeps both entries. An API creation appears even if the client never reads the item. Any logged API view appears separately.
 
 The list uses existing log entries. If your administrator turns off **Log password item views by users**, opening an item in the web interface no longer adds a view. Earlier views stay in the log. API clients can also generate item views.
 
 An item event shows the current title only if you can still read the item. The activity list omits field values and passwords. A single save can produce several entries when TeamPass records the changes separately.
 
-Item views, edits and access requests carry the same **Web** and **API** badges as sign-ins. **API** includes the browser extension and other REST API clients. TeamPass shows **Web** for item events without an API marker, including older entries where the source was never recorded. The badge stays visible even if you lose access to the item.
+Item views, creations, edits and access requests carry the same **Web** and **API** badges as sign-ins. **API** includes the browser extension and other REST API clients. TeamPass shows **Web** for item events without an API marker, including older entries where the source was never recorded. The badge stays visible even if you lose access to the item.
 
 A passwordless sign-in also says that you used a passkey. Signing out of the web interface creates a **Web** entry. Revoking an API session from your profile appears as a separate action. An API session ending or expiring does not create a sign-out entry here.
 

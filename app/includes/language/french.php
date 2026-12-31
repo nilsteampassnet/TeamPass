@@ -8246,6 +8246,8 @@ return array(
     'pilot_field_rule_for' => 'Appliquer aux futurs sous-dossiers de #name#',
     'pilot_field_rule_help' => 'Cochez un dossier pour sélectionner sa branche. Une fois son interrupteur activé, chaque nouveau sous-dossier reçoit le groupe si son parent direct le possède.',
     'profile_activity_edits' => 'Modifications d’éléments',
+    'profile_activity_creations_and_edits' => 'Créations et modifications',
+    'profile_activity_created' => 'Élément créé',
     'profile_activity_edited' => 'Élément modifié',
 
 );

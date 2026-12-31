@@ -18,7 +18,7 @@ const PROFILE_ACTIVITY_FILTERS = [
     'all' => 'user_logs_all_activities',
     'connections' => 'user_logs_connections',
     'views' => 'user_logs_views',
-    'edits' => 'profile_activity_edits',
+    'edits' => 'profile_activity_creations_and_edits',
 ];
 
 /** Accept only the filters offered by the profile, including on bookmarked links. */
@@ -68,15 +68,37 @@ function profileActivityQuery(int $userId, array $tables, string $filter = 'all'
 
     $actions = match ($filter) {
         'views' => ['at_shown'],
-        'edits' => ['at_modification'],
-        default => ['at_access', 'at_shown', 'at_modification'],
+        'edits' => ['at_creation', 'at_modification'],
+        default => ['at_access', 'at_shown', 'at_creation', 'at_modification'],
     };
     $items = 'SELECT CAST(l.date AS SIGNED) AS event_time, 1 AS is_item, l.increment_id AS event_id,
             NULL AS type, NULL AS label, NULL AS field_1, l.action AS item_action
         FROM %b AS l
         INNER JOIN %b AS i ON i.id = l.id_item
-        WHERE l.id_user = %i AND l.action IN %ls' . $limit;
+        WHERE l.id_user = %i AND l.action IN %ls';
     $itemArgs = [$tables['log_items'], $tables['items'], $userId, $actions];
+    if ($filter !== 'edits') {
+        // Both editors open the new item after saving. Only fold the creator's
+        // immediate first web view. Look up reasons by ID for candidates only.
+        $items .= " AND (l.action <> %s OR i.created_at IS NULL
+            OR CAST(l.date AS SIGNED) - CAST(i.created_at AS SIGNED) NOT BETWEEN 0 AND 1
+            OR NOT EXISTS (
+                SELECT 1 FROM %b AS opened
+                INNER JOIN %b AS creation ON creation.id_item = opened.id_item AND creation.id_user = opened.id_user
+                WHERE opened.increment_id = l.increment_id
+                    AND creation.action = %s AND creation.increment_id < opened.increment_id
+                    AND CAST(opened.date AS SIGNED) - CAST(creation.date AS SIGNED) BETWEEN 0 AND 1
+                    AND COALESCE(creation.raison, '') = '' AND COALESCE(opened.raison, '') = ''
+                    AND NOT EXISTS (
+                        SELECT 1 FROM %b AS intervening
+                        WHERE intervening.id_item = opened.id_item AND intervening.id_user = opened.id_user
+                            AND intervening.increment_id > creation.increment_id
+                            AND intervening.increment_id < opened.increment_id
+                    )
+            ))";
+        array_push($itemArgs, 'at_shown', $tables['log_items'], $tables['log_items'], 'at_creation', $tables['log_items']);
+    }
+    $items .= $limit;
     if ($filter === 'views' || $filter === 'edits') {
         return [$items, $itemArgs];
     }
@@ -147,6 +169,7 @@ function profileActivityEntry(array $row, array $itemEvents, Language $lang, str
     if ((int) $row['is_item'] === 1) {
         [$kind, $key] = match ($row['item_action']) {
             'at_shown' => ['view', 'user_logs_item_viewed'],
+            'at_creation' => ['create', 'profile_activity_created'],
             'at_modification' => ['edit', 'profile_activity_edited'],
             'at_access' => ['request', 'at_access'],
             default => ['activity', 'profile_activity_other'],
@@ -218,8 +241,7 @@ function profileActivityTimeline(int $userId, Language $lang, array $settings, s
     $eventIds = array_column(array_filter($rows, static fn (array $row): bool => (int) $row['is_item'] === 1), 'event_id');
     $itemEvents = [];
     if ($eventIds !== []) {
-        // Keep reasons out of the journal scan. The source belongs to the event,
-        // even when the user can no longer read the item's current title.
+        // Keep the event's source even when the user can no longer read the item's current title.
         foreach (DB::query(
             'SELECT l.increment_id, l.raison, i.label FROM ' . prefixTable('log_items') . ' AS l
             LEFT JOIN ' . prefixTable('items') . ' AS i ON i.id = l.id_item

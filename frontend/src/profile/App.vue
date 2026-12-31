@@ -37,6 +37,7 @@ const ACTIVITY_ICONS = {
   passkey: 'i-lucide-fingerprint',
   request: 'i-lucide-key-round',
   view: 'i-lucide-eye',
+  create: 'i-lucide-plus',
   edit: 'i-lucide-pencil',
   device: 'i-lucide-smartphone',
   extension: 'i-lucide-puzzle',
