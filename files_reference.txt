@@ -399,7 +399,7 @@ app/pages/payment_cards.modal.php 1a33fbca855240eb8ccb2cc8782c4dd0
 app/pages/profile.js.php 5110bd17b0f0fa370297744cf4429cc3
 app/pages/profile.php 46403ea394ea25b5f7e8bb58294584a4
 app/pages/renewal.preview.js.php 7f09ccfaa4a28c7e898fbf2efa30f1b8
-app/pages/reports.js.php a6ec65731d0e2bbd26fe5188022b12f3
+app/pages/reports.js.php c6732a1067171a22ab7c7af4cffa53ce
 app/pages/reports.php f0c20fda82cfd6b8d57598348a31deed
 app/pages/reviews.js.php 2f9a10b90f909592f289ef4f7317dd5c
 app/pages/reviews.php bfbece3f023affab72252ef0a156f89f
