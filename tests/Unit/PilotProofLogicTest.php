@@ -127,4 +127,26 @@ final class PilotProofLogicTest extends TestCase
             self::assertStringContainsString('CASE WHEN l.raison LIKE %s THEN 1 ELSE 0 END AS ' . $answer, $source);
         }
     }
+
+    /** The person who asks is only given to the pages that expect them: given to the reviews, it stopped the page (issue #5581). */
+    public function testEachPageReceivesWhatItExpects(): void
+    {
+        $sources = __DIR__ . '/../../app/sources/';
+        $handler = (string) file_get_contents($sources . 'pilot.queries.php');
+        $code = implode("\n", array_map('file_get_contents', glob($sources . 'pilot*.functions.php') ?: []));
+        foreach (['pages' => [], 'personalPages' => ['int $userId']] as $name => $expected) {
+            self::assertSame(1, preg_match('/^\$' . $name . ' = \[(.*?)\];/ms', $handler, $list), $name);
+            preg_match_all("/'\w+' => '(\w+)'/", $list[1], $functions);
+            self::assertNotEmpty($functions[1], $name);
+            foreach ($functions[1] as $function) {
+                self::assertSame(1, preg_match('/^function ' . $function . '\(([^)]*)\)/m', $code, $signature), $function);
+                $parameters = array_map('trim', explode(',', $signature[1]));
+                // What has a default value is not given
+                $needed = array_values(array_filter($parameters, static fn (string $parameter): bool => str_contains($parameter, '=') === false));
+                self::assertSame(['array $SETTINGS', 'Language $lang', ...$expected], $needed, $function);
+            }
+        }
+        self::assertStringContainsString('$pages[$view]($SETTINGS, $lang);', $handler);
+        self::assertStringContainsString('$personalPages[$view]($SETTINGS, $lang, $userId);', $handler);
+    }
 }

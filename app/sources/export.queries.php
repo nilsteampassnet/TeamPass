@@ -37,6 +37,7 @@ use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 use TeampassClasses\Language\Language;
 use TeampassClasses\PerformChecks\PerformChecks;
 use TeampassClasses\ConfigManager\ConfigManager;
+use TeampassClasses\ImportFormat\ImportFormat;
 
 
 // Load functions
@@ -840,11 +841,15 @@ if (null !== $post_type) {
                 //Some variables
                 $prev_path = '';
 
+                // TCPDF 7 no longer ships its fonts: use the converted ones kept with TeamPass
+                define('K_PATH_FONTS', TEAMPASS_APP . '/includes/fonts/tcpdf/');
+
                 //Prepare the PDF file
                 require_once TEAMPASS_APP . '/vendor/tecnickcom/tcpdf/tcpdf.php';
 
                 $pdf = new TCPDF(PDF_PAGE_ORIENTATION, PDF_UNIT, PDF_PAGE_FORMAT, true, 'UTF-8', false);
-                $pdf->SetProtection(array('print'), $dataReceived['pdf_password'], null);
+                // Mode 4 is AES-256 (PDF 2.0): the default one is RC4 40-bit, which can be broken
+                $pdf->SetProtection(array('print'), $dataReceived['pdf_password'], null, 4);
 
                 // set document information
                 $pdf->SetCreator(PDF_CREATOR);
@@ -886,7 +891,8 @@ if (null !== $post_type) {
                 <style>
                     table {
                         border-collapse: collapse;
-                        margin: 25px 0;
+                        table-layout: fixed;
+                        width: 100%;
                         /*!font-size: 0.9em;
                         font-family: sans-serif;
                         box-shadow: 0 0 20px rgba(0, 0, 0, 0.15);*/
@@ -898,7 +904,8 @@ if (null !== $post_type) {
                     }
                     th,
                     td {
-                        padding: 12px 15px;
+                        padding: 1px 3px;
+                        text-align: left;
                     }
                     tbody tr {
                         border-bottom: 1px solid #dddddd;
@@ -915,12 +922,12 @@ if (null !== $post_type) {
                 <table>
                     <thead>
                         <tr>
-                            <th>Label</th>
-                            <th>Login</th>
-                            <th>Password</th>
-                            <th>URL</th>
-                            <th>Description</th>
-                            <th>Email</th>
+                            <th width="16%">Label</th>
+                            <th width="16%">Login</th>
+                            <th width="18%">Password</th>
+                            <th width="17%">URL</th>
+                            <th width="17%">Description</th>
+                            <th width="16%">Email</th>
                         </tr>
                     </thead>
                     <tbody>';
@@ -1146,7 +1153,7 @@ if (null !== $post_type) {
 //SPECIFIC FUNCTIONS FOR FPDF
 
 /**
- * Converts an array to CSV format.
+ * Converts an array to CSV format. No cell can be run as a formula by a spreadsheet.
  *
  * @param array  $fields      Array of fields
  * @param string $delimiter   What delimiter is used in CSV
@@ -1161,6 +1168,7 @@ function array2csv($fields, $delimiter = ',', $enclosure = '"', $escape_char = '
     if ($buffer === false) {
         return "";
     }
+    $fields = array_map(static fn ($field): string => ImportFormat::protectCsvCell((string) $field), $fields);
     fputcsv($buffer, $fields, $delimiter, $enclosure, $escape_char);
     rewind($buffer);
     // The whole record: a quoted field can hold line breaks, so it may span lines

@@ -30,15 +30,15 @@ final class PathValidationConfig
      * enterprise and device PKIs continue to rely on it, and cutting them off silently is not this library's
      * call to make. Use HARDENED_ALLOWED_SIGNATURE_ALGORITHMS to refuse it.
      *
-     * RSASSA-PSS is left out because it is not implemented: a PSS signed certificate is refused when it is
-     * parsed, so allowing the OID here advertised a capability that does not exist. When PSS is implemented the
-     * hash, MGF and salt length have to be taken from the signed algorithm identifier, which
-     * Certificate::fromASN1() requires the outer one to repeat byte for byte.
+     * RSASSA-PSS names its hash in its parameters. With SHA-1 as that hash, it is only accepted along with
+     * sha1WithRSAEncryption, so that a set that refuses SHA-1 refuses it under RSASSA-PSS too.
      *
      * Whether Ed25519 and Ed448 can actually be checked depends on the runtime: the OpenSSL extension only grew
      * EdDSA recently, and ext-sodium covers Ed25519 alone. Validation fails closed where it cannot, and
      * OpenSSLCrypto::supportsSignatureAlgorithm() answers the question up front for an application that would
      * rather narrow this set than have a chain refused later.
+     *
+     * The same goes for ML-DSA, which needs PHP 8.4 and OpenSSL 3.5 or later.
      *
      * @var string[]
      */
@@ -48,6 +48,7 @@ final class PathValidationConfig
         AlgorithmIdentifier::OID_SHA256_WITH_RSA_ENCRYPTION,
         AlgorithmIdentifier::OID_SHA384_WITH_RSA_ENCRYPTION,
         AlgorithmIdentifier::OID_SHA512_WITH_RSA_ENCRYPTION,
+        AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA1,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA224,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA256,
@@ -55,6 +56,9 @@ final class PathValidationConfig
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA512,
         AlgorithmIdentifier::OID_ED25519,
         AlgorithmIdentifier::OID_ED448,
+        AlgorithmIdentifier::OID_ML_DSA_44,
+        AlgorithmIdentifier::OID_ML_DSA_65,
+        AlgorithmIdentifier::OID_ML_DSA_87,
     ];
 
     /**
@@ -70,12 +74,16 @@ final class PathValidationConfig
         AlgorithmIdentifier::OID_SHA256_WITH_RSA_ENCRYPTION,
         AlgorithmIdentifier::OID_SHA384_WITH_RSA_ENCRYPTION,
         AlgorithmIdentifier::OID_SHA512_WITH_RSA_ENCRYPTION,
+        AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA224,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA256,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA384,
         AlgorithmIdentifier::OID_ECDSA_WITH_SHA512,
         AlgorithmIdentifier::OID_ED25519,
         AlgorithmIdentifier::OID_ED448,
+        AlgorithmIdentifier::OID_ML_DSA_44,
+        AlgorithmIdentifier::OID_ML_DSA_65,
+        AlgorithmIdentifier::OID_ML_DSA_87,
     ];
 
     /**
@@ -129,6 +137,12 @@ final class PathValidationConfig
     private ?Certificate $trustAnchor = null;
 
     /**
+     * Whether the constraints of the trust anchor certificate apply to every path, or null when the application has
+     * not chosen.
+     */
+    private ?bool $trustAnchorConstraintsEnforced = null;
+
+    /**
      * Signature algorithm OIDs accepted when verifying certificate signatures.
      *
      * @var string[]
@@ -174,6 +188,18 @@ final class PathValidationConfig
     private array $additionalCriticalExtensions;
 
     /**
+     * Whether the emailAddress attributes of a subject are checked against the rfc822Name constraints when the
+     * certificate has a subjectAltName, or null when the application has not chosen.
+     */
+    private ?bool $subjectEmailAddressesConstrained = null;
+
+    /**
+     * Whether the common names of the end-entity subject that are host names are checked against the dNSName
+     * constraints, or null when the application has not chosen.
+     */
+    private ?bool $commonNameHostsConstrained = null;
+
+    /**
      * Whether version 1 and version 2 certificates may act as CA certificates in the path.
      *
      * RFC 5280 section 6.1.4 (k) allows such a certificate only once the application has confirmed it is a CA
@@ -182,11 +208,11 @@ final class PathValidationConfig
     private bool $legacyV1IntermediatesTrusted;
 
     /**
-     * @param DateTimeImmutable $dateTime Reference date and time
+     * @param null|DateTimeImmutable $dateTime Reference date and time, or null to read the clock on every validation
      * @param int $maxLength Maximum certification path length
      */
     private function __construct(
-        private DateTimeImmutable $dateTime,
+        private ?DateTimeImmutable $dateTime,
         private int $maxLength
     ) {
         $this->policySet = [PolicyInformation::OID_ANY_POLICY];
@@ -207,10 +233,14 @@ final class PathValidationConfig
 
     /**
      * Get default configuration.
+     *
+     * The reference time is the instant each validation runs, until withDateTime() pins it, so that a configuration
+     * built once and shared, by a DI container or across the requests of a worker, does not keep accepting
+     * certificates that have expired since.
      */
     public static function defaultConfig(): self
     {
-        return self::create(new DateTimeImmutable(), 3);
+        return new self(null, 3);
     }
 
     /**
@@ -240,6 +270,34 @@ final class PathValidationConfig
     {
         $obj = clone $this;
         $obj->trustAnchor = $ca;
+        return $obj;
+    }
+
+    /**
+     * Get self with the constraints of the trust anchor certificate applied to every path, or ignored for every path.
+     *
+     * Either way, the anchor is not processed as a certificate of the path: its signature is not verified, it may be
+     * a version 1 certificate, and a path that starts with it is validated from the next certificate.
+     *
+     * With true, the constraints of the anchor apply as RFC 5937 describes. Its name constraints and pathLenConstraint
+     * restrict the whole path. Its certificatePolicies narrow the policy set of withPolicySet(), and a
+     * requireExplicitPolicy or inhibitPolicyMapping field of its policyConstraints, or an inhibitAnyPolicy extension,
+     * sets withExplicitPolicy(), withPolicyMappingInhibit() or withAnyPolicyInhibit() for the path. The anchor is
+     * refused when it has no subject name, when it carries a critical extension that the validator does not process,
+     * and, as OpenSSL and Go refuse a root, when it is outside its validity period or when its basicConstraints or
+     * keyUsage deny that it is a CA. With false, only its subject name and public key are used.
+     *
+     * Without a choice, the anchor's constraints apply only when the path starts with the anchor certificate, which
+     * is the case of a path built by CertificationPath::toTarget(), and then as those of a certificate of the path. A
+     * path that validates only because they did not apply as the constraints of the anchor triggers a deprecation
+     * notice: they apply to every path by default in 2.0.0.
+     *
+     * @see https://tools.ietf.org/html/rfc5937#section-3.2
+     */
+    public function withTrustAnchorConstraintsEnforced(bool $flag): self
+    {
+        $obj = clone $this;
+        $obj->trustAnchorConstraintsEnforced = $flag;
         return $obj;
     }
 
@@ -289,6 +347,36 @@ final class PathValidationConfig
     }
 
     /**
+     * Get self with the emailAddress attributes of the subject checked against the rfc822Name constraints, or not,
+     * when the certificate has a subjectAltName, as OpenSSL does; without one they are always checked.
+     *
+     * Unset, they are not checked and a path the check would refuse raises a deprecation notice.
+     */
+    public function withSubjectEmailAddressesConstrained(bool $flag): self
+    {
+        $obj = clone $this;
+        $obj->subjectEmailAddressesConstrained = $flag;
+        return $obj;
+    }
+
+    /**
+     * Get self with the host names in the common names of the end-entity certificate checked against the dNSName
+     * constraints, or not, when its subjectAltName holds no dNSName. OpenSSL does the same, but skips a name with a
+     * wildcard or a trailing dot, which a client may still match: such names are checked here. A single label, such as
+     * "intranet", is no host name to either, although a client may match it too.
+     *
+     * Unset, they are not checked and a path the check would refuse raises a deprecation notice.
+     *
+     * @see https://tools.ietf.org/html/rfc6125#section-6.4.4
+     */
+    public function withCommonNameHostsConstrained(bool $flag): self
+    {
+        $obj = clone $this;
+        $obj->commonNameHostsConstrained = $flag;
+        return $obj;
+    }
+
+    /**
      * Get self with version 1 and version 2 certificates allowed to act as CA certificates.
      *
      * Such a certificate carries no extensions, hence neither basicConstraints nor keyUsage, so nothing in it states
@@ -297,6 +385,9 @@ final class PathValidationConfig
      *
      * Only enable this if the certificates in question have been vouched for by other means. Any end-entity
      * certificate a trusted CA ever issued in version 1 becomes usable as an intermediate CA for any identity.
+     *
+     * Trusting this way a certificate whose version is neither 1 nor 2, or one carrying extensions, is deprecated
+     * and will be refused in 2.0.0.
      */
     public function withLegacyV1IntermediatesTrusted(bool $flag): self
     {
@@ -407,10 +498,12 @@ final class PathValidationConfig
 
     /**
      * Get reference date and time.
+     *
+     * Unless create() or withDateTime() pinned it, this is the instant of the call.
      */
     public function dateTime(): DateTimeImmutable
     {
-        return $this->dateTime;
+        return $this->dateTime ?? new DateTimeImmutable();
     }
 
     /**
@@ -442,6 +535,15 @@ final class PathValidationConfig
         return $this->trustAnchor;
     }
 
+    /**
+     * Whether the constraints of the trust anchor certificate apply to every path, or null when the application has
+     * not chosen.
+     */
+    public function trustAnchorConstraintsEnforced(): ?bool
+    {
+        return $this->trustAnchorConstraintsEnforced;
+    }
+
     public function policyMappingInhibit(): bool
     {
         return $this->policyMappingInhibit;
@@ -465,6 +567,24 @@ final class PathValidationConfig
     public function additionalCriticalExtensions(): array
     {
         return $this->additionalCriticalExtensions;
+    }
+
+    /**
+     * Whether the emailAddress attributes of a subject are checked against the rfc822Name constraints when the
+     * certificate has a subjectAltName, or null when the application has not chosen.
+     */
+    public function subjectEmailAddressesConstrained(): ?bool
+    {
+        return $this->subjectEmailAddressesConstrained;
+    }
+
+    /**
+     * Whether the common names of the end-entity subject that are host names are checked against the dNSName
+     * constraints, or null when the application has not chosen.
+     */
+    public function commonNameHostsConstrained(): ?bool
+    {
+        return $this->commonNameHostsConstrained;
     }
 
     /**

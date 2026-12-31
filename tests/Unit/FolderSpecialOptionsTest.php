@@ -169,16 +169,67 @@ class FolderSpecialOptionsTest extends TestCase
         }
     }
 
+    /** Rule on an ancestor above the parent, including an unrelated root. */
+    private function inheritanceRows(): array
+    {
+        return [
+            [['id_folder' => 6, 'id_category' => 4], ['id_folder' => 6, 'id_category' => 9],
+                ['id_folder' => 8, 'id_category' => 5]],
+            [
+                ['id' => 7, 'parent_id' => 6, 'personal_folder' => 0],
+                ['id' => 6, 'parent_id' => 0, 'personal_folder' => 0],
+                ['id' => 8, 'parent_id' => 0, 'personal_folder' => 0],
+            ],
+            // The direct parent has 4 and 5, but only 4 also has a rule in this branch.
+            [['id_category' => 4], ['id_category' => 5]],
+        ];
+    }
+
+    /** Exercise each creation entry point with the all-categories option off. */
+    public function testFolderCreationMaterializesOnlyExplicitAncestorRules(): void
+    {
+        foreach (['web', 'api', 'csv', 'keepass'] as $path) {
+            DB::reset();
+            DB::$rows = [['personal_folder' => 0, 'bloquer_creation' => 0, 'bloquer_modification' => 0], ['valeur' => 38]];
+            if ($path === 'keepass') {
+                // Duplicate check and inherited rights run before category resolution.
+                DB::$queryResults = [[], [], ...$this->inheritanceRows()];
+                self::assertSame(100, createFolder('Imported', 7, 1, 0, 60));
+            } else {
+                if ($path === 'csv') {
+                    $source = productionSource('app/sources/import.queries.php');
+                    $source = sourceBetween($source, '// Insert folder and get its ID', '// Capture unexpected failures');
+                    $params = evaluateSource(sourceBetween($source, '$params = [', '$options = ['), [
+                        'currentFolder' => 'Imported', 'parentId' => 7, 'personalFolder' => 0,
+                        'dataReceived' => ['folderPasswordComplexity' => 60], 'session' => new TestSession(),
+                    ])['params'];
+                } else {
+                    $params = $this->createParams($path, [], 7);
+                }
+                // The first query sets the complexity.
+                DB::$queryResults = [[], ...$this->inheritanceRows()];
+                self::assertFalse($this->manager()->createNewFolder($params, ['copyCustomFieldsCategories' => false])['error']);
+            }
+            self::assertSame(['table' => 'test_categories_folders', 'data' => [
+                ['id_folder' => 100, 'id_category' => 4],
+            ]], end(DB::$writes), $path);
+            self::assertSame([100], DB::$refreshed, $path);
+        }
+    }
+
     /** Personal folders retain their existing complexity exception. */
     public function testPersonalCreationKeepsItsComplexityExemption(): void
     {
         DB::$rows = [['personal_folder' => 1, 'bloquer_creation' => 0, 'bloquer_modification' => 1]];
+        DB::$queryResults = [[], ...$this->inheritanceRows()];
         $result = $this->manager()->createNewFolder([
             'title' => 'Personal child', 'parent_id' => 7, 'personal_folder' => 1,
             'complexity' => 0, 'user_accessible_folders' => [7],
         ]);
         self::assertFalse($result['error']);
         self::assertSame(1, DB::$writes[0]['data']['personal_folder']);
+        self::assertSame([], DB::$refreshed);
+        self::assertCount(1, DB::$writes);
         self::assertSame(1, DB::$writes[0]['data']['bloquer_modification']);
     }
 
@@ -301,6 +352,39 @@ class FolderSpecialOptionsTest extends TestCase
         DB::$rows = [['id' => 8], ['c' => 1]];
         self::assertSame(8, createFolder('Existing', 7, 1, 0, 60));
         self::assertSame([], DB::$writes);
+    }
+
+    /** A failed second insert must not leave the committed first folder outside the tree. */
+    public function testPartialKeePassImportRebuildsAfterRollbackBeforeReportingFailure(): void
+    {
+        DB::reset();
+        DB::$failFolder = 'Second';
+        $loop = sourceBetween(productionSource('app/sources/import.queries.php'),
+            '$categoryInheritance = new FieldCategoryInheritance();', '// KEEPASS - CREATE ITEMS');
+        evaluateSource('switch (1) { case 1: ' . $loop . '}', [
+            'destinationFolderId' => 7, 'startPathLevel' => 0, 'arrFolders' => [],
+            'destinationFolderInfos' => ['importPF' => false, 'levelPwComplexity' => 60],
+            'post_folders' => [
+                ['uuid' => 'a', 'parentFolderId' => 'root', 'folderName' => 'First', 'level' => 1],
+                ['uuid' => 'b', 'parentFolderId' => 'a', 'folderName' => 'Second', 'level' => 2],
+            ],
+            'session' => new TestSession(), 'lang' => new TestSession(),
+        ]);
+        self::assertSame(['commit', [100, []], 'rollback', 'rebuild', [7, [1]], 'error'], DB::$events);
+    }
+
+    /** A CSV batch can report several errors. Repair the tree only once for the batch. */
+    public function testCsvFolderFailuresRebuildOnceBeforeReturningErrors(): void
+    {
+        DB::reset();
+        $failure = ['path' => 'A', 'folderName' => 'A', 'parentId' => 7, 'message' => 'failed'];
+        $handler = sourceBetween(productionSource('app/sources/import.queries.php'),
+            'if (count($folderCreationError) > 0)', "case 'import_csv_items':");
+        evaluateSource('switch (1) { case 1: ' . $handler . '}', [
+            'targetFolderId' => 7, 'session' => new TestSession(), 'itemsPath' => [1, 2],
+            'folderCreationError' => [$failure, $failure], 'folderIdMap' => [],
+        ]);
+        self::assertSame(['rebuild', [7, [1]], 'error'], DB::$events);
     }
 
     /** Combine operation, exception flags, folder privacy and required strength. */

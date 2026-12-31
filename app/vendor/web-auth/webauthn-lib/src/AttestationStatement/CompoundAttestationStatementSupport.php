@@ -145,12 +145,27 @@ final class CompoundAttestationStatementSupport implements AttestationStatementS
         AttestationStatement $attestationStatement,
         AuthenticatorData $authenticatorData
     ): bool {
+        return $this->verifyClientDataBinding($clientDataJSONHash, $attestationStatement, $authenticatorData) !== null;
+    }
+
+    /**
+     * Return null if the configured policy rejects the compound statement, or whether an accepted child binds
+     * the client data. The aggregate attestation type still determines the trust model.
+     *
+     * @internal
+     */
+    public function verifyClientDataBinding(
+        string $clientDataJSONHash,
+        AttestationStatement $attestationStatement,
+        AuthenticatorData $authenticatorData
+    ): ?bool {
         count($attestationStatement->attStmt) > 1 || throw AttestationStatementVerificationException::create(
             'Compound attestation must contain at least two attestations.'
         );
 
         // Verify all nested attestations
         $countValid = 0;
+        $clientDataBound = false;
         $total = count($attestationStatement->attStmt);
 
         foreach ($attestationStatement->attStmt as $nestedAttestationObject) {
@@ -168,16 +183,16 @@ final class CompoundAttestationStatementSupport implements AttestationStatementS
 
                 if ($isValid) {
                     $countValid++;
+                    $clientDataBound = $clientDataBound || $nestedAttestationObject->type !== AttestationStatement::TYPE_NONE;
                 }
             } catch (Throwable) {
                 // Nothing to do
             }
         }
 
-        if ($this->minimum !== null) {
-            return $countValid >= $this->minimum;
-        }
-        return $countValid / $total >= $this->ratio;
+        $valid = $this->minimum !== null ? $countValid >= $this->minimum : $countValid / $total >= $this->ratio;
+
+        return $valid ? $clientDataBound : null;
     }
 
     /**

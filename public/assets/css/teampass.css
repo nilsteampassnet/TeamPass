@@ -775,6 +775,73 @@
     color: #fff;
 }
 
+/* A category can be linked to an entire tree. Keep its folder selection usable on small screens. */
+#form-category-folders + .select2 .select2-selection__rendered {
+    max-height: 14rem;
+    overflow-y: auto;
+}
+#form-category-folders + .select2 .select2-selection__choice {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#form-category-list + .select2 .select2-selection--single {
+    height: calc(2.25rem + 2px);
+    display: flex;
+    align-items: center;
+}
+#form-category-list + .select2 .select2-selection__arrow {
+    height: 100%;
+    top: 0;
+}
+#category-subfolder-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1rem;
+}
+#form-category .category-scope {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid #ced4da;
+    border-radius: .25rem;
+    overflow-wrap: anywhere;
+}
+#form-category .category-scope h4 i {
+    color: #087990;
+}
+#form-category .category-scope p,
+#category-subfolders-hint {
+    font-size: .9rem;
+    margin-bottom: .75rem;
+}
+#form-category .category-scope .custom-control-label {
+    cursor: pointer;
+}
+#category-subfolders-count:not(:empty) {
+    display: block;
+    margin-top: .5rem;
+    font-weight: 600;
+    color: #087990;
+}
+#category-inheritance {
+    max-height: 14rem;
+    padding: .2rem;
+    margin: -.2rem 0;
+}
+#category-inheritance .custom-switch + .custom-switch {
+    margin-top: .5rem;
+}
+#category-inheritance .custom-control-label {
+    display: block;
+}
+.dark-mode #form-category .category-scope {
+    border-color: #6c757d;
+}
+.dark-mode #form-category .category-scope h4 i,
+.dark-mode #category-subfolders-count {
+    color: #71d5e8;
+}
+
 /* Long dropdown lists: show more rows at once (issue #5532).
  * Touch screens keep the taller rows, easier to tap. */
 @media (pointer: fine) {

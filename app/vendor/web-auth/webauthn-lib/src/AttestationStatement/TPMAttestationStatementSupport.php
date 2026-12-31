@@ -28,6 +28,7 @@ use SpomkyLabs\Pki\X509\Certificate\Extension\UnknownExtension;
 use SpomkyLabs\Pki\X509\Certificate\TBSCertificate;
 use function sprintf;
 use Symfony\Component\Clock\NativeClock;
+use function trigger_deprecation;
 use function unpack;
 use Webauthn\AuthenticatorData;
 use Webauthn\Event\AttestationStatementLoaded;
@@ -52,6 +53,9 @@ use Webauthn\Util\CoseAlgorithmIdentifier;
  * Relying Party is not involved: registering RS1 there, even with the acknowledgement, changes nothing for the TPM
  * attestation statement.
  *
+ * Accepting a statement signed with RS1 is deprecated since 5.4.0, acknowledged or not, and so is the
+ * $acknowledgeInsecureAlgorithm argument: 6.0.0 rejects these statements before any digest is computed.
+ *
  * @see https://www.w3.org/TR/webauthn-3/#sctn-tpm-attestation
  */
 final class TPMAttestationStatementSupport implements AttestationStatementSupport, CanDispatchEvents
@@ -64,10 +68,22 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
 
     private readonly ClockInterface $clock;
 
+    /**
+     * @param bool $acknowledgeInsecureAlgorithm deprecated since 5.4.0 and removed in 6.0.0, which rejects the
+     *                                           statements signed with RS1
+     */
     public function __construct(
         null|ClockInterface $clock = null,
         private readonly bool $acknowledgeInsecureAlgorithm = false
     ) {
+        if ($acknowledgeInsecureAlgorithm) {
+            trigger_deprecation(
+                'web-auth/webauthn-lib',
+                '5.4.0',
+                'The "$acknowledgeInsecureAlgorithm" argument of "%s" is deprecated and will be removed in 6.0.0, which rejects the TPM attestation statements signed with RS1.',
+                self::class
+            );
+        }
         $this->clock = $clock ?? new NativeClock();
         $this->dispatcher = new NullEventDispatcher();
     }
@@ -77,6 +93,10 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
         $this->dispatcher = $eventDispatcher;
     }
 
+    /**
+     * @param bool $acknowledgeInsecureAlgorithm deprecated since 5.4.0 and removed in 6.0.0, which rejects the
+     *                                           statements signed with RS1
+     */
     public static function create(
         null|ClockInterface $clock = null,
         bool $acknowledgeInsecureAlgorithm = false
@@ -170,6 +190,13 @@ final class TPMAttestationStatementSupport implements AttestationStatementSuppor
         /** @var int|string $algRaw */
         $algRaw = $attestationStatement->get('alg');
         $alg = (int) $algRaw;
+        if ($alg === Algorithms::COSE_ALGORITHM_RS1) {
+            trigger_deprecation(
+                'web-auth/webauthn-lib',
+                '5.4.0',
+                'The TPM attestation statement is signed with RS1 (RSASSA-PKCS1-v1_5 with SHA-1). Accepting such a statement is deprecated, 6.0.0 rejects it.'
+            );
+        }
         $attToBeSignedHash = hash(
             Algorithms::getHashAlgorithmFor($alg, $this->acknowledgeInsecureAlgorithm),
             $attToBeSigned,

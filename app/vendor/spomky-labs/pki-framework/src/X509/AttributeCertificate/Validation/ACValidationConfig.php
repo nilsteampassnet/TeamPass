@@ -55,6 +55,11 @@ final class ACValidationConfig
     private array $additionalCriticalExtensions = [];
 
     /**
+     * Whether the objectDigestInfo of the holder is checked, or null when the caller has not chosen.
+     */
+    private ?bool $objectDigestInfoChecked = null;
+
+    /**
      * @param CertificationPath $holderPath Certification path of the AC holder
      * @param CertificationPath $issuerPath Certification path of the AC issuer
      */
@@ -131,6 +136,33 @@ final class ACValidationConfig
     public function additionalCriticalExtensions(): array
     {
         return $this->additionalCriticalExtensions;
+    }
+
+    /**
+     * Get self with the objectDigestInfo of the AC holder checked against the holder's certificate, or ignored.
+     *
+     * When it is checked, a holder that carries an objectDigestInfo identifies the holder's certificate only if the
+     * digest is the one of its public key or of the certificate (see ObjectDigestInfo::identifiesPKC()), and the
+     * digest alone is enough when the holder has no other option. When it is ignored, the holder is identified by
+     * its baseCertificateID and entityName only.
+     *
+     * RFC 5755 section 4.2.2 does not require the digest to be supported. It is ignored by default; until a choice is
+     * made here, accepting an attribute certificate whose digest does not identify the holder's certificate triggers
+     * a deprecation notice, as it will be checked by default in 2.0.0.
+     */
+    public function withObjectDigestInfoChecked(bool $flag): self
+    {
+        $obj = clone $this;
+        $obj->objectDigestInfoChecked = $flag;
+        return $obj;
+    }
+
+    /**
+     * Whether the objectDigestInfo of the AC holder is checked, or null when no choice was made.
+     */
+    public function objectDigestInfoChecked(): ?bool
+    {
+        return $this->objectDigestInfoChecked;
     }
 
     /**

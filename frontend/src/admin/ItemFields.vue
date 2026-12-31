@@ -8,7 +8,7 @@ import Rules from './Rules.vue'
 import TurnedOff from './TurnedOff.vue'
 import { fill } from './flow.js'
 import { count, plain } from './pages.js'
-import { branchOf, isPattern, isSameField, moved, newField } from './shape.js'
+import { branchOf, groupChange, groupDraft, isPattern, isSameField, moved, newField } from './shape.js'
 import SearchInput from '../frame/SearchInput.vue'
 import Knob from './Knob.vue'
 
@@ -87,18 +87,32 @@ const over = (event, id) => {
 const sheet = ref(null)
 const isSheet = computed({ get: () => sheet.value !== null, set: on => { if (!on) sheet.value = null } })
 const term = ref('')
-const folders = computed(() => data.value.folders.filter(({ name }) => plain(name).includes(plain(term.value.trim()))))
-const openSheet = one => { term.value = ''; sheet.value = one ? { id: one.id, name: one.name, folders: [...one.folders] } : { id: 0, name: '', folders: [] } }
+const choices = computed(() => {
+  const names = new Map()
+  for (const { name } of data.value.folders) names.set(name, (names.get(name) ?? 0) + 1)
+  return data.value.folders.map(({ id, name, depth }) => ({
+    id, depth, label: names.get(name) > 1 ? `${name} (#${id})` : name
+  }))
+})
+const folders = computed(() => choices.value.filter(({ label }) => plain(label).includes(plain(term.value.trim()))))
+const openSheet = one => { term.value = ''; sheet.value = groupDraft(one) }
 // A folder brings the ones below it, each of which can then be taken out
 const turnFolder = (id, on) => {
-  const branch = branchOf(data.value.folders, id)
-  const others = sheet.value.folders.filter(one => !branch.includes(one))
-  sheet.value.folders = on ? [...others, ...branch] : others
+  const { folders } = sheet.value
+  for (const child of branchOf(data.value.folders, id)) {
+    if (on) folders.add(child)
+    else folders.delete(child)
+  }
+}
+const turnRule = (id, on) => {
+  const { inheritFolders } = sheet.value
+  if (on) inheritFolders.add(id)
+  else inheritFolders.delete(id)
 }
 const saveGroup = async () => {
   const { id, name } = sheet.value
   if (name.trim() === '') return
-  const answer = await flow.shape({ do: 'group', ...sheet.value })
+  const answer = await flow.shape(groupChange(sheet.value))
   if (!answer) return
   props.done(fill(t.pilot_field_saved, { name }), null)
   if (id === 0) chosen.value = String(answer.view.groups.at(-1).id)
@@ -211,9 +225,19 @@ onMounted(wish)
           <fieldset>
             <legend class="font-medium text-highlighted">{{ t.pilot_field_folders }}</legend>
             <SearchInput v-if="data.folders.length > 8" id="group-find" v-model="term" size="lg" class="mt-2 w-full" :placeholder="t.pilot_find_folder" :clear-label="t.vault_clear_search" :aria-label="t.pilot_find_folder" />
-            <ul id="group-folders" class="mt-2 max-h-[45dvh] overflow-y-auto">
-              <li v-for="folder in folders" :key="folder.id" :style="{ paddingInlineStart: term ? 0 : folder.depth * 1.25 + 'rem' }"><UCheckbox :id="'group-folder-' + folder.id" :model-value="sheet.folders.includes(folder.id)" size="xl" class="py-2" :label="folder.name" :ui="{ label: 'cursor-pointer', base: 'cursor-pointer' }" @update:model-value="on => turnFolder(folder.id, on === true)" /></li>
+            <p id="group-rule-help" class="mt-2 text-sm text-muted">{{ t.pilot_field_rule_help }}</p>
+            <div class="mt-3 flex justify-end text-sm font-medium text-highlighted">{{ t.fields_inherit_subfolders }}</div>
+            <ul id="group-folders" class="mt-1 max-h-[45dvh] overflow-y-auto border-t border-b border-default" aria-describedby="group-rule-help group-rule-note">
+              <li v-for="folder in folders" :key="folder.id" class="flex items-center gap-3 py-2 px-1" :style="{ paddingInlineStart: term ? 0 : Math.min(folder.depth, 4) * 1.25 + 'rem' }">
+                <UCheckbox :id="'group-folder-' + folder.id" :model-value="sheet.folders.has(folder.id)" size="xl" class="flex-1 min-w-0"
+                  :label="folder.label" :ui="{ wrapper: 'min-w-0', label: 'cursor-pointer wrap-anywhere', base: 'cursor-pointer' }"
+                  @update:model-value="on => turnFolder(folder.id, on === true)" />
+                <USwitch :id="'group-inherit-' + folder.id" size="lg" :disabled="!sheet.folders.has(folder.id)"
+                  :model-value="sheet.folders.has(folder.id) && sheet.inheritFolders.has(folder.id)"
+                  :aria-label="fill(t.pilot_field_rule_for, { name: folder.label })" @update:model-value="on => turnRule(folder.id, on)" />
+              </li>
             </ul>
+            <p id="group-rule-note" class="mt-2 text-sm text-muted">{{ t.fields_stop_inheritance }}</p>
           </fieldset>
           <div class="flex flex-wrap gap-3">
             <UButton id="save-group" type="submit" size="xl" icon="i-lucide-check" :disabled="sheet.name.trim() === ''" :loading="state.busy === 'pilot_shape'">{{ sheet.id ? t.pilot_save : t.pilot_create }}</UButton>

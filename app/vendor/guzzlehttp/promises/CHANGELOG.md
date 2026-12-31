@@ -1,6 +1,26 @@
 # CHANGELOG
 
 
+## 2.6.5 - 2026-12-26
+
+### Fixed
+
+- Fixed `Each::ofLimitAll()` throwing when a second promise is rejected
+
+
+## 2.6.3 - 2026-12-25
+
+### Fixed
+
+- Fixed quadratic memory use of chains of pending promises
+- Fixed `EachPromise` skipping an item when its concurrency limit drops
+- Fixed `EachPromise` throwing when settled while its iterator advances
+- Fixed quadratic memory use when cancelling chains of promises
+- Fixed `Utils::some()` returning winners in key order
+- Fixed `Utils::some()` losing winners when keys repeat
+- Fixed `Utils::some()` rejecting when the count is zero
+
+
 ## 2.6.2 - 2026-11-21
 
 ### Fixed

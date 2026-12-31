@@ -90,6 +90,19 @@ final class StringPreparer
     }
 
     /**
+     * Get self with a space followed by a combining mark kept as it is, as RFC 4518 section 2.6.1 requires, or
+     * handled like any other space, which is the default until 2.0.0.
+     *
+     * @see https://tools.ietf.org/html/rfc4518#section-2.6.1
+     */
+    public function withStrictSpaceHandling(bool $strict): self
+    {
+        $obj = clone $this;
+        $obj->_steps[self::STEP_INSIGNIFICANT_CHARS] = new InsignificantNonSubstringSpaceStep($strict);
+        return $obj;
+    }
+
+    /**
      * Prepare string.
      */
     public function prepare(string $string): string

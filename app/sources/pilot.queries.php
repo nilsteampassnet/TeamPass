@@ -395,7 +395,7 @@ switch ((string) $request->request->get('type', '')) {
     case 'pilot_shape':
         $id = (int) ($data['id'] ?? 0);
         $refusal = match ($text('do')) {
-            'group' => pilotWriteGroup($id, $text('name'), pilotIds($data['folders'] ?? null), $userLogin),
+            'group' => pilotWriteGroup($data, $userLogin),
             'field' => pilotWriteField($data, $userLogin),
             'order' => pilotOrderFields($id, pilotIds($data['ids'] ?? null), $userLogin),
             'drop' => pilotDropField($id, $userId, $userLogin),
@@ -454,12 +454,17 @@ $SETTINGS = pilotSettings();
 $pages = [
     'accounts' => 'pilotAccountsPage', 'rights' => 'pilotRightsPage', 'directories' => 'pilotDirectoriesPage', 'signin' => 'pilotSigninPage',
     'blocks' => 'pilotBlocksPage', 'secrets' => 'pilotSecretsPage', 'api' => 'pilotApiPage',
-    'health' => 'pilotHealthPage', 'keys' => 'pilotKeysPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
-    'reviews' => 'pilotReviewsPage', 'reports' => 'pilotReportsPage', 'usage' => 'pilotUsagePage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
+    'health' => 'pilotHealthPage', 'tasks' => 'pilotTasksPage', 'backups' => 'pilotBackupsPage', 'emails' => 'pilotEmailsPage', 'linux' => 'pilotLinuxPage',
+    'reviews' => 'pilotReviewsPage', 'usage' => 'pilotUsagePage', 'logs' => 'pilotLogsPage', 'trash' => 'pilotTrashPage',
     'sharing' => 'pilotSharingPage', 'fields' => 'pilotFieldsPage', 'identity' => 'pilotIdentityPage', 'import' => 'pilotImportPage', 'settings' => 'pilotSettingsPage',
 ];
-if (isset($pages[$text('view')])) {
-    $more['view'] = $pages[$text('view')]($SETTINGS, $lang, $userId);
+// Only these pages depend on who asks: the third parameter of another one may mean something else
+$personalPages = ['keys' => 'pilotKeysPage', 'reports' => 'pilotReportsPage'];
+$view = $text('view');
+if (isset($pages[$view])) {
+    $more['view'] = $pages[$view]($SETTINGS, $lang);
+} elseif (isset($personalPages[$view])) {
+    $more['view'] = $personalPages[$view]($SETTINGS, $lang, $userId);
 }
 // A page only opened, or a sheet, changes nothing to the rest
 if ($withPage && in_array((string) $request->request->get('type', ''), ['pilot_view', 'pilot_find', 'pilot_account', 'pilot_access', 'pilot_known', 'pilot_here', 'pilot_keys_task', 'pilot_try', 'pilot_log', 'pilot_usage', 'pilot_rotations', 'pilot_search', 'pilot_search_keep', 'pilot_shape', 'pilot_image', 'pilot_devices', 'pilot_device_remove', 'pilot_server_key'], true) === false) {

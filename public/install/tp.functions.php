@@ -948,3 +948,45 @@ function refreshStoredSiteUrl($db_link, string $pre, string $newUrl): array
 
     return $result;
 }
+
+/**
+ * Counts the background tasks that are not finished.
+ *
+ * A task without any sign of life for longer than the time allowed to a task is counted neither as
+ * running nor as waiting: its process is gone.
+ *
+ * @param mysqli $db_link Database connection
+ * @param string $pre     Table prefix
+ * @return array{running: int, waiting: int}
+ */
+function upgradeUnfinishedTasks(mysqli $db_link, string $pre): array
+{
+    // Named "processes" before 3.1
+    foreach (['background_tasks', 'processes'] as $name) {
+        $exists = mysqli_query(
+            $db_link,
+            "SELECT 1 FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" . mysqli_real_escape_string($db_link, $pre . $name) . "'"
+        );
+        if ($exists === false || mysqli_num_rows($exists) === 0) {
+            continue;
+        }
+        $setting = mysqli_query(
+            $db_link,
+            "SELECT valeur FROM `" . $pre . "misc` WHERE type = 'admin' AND intitule = 'task_maximum_run_time'"
+        );
+        $limit = $setting === false ? 0 : (int) (mysqli_fetch_row($setting)[0] ?? 0);
+        $count = mysqli_query(
+            $db_link,
+            "SELECT COALESCE(SUM(is_in_progress = 1 AND updated_at >= " . (time() - ($limit > 0 ? $limit : 600)) . "), 0),
+                COALESCE(SUM(is_in_progress = 0), 0)
+            FROM `" . $pre . $name . "`
+            WHERE finished_at IS NULL OR finished_at IN ('', '0')"
+        );
+        $row = $count === false ? null : mysqli_fetch_row($count);
+
+        return ['running' => (int) ($row[0] ?? 0), 'waiting' => (int) ($row[1] ?? 0)];
+    }
+
+    return ['running' => 0, 'waiting' => 0];
+}

@@ -105,10 +105,19 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         placeholder: '<?php echo $lang->get('select'); ?>'
     });
 
+    // Select2 widens its inline search as you type. Keep it visible when it wraps below the selected folders.
+    $('#form-category').on('input', '.select2-search--inline .select2-search__field', function() {
+        const list = this.closest('.select2-selection__rendered');
+        list.scrollTop = list.scrollHeight;
+    });
+
     // Select2 appends the single-select search box to the document on open.
-    $('#form-field-category, #form-field-order').on('select2:open', function() {
+    $('#form-category-list, #form-field-category, #form-field-order').on('select2:open', function() {
         setTimeout(() => document.querySelector('.select2-container--open .select2-dropdown .select2-search__field')?.focus(), 0);
     });
+
+    // Keep each switch until the category form is saved or discarded, even if its folder is hidden.
+    let draftInheritance = new Set();
 
     /**
      * NEW CATEGORY
@@ -117,14 +126,51 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         // Hide table
         $('#table-fields').addClass('hidden');
 
+        draftInheritance.clear();
         $('#form-category-folders, #form-category-list').val('').change();
         $('#form-category-label').val('');
+        $('#button-save-category').data('edit', false).data('originalFolders', []);
+        $('#category-subfolders').prop('checked', false).trigger('change');
 
         // Show form
         $('#form-category').removeClass('hidden');
     });
 
+    function selectedInheritanceFolders() {
+        return $('#category-inheritance input:checked').map(function() {
+            return this.value;
+        }).get();
+    }
 
+    // Keep an independent checkbox per selected folder, including equal names in different branches.
+    function renderInheritanceFolders() {
+        const list = document.createDocumentFragment();
+        const names = new Map();
+        const folders = Array.from(document.getElementById('form-category-folders').selectedOptions, option => {
+            const name = option.textContent.replace(/^-*\u00a0/, '');
+            names.set(name, (names.get(name) || 0) + 1);
+            return { value: option.value, name };
+        });
+        for (const { value, name } of folders) {
+            const id = 'category-inherit-' + Number(value);
+            const control = $('<div>', { class: 'custom-control custom-switch' });
+            $('<input>', { type: 'checkbox', role: 'switch', id, class: 'custom-control-input', value })
+                .prop('checked', draftInheritance.has(value)).appendTo(control);
+            $('<label>', { for: id, class: 'custom-control-label text-break' })
+                .text(names.get(name) > 1 ? name + ' (#' + Number(value) + ')' : name).appendTo(control);
+            list.appendChild(control[0]);
+        }
+        document.getElementById('category-inheritance').replaceChildren(list);
+    }
+
+    $('#category-inheritance').on('change', 'input', function() {
+        if (this.checked) {
+            draftInheritance.add(this.value);
+        } else {
+            draftInheritance.delete(this.value);
+        }
+    });
+    $('#form-category-folders').on('change', renderInheritanceFolders);
 
     /**
      * NEW FIELD
@@ -223,6 +269,44 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
         $('#form-' + $(this).data('action')).addClass('hidden');
     });
 
+    // Preview only. The server resolves the live tree again on save.
+    function countAdditionalFolders(children, selected, original) {
+        const seen = new Set(selected.map(Number));
+        const existing = new Set(original.map(Number));
+        const pending = Array.from(seen);
+        let count = 0;
+        while (pending.length) {
+            const parent = pending.pop();
+            for (const id of children[parent] || []) {
+                if (!seen.has(id)) {
+                    seen.add(id);
+                    pending.push(id);
+                    if (!existing.has(id)) count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    $('#category-subfolders, #form-category-folders').on('change', function() {
+        const selected = $('#form-category-folders').val() || [];
+        $('#category-subfolder-options').toggleClass('d-none', selected.length === 0);
+        $('#category-subfolders-hint').toggleClass('d-none', selected.length > 0);
+        if (!selected.length) {
+            $('#category-subfolders').prop('checked', false);
+        }
+
+        const output = $('#category-subfolders-count');
+        if (!$('#category-subfolders').prop('checked')) {
+            output.text('');
+            return;
+        }
+        const count = countAdditionalFolders(output.data('children'), selected,
+            $('#button-save-category').data('originalFolders') || []);
+        const message = <?php echo json_encode($lang->get('fields_additional_folders'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        output.text(message.replace('%s', String(count)));
+    });
+
     // SAVE CATEGORY
     $('#button-save-category').on('click', function() {
         var button = $(this),
@@ -241,11 +325,15 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             var data = {
                     'label': $('#form-category-label').val(),
                     'folders': $('#form-category-folders').val(),
-                    'position': $('#form-category-list').val(),
+                    'position': $('#form-category-list').val() || 'top',
+                    'originalFolders': button.data('originalFolders'),
+                    'applyToSubfolders': $('#category-subfolders').prop('checked'),
                     'edit': $('#button-save-category').data('edit') === true ? true : false,
                     'categoryId': $('#form-category-label').data('id'),
                 },
                 actionToPerform = '';
+
+            data.inheritFolders = selectedInheritanceFolders();
 
             if (editionOngoing === true) {
                 actionToPerform = 'edit_category';
@@ -290,9 +378,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         // Show
                         $('#table-fields').removeClass('hidden');
                         $('#form-category').addClass('hidden');
+                        button.data('edit', false);
                     }
-
-                    $('#button-save-category').data('edit', false);
                 }
             );
         } else {
@@ -418,20 +505,21 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
 
         if (action === 'edit') {
             var categoryId = row.data('category'),
-                categoryOrder = row.data('order') - 1,
+                categoryRows = $('#table-fields tr.category'),
+                categoryIndex = categoryRows.index(row),
+                categoryOrder = categoryRows.eq(categoryIndex + 1).data('category'),
                 categoryText = $(row).find('td:eq(1)').text(),
-                foldersHtml = $(row).find('td:eq(2)').html(),
                 categoryFolders = [];
 
-            // This to manage Top and Bottom
-            if (categoryOrder === 0) {
+            // Select the current place: top, bottom or before the next category
+            if (categoryIndex === 0) {
                 categoryOrder = 'top';
-            } else if ($('#form-category-list').children('option').length - 2 === categoryOrder) {
+            } else if (categoryIndex === categoryRows.length - 1) {
                 categoryOrder = 'bottom';
             }
 
             // Get folder
-            $(foldersHtml).find('span').each(function(i, element) {
+            row.find('.folder[data-folder]').each(function(i, element) {
                 categoryFolders.push($(element).data('folder'));
             });
 
@@ -440,6 +528,7 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                 .val(categoryText)
                 .data('id', categoryId);
             $('#form-category-list').val(categoryOrder).change();
+            draftInheritance = new Set((row.data('inheritFolders') || []).map(String));
             $('#form-category-folders').val(categoryFolders).change();
 
             // Show
@@ -447,7 +536,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
             $('#form-category').removeClass('hidden');
 
             // Set as edit
-            $('#button-save-category').data('edit', true);
+            $('#button-save-category').data('edit', true).data('originalFolders', categoryFolders);
+            $('#category-subfolders').prop('checked', false).trigger('change');
 
         } else if (action === 'delete') {
             var categoryId = row.data('category'),
@@ -757,8 +847,11 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                                         '<i class="far fa-folder mr-1"></i>' + htmlEncode(folder.title) + '</span>';
                                 });
 
-                                // Prepare html
-                                html += '<tr class="table-primary category" data-category="' + categoryId + '" data-order="' + val.order + '" data-position="' + positionCategory + '">' +
+                                // Keep numeric rule IDs on the category itself, independent of the table order.
+                                const inheritFolders = val.folders.filter(folder => folder.inherit === true)
+                                    .map(folder => Number(folder.id));
+                                html += '<tr class="table-primary category" data-category="' + categoryId + '" data-order="' + val.order +
+                                    '" data-position="' + positionCategory + '" data-inherit-folders="' + JSON.stringify(inheritFolders) + '">' +
                                     '<td class="text-left" width="80px">' +
                                     '<i class="far fa-edit pointer action-category mr-1" data-action="edit"></i>' +
                                     '<i class="far fa-trash-alt pointer action-category" data-action="delete"></i>' +

@@ -85,7 +85,12 @@ final class PathValidationResult
     }
 
     /**
-     * Get certificate policies of the end-entity certificate.
+     * Get the valid policies at the depth of the end-entity certificate.
+     *
+     * These are OIDs of the end entity's policy domain. After a policy mapping they are not the policies the path is
+     * valid for in the trust anchor's domain, which userConstrainedPolicies() reports. A policy the application
+     * requires belongs in PathValidationConfig::withPolicySet() together with withExplicitPolicy(true): the validator
+     * matches it in the trust anchor's domain.
      *
      * @return PolicyInformation[]
      */
@@ -95,5 +100,22 @@ final class PathValidationResult
             return [];
         }
         return $this->policyTree->policiesAtDepth(count($this->certificates));
+    }
+
+    /**
+     * Get the policies the path is valid for, in the policy domain of the trust anchor.
+     *
+     * This is the user-constrained policy set: the valid policies before a policy mapping translates them, intersected
+     * with the policies of PathValidationConfig::withPolicySet(). anyPolicy is listed when the path is valid for any
+     * policy.
+     *
+     * @return PolicyInformation[]
+     */
+    public function userConstrainedPolicies(): array
+    {
+        if ($this->policyTree === null) {
+            return [];
+        }
+        return $this->policyTree->anchorDomainPolicies(count($this->certificates));
     }
 }

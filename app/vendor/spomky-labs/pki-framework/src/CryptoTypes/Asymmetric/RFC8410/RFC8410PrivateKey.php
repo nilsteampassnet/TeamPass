@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SpomkyLabs\Pki\CryptoTypes\Asymmetric\RFC8410;
 
+use LogicException;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\BitString;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\OctetString;
 use SpomkyLabs\Pki\CryptoEncoding\PEM;
@@ -23,6 +24,11 @@ abstract class RFC8410PrivateKey extends PrivateKey
 {
     /**
      * Version for OneAsymmetricKey.
+     *
+     * A key created from its components is v2 with a public key and v1 without one, as RFC 5958 section 2 sets it. A
+     * key read from a structure keeps the version it was read with, through `withVersion()`.
+     *
+     * @see https://datatracker.ietf.org/doc/html/rfc5958#section-2
      */
     protected int $_version;
 
@@ -32,6 +38,13 @@ abstract class RFC8410PrivateKey extends PrivateKey
     protected ?OneAsymmetricKeyAttributes $_attributes;
 
     /**
+     * Public key derived from the private key, when the structure does not embed it.
+     *
+     * Derived once and carried over by the `with*()` methods, which never change the key itself.
+     */
+    private ?string $derivedPublicKeyData = null;
+
+    /**
      * @param string $_privateKeyData Private key data
      * @param null|string $_publicKeyData Public key data
      */
@@ -39,7 +52,7 @@ abstract class RFC8410PrivateKey extends PrivateKey
         protected string $_privateKeyData,
         protected ?string $_publicKeyData = null
     ) {
-        $this->_version = OneAsymmetricKey::VERSION_2;
+        $this->_version = $_publicKeyData === null ? OneAsymmetricKey::VERSION_1 : OneAsymmetricKey::VERSION_2;
         $this->_attributes = null;
     }
 
@@ -69,11 +82,29 @@ abstract class RFC8410PrivateKey extends PrivateKey
     }
 
     /**
-     * Whether public key is set.
+     * Whether the public key is embedded in the structure.
+     *
+     * `publicKey()` also works when it is not, by deriving the public key from the private key.
      */
     public function hasPublicKey(): bool
     {
         return isset($this->_publicKeyData);
+    }
+
+    /**
+     * Get the raw public key: the embedded one if there is one, otherwise derived from the private key.
+     *
+     * @throws LogicException If the public key is not embedded and this runtime cannot derive it
+     */
+    protected function publicKeyBytes(): string
+    {
+        if ($this->_publicKeyData !== null) {
+            return $this->_publicKeyData;
+        }
+        return $this->derivedPublicKeyData ??= PublicKeyDerivation::derive(
+            $this->algorithmIdentifier(),
+            $this->_privateKeyData
+        );
     }
 
     /**

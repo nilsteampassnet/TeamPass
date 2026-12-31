@@ -38,6 +38,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
 require_once __DIR__ . '/../sources/device_pairing.functions.php';
+require_once __DIR__ . '/../sources/profile_activity.php';
 
 // init
 loadClasses('DB');
@@ -655,45 +656,74 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
                     </div>
 
                     <!-- ACTIVITY -->
+                    <?php
+                    $activityFilter = profileActivityFilter($_GET['activity'] ?? null);
+                    $activityEscape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                    ?>
                     <div class="tab-pane<?php echo $activeTab === 'timeline' ? ' active' : ''; ?>" id="tab_timeline">
                         <div class="card">
                             <div class="card-header">
                                 <h3 class="card-title"><i class="fa-solid fa-clock-rotate-left mr-2"></i><?php echo $lang->get('profile_activity_title'); ?></h3>
                             </div>
-                            <div class="card-body pb-0">
-                                <p class="text-muted mb-0"><?php echo $lang->get('profile_activity_tip'); ?></p>
+                            <div class="card-body">
+                                <p class="text-muted mb-2"><?php echo $activityEscape($lang->get('profile_activity_tip')); ?></p>
+                                <nav class="row mx-n1" aria-label="<?php echo $activityEscape($lang->get('profile_section_activity')); ?>">
+                                    <?php foreach (profileActivityLinks($activityFilter, $lang) as $link) : ?>
+                                        <div class="col-6 col-md-3 px-1 mt-2">
+                                            <a class="btn btn-sm h-100 d-flex align-items-center justify-content-center text-break <?php echo $link['active'] ? 'btn-primary' : 'btn-default'; ?>"
+                                                href="<?php echo $activityEscape($link['href']); ?>"<?php echo $link['active'] ? ' aria-current="page"' : ''; ?>>
+                                                <?php echo $activityEscape($link['label']); ?>
+                                            </a>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </nav>
                             </div>
-                            <ul class="list-group list-group-flush">
-                                <?php
-                                // qui also stores IP addresses: compared as an integer, '10.0.0.5'
-                                // would match user 10, so it is compared as text.
-                                $rows = DB::query(
-                                    'SELECT label AS labelAction, date, null
-                                            FROM ' . prefixTable('log_system') . '
-                                            WHERE qui = %s
-                                            UNION
-                                            SELECT l.action, l.date, i.label AS itemLabel
-                                            FROM ' . prefixTable('log_items') . ' AS l
-                                            INNER JOIN ' . prefixTable('items') . ' AS i ON (l.id_item = i.id)
-                                            WHERE l.id_user = %i AND l.action IN ("at_access")
-                                            ORDER BY date DESC
-                                            LIMIT 0, 40',
-                                    (string) $session->get('user-id'),
-                                    $session->get('user-id')
-                                );
-                                foreach ($rows as $record) {
-                                    if (substr($record['labelAction'], 0, 3) === 'at_') {
-                                        $text = $lang->get(substr($record['labelAction'], 3));
-                                    } else {
-                                        $text = $lang->get($record['labelAction']);
-                                    }
-                                    if (empty($record['NULL']) === false) {
-                                        $text .= ' ' . $lang->get('for') . ' <span class="font-weight-light">' . addslashes($record['NULL']) . '</span>';
-                                    }
-                                    echo '<li class="list-group-item">' . date($SETTINGS['date_format'] . ' ' . $SETTINGS['time_format'], intval($record['date'])) . ' - ' . $text . '</li>';
-                                }
-                                ?>
-                            </ul>
+                            <?php
+                            $timeline = profileActivityTimeline((int) $session->get('user-id'), $lang, $SETTINGS, $activityFilter);
+                            $activityIcons = [
+                                'connection' => 'fa-right-to-bracket text-success',
+                                'disconnect' => 'fa-right-from-bracket text-muted',
+                                'passkey' => 'fa-fingerprint text-success',
+                                'request' => 'fa-key text-muted',
+                                'view' => 'fa-eye text-muted',
+                                'edit' => 'fa-pen text-muted',
+                                'device' => 'fa-mobile-screen text-muted',
+                                'extension' => 'fa-puzzle-piece text-muted',
+                                'security' => 'fa-shield-halved text-muted',
+                                'alert' => 'fa-triangle-exclamation text-warning',
+                                'activity' => 'fa-circle-info text-muted',
+                            ];
+                            if ($timeline === []) : ?>
+                                <p class="card-body pt-0 text-muted mb-0"><?php echo $activityEscape($lang->get('no_recent_activity')); ?></p>
+                            <?php endif;
+                            foreach ($timeline as $day) : ?>
+                                <h4 class="card-body mb-0 py-2 text-sm font-weight-bold" style="background-color: rgba(127, 127, 127, .08);">
+                                    <i class="fa-regular fa-calendar mr-2 text-muted" aria-hidden="true"></i>
+                                    <time datetime="<?php echo $activityEscape($day['day']); ?>"><?php echo $activityEscape($day['date']); ?></time>
+                                </h4>
+                                <ul class="list-group list-group-flush">
+                                    <?php foreach ($day['entries'] as $entry) : ?>
+                                        <li class="list-group-item d-flex align-items-start">
+                                            <i class="fa-solid fa-fw mt-1 mr-3 <?php echo $activityIcons[$entry['kind']]; ?>" aria-hidden="true"></i>
+                                            <div class="d-sm-flex flex-grow-1 text-break" style="min-width: 0;">
+                                                <span class="d-block flex-shrink-0 text-muted mr-3" style="min-width: 5rem; font-variant-numeric: tabular-nums;"><?php echo $activityEscape($entry['time']); ?></span>
+                                                <div style="min-width: 0;">
+                                                    <?php echo $activityEscape($entry['text']); ?>
+                                                    <?php if ($entry['item'] !== '') : ?>
+                                                        <strong class="d-block"><?php echo $activityEscape($entry['item']); ?></strong>
+                                                    <?php endif; ?>
+                                                </div>
+                                            </div>
+                                            <?php if ($entry['channel'] !== '') :
+                                                $apiChannel = $entry['channel'] === 'api'; ?>
+                                                <span class="badge badge-pill px-2 ml-2 mt-1 <?php echo $apiChannel ? 'bg-navy' : 'badge-secondary'; ?>">
+                                                    <?php echo $activityEscape($lang->get($apiChannel ? 'api' : 'logs_channel_web')); ?>
+                                                </span>
+                                            <?php endif; ?>
+                                        </li>
+                                    <?php endforeach; ?>
+                                </ul>
+                            <?php endforeach; ?>
                         </div>
                     </div>
 

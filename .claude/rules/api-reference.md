@@ -194,7 +194,12 @@ parameters only. Empty pairs and unknown options are ignored. Duplicate supporte
 parameters, malformed filters and missing filters return `400`. Use unsigned decimal
 integers without leading zeros. `limit` defaults to 50 (1–500) and `offset` to 0.
 
-Returns an array of `{ id, folder_id, label, revision, login, url, has_otp, favicon_url, fa_icon }` ordered by decoded label then ID,
+`label_mode=all` (announced by `supported.item_summary_label_terms`) requires every
+whitespace-separated term of `label`, in any order, before counting and paging. It takes
+1 to 5 terms of at most 100 characters. More terms, any other mode or a missing `label`
+return `400`, so a client sending raw user input needs a fallback.
+
+Returns an array of `{ id, folder_id, label, revision, login, url, has_otp, favicon_url, fa_icon, tags }` ordered by decoded label then ID,
 with `Cache-Control: no-store` and `X-Total-Count` before pagination. The same live folder
 and item restrictions as `item/get` apply. Only items with a stored password and a
 non-empty sharekey for the caller qualify. Unknown and inaccessible folders contribute
@@ -257,7 +262,7 @@ personal items outside the caller's own personal tree. An entry in
 
 Find items by URL match.
 
-**Params:** `url` (string). The `%` and `_` characters are escaped before the LIKE query.
+**Params:** `url` (non-empty string, otherwise `400`), encoded once by the client. `getQueryStringParams()` already decodes it: never call `urldecode()` on it again, or `+` and `%2B` stop matching. The `\`, `%` and `_` characters are escaped before the LIKE query.
 
 **Response:** array of `{ id, revision, revision_changed_at, label, login, url, folder_id, has_otp, favicon_url }`. Empty result → `200` + `[]`.
 
@@ -868,7 +873,7 @@ On HTTPS: `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
    - `canEditInFolder()` / `canDeleteInFolder()` gate `PUT /item/update` and `DELETE /item/delete` — `ND`/`NE`/`NDNE` are writable but restricted, which the read-only boolean alone cannot express. An item move uses both: delete on the source, edit on the target, exactly like the web `move_item` / `mass_move_items` / `update_item`.
    - **`AuthModel::buildUserFoldersList()` is a visibility list only**, never a rights list. It mirrors `identifyUserRights()`: an administrator gets every shared folder (`identAdmin()`) and is exempt from the deny list; for everyone else `users_groups_forbidden` (`groupes_interdits`) is subtracted **last** — a denial beats every grant. The cache-rebuild query in `api/index.php` must select `admin`, `groupes_interdits` and `roles_from_ad_groups` so it resolves identically to the `/authorize` path.
 6. **Logging**: successful logins logged as `user_connection` with `tp_src=api`. Failed auth logged as `failed_auth` with `tp_src=api`. Visible in Admin > Logs.
-7. **Input sanitization**: body and query-string params are trimmed only — no HTML encoding — so passwords containing `<>&"'` are stored correctly. SQL injection is prevented by MeekroDB placeholders throughout.
+7. **Input sanitization**: body and query-string params are trimmed only — no HTML encoding — so passwords containing `<>&"'` are stored correctly. Exception: the `password` of `/authorize` is never trimmed (JSON or form) and must be a string. SQL injection is prevented by MeekroDB placeholders throughout.
 8. **Personal Access Tokens (OAuth2)**: `teampass_api_tokens` stores only `sha256(token)` + the private key wrapped under `HKDF-SHA256(token, salt)` (AES-256-GCM). The raw token is never persisted, so a DB dump alone cannot decrypt. The token is 256-bit (bypassing the weak 64-bit `hashUserId(oid)` derivation), revocable per device, optionally time-limited (`expires_at`), and gated by `oauth2_api_enabled` (or `extension_token_all_auth_types` for every auth type). A token is tied to the key pair it wrapped: `handleUserKeys()` deletes the user's tokens when the key pair changes, and `getUserAuthByToken()` refuses any token whose private key no longer matches `users.public_key` (`api_token_key_outdated`). User purges delete `api_tokens` and `api_sessions`. Generation requires the cleartext private key to be present in the web session — the security gate on issuance. Audit: `extension_token_generated` / `extension_token_revoked` (`user_mngt`), failed token auth as `failed_auth` (`tp_src=api`).
 
 ---

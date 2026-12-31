@@ -1,5 +1,13 @@
 # Changelog
 
+### 2.1.2 (2026-12-27)
+
+- fix: `ASCII::remove_invisible_characters()` is the version from 3.x now, so that `voku/portable-utf8` 7 and `voku/anti-xss` 4.2 can work with 2.1, too. Nothing else changes: `to_ascii()`, `to_slugify()`, `to_filename()` and `to_transliterate()` give the same results as in 2.1.1, so slugs stay the same.
+  - security: nested URL-encoded control characters (`%0%0%0000`, with `$url_encoded = true`) need linear time. Before, 48 KB of them took more than a second.
+  - no endless loop anymore if the `$replacement` is itself something to remove, e.g. "%00"
+  - with `$keep_basic_control_characters = false`, invalid UTF-8 no longer gives an empty string: the valid parts are cleaned, and the invalid bytes stay. "%0C" (form feed, whitespace in HTML) becomes a space if `$url_encoded` is `true`.
+  - if PCRE fails, the input is returned unchanged (see `preg_last_error()`), and not an empty string
+
 ### 2.1.1 (2026-04-24)
 
 - fix long-string `ASCII::to_ascii()` regression coverage to match current degree-sign handling and lock in cache-order behavior across cleanup, transliteration, and retention modes

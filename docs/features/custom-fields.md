@@ -27,15 +27,60 @@ A **category** groups related custom fields together and is linked to the folder
 
 1. Go to **Fields** in the administration menu.
 2. Click **Add Category**.
-3. Fill in:
-   - **Label** — displayed as the section heading in the item form.
-   - **Folders** — the folders where this category (and its fields) will be visible. Select one or more from the tree.
-   - **Position** — display order relative to other categories.
-4. Click **Save**.
+3. Enter the **Label** shown in the item form and choose the category's **Position** in the list.
+4. Under **Folders**, select the folders where the category and its fields should appear.
+   Selecting a folder reveals the subfolder options.
+5. Click **Save**.
+
+#### Existing subfolders
+
+To include existing subfolders when creating or editing a category, check **Apply once**.
+This choice covers all selected folders. Clearing the entire selection resets the checkbox.
+The preview counts additional shared folders at all depths, counting overlapping branches once.
+The server checks the current tree when you save, so changes since you opened the page can affect the count.
+Removing a previously linked folder from the selection excludes that folder from this operation.
+Its children remain eligible. Personal folders are excluded.
+
+The checkbox resets every time. Each resulting link is independent and can be removed later.
+This operation sets no rule for future folders. It changes no item values, keys or permissions.
+On the next edit, users may need to fill in newly visible mandatory fields before saving.
 
 #### Editing or deleting a category
 
 Use the action icons in the categories table. Deleting a category also removes all fields within it and the data stored in those fields on existing items.
+
+---
+
+### Future subfolders
+
+In the classic category editor, under **Future subfolders**, turn on the switch for each folder where new subfolders should receive the category automatically.
+For example, select **Clients** and **Internal** and turn on only **Clients**. Both folders receive the category.
+Below **Clients**, a new shared folder receives the category only if its direct parent has it.
+For example, if you leave **Clients / Archive** out, creating a folder in **Archive** will not add the category.
+To cover the whole branch, include the existing subfolders first.
+Switches start off after an upgrade and for new assignments.
+
+In the control centre, create or edit a group of fields. Ticking a folder selects its existing branch.
+Untick any subfolders you want to leave out. The switch beside each selected folder controls future subfolders.
+
+In both interfaces, clearing a selection and restoring it before saving keeps the switch as you left it.
+Saving without the folder removes its rule. Selecting it again later creates an ordinary link.
+
+In the classic editor, check **Apply once** to include existing subfolders as well. In this example, that one-time action covers
+both **Clients** and **Internal**. The switch for **Internal** stays off.
+
+- New folders created on the web, by the API or by import receive one ordinary link per category, even if several ancestors specify it.
+  Personal folders are excluded. Normal role restrictions and mandatory field validation still apply.
+- Moving a folder preserves its links and any rules attached to it. Later creations follow the new ancestry.
+  Duplicating shared folders into a shared destination copies their categories and applies destination rules.
+  It does not copy propagation rules. Copying a shared folder into a personal folder does not copy its categories.
+- Turning off a folder's switch or removing its assignment stops that rule for future creations. Other ancestors may still apply.
+  Already assigned folders keep their links. Removing a link can hide values in that folder, but leaves the values and keys intact.
+
+Run the TeamPass upgrade before serving the new code. It adds the default-off `inherit_subfolders` column and
+the `idx_category_inheritance` index to the installation's `categories_folders` table.
+To roll back, first disable the rules and restore the previous code. The additional column and index can remain.
+Older versions ignore these rules and may reset them when editing a category. Previously created links remain valid.
 
 ---
 

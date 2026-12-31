@@ -1,4 +1,9 @@
-# Public Key Infrastructure
+<picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Spomky-Labs/brand/main/4-Web/svg/marques-de-projet/marque-pki-framework-inverse.svg">
+    <img alt="PKI Framework" width="296" height="48" src="https://raw.githubusercontent.com/Spomky-Labs/brand/main/4-Web/svg/marques-de-projet/marque-pki-framework-couleur.svg">
+</picture>
+
+X.509 certificates, ASN.1 and public key infrastructure.
 
 [![CI](https://github.com/Spomky-Labs/pki-framework/actions/workflows/ci.yml/badge.svg)](https://github.com/Spomky-Labs/pki-framework/actions/workflows/ci.yml)
 
@@ -20,6 +25,17 @@ A PHP Framework
 * [RFC 7468](https://tools.ietf.org/html/rfc7468) textual encodings of cryptographic structures _(PEM)_.
 * Various ASN.1 types for cryptographic applications.
 * Cryptography support for various PKCS applications.
+
+## Documentation
+
+The documentation is at **<https://docs.spomky-labs.com/pki/>**, one version per maintained branch.
+
+* [Installation](https://docs.spomky-labs.com/pki/latest/introduction/installation/)
+* [Provided features](https://docs.spomky-labs.com/pki/latest/introduction/provided-features/) — what the framework covers, and what it does not.
+* [Encoding and decoding](https://docs.spomky-labs.com/pki/latest/asn1/encoding-and-decoding/) — ASN.1 and DER.
+* [Reading a certificate](https://docs.spomky-labs.com/pki/latest/certificates/reading-a-certificate/)
+* [Validating a path](https://docs.spomky-labs.com/pki/latest/certification-paths/validating-a-path/) — and what validation does not do.
+* [Security recommendations](https://docs.spomky-labs.com/pki/latest/introduction/security-recommendations/)
 
 ## Requirements
 
@@ -97,6 +113,25 @@ by `CertificationPath::fromCertificateChain()` refuses to validate without an ex
 path built by `CertificationPath::create()` raises a deprecation notice when it falls back, so an application can find
 the call sites before the fallback is removed in the next major release. A path built by `toTarget()` is already
 headed by a certificate from the trust list you gave it and needs neither.
+
+## Checking the host of a server certificate
+
+Path validation does not look at the host a certificate was issued for. Check the target against the host you
+connect to, as RFC 9525 describes:
+
+```php
+use SpomkyLabs\Pki\X509\Certificate\HostNameMatcher;
+
+$matcher = HostNameMatcher::create();
+$matcher->matches($leafFromPeer, 'mail.example.com'); // dNSName entries, "*.example.com" included
+$matcher->matches($leafFromPeer, '2001:db8::1');      // iPAddress entries only
+```
+
+Only the subject alternative names are read. An internationalized name is given in its ASCII form, as
+`idn_to_ascii()` returns it, and a host that is neither a host name nor an IP address throws an
+`InvalidArgumentException`. `withLegacyCommonNameFallback(true)` also accepts the common name of a certificate whose
+subject alternative names hold no host, as RFC 6125 did. The library opens no connection: fetching the chain of a
+server is left to the application.
 
 ## Security
 

@@ -150,8 +150,26 @@ function checkItemReads(
         prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
     DB::delete(prefixTable('items_revisions'), 'item_id = 201');
 
+    // The browser encodes the whole URL once, including any escapes in its path or query.
+    $storedUrl = 'https://mail.example.test/été/a+b/%2B/%20/%25/%252B/a_b?next=b%26c%3Dd&x=a+b';
+    DB::update(prefixTable('items'), ['url' => $storedUrl], 'id = 201');
+    $find = '/api/index.php/v1/item/findByUrl?url=';
+    foreach ([$storedUrl, '/a+b/', '/%2B/', '/%20/', '/%25/', '/%252B/', '0', 'a_b?next=b%26c%3Dd&x=a+b'] as $term) {
+        [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $find . rawurlencode($term), $reader),
+            'Find a literal URL fragment');
+        $matches = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        attachmentCheck(array_column($matches, 'id') === [201] && $matches[0]['url'] === $storedUrl
+            && !array_key_exists('pwd', $matches[0]), 'URL match or projection changed');
+    }
+    foreach (['/a%2Bb/', '/a b/', '/a\\+b/', '/a%b?', '/a_b/', '/a%_?'] as $term) {
+        [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $find . rawurlencode($term), $reader),
+            'Reject a different URL fragment');
+        attachmentCheck($body === '[]', 'Matched a decoded fragment or a LIKE wildcard');
+    }
+    attachmentExpect(400, attachmentRequest($base, 'GET', '/api/index.php/v1/item/findByUrl?url[]=mail', $reader),
+        'Reject an array URL');
+
     // Both projections are served by the same four legacy routes.
-    DB::update(prefixTable('items'), ['url' => 'https://mail.example.test'], 'id = 201');
     DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => 'enable_favourites', 'valeur' => '1']);
     foreach (['include_favorite=0', 'include_favorite=true', 'include_favorite=1&include_favorite=1'] as $invalid) {
         attachmentExpect(400, attachmentRequest($base, 'GET', $route . '?folders=10&' . $invalid, $reader),
@@ -162,7 +180,7 @@ function checkItemReads(
             attachmentCheck(changeWebFavorite(42, 201, true) === true, 'Web favorite missing');
         }
         foreach (['summaries?folders=10', 'get?id=201', 'get?label=Mailbox', 'inFolders?folders=10',
-            'findByUrl?url=mail.example.test'] as $projection) {
+            'findByUrl?url=mail.example.test', 'findByUrl?url=' . rawurlencode($storedUrl)] as $projection) {
             $url = '/api/index.php/v1/item/' . $projection;
             [, $plain] = attachmentExpect(200, attachmentRequest($base, 'GET', $url, $reader), 'Original projection');
             [, $enriched] = attachmentExpect(200, attachmentRequest($base, 'GET', $url . '&include_favorite=1', $reader),
@@ -261,6 +279,32 @@ function checkItemReads(
     attachmentCheck(count($first) === 50 && count($last) === 30
         && array_column(array_merge($first, $last), 'id') === range(301, 380), 'Unstable or duplicate page');
     attachmentCheck($list($reader, 'label=Repeated&offset=80', 80) === [], 'Past last page');
+
+    // The only match for both terms comes after the first page of the broader search.
+    $add(381, 'Repeated Orbit', 10, [42]);
+    $add(382, 'Orbit Demo', 10, [42]);
+    $add(383, 'Démo Orbit', 10, [42]);
+    $add(384, 'Orbit Sample', 10, [42], ['login' => 'Demo', 'url' => 'https://demo.example.test']);
+    $add(385, 'Orbit Demo', 10, [42]);
+    attachmentCheck(array_column($list($reader, 'label=Repeated+orbi&label_mode=all', 1), 'id') === [381],
+        'Terms were applied after paging');
+    attachmentCheck($list($reader, 'label=orbi+demo', 0) === [], 'Default substring search changed');
+    foreach (['orbi demo', 'DÉMO   orbi', "orbi\u{00A0}De\u{0301}mo"] as $label) {
+        $query = 'folders=10&label_mode=all&label=' . rawurlencode($label);
+        attachmentCheck(array_column($list($reader, $query, 3), 'id') === [383, 382, 385], 'Wrong label matches');
+        attachmentCheck(array_column($list($reader, $query . '&offset=1&limit=1', 3), 'id') === [382],
+            'Unstable label page');
+    }
+    attachmentCheck(array_column($list($reader, 'label_mode=all&label=resume+R%26D+%25_', 1), 'id') === [202],
+        'Expected literal terms in the displayed label');
+    attachmentCheck($list($reader, 'label_mode=all&label=resume+amp', 0) === [], 'Matched an encoded entity');
+    attachmentCheck(array_column($list($reader, 'label_mode=all&label=box+mail', 2), 'id') === [201, 209],
+        'Hidden results changed the count');
+    attachmentCheck(array_column($list($readOnly, 'label_mode=all&label=box+mail', 1), 'id') === [209],
+        'Read-only visibility changed');
+    attachmentCheck($list($reader, 'folders=30&label_mode=all&label=orbi+demo', 0) === [], 'Folder filter widened');
+    attachmentExpect(400, attachmentRequest($base, 'GET', $target . '&label_mode=all', $reader), 'Missing label');
+
     attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item > 201', prefixTable('log_items')),
         'Browsing created disclosure events');
     attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id > 201 AND (revision <> 0 OR viewed_no <> 0)',

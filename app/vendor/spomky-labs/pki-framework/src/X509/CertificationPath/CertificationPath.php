@@ -231,7 +231,9 @@ final class CertificationPath implements Countable, IteratorAggregate
             }
         }
         $crypto ??= Crypto::getDefault();
-        return PathValidator::create($crypto, $config, ...$this->certificates)->validate();
+        return PathValidator::create($crypto, $config, ...$this->certificates)
+            ->withoutTrustAnchorFallbackNotice()
+            ->validate();
     }
 
     /**

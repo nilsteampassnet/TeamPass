@@ -93,6 +93,27 @@ class ItemFieldSanitizationTest extends TestCase
     }
 
     /**
+     * item/get returns the stored text. A client sending it back must not encode it twice.
+     */
+    public function testResendingStoredTextDoesNotEncodeItTwice(): void
+    {
+        $values = ['label' => 'R&D "x"', 'login' => 'a&b', 'tags' => 'r&d <x>'];
+        $stored = $this->sanitize($values);
+        $resent = $this->sanitize(array_intersect_key($stored, $values));
+
+        self::assertSame('r&amp;d &lt;x&gt;', $stored['tags']);
+        foreach (array_keys($values) as $field) {
+            self::assertSame($stored[$field], $resent[$field], "Field '$field' must survive a read and write back");
+        }
+
+        self::assertStringContainsString(
+            'htmlspecialchars((string) $params[\'tags\'], double_encode: false)',
+            self::itemModelSource(),
+            'The update path must keep the entities already present in the tags'
+        );
+    }
+
+    /**
      * A javascript: URL is script execution as soon as the item card renders the link.
      */
     public function testDangerousUrlSchemesAreDropped(): void

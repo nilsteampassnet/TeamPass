@@ -193,7 +193,7 @@ $templatesEnabled = isset($SETTINGS['emails_templates_enabled']) === false
                             <button type="button" class="btn btn-primary btn-sm mr-2" id="emails-templates-save">
                                 <i class="fas fa-save mr-2"></i><?php echo $lang->get('save'); ?>
                             </button>
-                            <button type="button" class="btn btn-secondary btn-sm mr-2" id="emails-templates-reset">
+                            <button type="button" class="btn btn-secondary btn-sm mr-2" id="emails-templates-reset" disabled>
                                 <i class="fas fa-rotate-left mr-2"></i><?php echo $lang->get('emails_templates_reset'); ?>
                             </button>
                             <button type="button" class="btn btn-outline-secondary btn-sm mr-2" id="emails-templates-preview">

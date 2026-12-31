@@ -3,6 +3,25 @@
 Please refer to [UPGRADING](UPGRADING.md) guide for upgrading to a major version.
 
 
+## 7.19.2 - 2026-12-26
+
+### Fixed
+
+- Stop the stream handler sending body bytes beyond the `Content-Length`
+- Fix the stream handler sending a `Content-Length` larger than the body
+- Stop the stream handler sending the `Transfer-Encoding` that Guzzle adds
+- Run ready cURL multi handler transfers before sleeping for delayed requests
+- Stop the cURL multi handler busy-waiting on a delay after a proxy change
+- Fix `CookieJar` keeping duplicates of a cookie that is set again unchanged
+- Stop the cURL handlers re-applying `delay` when retrying a failed rewind
+- Read cookie `Expires` dates without a time zone as UTC
+
+### Changed
+
+- Adjusted `guzzlehttp/promises` version constraint to `^2.6.5`
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.9`
+
+
 ## 7.19.1 - 2026-12-17
 
 ### Security

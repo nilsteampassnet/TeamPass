@@ -91,6 +91,8 @@ final class RelativeOID extends Element
     /**
      * Explode dotted OID to an array of sub ID's.
      *
+     * An arc that ends with a newline is refused with every brick/math version, as 0.18 and later do.
+     *
      * @param string $oid OID in dotted format
      *
      * @return BigInteger[] Array of BigInteger numbers
@@ -105,6 +107,9 @@ final class RelativeOID extends Element
                     $subids[] = $n;
                 } catch (Throwable $e) {
                     throw new UnexpectedValueException(sprintf('"%s" is not a number.', $subid), 0, $e);
+                }
+                if (str_ends_with($subid, "\n")) {
+                    throw new UnexpectedValueException(sprintf('"%s" is not a number.', $subid));
                 }
             }
         }

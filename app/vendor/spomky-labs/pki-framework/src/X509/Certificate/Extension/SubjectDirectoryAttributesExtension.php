@@ -13,6 +13,7 @@ use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Type\UnspecifiedType;
 use SpomkyLabs\Pki\X501\ASN1\Attribute;
 use SpomkyLabs\Pki\X501\ASN1\Collection\SequenceOfAttributes;
+use SpomkyLabs\Pki\X501\ASN1\SetOfOrder;
 use UnexpectedValueException;
 
 /**
@@ -101,10 +102,12 @@ final class SubjectDirectoryAttributesExtension extends Extension implements Cou
 
     protected static function fromDER(string $data, bool $critical): static
     {
-        $attribs = SequenceOfAttributes::fromASN1(UnspecifiedType::fromDER($data)->asSequence());
+        $sequence = UnspecifiedType::fromDER($data)->asSequence();
+        $attribs = SequenceOfAttributes::fromASN1($sequence);
         if (count($attribs) === 0) {
             throw new UnexpectedValueException('SubjectDirectoryAttributes must have at least one Attribute.');
         }
+        SetOfOrder::checkAttributeValues($sequence, 'the subjectDirectoryAttributes extension');
         return self::create($critical, ...$attribs->all());
     }
 

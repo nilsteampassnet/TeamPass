@@ -8,7 +8,7 @@ TeamPass is a collaborative on-premise password manager built in PHP. It emphasi
 
 **Tech Stack:**
 - PHP 8.1+ (strict typing throughout)
-- MySQL 5.7+ / MariaDB 10.7+
+- MySQL 8.0.13+ / MariaDB 10.2.1+ (`MIN_MYSQL_VERSION` / `MIN_MARIADB_VERSION`)
 - MeekroDB for database abstraction
 - Symfony components (Session, PasswordHasher, HttpFoundation)
 - AdminLTE 3 / Bootstrap / jQuery frontend
@@ -68,8 +68,8 @@ whatever `composer install` resolves for `phpunit/phpunit: ^10.5`:
 
 ```bash
 mkdir -p _tools
-curl -sL -o _tools/phpunit.phar     https://phar.phpunit.de/phpunit-10.5.66.phar
-curl -sL -o /tmp/phpunit.phar.asc   https://phar.phpunit.de/phpunit-10.5.66.phar.asc
+curl -sL -o _tools/phpunit.phar     https://phar.phpunit.de/phpunit-10.5.67.phar
+curl -sL -o /tmp/phpunit.phar.asc   https://phar.phpunit.de/phpunit-10.5.67.phar.asc
 gpg --keyserver hkps://keys.openpgp.org \
     --recv-keys D8406D0D82947747293778314AA394086372C20A          # Sebastian Bergmann
 gpg --verify /tmp/phpunit.phar.asc _tools/phpunit.phar            # expect: Good signature

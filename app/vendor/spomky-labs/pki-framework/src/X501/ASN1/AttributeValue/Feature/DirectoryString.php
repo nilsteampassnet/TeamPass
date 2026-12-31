@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\X501\ASN1\AttributeValue\Feature;
 
 use function array_key_exists;
+use function preg_match;
+use SpomkyLabs\Pki\ASN1\Component\Identifier;
+use SpomkyLabs\Pki\ASN1\Component\Length;
 use SpomkyLabs\Pki\ASN1\Element;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\BMPString;
 use SpomkyLabs\Pki\ASN1\Type\Primitive\PrintableString;
@@ -18,6 +21,7 @@ use SpomkyLabs\Pki\X501\MatchingRule\CaseIgnoreMatch;
 use SpomkyLabs\Pki\X501\MatchingRule\MatchingRule;
 use SpomkyLabs\Pki\X501\StringPrep\TranscodeStep;
 use function sprintf;
+use function strlen;
 use UnexpectedValueException;
 
 /**
@@ -118,13 +122,28 @@ abstract class DirectoryString extends AttributeValue
         return CaseIgnoreMatch::create($this->_stringTag);
     }
 
+    /**
+     * A TeletexString is written in the number sign form, the hexadecimal form of its BER encoding (RFC 4514 section
+     * 2.4), and any other value is escaped. A value built with create() from octets its string type cannot hold may
+     * transcode to octets that are not valid UTF-8, which RFC 4514 section 3 restricts the string representation to.
+     * Such a value has no encoding, toASN1() refusing it: it is written in the number sign form of its octets under its
+     * string type, so that it is not written as an empty value.
+     */
     public function rfc2253String(): string
     {
         // TeletexString is encoded as binary
         if ($this->_stringTag === self::TELETEX) {
             return $this->_transcodedString();
         }
-        return DNParser::escapeString($this->_transcodedString());
+        $str = $this->_transcodedString();
+        if (preg_match('//u', $str) !== 1) {
+            return '#' . bin2hex(
+                Identifier::create(Identifier::CLASS_UNIVERSAL, Identifier::PRIMITIVE, $this->_stringTag)->toDER()
+                . Length::create(strlen($this->_string))->toDER()
+                . $this->_string
+            );
+        }
+        return DNParser::escapeString($str);
     }
 
     protected function _transcodedString(): string

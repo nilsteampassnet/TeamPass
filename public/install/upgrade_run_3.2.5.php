@@ -189,6 +189,23 @@ if ($fileIndex === false) {
     exit();
 }
 
+// The profile reads one user's activity across items. The other indexes start with the item.
+// The full utf8mb4 action column exceeds the 767-byte limit on legacy COMPACT tables.
+try {
+    $activityIndex = checkIndexExist(
+        $pre . 'log_items',
+        'idx_log_items_user_action',
+        'ADD INDEX idx_log_items_user_action (`id_user`, `action`(30), `date`, `id_item`)'
+    );
+} catch (mysqli_sql_exception) {
+    $activityIndex = false;
+}
+if ($activityIndex === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to index item activity by user."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Existing browser leases keep both columns NULL.
 if (!addColumnIfNotExist($pre . 'items_edition', 'api_session_id', 'INT(12) DEFAULT NULL')
     || !addColumnIfNotExist($pre . 'items_edition', 'api_token_hash', 'CHAR(64) DEFAULT NULL')) {
@@ -290,6 +307,19 @@ try {
 } catch (Throwable $e) {
     // Never blocking: the items stay where they are and the next upgrade tries again.
     error_log('TEAMPASS Upgrade 3.2.5 - personal items not restored: ' . $e->getMessage());
+}
+
+// Existing category links remain local to their folder until an administrator opts in.
+if (addColumnIfNotExist($pre . 'categories_folders', 'inherit_subfolders', 'TINYINT(1) NOT NULL DEFAULT 0') === false
+    || checkIndexExist(
+        $pre . 'categories_folders',
+        'idx_category_inheritance',
+        'ADD INDEX `idx_category_inheritance` (`inherit_subfolders`, `id_folder`, `id_category`)'
+    ) === false
+) {
+    echo json_encode([['finish' => '1', 'msg' => '', 'error' => (new Language())->get('fields_inheritance_upgrade_error')]]);
+    mysqli_close($db_link);
+    exit();
 }
 
 // Save upgrade timestamp (upsert: always update if exists)

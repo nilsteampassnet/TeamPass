@@ -17,7 +17,8 @@ use Webauthn\PublicKeyCredentialSource;
 final readonly class CheckUserVerification implements CeremonyStep
 {
     public function __construct(
-        private bool $requireUserVerification = true
+        private bool $requireUserVerification = true,
+        private bool $verifyConditionalCreation = false,
     ) {
     }
 
@@ -56,11 +57,8 @@ final readonly class CheckUserVerification implements CeremonyStep
             return false;
         }
 
-        if ($publicKeyCredentialOptions instanceof PublicKeyCredentialCreationOptions
-            && $publicKeyCredentialOptions->mediation === PublicKeyCredentialCreationOptions::MEDIATION_CONDITIONAL) {
-            return false;
-        }
-
-        return true;
+        return $this->verifyConditionalCreation
+            || ! $publicKeyCredentialOptions instanceof PublicKeyCredentialCreationOptions
+            || $publicKeyCredentialOptions->mediation !== PublicKeyCredentialCreationOptions::MEDIATION_CONDITIONAL;
     }
 }

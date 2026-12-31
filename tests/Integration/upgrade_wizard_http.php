@@ -115,6 +115,16 @@ try {
     wizardTest($hasFileIndex(), 'Fresh install did not index attachment references');
     $db->query("ALTER TABLE `{$files}` DROP INDEX idx_files_file");
 
+    $logItems = prefixTable('log_items');
+    $hasActivityIndex = static fn (): bool => $db->query(
+        "SHOW INDEX FROM `{$logItems}` WHERE Key_name = 'idx_log_items_user_action'
+            AND Column_name = 'action' AND Seq_in_index = 2 AND Sub_part = 30"
+    )->num_rows === 1;
+    wizardTest($hasActivityIndex(), 'Fresh install did not index the action prefix');
+    // On COMPACT tables the 3.1 upgrade could not index the full utf8mb4 action column.
+    $db->query("ALTER TABLE `{$logItems}` DROP INDEX idx_log_items_user_action,
+        DROP INDEX log_items_item_action_user_idx, ROW_FORMAT=COMPACT");
+
     $misc = prefixTable('misc');
     $users = prefixTable('users');
     foreach (['teampass_version' => '3.2.3', 'teampass_version_full' => '3.2.3.3', 'maintenance_mode' => '0'] as $name => $value) {
@@ -207,6 +217,28 @@ try {
         return $send($step['file'], ['revision' => $step['revision'], 'type' => $step['operation'],
             'start' => $step['start'], 'total' => $step['start'], 'nb' => 1000, 'info' => $info], $expected);
     };
+
+    // No task starts between the copy of the files and the upgrade: only a running one may block.
+    $taskCheck = static function (?array $task) use ($send, $root): array {
+        $table = prefixTable('background_tasks');
+        DB::query('DELETE FROM ' . $table);
+        if ($task !== null) {
+            DB::insert($table, $task + ['created_at' => time(), 'process_type' => 'fixture', 'arguments' => '{}']);
+        }
+        $checks = array_column($send('upgrade_ajax.php', ['type' => 'step1', 'abspath' => $root])['checks'], null, 'id');
+        DB::query('DELETE FROM ' . $table);
+
+        return [$checks['upg-chk-tasks']['status'], $checks['upg-chk-tasks']['found']];
+    };
+    foreach ([
+        'none' => [null, ['ok', '']],
+        'waiting' => [['is_in_progress' => 0], ['ok', '1 waiting, for after the upgrade']],
+        'running' => [['is_in_progress' => 1, 'updated_at' => time()], ['error', '1 running']],
+        'abandoned' => [['is_in_progress' => 1, 'updated_at' => time() - 86400], ['ok', '']],
+        'finished' => [['is_in_progress' => -1, 'updated_at' => time(), 'finished_at' => time()], ['ok', '']],
+    ] as $case => [$task, $expected]) {
+        wizardTest($taskCheck($task) === $expected, 'Wrong check of the background tasks: ' . $case);
+    }
 
     $preparation = ['type' => 'step2', 'fullurl' => 'https://wizard.example.test'];
     $setting = static function (string $name, string $value) use ($misc): void {
@@ -368,10 +400,13 @@ PHP);
         $categories = $apply($result['checkpoint'])['checkpoint'];
         // The scripts of the later lines follow 3.2.4 in the manifest.
         while ($categories['phase'] === 'manifest') {
-            $categories = $apply($categories)['checkpoint'];
+            $migration = $apply($categories);
+            wizardTest(isset($migration['checkpoint']), 'A migration returned no checkpoint for ' . $categories['file'] . ' / ' . $categories['operation']);
+            $categories = $migration['checkpoint'];
         }
         wizardTest($categories['phase'] === 'categories', 'A cosmetic migration failure blocked the upgrade');
         wizardTest($hasFileIndex(), 'Upgrade did not index attachment references');
+        wizardTest($hasActivityIndex(), 'Upgrade did not index the action prefix on a COMPACT journal');
         wizardTest(str_contains($server->getErrorOutput(), 'sanitizeLegacySettingEntities failed: '), 'The cosmetic failure was not logged');
     } finally {
         $db->query('DROP TRIGGER wizard_fail_cosmetic_setting');

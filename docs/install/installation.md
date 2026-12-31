@@ -36,6 +36,15 @@ Since version 3.2.0, Teampass uses a split directory structure. Your web server'
 
 ---
 
+### Database server
+
+| Server  | Oldest supported version |
+|---------|--------------------------|
+| MySQL   | 8.0.13                   |
+| MariaDB | 10.2.1                   |
+
+The installation and the upgrade stop on an older server, MySQL 5.7 included. Prefer a version that its publisher still maintains, such as MySQL 8.4 LTS or MariaDB 10.11 LTS.
+
 ### Install the Apache web server and required PHP extensions
 
 In addition to the Apache web server, the following PHP extensions are required:

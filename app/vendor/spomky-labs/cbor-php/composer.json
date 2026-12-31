@@ -31,7 +31,6 @@
     },
     "require-dev": {
         "ext-json": "*",
-        "roave/security-advisories": "dev-latest",
         "symfony/error-handler": "^6.4|^7.1|^8.0",
         "symfony/var-dumper": "^6.4|^7.1|^8.0"
     },

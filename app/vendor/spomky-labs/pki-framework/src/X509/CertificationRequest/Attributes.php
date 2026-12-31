@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace SpomkyLabs\Pki\X509\CertificationRequest;
 
 use LogicException;
+use SpomkyLabs\Pki\ASN1\Type\Constructed\Set;
+use SpomkyLabs\Pki\ASN1\Util\ElementBudget;
 use SpomkyLabs\Pki\X501\ASN1\Attribute;
 use SpomkyLabs\Pki\X501\ASN1\AttributeValue\AttributeValue;
 use SpomkyLabs\Pki\X501\ASN1\Collection\SetOfAttributes;
+use SpomkyLabs\Pki\X501\ASN1\SetOfOrder;
 use SpomkyLabs\Pki\X509\CertificationRequest\Attribute\ExtensionRequestValue;
 
 /**
@@ -27,6 +30,22 @@ final class Attributes extends SetOfAttributes
     private const MAP_OID_TO_CLASS = [
         ExtensionRequestValue::OID => ExtensionRequestValue::class,
     ];
+
+    /**
+     * Initialize from ASN.1.
+     *
+     * Attributes, or values of an attribute, not in ascending order of their encodings are deprecated. The extension
+     * values of all the extension requests are charged to one element budget: that of the input being decoded, or a
+     * budget of their own when none is.
+     */
+    public static function fromASN1(Set $set): static
+    {
+        $attributes = ElementBudget::share(static fn () => parent::fromASN1($set));
+        SetOfOrder::check($set, 'attributes in a certification request');
+        SetOfOrder::checkAttributeValues($set, 'a certification request');
+
+        return $attributes;
+    }
 
     /**
      * Initialize from attribute values.

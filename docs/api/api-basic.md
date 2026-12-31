@@ -14,6 +14,7 @@
    - [Get JWT Token](#authorize)
    - [Get JWT Token for OAuth2 users (Personal Access Token)](#authorize-token)
 3. [Items Endpoints](#items-endpoints)
+   - [Display item and folder text](#item-display-text)
    - [Browse item summaries](#item-summaries)
    - [Synchronize a metadata catalogue](#item-summary-sync)
    - [List items in folders](#list-items-folders)
@@ -201,7 +202,11 @@ honor `Retry-After` on `429` and defer discovery on service errors.
 | **Endpoint** | `authorize` |
 | **Method** | POST |
 | **URL** | `<Teampass URL>/api/index.php/authorize` |
-| **Content-Type** | `application/json` |
+| **Content-Type** | `application/json` or `application/x-www-form-urlencoded` |
+
+Send the password exactly as entered, including any leading or trailing spaces.
+In JSON, `password` must be a string: a number is refused with `400`, even for an all-digit password.
+For form data, encode a literal `+` as `%2B` to distinguish it from a space.
 
 **Request Body (JSON):**
 ```json
@@ -353,6 +358,44 @@ Every refusal also counts toward the bruteforce protection, which is shared with
 
 > **Administrator accounts are refused.** Since 3.2.5.1 every `item/*` endpoint answers `403` to an administrator, as the web interface does: administrators manage the vault but never open shared items. Use a non-administrator account for integrations. Administrators keep the endpoints meant for them, such as `user/list`.
 
+### Display item and folder text {#item-display-text}
+
+When a browser extension switches from a list to an open item, the same label
+can have two different representations. Choose the display rule by endpoint
+and field after parsing JSON. Keep the original value separate from any preview.
+
+| Response | Text returned to the client |
+| --- | --- |
+| `item/summaries` | `label`, `login`, `url`, `favicon_url`, `fa_icon` and the comma-separated `tags` are display text. The server decodes one layer of HTML entities. Use the fields present in the response. |
+| `user/favorites` and `item/changes?mode=summary` or `mode=scope` | The item `label` is already display text. These entries do not include the rich description. |
+| `item/findByUrl` | `label`, `login`, `url` and `favicon_url` retain their stored representation. No password, description or custom field values are included. |
+| `item/get`, `item/inFolders` and full `item/changes` entries | `label`, `login`, `folder_label` and joined `tags` can contain stored HTML entities. The server returns `email`, `url`, `favicon_url` and `description` as stored. Each folder name in `path` is escaped for HTML. |
+| `folder/listFolders` and `folder/writableFolders` | `title` and `label` respectively can contain stored entities. The writable list uses the account login for the personal root. The folder tree returns its stored title, which is the user ID. |
+| `sync/state?include=folders` | Folder labels are display text. The personal root uses the account login. |
+
+For example, the stored label `R&amp;D &amp;amp;` appears as `R&D &amp;` in a
+summary. Display the summary as received. Decoding it again would change the
+literal text `&amp;` to `&`. For a known entity-encoded field on a full item,
+decode at most one layer for display. Older values may already be plain text.
+Do not infer the encoding from the presence of an ampersand.
+
+Render text with a text-only operation such as `textContent`. Check URL schemes
+before opening links or loading icons. Keep URL percent escapes separate from
+HTML entity handling. Treat passwords, OTP secrets and custom field values as
+opaque data. Never apply a general text decoder to an entire response.
+
+The web editor can store rich descriptions with paragraphs, line breaks, lists
+and links. For a plain preview, preserve line breaks and extract text without
+inserting the source HTML into the page. Sanitize any rich rendering for its
+destination. A preview is lossy. When changing another field, omit
+`description` from the partial `PUT /item/update` to preserve the original.
+
+The same applies to `label`, `login` and `tags`: omit the ones you do not change.
+If you resend one unchanged, send the original value and not its display text. The
+server keeps existing entities, so the display text `R&D &amp;` would be stored as
+`R&D &`. Up to 3.2.5.3, resent `tags` were encoded a second time: always omit
+unchanged tags with these versions.
+
 ### Check permissions and folders {#sync-state}
 
 When `supported.sync_state` and `permissions.synchronization.state` are true,
@@ -389,8 +432,20 @@ or a label search on `item/get`. Both can return decrypted secrets and log each 
 | --- | --- |
 | `folders` | Positive decimal folder IDs, e.g. `12`, `12,34` or `[12,34]`. Subfolders are excluded unless listed. |
 | `label` | A non-blank UTF-8 substring of the displayed label. Matching ignores case and accents. Encode query values once, e.g. `R%26D` for `R&D`. Both `%25` and `_` match literal characters. |
+| `label_mode` | Optional. With `all`, every whitespace-separated term must appear in the label, in any order. Without it, the entire label filter is one substring. |
 | `limit` | Page size from 1 to 500, default 50. |
 | `offset` | Number of visible matches to skip, default 0. |
+
+Use `label_mode=all` only if `misc/capabilities` reports both
+`supported.item_summary_label_terms` and `permissions.items.summaries`.
+Older servers can ignore unknown parameters. For example,
+`?label=orbi%20demo&label_mode=all` matches both `Orbit Demo` and
+`Démo Orbit`, even when the words are far apart. Only the displayed label
+counts. All terms are applied before counting and paging.
+
+This mode requires a label with 1 to 5 terms of at most 100 Unicode characters
+each. Repeated spaces and non-breaking spaces separate terms. Control characters
+remain invalid. Invalid modes, missing labels and out-of-range terms return `400`.
 
 Send a GET request without a body. Supply at least one filter in the query string.
 When both are present the label must match within a listed folder. Empty pairs and
@@ -411,7 +466,7 @@ Content-Type: application/json
 Cache-Control: no-store
 X-Total-Count: 1
 
-[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7,"login":"demo","url":"https://mail.example.com","has_otp":1,"favicon_url":"","fa_icon":"fa-solid fa-envelope"}]
+[{"id":42,"folder_id":12,"label":"Demo mailbox","revision":7,"login":"demo","url":"https://mail.example.com","has_otp":1,"favicon_url":"","fa_icon":"fa-solid fa-envelope","tags":"demo, mail"}]
 ~~~
 
 Only active, readable items with a stored password and a sharekey for the caller qualify.
@@ -692,8 +747,13 @@ curl -X GET "https://your-teampass.com/api/index.php/item/get?description=%25ser
 | **Endpoint** | `item/findByUrl` |
 | **Method** | GET |
 | **URL** | `<Teampass URL>/api/index.php/item/findByUrl?url=https://example.com` |
-| **Parameters** | `url`: URL to search (required) |
+| **Parameters** | `url`: URL or literal URL fragment to search for (required) |
 | **Headers** | `Authorization: Bearer <token>` |
+
+Encode the query parameter once. For example, send `url=a%2Bb` to find `a+b` and
+`url=a%252Bb` to find `a%2Bb`. With `URLSearchParams`, pass the original value
+directly. Remove any extra encoding used to compensate for earlier servers.
+Percent signs and underscores match literal characters.
 
 **Response (success):**
 ```json
@@ -838,11 +898,11 @@ payload returns `409`. A duplicate request still processing returns `409` and `R
 | `folder_id` | integer | ✅ | Parent folder ID |
 | `password` | string | ✅ | Password (will be encrypted) |
 | `description` | string | ❌ | Detailed description |
-| `login` | string | ❌ | Login identifier |
-| `email` | string | ❌ | Email address |
-| `url` | string | ❌ | Associated URL |
-| `tags` | string | ❌ | Tags separated by spaces or commas. Each tag is lowercased and capped at 30 characters. |
-| `anyone_can_modify` | integer | ❌ | Anyone can modify (0/1, default: 0) |
+| `login` | string | ✅ | Login identifier, or an empty string. |
+| `email` | string | ✅ | ASCII email address, or an empty string. See [item addresses](#item-addresses). |
+| `url` | string | ✅ | ASCII URL, or an empty string. See [item addresses](#item-addresses). |
+| `tags` | string | ✅ | Tags separated by spaces or commas, or an empty string. Each tag is lowercased and capped at 30 characters. |
+| `anyone_can_modify` | integer | ✅ | Whether anyone can modify the item (0 or 1). |
 | `renewal_period` | integer | ❌ | Individual password renewal period in days (1–36500); 0 disables it (default). Works for personal and shared items even when folder expiration is disabled. The shortest active item/folder period applies. |
 | `icon` | string | ❌ | FontAwesome icon code |
 | `totp` | string | ❌ | Base32 TOTP secret or `otpauth://totp` provisioning URI. Spaces and hyphens are separators and are stripped, so the secret can be sent exactly as the service displays it |
@@ -1060,6 +1120,23 @@ acquisition response, wait for expiry and acquire again. After a lost save respo
 reconcile the current revision or replay an eligible idempotent request before
 resuming edits. Never retry by silently dropping a lease header.
 
+### Item addresses {#item-addresses}
+
+When creating an item or changing its `email` or `url`, supply ASCII addresses.
+The API returns `422` for raw non-ASCII characters so that a save cannot silently
+drop them. No existing items are converted.
+
+- Use the ASCII domain name (Punycode), e.g. `xn--cole-9oa.test` for `école.test`.
+- Percent-encode UTF-8 bytes within URL components, e.g.
+  `https://example.test/%C3%A9t%C3%A9?q=a+b&x=%2B` for a path of `/été`.
+  Leave existing escapes intact.
+- A mailbox such as `eleve+test@example.test` is supported. A non-ASCII local
+  part such as `élève` requires SMTPUTF8 and cannot be saved as a new address.
+  Do not remove accents or apply Punycode to the local part.
+
+On a partial update, omit unchanged fields. An existing international address
+sent back byte for byte is also preserved.
+
 ### Update an item {#update-item}
 
 > 📋 Updates an existing item based upon provided parameters and item ID
@@ -1092,8 +1169,8 @@ resuming edits. Never retry by silently dropping a lease header.
 | `password` | string | ❌ | New password |
 | `description` | string | ❌ | New description |
 | `login` | string | ❌ | New login identifier |
-| `email` | string | ❌ | New email address |
-| `url` | string | ❌ | New URL |
+| `email` | string | ❌ | New ASCII email address. See [item addresses](#item-addresses). |
+| `url` | string | ❌ | New ASCII URL. See [item addresses](#item-addresses). |
 | `tags` | string | ❌ | New tags, separated by spaces or commas (replaces existing tags). Each tag is lowercased and capped at 30 characters. |
 | `anyone_can_modify` | integer | ❌ | Anyone can modify (0/1) |
 | `renewal_period` | integer | ❌ | Individual password renewal period in days (1–36500); 0 disables only the individual policy. Omission preserves it. Changing the period does not reset password age. While LAPR is enabled, changes are rejected with HTTP 409 for managed account items and endpoint credential items; omitting or resending the current value is allowed. |

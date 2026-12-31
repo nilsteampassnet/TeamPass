@@ -15,11 +15,13 @@ require_once __DIR__ . '/../../sources/stored_text_search.php';
 final class ItemSummaryModel
 {
     public const MAX_PAGE_SIZE = 500;
+    private const MAX_LABEL_TERMS = 5;
+    private const MAX_TERM_LENGTH = 100;
 
     /**
      * Parse the original query before PHP or Symfony can collapse duplicate filters.
      *
-     * @return array{folders: int[], label: string, limit: int, offset: int}
+     * @return array{folders: int[], label: string, terms?: list<string>, limit: int, offset: int}
      */
     public static function parseQuery(string $query): array
     {
@@ -30,7 +32,7 @@ final class ItemSummaryModel
             // Ignore empty pairs and unrelated options such as a cache buster.
             // Array notation on a known filter must not silently widen the query.
             $field = explode('[', $name, 2)[0];
-            if (!in_array($field, ['folders', 'label', 'limit', 'offset'], true)) {
+            if (!in_array($field, ['folders', 'label', 'label_mode', 'limit', 'offset'], true)) {
                 continue;
             }
             if ($field !== $name || !isset($parts[1]) || isset($params[$name]) || preg_match('/%(?![0-9a-f]{2})/i', $parts[1])) {
@@ -58,12 +60,28 @@ final class ItemSummaryModel
         if ($folders === [] && $label === '') {
             throw new InvalidArgumentException('Provide folders or a label.');
         }
-        return [
+        $filters = [
             'folders' => array_values($folders),
             'label' => $label,
             'limit' => self::integer($params['limit'] ?? '50', 1, self::MAX_PAGE_SIZE, 'limit'),
             'offset' => self::integer($params['offset'] ?? '0', 0, PHP_INT_MAX, 'offset'),
         ];
+        if (isset($params['label_mode'])) {
+            if ($params['label_mode'] !== 'all' || $label === '') {
+                throw new InvalidArgumentException('Use label_mode=all with a label.');
+            }
+            $terms = preg_split('/\s+/u', $label, self::MAX_LABEL_TERMS + 1, PREG_SPLIT_NO_EMPTY);
+            if (!$terms || count($terms) > self::MAX_LABEL_TERMS) {
+                throw new InvalidArgumentException('Supply between 1 and ' . self::MAX_LABEL_TERMS . ' label terms.');
+            }
+            foreach ($terms as $term) {
+                if (mb_strlen($term, 'UTF-8') > self::MAX_TERM_LENGTH || storedTextSearchFold($term) === '') {
+                    throw new InvalidArgumentException('Each label term must have 1 to ' . self::MAX_TERM_LENGTH . ' characters.');
+                }
+            }
+            $filters['terms'] = $terms;
+        }
+        return $filters;
     }
 
     /**
@@ -85,7 +103,7 @@ final class ItemSummaryModel
      * Read a single authorized stream. EXISTS keeps duplicate key rows out of both
      * the count and the page. A stored key is not proof that decryption will succeed.
      *
-     * @param array{folders: int[], label: string, limit: int, offset: int} $query
+     * @param array{folders: int[], label: string, terms?: list<string>, limit: int, offset: int} $query
      * @return array{rows: array, total: int}
      */
     public function getSummaries(array $userData, array $query, array $settings): array
@@ -108,7 +126,7 @@ final class ItemSummaryModel
         // storage layer, including numeric entities and mixed encodings.
         $page = storedTextSearchPage(
             DB::queryWalk($sql, $params),
-            $query['label'] === '' ? [] : [$query['label']],
+            $query['terms'] ?? ($query['label'] === '' ? [] : [$query['label']]),
             ['label'],
             $query['offset'],
             $query['limit'],

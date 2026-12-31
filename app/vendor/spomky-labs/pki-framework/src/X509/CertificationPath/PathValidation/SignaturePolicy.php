@@ -9,6 +9,7 @@ use function in_array;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\AlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Asymmetric\ECPublicKeyAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Feature\SignatureAlgorithmIdentifier;
+use SpomkyLabs\Pki\CryptoTypes\AlgorithmIdentifier\Signature\RSASSAPSSAlgorithmIdentifier;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\PublicKeyInfo;
 use SpomkyLabs\Pki\CryptoTypes\Asymmetric\RSA\RSAPublicKey;
 use function sprintf;
@@ -129,10 +130,18 @@ final class SignaturePolicy
      * A signature is only as good as its digest. Without this check MD5 is accepted, against which chosen prefix
      * collisions are practical, and the application has no way to say no.
      *
+     * RSASSA-PSS names its digest in its parameters, not in its OID. With SHA-1 it is only allowed along with
+     * sha1WithRSAEncryption, so that a set without SHA-1 refuses it under RSASSA-PSS too.
+     *
      * @param list<string>|string[] $allowed Accepted algorithm OID's
      */
     public static function isAlgorithmAllowed(SignatureAlgorithmIdentifier $algo, array $allowed): bool
     {
+        if ($algo instanceof RSASSAPSSAlgorithmIdentifier
+            && $algo->hashAlgorithm()->oid() === AlgorithmIdentifier::OID_SHA1
+            && ! in_array(AlgorithmIdentifier::OID_SHA1_WITH_RSA_ENCRYPTION, $allowed, true)) {
+            return false;
+        }
         return in_array($algo->oid(), $allowed, true);
     }
 
@@ -160,10 +169,8 @@ final class SignaturePolicy
         $algo = $pubkey_info->algorithmIdentifier();
         switch ($algo->oid()) {
             case AlgorithmIdentifier::OID_RSA_ENCRYPTION:
-                $pubkey = $pubkey_info->publicKey();
-                if (! $pubkey instanceof RSAPublicKey) {
-                    return null;
-                }
+            case AlgorithmIdentifier::OID_RSASSA_PSS_ENCRYPTION:
+                $pubkey = RSAPublicKey::fromDER($pubkey_info->publicKeyData()->string());
                 $exponent = BigInteger::of($pubkey->publicExponent());
                 if ($exponent->isLessThan(3) || $exponent->remainder(2)->isZero()) {
                     return sprintf('RSA public exponent %s is not an odd number of at least 3.', (string) $exponent);

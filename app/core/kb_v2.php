@@ -119,6 +119,7 @@ $kbV2Data = [
         ),
     ],
     'settings' => [
+        'canCreate' => (int) $session->get('user-read_only') !== 1,
         // Written with or without their dot in the settings: kb.queries.php takes both
         'fileTypes' => $kbV2Files['fileTypes'] === null
             ? null

@@ -281,15 +281,35 @@ bidirectional text chars.</p>`
 <a href="#voku-php-readme-class-methods">↑</a>
 Remove invisible characters from a string.
 
-e.g.: This prevents sandwiching null characters between ascii characters, like Java\0script.
+By default, this removes the ASCII control characters (00-08, 11, 12, 14-31 and 127, e.g. null bytes) and keeps
+tab, newline and carriage return. It does not remove C1 control characters or Unicode format characters such
+as the zero width space; use $keep_basic_control_characters = false for those.
 
-copy&past from https://github.com/bcit-ci/CodeIgniter/blob/develop/system/core/Common.php
+URL-encoded control characters (e.g. "%00") stay unless $url_encoded is true, so a later URL decode can still
+restore them. This is one step of input cleaning, not a complete protection against code injection.
+
+What a removal forms is removed, too: "%0%000" becomes "%00", then "", and (with
+$keep_basic_control_characters = false) "\xE2%00\x80\x8B" joins to a zero width space. This needs linear time,
+also for deeply nested input. Invalid UTF-8 is not erased: its valid parts are cleaned, also the characters that
+a removal joins, and the invalid bytes stay. If PCRE fails (see preg_last_error()), the input is returned
+unchanged.
+
+Based on remove_invisible_characters() from CodeIgniter:
+https://github.com/bcit-ci/CodeIgniter/blob/develop/system/core/Common.php
 
 **Parameters:**
-- `string $str`
-- `bool $url_encoded`
-- `string $replacement`
-- `bool $keep_basic_control_characters`
+- `string $str <p>The input string.</p>`
+- `bool $url_encoded [optional] <p>Also remove URL-encoded control characters ("%00" to
+"%08", "%0B", "%0C", "%0E" to "%1F"); "%09", "%0A" and "%0D"
+stay. With $keep_basic_control_characters = false, "%0C" (form
+feed, whitespace in HTML) becomes a space, not $replacement.</p>`
+- `string $replacement [optional] <p>The string to insert instead of the removed
+characters.</p>`
+- `bool $keep_basic_control_characters [optional] <p>true (default): remove only the ASCII control
+characters listed above. false: normalize all whitespace first
+(see normalize_whitespace()), then remove every remaining Unicode
+control, format, private-use, surrogate or unassigned character
+(category "C").</p>`
 
 **Return:**
 - `string`

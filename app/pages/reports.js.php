@@ -141,12 +141,12 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
     }
 
     const tpReportTips = {
-        'access_matrix': '<?php echo $lang->get('compliance_report_access_matrix_tip'); ?>',
-        'access_changes': '<?php echo $lang->get('compliance_report_access_changes_tip'); ?>',
-        'posture_summary': '<?php echo $lang->get('compliance_report_posture_summary_tip'); ?>',
-        'rotation_evidence': '<?php echo $lang->get('compliance_report_rotation_evidence_tip'); ?>',
+        'access_matrix': <?php echo json_encode($lang->get('compliance_report_access_matrix_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        'access_changes': <?php echo json_encode($lang->get('compliance_report_access_changes_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        'posture_summary': <?php echo json_encode($lang->get('compliance_report_posture_summary_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        'rotation_evidence': <?php echo json_encode($lang->get('compliance_report_rotation_evidence_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
         'secure_send': <?php echo json_encode($lang->get('compliance_report_secure_send_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
-        'classification': '<?php echo $lang->get('compliance_report_classification_tip'); ?>',
+        'classification': <?php echo json_encode($lang->get('compliance_report_classification_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
         'rotation_overdue': <?php echo json_encode($lang->get('compliance_report_rotation_overdue_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
         'rotation_sla': <?php echo json_encode($lang->get('compliance_report_rotation_sla_tip'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
     }

@@ -1,5 +1,128 @@
 # Changelog
 
+### 4.2.5 (2026-12-27)
+
+- Laravel: projects with Laravel can install anti-xss 4.2 without an alias in their "composer.json", because "voku/portable-ascii" 2.1.2 is allowed, next to 3.x. Before, Composer kept them on 4.1.x. The filter gives the same results with both versions, and the slugs of Laravel stay the same. For all other projects nothing changes
+
+### 4.2.4 (2026-12-25)
+
+- fix: "addNeverAllowedRegex()" also takes a list, e.g. `['foo123']`: a match is replaced with the replacement from "setReplacement()", also if that is set later. Before, every "0" in the text was replaced instead (#260, #265)
+- fix: "addNeverAllowedRegex()" can change the replacement of a regex that was already added or is a default one, e.g. `['<!--' => '[comment]']`: before, the new replacement was ignored (#260). "setReplacement()" keeps it, too (#264)
+- fix: "removeNeverAllowedOnEventsAfterwards()" (#261), "removeEvilHtmlTags()" (#262) and "removeEvilAttributes()" (#264) find a name in any case, e.g. "onabort" for "onAbort" or "STYLE" for "style": before, such a call did nothing. So check your calls: if the case was different until now, the event handler, tag or attribute is allowed after the update
+- fix: "removeNeverAllowedCallStrings()", "removeNeverAllowedStrAfterwards()", "addDoNotCloseHtmlTags()" and "removeDoNotCloseHtmlTags()" find a name in any case, too, and `addEvilAttributes(['SRCDOC'])` uses the same checks as "srcdoc". So `<B` is also kept after `addDoNotCloseHtmlTags(['b'])` (#266)
+- fix: "addDoNotCloseHtmlTags()" works for names with a digit, a "-", "_" or ".", e.g. "h1" or "my-tag" (#266)
+- fix: "addNeverAllowedCallStrings()" works for names like "web+foo": before, the string was used as a regex, so that "web+foo:" was never found (#266)
+- fix: "addNaughtyJavascriptPatterns()" works for a regex, e.g. `['\$\.ajax']` for "$.ajax(...)", also if it has groups: before, "eval(1)" lost its "1" then (#266). An entry that is no valid regex, e.g. "$(" or "foo[]", is used as text: before, a string with it was encoded completely, with PHP warnings (#268)
+- fix: more than one regex with a back reference (e.g. "\1") or a named group can be used in "addNeverAllowedRegex()": before, such a regex was never found or everything was encoded (#266)
+- fix: "setReplacement()" works for strings like "US$1", "\0" or "404": before, a part of the removed string was inserted again or the char in front of it was lost (#266)
+- fix: no PHP warnings for names with less than three chars in "addNeverAllowedOnEventsAfterwards()" (#266)
+
+### 4.2.3 (2026-12-24)
+
+- fix: harmless attributes without quotes or without a value are kept in "a", "img", "audio", "video" and "source" tags (e.g. `<img src=a.png width=96>` or `<a href="/a.pdf" download>`): before, only the quoted attributes were kept and the input was reported as XSS. All attributes of the tag have to be harmless, and "id" and "name" still need quotes
+- fix: a tag with only harmless attributes is not changed anymore because of a space before the ">" or a repeated attribute (e.g. `<a href="/x" >`), and it is not reported as XSS
+- fix: a "data:" address in the "href" / "src" of these tags is also removed if some of its chars are encoded, or if a quoted value in front of it contains a ">" (images like "data:image/png;base64,..." in the "src" are still kept)
+- fix: attributes from "addEvilAttributes()" are also removed if they have no value, from every tag (e.g. `<p download>`)
+- fix: the "href" / "src" of these tags is also checked in a new line, directly behind another attribute, with whitespace in front of the "=" and behind a similar name (e.g. "data-href")
+- fix: text in "data-href" / "data-src" is not taken for a link anymore, e.g. `<a data-href="window.foo" href="/x">` is kept
+- tests: add the html from the test suites of three other sanitizers (OWASP Java HTML Sanitizer, OWASP AntiSamy and HtmlSanitizer for .NET), also as a browser test
+
+### 4.2.2 (2026-12-23)
+
+- fix: "setStripe4byteChars(true)" removes the 4-byte chars (e.g. emojis) from every returned string: before, they were kept if no XSS was found, because the original string was returned (this option is disabled by default)
+- fix: a string that starts with "javascript:" (also behind an encoded control char) is only kept as text if the words behind it are no code (a title like "JavaScript: The Good Parts" is still kept)
+- fix: a text like "JavaScript: basics" is kept between html tags (e.g. `<li>JavaScript: basics</li>`), in attributes that are only shown as text (e.g. "title" and "alt") and with punctuation: before, the text and a part of the next tag were removed
+- fix: "xmp", "noembed", "noframes" and "template" tags without an end tag are encoded, otherwise they hide the rest of the page (use "addDoNotCloseHtmlTags()" to keep them)
+- change: the html tags "usermedia", "install" and "fencedframe" are encoded by default (use "removeEvilHtmlTags()" to allow them)
+- fix: "setKeepPreAndCodeTagContent(true)" preserves only the text of "pre" and "code" blocks: a block with a tag or an attribute that the filter would change, and all blocks behind malformed html, are now sanitized as usual (this option is disabled by default)
+- fix: the text of an attribute value stays a part of this value: correctly escaped chars (e.g. `&quot;` or `%22` in a quoted value, `&#32;` or `&gt;` in an unquoted value) were decoded without escaping them again, so that the rest of the text could become new attributes of the tag; the same is fixed for a text that ends with a removed name (e.g. `title="... style="`) and for a text like `data:` or `document.` in another attribute of a link or image
+- change: if something was removed, an unquoted value with encoded chars can be returned in quotes (e.g. `title=a&#32;b` => `title="a&#32;b"`), and a `href` / `src` is no longer emptied because of the text of another attribute
+
+### 4.2.1 (2026-12-18)
+
+- fix: the Composer dist archive no longer ships "infection.json5.dist" and "phpunit9.xml"
+
+### 4.2.0 (2026-12-17)
+
+## **anti-xss 4.2 – What's changed?**
+
+- **Security hardening:** Fixed multiple XSS filter bypasses, including malformed HTML, encoded URLs, nested attributes, and unexpected PCRE failures.
+- **Denial-of-service protection:** Eliminated quadratic processing in several code paths and bounded sanitization loops.
+- **Lower memory consumption:** Significantly reduced memory usage when processing large or malicious inputs.
+- **Fewer false positives:** Preserve harmless HTML, custom elements, multilingual text, and ordinary text that previously triggered XSS detection.
+- **More accurate HTML processing:** Improved attribute and tag handling based on browser tokenizer rules.
+- **Less technical debt:** Removed internal workarounds by upgrading to `portable-utf8 ^7.0` and `portable-ascii ^3.0`.
+- **Better quality assurance:** Added extensive fuzz testing, security regression tests, differential testing, and runtime and memory limits.
+
+**Breaking changes:** Unsafe URL attributes are now cleared entirely, `srcdoc` is blocked by default, and incomplete HTML markup is neutralized.
+
+The goal is simple: **Reject malicious input without destroying legitimate content or exhausting server resources.**
+
+**PS:** The following detailed changelog was generated by AI agents. Less duplicated code, fewer bugs, more tests — that's the kind of AI-generated code I actually want. 😜
+
+#### Upgrade Notes
+
+- **New dependency versions (#232):** Requires `voku/portable-utf8` `^7.0` (was `~6.1.0`) and now also `voku/portable-ascii` `^3.0` directly (plus their new data packages `voku/portable-utf8-emoji-data` and `voku/portable-ascii-mapping-data`). PHP >= 7.1 as before.
+- **Laravel:** `illuminate/support` (Laravel 13) still requires `voku/portable-ascii` `^2.0.2`, so Composer keeps Laravel projects on anti-xss 4.1.x until Laravel allows portable-ascii 3.
+- **Far fewer "non-converging sanitization loop" exceptions:** Input that needs more than 10 passes of the main filter loop (e.g. `windowwindow.location.location` nested more than 10 times) is reduced to plain text and reported as XSS. Other internal loops keep their limit of 100 passes, so crafted input (e.g. more than 100 nested script tags) can still throw this `RuntimeException`.
+- **Stored or compared output:** Review the behavior changes below if you compare or store `xss_clean()` output.
+
+#### Behavior Changes
+
+- **Quoted `href` / `src` with XSS (also e.g. `xlink:href`):** The value is emptied (or set to `setReplacement()`). Before, only the dangerous part was removed and the rest could still be a working URL, e.g. `href="javascript&colon;x=1//evil.example"` → `href="//evil.example"`. Other attributes (e.g. `title`, `data-src`) keep what is left, as before.
+- **`srcdoc`:** Removed instead of cleaned, also on allowed iframes (`removeEvilHtmlTags(['iframe'])`). `removeEvilAttributes(['srcdoc'])` allows it again.
+- **Unclosed markup at the end:** A string that ends with `<` or inside a tag is changed and reported (`a <` → `a &lt;`).
+- **Named entities:** Decoded only with their `;` (a bare name elsewhere in the string no longer decodes e.g. `&COLON;`).
+- **Evil attributes without quotes:** The rules of the HTML tokenizer decide what the value is, e.g. for `<b form form=1 =2>`.
+
+#### Security: XSS Filter Bypasses
+
+- **Unquoted attribute values:** If a value contained something like a quoted attribute (e.g. an entity-encoded `data:text/html;base64` link with `#x='y'` behind it), the entities of the tag were not decoded at all and the URL was returned unchanged.
+- **`srcdoc` in text next to HTML tags:** If the application prints such text into an attribute of an `<iframe>`, the browser decodes every escaped tag in it again. It is now removed wherever an attribute name can start.
+- **PCRE failure in the entity decoding:** A quoted value of ~1 MB (or a bare word of ~500 kB) exhausted `pcre.backtrack_limit`, which was taken for "no more attributes". It fails closed now.
+- **URL schemes:** Every character can be a numeric character reference, with tabs / newlines (also encoded) between them (`j&#97;vascript:`, `java&#13;script:`).
+- **Numeric references without `;`:** Terminated before invalid UTF-8 bytes are removed (`&#58\xE9...` on a Windows-1252 page).
+- **XHTML pages:** Evil tags with a non-ASCII XML namespace prefix are checked like `<x:script>`, and event handlers are removed from tags with non-ASCII names.
+- **`>` in a quoted value:** Evil attributes behind it are removed, too (`<p title=">" style="...">`).
+- **Already removed attributes:** Values are checked as they are in the tag. Before, they were checked without the attributes removed in front of them, so an encoded `javascript:` could stay.
+- **Original string:** The attribute filters also run on it, if only the decoded copy was clean (e.g. `<p a=&quot; ongesturestart=... b=&quot;>`).
+- **Without ext-mbstring:** Raw form feeds / vertical tabs are handled as whitespace. Before, they were deleted before the filters ran (`<img\fsrc=x\fonerror=...>` was returned unchanged).
+- **Encoded or split payloads:** `data:` URLs with a tab-split `base64` in front of a space, and encoded script tags with a numeric character reference in their name, are detected.
+- **Markup that is still open at the end of the output:** Tags, a trailing `<`, bogus comments, comments and CDATA sections are encoded and reported (e.g. `<a &gt;`, `<b title='>`, `a<![x&gt;`). The page continues behind the string, so the browser would close them only at the next `>` of the page. Closed ones (e.g. `<![endif]>`, `<?x?>`) are kept.
+
+#### Security: Denial of Service
+
+- **One layer or item per pass:** Bare entity names (`&amp &aMp;aMp;...`), repeated evil attributes (`form=x form=x ...`), adjacent event names (`oncutoncut...`), nested script tags and leading Windows-1252 BOMs could need minutes of CPU for < 100 kB. Nested attribute values were cleaned again in every pass; these results are cached per call now.
+- **Main loop:** Limited to 10 passes per `xss_clean()` call (before: 100 per loop, multiplied by nested loops).
+- **One tag with many attributes:** The attributes are found in one pass (26 kB needed 20 seconds).
+- **Many quoted values with a long run of `<`:** Evil attributes are removed in one linear pass (400 kB needed 9.6 seconds).
+- **`style` attributes:** The regex needed quadratic time with the PCRE of PHP < 7.3 (512 kB: 29.7 s → 0.16 s).
+- **ReDoS:** Fixed in the script-tag (regression from 4.1.47), `data:`, `src="...js"` and `eval(` rules, and without PCRE JIT for long attribute names, unclosed `<!--` and repeated `href=` / `src=`.
+- **Memory amplification (regressions from 4.1.47):** A tag with many `<` needed ~66x its size, one with many `&name` ~40x.
+
+#### Performance
+
+- **Less memory for large inputs (#233):** At 128 kB, PHP 8 needs 21.3 instead of 37.5 bytes per input byte, PHP 7.1 29.4 instead of 53.5. The worst inputs at 2 MB need 20.0 instead of 31.2. The output is unchanged.
+
+#### Bug Fixes: Fewer False Positives
+
+- **`>` in a quoted value:** No longer ends `<a>`, `<img>`, `<audio>`, `<video>` and `<source>` (e.g. `<img src="a.png" alt="a > b">`).
+- **`<` + whitespace:** Is text, as in the HTML tokenizer (`a < (b)`, `<p>1 < 2</p>`). This also keeps e.g. zero-width joiners next to it.
+- **Tag names that only start with an evil tag name:** Are other elements (`<header>`, `<metadata-list>`, `<styled-box>`).
+- **Harmless attributes:** No longer cut out of the rest of the tag (`<img src="a.png" data-src="a.png">` stays as it is), and the rest is not glued together to a new attribute.
+- **Event names as words in text (#235, thanks to the test cases of the `a-sadr/anti-xss` fork):** "the onload event handler" is no longer removed and reported just because a tag follows later in the string. The name is still removed in a tag, with `=` or `(...)` behind it, at the end of the string, or as a quoted attribute value.
+
+#### Bug Fixes: API
+
+- **`isXssFound()`:** Is `false` (not `null`) after cleaning an empty array.
+- **`addEvilAttributes()`:** An evil attribute added as a regex with a group (e.g. `data(x|y)evil`) is removed with its quoted value. Before, the value was left in the tag.
+
+#### Internal & QA
+
+- **Removed workarounds (#232):** The fixed `voku/portable-utf8` / `voku/portable-ascii` methods are called instead of local copies (BOM runs, nested URL-encoded control characters, `%uXXXX` decoding, invalid UTF-8, form feed without mbstring). PCRE failures in them are still neutralized and reported (fail closed).
+- **New `FuzzTest`:** Seeded random HTML must come out without anything executable, also when PCRE fails. Random inputs must need linear time and memory. Harmless HTML and text must be returned unchanged and not reported. `ANTI_XSS_FUZZ_SEED` (a number or `random`) and `ANTI_XSS_FUZZ_RUNS` (a multiplier) run other or more inputs.
+- **Regression tests:** Added for the fixes above. The differential corpus (2000 inputs) was regenerated and every changed result reviewed.
+
 ### 4.1.50 (2026-11-19)
 
 - security: "xss_clean()" fails closed, if PCRE fails (e.g. "pcre.backtrack_limit" exhausted, also with "pcre.jit" disabled): before, e.g. "pcre.jit=0" + "pcre.backtrack_limit=1" returned '<script>alert(1)</script>' unchanged with "isXssFound() === false", because a failed "preg_replace()" erased the string before the backup (also inside "portable-utf8", e.g. "UTF8::rawurldecode()" / "UTF8::remove_invisible_characters()"), and other steps kept the unfiltered string ("$tmp ?? $str"); every PCRE call on the cleaning path was checked: a failed guard now runs its step, a failed removal uses a non-regex fallback ("_failClosedRemoveAttributesByName()" or the one terminal fallback "_failClosedNeutralize()": decode character references, remove ":", "+" and control chars, HTML-encode everything incl. every remaining "&", so that the result has no tag and no URL scheme, also in a quoted attribute), the "portable-utf8" calls are checked via "preg_last_error()", and "%uXXXX" is decoded without PCRE (a failure in "portable-utf8" there was hidden by a later successful PCRE call)

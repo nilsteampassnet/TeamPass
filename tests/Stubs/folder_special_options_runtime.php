@@ -13,12 +13,17 @@ class DB
     public static array $rows = [];
     public static array $queryResults = [];
     public static array $writes = [];
+    public static array $refreshed = [];
+    public static array $events = [];
+    public static ?string $failFolder = null;
     private static int $rowCount = 0;
 
     /** Reset the SQL boundary between cases. */
     public static function reset(): void
     {
-        self::$rows = self::$queryResults = self::$writes = [];
+        self::$events = [];
+        self::$failFolder = null;
+        self::$rows = self::$queryResults = self::$writes = self::$refreshed = [];
         self::$rowCount = 0;
     }
 
@@ -45,13 +50,16 @@ class DB
     /** Transaction effects are outside this in-memory option test. */
     public static function startTransaction(): void {}
     /** No external transaction is opened by the test boundary. */
-    public static function commit(): void {}
+    public static function commit(): void { self::$events[] = 'commit'; }
     /** No external transaction is opened by the test boundary. */
-    public static function rollback(): void {}
+    public static function rollback(): void { self::$events[] = 'rollback'; }
 
     /** Capture the values production would insert. */
     public static function insert(string $table, array $data): void
     {
+        if ($table === 'test_nested_tree' && self::$failFolder !== null && $data['title'] === self::$failFolder) {
+            throw new \RuntimeException('Folder insert failed');
+        }
         self::$writes[] = ['table' => $table, 'data' => $data];
     }
 
@@ -88,8 +96,23 @@ class TestSession
 
 /** Keep table names distinguishable from production tables. */
 function prefixTable(string $table): string { return 'test_' . $table; }
-/** Cache invalidation is outside the isolated SQL boundary. */
-function invalidateCacheForFolderUsers(int $id): void {}
+/** Capture rebuilds without locking a database table. */
+class NestedTree
+{
+    /** Record when the nested set becomes available to cache readers. */
+    public function rebuild(): void { DB::$events[] = 'rebuild'; }
+}
+
+/** Record the scope of cache invalidation after import. */
+function invalidateCacheForFolderUsers(int $id, array $users = []): void { DB::$events[] = [$id, $users]; }
+/** Capture the response after recovery without an HTTP session. */
+function prepareExchangedData(array $result, string $mode): string
+{
+    DB::$events[] = $result['error'] ? 'error' : 'success';
+    return '';
+}
+/** Collect the folder IDs refreshed by the production inheritance path. */
+function handleFoldersCategories(array $ids): void { DB::$refreshed = array_merge(DB::$refreshed, $ids); }
 /** Administrative audit is outside these persistence-focused tests. */
 function logEvents(...$args): void {}
 
@@ -126,7 +149,13 @@ function productionSource(string $path): string
     return str_replace("\r\n", "\n", file_get_contents(__DIR__ . '/../../' . $path));
 }
 
-foreach (['app/sources/folders.class.php', 'app/api/Model/ItemModel.php', 'app/api/Model/FolderModel.php'] as $path) {
+foreach ([
+    'app/sources/field_category_tree.php',
+    'app/sources/field_category_inheritance.php',
+    'app/sources/folders.class.php',
+    'app/api/Model/ItemModel.php',
+    'app/api/Model/FolderModel.php',
+] as $path) {
     $classSource = str_replace('__DIR__', var_export(dirname(__DIR__ . '/../../' . $path), true), productionSource($path));
     evaluateSource(preg_replace('/^<\?php\s*(?:declare\(strict_types=1\);)?/', '', $classSource));
 }

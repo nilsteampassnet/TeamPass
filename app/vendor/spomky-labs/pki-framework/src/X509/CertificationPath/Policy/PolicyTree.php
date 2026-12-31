@@ -102,13 +102,17 @@ final class PolicyTree
 
     /**
      * Process policy mappings from the certificate.
+     *
+     * The mappings are applied while policy_mapping is above 0, and the nodes of the mapped policies are deleted once
+     * it has reached 0. A negative inhibitPolicyMapping sets policy_mapping below 0, and such a value counts as 0, as
+     * it already does for explicit_policy and inhibit_anyPolicy.
      */
     public function processMappings(ValidatorState $state, Certificate $cert): ValidatorState
     {
         $tree = clone $this;
         if ($state->policyMapping() > 0) {
             $tree->_applyMappings($cert, $state);
-        } elseif ($state->policyMapping() === 0) {
+        } else {
             $tree->_deleteMappings($cert, $state);
         }
         // if whole tree is pruned
@@ -197,6 +201,38 @@ final class PolicyTree
             $policies[] = PolicyInformation::create($node->validPolicy(), ...$node->qualifiers());
         }
         return $policies;
+    }
+
+    /**
+     * Get the valid policies in the policy domain of the trust anchor.
+     *
+     * These are the nodes whose parent has the valid_policy anyPolicy, the valid_policy_node_set against which RFC
+     * 5280 section 6.1.5 (g)(iii) matches the user-initial-policy-set: no policy mapping applies above them. Each
+     * policy is listed once, and anyPolicy only when it is valid down to depth $n.
+     *
+     * @param int $n Depth of the end-entity certificate
+     *
+     * @return PolicyInformation[]
+     */
+    public function anchorDomainPolicies(int $n): array
+    {
+        $policies = [];
+        $parents = $this->root !== null && $this->root->isAnyPolicy() ? [$this->root] : [];
+        for ($depth = 1; $depth <= $n; ++$depth) {
+            $anyPolicyNodes = [];
+            foreach (self::gatherChildren($parents) as $node) {
+                if ($node->isAnyPolicy() && $depth < $n) {
+                    $anyPolicyNodes[] = $node;
+                    continue;
+                }
+                $policies[$node->validPolicy()] ??= PolicyInformation::create(
+                    $node->validPolicy(),
+                    ...$node->qualifiers()
+                );
+            }
+            $parents = $anyPolicyNodes;
+        }
+        return array_values($policies);
     }
 
     /**

@@ -469,6 +469,7 @@ class DatabaseInstaller
             `encryption_type` VARCHAR(20) NOT NULL DEFAULT 'not_set',
             PRIMARY KEY (`increment_id`),
             INDEX log_items_item_action_user_idx (`id_item`, `action`, `id_user`),
+            INDEX idx_log_items_user_action (`id_user`, `action`(30), `date`, `id_item`),
             INDEX idx_log_items_item_action_raison (`id_item`, `action`(30), `raison`(10))
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;"
         );
@@ -1489,6 +1490,8 @@ class DatabaseInstaller
             `increment_id` int(12) NOT NULL AUTO_INCREMENT,
             `id_category` int(12) NOT NULL,
             `id_folder` int(12) NOT NULL,
+            `inherit_subfolders` tinyint(1) NOT NULL DEFAULT 0,
+            KEY `idx_category_inheritance` (`inherit_subfolders`, `id_folder`, `id_category`),
             PRIMARY KEY (`increment_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;'
         );

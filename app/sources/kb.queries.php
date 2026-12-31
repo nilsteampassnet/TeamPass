@@ -121,6 +121,18 @@ function kbIsAdmin(SessionInterface $session): bool
     return (int) $session->get('user-admin') === 1;
 }
 
+/**
+ * Tell whether the account may only read: it changes no article, comment nor attachment.
+ *
+ * @param SessionInterface $session Session of the user
+ *
+ * @return bool
+ */
+function kbIsReadOnly(SessionInterface $session): bool
+{
+    return (int) $session->get('user-read_only') === 1;
+}
+
 function kbBuildAuthorLabel(?string $login): string
 {
     return trim((string) $login);
@@ -128,13 +140,15 @@ function kbBuildAuthorLabel(?string $login): string
 
 function kbCanEdit(array $kb, SessionInterface $session): bool
 {
-    return (int) ($kb['author_id'] ?? 0) === (int) $session->get('user-id')
-        || (int) ($kb['anyone_can_modify'] ?? 0) === 1;
+    return kbIsReadOnly($session) === false
+        && ((int) ($kb['author_id'] ?? 0) === (int) $session->get('user-id')
+            || (int) ($kb['anyone_can_modify'] ?? 0) === 1);
 }
 
 function kbCanDelete(array $kb, SessionInterface $session): bool
 {
-    return (int) ($kb['author_id'] ?? 0) === (int) $session->get('user-id');
+    return kbIsReadOnly($session) === false
+        && (int) ($kb['author_id'] ?? 0) === (int) $session->get('user-id');
 }
 
 function kbGenerateToken(): string
@@ -839,6 +853,7 @@ function kbGetCommentHtml(string $comment): string
 function kbCanComment(array $kb, SessionInterface $session): bool
 {
     return kbIsAdmin($session) === false
+        && kbIsReadOnly($session) === false
         && (int) ($session->get('user-id') ?? 0) > 0
         && (int) ($kb['allow_comments'] ?? 0) === 1;
 }
@@ -846,7 +861,7 @@ function kbCanComment(array $kb, SessionInterface $session): bool
 function kbCanDeleteComment(array $comment, array $kb, SessionInterface $session): bool
 {
     $userId = (int) ($session->get('user-id') ?? 0);
-    if ($userId <= 0) {
+    if ($userId <= 0 || kbIsReadOnly($session) === true) {
         return false;
     }
 
@@ -1294,6 +1309,13 @@ function kbLoadDeletedEntries(string $dateFormat): array
 $type = (string) $request->request->get('type', $request->query->get('type', ''));
 $data = (string) $request->request->get('data', '');
 $key = (string) $request->request->get('key', $request->query->get('key', ''));
+
+// One guard for every action that changes the knowledge base: add any new one here
+$writeTypes = ['save_kb', 'delete_kb', 'upload_attachment', 'delete_attachment', 'add_comment', 'delete_comment'];
+if (kbIsReadOnly($session) === true && in_array($type, $writeTypes, true) === true) {
+    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
+    exit;
+}
 
 switch ($type) {
     case 'handle_kb_edition_lock':

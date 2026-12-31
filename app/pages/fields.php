@@ -38,6 +38,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 
 // Load functions
 require_once __DIR__.'/../sources/main.functions.php';
+require_once __DIR__ . '/../sources/field_category_tree.php';
 
 // init
 loadClasses('DB');
@@ -166,42 +167,78 @@ $tree->rebuild();
 
                         <div class="card card-secondary hidden" id="form-category">
                             <div class='card-header'>
-                                <h3 class='card-title'><?php echo $lang->get('category'); ?>
+                                <h3 class='card-title'><?php echo $lang->get('category'); ?></h3>
                             </div>
 
                             <div class="card-body">
-                                <div class="form-group">
-                                    <label><?php echo $lang->get('label'); ?></label>
-                                    <input type="text" class="form-control form-item-control" id="form-category-label" data-id="">
+                                <div class="form-row">
+                                    <div class="form-group col-md-8">
+                                        <label for="form-category-label"><?php echo $lang->get('label'); ?></label>
+                                        <input type="text" class="form-control form-item-control" id="form-category-label" data-id="">
+                                    </div>
+                                    <div class="form-group col-md-4">
+                                        <label for="form-category-list"><?php echo $lang->get('position'); ?></label>
+                                        <select class="form-control form-item-control select2" style="width:100%;" id="form-category-list"></select>
+                                    </div>
                                 </div>
                                 <div class="form-group">
-                                    <label><?php echo $lang->get('folders'); ?></label>
+                                    <label for="form-category-folders"><?php echo $lang->get('folders'); ?></label>
                                     <select class="form-control form-item-control select2 no-save" multiple="multiple" style="width:100%;" id="form-category-folders">
                                         <?php
                                         $folders = $tree->getDescendants();
-foreach ($folders as $folder) {
-    DB::query(
-        'SELECT * FROM ' . prefixTable('nested_tree') . '
-                                        WHERE personal_folder = %i AND id = %i',
-        '0',
-        $folder->id
-    );
-    $counter = DB::count();
-    if ($counter > 0) {
-        $ident = '';
-        for ($x = 1; $x < $folder->nlevel; ++$x) {
-            $ident .= '-';
-        }
-        echo '
-                                        <option value="' . $folder->id . '">' . $ident . '&nbsp;' . htmlspecialchars($folder->title, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) . '</option>';
-    }
-}
+                                        $sharedParents = fieldCategorySharedParents($folders);
+                                        $sharedChildren = [];
+                                        foreach ($sharedParents as $id => $parent) {
+                                            if ($parent > 0) {
+                                                $sharedChildren[$parent][] = $id;
+                                            }
+                                        }
+                                        foreach ($folders as $folder) {
+                                            if (!isset($sharedParents[$folder->id])) {
+                                                continue;
+                                            }
+                                            $ident = str_repeat('-', max(0, (int) $folder->nlevel - 1));
+                                            echo '<option value="' . (int) $folder->id . '">' . $ident . '&nbsp;' . htmlspecialchars($folder->title, ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML5, 'UTF-8', false) . '</option>';
+                                        }
                                         ?>
                                     </select>
+                                    <p class="form-text mb-0" id="category-subfolders-hint"><?php
+                                        echo htmlspecialchars($lang->get('fields_subfolders_hint'), ENT_QUOTES, 'UTF-8');
+                                    ?></p>
                                 </div>
-                                <div class="form-group">
-                                    <label><?php echo $lang->get('position'); ?></label>
-                                    <select class="form-control form-item-control select2" style="width:100%;" id="form-category-list"></select>
+                                <div id="category-subfolder-options" class="d-none">
+                                    <section class="category-scope" aria-labelledby="category-existing-title">
+                                        <h4 class="h6 font-weight-bold" id="category-existing-title">
+                                            <i class="fas fa-sitemap mr-1" aria-hidden="true"></i>
+                                            <?php echo htmlspecialchars($lang->get('fields_existing_subfolders'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </h4>
+                                        <p id="category-subfolders-help"><?php
+                                            echo htmlspecialchars($lang->get('fields_apply_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                        ?></p>
+                                        <div class="custom-control custom-checkbox">
+                                            <input type="checkbox" class="custom-control-input" id="category-subfolders"
+                                                aria-describedby="category-subfolders-help category-subfolders-count">
+                                            <label class="custom-control-label" for="category-subfolders"><?php
+                                                echo htmlspecialchars($lang->get('fields_apply_subfolders'), ENT_QUOTES, 'UTF-8');
+                                            ?></label>
+                                        </div>
+                                        <output id="category-subfolders-count" for="category-subfolders form-category-folders"
+                                            aria-live="polite" data-children="<?php echo htmlspecialchars(json_encode($sharedChildren, JSON_THROW_ON_ERROR), ENT_QUOTES, 'UTF-8'); ?>"></output>
+                                    </section>
+                                    <section class="category-scope" aria-labelledby="category-future-title">
+                                        <h4 class="h6 font-weight-bold" id="category-future-title">
+                                            <i class="fas fa-folder-plus mr-1" aria-hidden="true"></i>
+                                            <?php echo htmlspecialchars($lang->get('fields_inherit_subfolders'), ENT_QUOTES, 'UTF-8'); ?>
+                                        </h4>
+                                        <p id="category-inheritance-help"><?php
+                                            echo htmlspecialchars($lang->get('fields_inherit_subfolders_help'), ENT_QUOTES, 'UTF-8');
+                                        ?></p>
+                                        <div id="category-inheritance" class="overflow-auto" role="group"
+                                            aria-labelledby="category-future-title" aria-describedby="category-inheritance-help category-inheritance-note"></div>
+                                        <p class="mb-0 mt-2" id="category-inheritance-note"><?php
+                                            echo htmlspecialchars($lang->get('fields_stop_inheritance'), ENT_QUOTES, 'UTF-8');
+                                        ?></p>
+                                    </section>
                                 </div>
                             </div>
 
