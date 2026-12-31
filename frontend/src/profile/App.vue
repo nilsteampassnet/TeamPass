@@ -36,6 +36,8 @@ const ACTIVITY_ICONS = {
   disconnect: 'i-lucide-log-out',
   passkey: 'i-lucide-fingerprint',
   request: 'i-lucide-key-round',
+  view: 'i-lucide-eye',
+  edit: 'i-lucide-pencil',
   device: 'i-lucide-smartphone',
   extension: 'i-lucide-puzzle',
   security: 'i-lucide-shield',
@@ -239,6 +241,13 @@ const dialogIcon = computed(() => ({ password: 'i-lucide-lock-keyhole', text: 'i
             <template #header>
               <h2 class="font-semibold text-highlighted">{{ t.profile_section_activity }}</h2>
               <p class="text-sm text-muted">{{ t.profile_activity_tip }}</p>
+              <nav class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3" :aria-label="t.profile_section_activity">
+                <UButton v-for="link in config.activityLinks" :key="link.href" :href="link.href"
+                  class="justify-center text-center whitespace-normal break-words"
+                  :variant="link.active ? 'solid' : 'outline'" :aria-current="link.active ? 'page' : undefined">
+                  {{ link.label }}
+                </UButton>
+              </nav>
             </template>
             <div id="timeline">
               <section v-for="group in config.timeline" :key="group.day">

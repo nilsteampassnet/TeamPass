@@ -239,6 +239,12 @@ jobs:
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/admin_activity_database.php
 
+      - name: Check profile activity filters and current item access
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/profile_activity_database.php
+
       - name: Check orphaned file inventory and cleanup
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send

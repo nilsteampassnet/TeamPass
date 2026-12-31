@@ -656,28 +656,43 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
                     </div>
 
                     <!-- ACTIVITY -->
+                    <?php
+                    $activityFilter = profileActivityFilter($_GET['activity'] ?? null);
+                    $activityEscape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                    ?>
                     <div class="tab-pane<?php echo $activeTab === 'timeline' ? ' active' : ''; ?>" id="tab_timeline">
                         <div class="card">
                             <div class="card-header">
                                 <h3 class="card-title"><i class="fa-solid fa-clock-rotate-left mr-2"></i><?php echo $lang->get('profile_activity_title'); ?></h3>
                             </div>
                             <div class="card-body">
-                                <p class="text-muted mb-0"><?php echo $lang->get('profile_activity_tip'); ?></p>
+                                <p class="text-muted mb-2"><?php echo $activityEscape($lang->get('profile_activity_tip')); ?></p>
+                                <nav class="row mx-n1" aria-label="<?php echo $activityEscape($lang->get('profile_section_activity')); ?>">
+                                    <?php foreach (profileActivityLinks($activityFilter, $lang) as $link) : ?>
+                                        <div class="col-6 col-md-3 px-1 mt-2">
+                                            <a class="btn btn-sm h-100 d-flex align-items-center justify-content-center text-break <?php echo $link['active'] ? 'btn-primary' : 'btn-default'; ?>"
+                                                href="<?php echo $activityEscape($link['href']); ?>"<?php echo $link['active'] ? ' aria-current="page"' : ''; ?>>
+                                                <?php echo $activityEscape($link['label']); ?>
+                                            </a>
+                                        </div>
+                                    <?php endforeach; ?>
+                                </nav>
                             </div>
                             <?php
-                            $timeline = profileActivityTimeline((int) $session->get('user-id'), $lang, $SETTINGS);
+                            $timeline = profileActivityTimeline((int) $session->get('user-id'), $lang, $SETTINGS, $activityFilter);
                             $activityIcons = [
                                 'connection' => 'fa-right-to-bracket text-success',
                                 'disconnect' => 'fa-right-from-bracket text-muted',
                                 'passkey' => 'fa-fingerprint text-success',
                                 'request' => 'fa-key text-muted',
+                                'view' => 'fa-eye text-muted',
+                                'edit' => 'fa-pen text-muted',
                                 'device' => 'fa-mobile-screen text-muted',
                                 'extension' => 'fa-puzzle-piece text-muted',
                                 'security' => 'fa-shield-halved text-muted',
                                 'alert' => 'fa-triangle-exclamation text-warning',
                                 'activity' => 'fa-circle-info text-muted',
                             ];
-                            $activityEscape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
                             if ($timeline === []) : ?>
                                 <p class="card-body pt-0 text-muted mb-0"><?php echo $activityEscape($lang->get('no_recent_activity')); ?></p>
                             <?php endif;

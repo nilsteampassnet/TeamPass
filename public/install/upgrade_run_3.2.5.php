@@ -189,6 +189,23 @@ if ($fileIndex === false) {
     exit();
 }
 
+// The profile reads one user's activity across items. The other indexes start with the item.
+// The full utf8mb4 action column exceeds the 767-byte limit on legacy COMPACT tables.
+try {
+    $activityIndex = checkIndexExist(
+        $pre . 'log_items',
+        'idx_log_items_user_action',
+        'ADD INDEX idx_log_items_user_action (`id_user`, `action`(30), `date`, `id_item`)'
+    );
+} catch (mysqli_sql_exception) {
+    $activityIndex = false;
+}
+if ($activityIndex === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Unable to index item activity by user."}]';
+    mysqli_close($db_link);
+    exit();
+}
+
 // Existing browser leases keep both columns NULL.
 if (!addColumnIfNotExist($pre . 'items_edition', 'api_session_id', 'INT(12) DEFAULT NULL')
     || !addColumnIfNotExist($pre . 'items_edition', 'api_token_hash', 'CHAR(64) DEFAULT NULL')) {
