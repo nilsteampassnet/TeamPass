@@ -33,7 +33,7 @@ const details = device => [
   <UCard id="devices" :ui="{ body: 'p-0 sm:p-0' }">
     <template #header>
       <div class="flex flex-wrap items-center gap-2">
-        <h2 class="font-semibold text-highlighted">{{ t.device_pairing_title }}</h2>
+        <h2 class="font-semibold text-highlighted">{{ t.device_pairing_mobile_application }}</h2>
         <UBadge color="info" variant="subtle">{{ t.device_pairing_experimental }}</UBadge>
       </div>
       <p class="text-sm text-muted mt-1">{{ t.device_pairing_intro }}</p>

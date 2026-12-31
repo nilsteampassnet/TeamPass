@@ -28,7 +28,7 @@ const ICONS = {
   settings: 'i-lucide-sliders-horizontal',
   timeline: 'i-lucide-history',
   extension: 'i-lucide-puzzle',
-  devices: 'i-lucide-laptop',
+  devices: 'i-lucide-smartphone',
   advanced: 'i-lucide-wrench'
 }
 const ACTIVITY_ICONS = {
@@ -54,7 +54,7 @@ const NAMES = {
   settings: t.profile_section_preferences,
   timeline: t.profile_section_activity,
   extension: t.profile_section_extension,
-  devices: t.device_pairing_title,
+  devices: t.device_pairing_mobile_application,
   advanced: t.profile_section_advanced
 }
 
@@ -74,7 +74,8 @@ const passkeyNames = computed(() => state.passkeys.list.map(passkey => passkey.l
 const glance = computed(() => [
   config.rights.password && ['password', 'security', 'i-lucide-lock', t.password, state.passwordSummary || t.index_change_pw],
   config.passkeys && ['passkeys', 'security', 'i-lucide-fingerprint', t.webauthn_login_passkeys, passkeyNames.value || (state.passkeys.loaded ? t.webauthn_login_none : '')],
-  config.extension && ['extension', 'extension', 'i-lucide-puzzle', t.profile_section_extension, extensionStatus.value || t.profile_section_extension_tip]
+  config.extension && ['extension', 'extension', 'i-lucide-puzzle', t.profile_section_extension, extensionStatus.value || t.profile_section_extension_tip],
+  config.devices && ['devices', 'devices', 'i-lucide-smartphone', t.device_pairing_mobile_application, t.device_pairing_section_tip]
 ].filter(Boolean))
 
 const fullName = computed(() => `${state.saved.name} ${state.saved.lastname}`.trim() || config.user.login)

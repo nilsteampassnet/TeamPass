@@ -281,7 +281,7 @@ $profileMenu = [
     'overview' => ['fa-solid fa-table-cells-large', $lang->get('profile_section_overview'), $lang->get('profile_section_overview_tip')],
     'security' => ['fa-solid fa-shield-halved', $lang->get('profile_section_security'), $lang->get('profile_section_security_tip')],
     'extension' => ['fa-solid fa-puzzle-piece', $lang->get('profile_section_extension'), $lang->get('profile_section_extension_tip')],
-    'devices' => ['fa-solid fa-laptop', $lang->get('device_pairing_title'), $lang->get('device_pairing_section_tip')],
+    'devices' => ['fa-solid fa-mobile-screen', $lang->get('device_pairing_mobile_application'), $lang->get('device_pairing_section_tip')],
     'settings' => ['fa-solid fa-sliders', $lang->get('profile_section_preferences'), $lang->get('profile_section_preferences_tip')],
     'timeline' => ['fa-solid fa-clock-rotate-left', $lang->get('profile_section_activity'), $lang->get('profile_section_activity_tip')],
     'advanced' => ['fa-solid fa-screwdriver-wrench', $lang->get('profile_section_advanced'), $lang->get('profile_section_advanced_tip')],
@@ -369,7 +369,7 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
 
                     <!-- OVERVIEW -->
                     <div class="tab-pane<?php echo $activeTab === 'overview' ? ' active' : ''; ?>" id="tab_overview">
-                        <?php if ($profileSections['security'] === true || $profileSections['extension'] === true) : ?>
+                        <?php if ($profileSections['security'] === true || $profileSections['extension'] === true || $profileSections['devices'] === true) : ?>
                         <div class="card">
                             <div class="card-header">
                                 <h3 class="card-title"><?php echo $lang->get('profile_glance_title'); ?></h3>
@@ -401,6 +401,16 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
                                     <span class="flex-grow-1">
                                         <span class="d-block font-weight-bold"><?php echo $lang->get('profile_section_extension'); ?></span>
                                         <span class="d-block text-muted small"<?php echo $extensionTokensAllowed === true ? ' id="profile-glance-extension"' : ''; ?>><?php echo $lang->get('profile_section_extension_tip'); ?></span>
+                                    </span>
+                                    <i class="fa-solid fa-chevron-right text-muted"></i>
+                                </a>
+                                <?php endif;
+                                if ($profileSections['devices'] === true) : ?>
+                                <a href="#tab_devices" class="list-group-item list-group-item-action d-flex align-items-center profile-goto">
+                                    <i class="fa-solid fa-mobile-screen fa-fw fa-lg mr-3 text-primary"></i>
+                                    <span class="flex-grow-1">
+                                        <span class="d-block font-weight-bold"><?php echo $lang->get('device_pairing_mobile_application'); ?></span>
+                                        <span class="d-block text-muted small"><?php echo $lang->get('device_pairing_section_tip'); ?></span>
                                     </span>
                                     <i class="fa-solid fa-chevron-right text-muted"></i>
                                 </a>

@@ -3965,7 +3965,7 @@ return array(
     'health_tp_key_unusable' => 'TP account key unusable',
     'device_pairing_error_invalid_request' => 'The pairing request is invalid. Generate a new QR code and try again.',
     'device_pairing_error_invalid_proof' => 'This pairing request is no longer available. Generate a new QR code.',
-    'device_pairing_error_unavailable' => 'Device pairing or API token access is not enabled for this account.',
+    'device_pairing_error_unavailable' => 'Pairing is not available for this account. Ask your administrator to check that mobile app pairing is on and that your account has API access.',
     'device_pairing_error_keys_unavailable' => 'Your current encryption keys are unavailable. Sign in again before pairing a device.',
     'device_pairing_error_https_required' => 'Pairing requires HTTPS and a valid HTTPS instance address. Behind a TLS reverse proxy, select reverse proxy network mode and configure the trusted proxy addresses.',
     'device_pairing_error_rate_limited' => 'Too many pairing requests. Wait a moment before trying again.',

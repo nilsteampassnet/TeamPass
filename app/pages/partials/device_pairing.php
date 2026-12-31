@@ -49,7 +49,7 @@ $deviceEscape = static fn (string $text): string => htmlspecialchars($text, ENT_
 </style>
 <div class="card" id="external-devices-block">
     <div class="card-header">
-        <h3 class="card-title"><i class="fa-solid fa-laptop mr-2" aria-hidden="true"></i><?php echo $deviceEscape($lang->get('device_pairing_title')); ?></h3>
+        <h3 class="card-title"><i class="fa-solid fa-mobile-screen mr-2" aria-hidden="true"></i><?php echo $deviceEscape($lang->get('device_pairing_mobile_application')); ?></h3>
         <div class="card-tools"><span class="badge badge-info"><?php echo $deviceEscape($lang->get('device_pairing_experimental')); ?></span></div>
     </div>
     <div class="card-body">

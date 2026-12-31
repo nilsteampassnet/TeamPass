@@ -3965,7 +3965,7 @@ return array(
     'health_tp_key_unusable' => 'Clé du compte TP inutilisable',
     'device_pairing_error_invalid_request' => 'La demande d’association est invalide. Générez un nouveau QR code et réessayez.',
     'device_pairing_error_invalid_proof' => 'Cette demande d’association n’est plus disponible. Générez un nouveau QR code.',
-    'device_pairing_error_unavailable' => 'L’association d’appareils ou l’accès API par jeton n’est pas autorisé pour ce compte.',
+    'device_pairing_error_unavailable' => 'L’association n’est pas disponible pour ce compte. Demandez à votre administrateur de vérifier que l’association de l’application mobile est activée et que votre compte a accès à l’API.',
     'device_pairing_error_keys_unavailable' => 'Vos clés de chiffrement actuelles ne sont pas disponibles. Reconnectez-vous avant d’associer un appareil.',
     'device_pairing_error_https_required' => 'L’association nécessite HTTPS et une adresse HTTPS valide pour l’instance. Derrière un reverse proxy TLS, sélectionnez le mode réseau reverse proxy et configurez les adresses des proxies de confiance.',
     'device_pairing_error_rate_limited' => 'Trop de demandes d’association. Patientez un instant avant de réessayer.',
