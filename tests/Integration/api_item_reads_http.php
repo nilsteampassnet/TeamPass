@@ -126,7 +126,8 @@ function checkItemReads(
         DB::delete(prefixTable('log_items'), 'id_item = 201');
         [, $body] = attachmentExpect(200,
             attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $fullRead, $reader), 'Legacy full read');
-        attachmentCheck((json_decode($body, true)[0]['pwd'] ?? null) === $password, 'Legacy read lost its password');
+        // The folder also holds the fixture's items without a password.
+        attachmentCheck((array_column(json_decode($body, true), 'pwd', 'id')[201] ?? null) === $password, 'Legacy read lost its password');
         attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
             prefixTable('log_items'), 'at_shown') === 1, 'Legacy read lost its disclosure audit');
     }
@@ -149,6 +150,54 @@ function checkItemReads(
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
         prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
     DB::delete(prefixTable('items_revisions'), 'item_id = 201');
+
+    // Clearing a password deletes the sharekeys: the item is complete, not waiting for a key.
+    // A password whose sharekey is missing still holds the cursor back.
+    DB::insert(prefixTable('items'), [
+        'id' => 202, 'id_tree' => 10, 'label' => 'No password', 'revision' => 8,
+        'pw' => '', 'pw_iv' => '', 'description' => '',
+    ]);
+    DB::insert(prefixTable('items'), [
+        'id' => 203, 'id_tree' => 10, 'label' => 'Key on its way', 'revision' => 9,
+        'pw' => $cipher['encrypted'], 'pw_iv' => $cipher['meta'], 'description' => '',
+    ]);
+    foreach ([202 => 8, 203 => 9] as $itemId => $revision) {
+        DB::insert(prefixTable('items_revisions'), [
+            'revision' => $revision, 'item_id' => $itemId, 'folder_id' => 10, 'previous_folder_id' => 0,
+            'action' => 'updated', 'changed_at' => 123456,
+        ]);
+    }
+    $read = static function (string $query) use ($base, $reader): array {
+        [, $body] = attachmentExpect(200,
+            attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $query, $reader), 'Read ' . $query);
+        return json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+    };
+    $delta = $read('changes?since=7');
+    attachmentCheck(array_column($delta['changed'], 'pwd', 'id') === [202 => ''],
+        'An item without a password must be delivered, one without its sharekey must not');
+    attachmentCheck($delta['cursor'] === 8 && $delta['has_more'],
+        'The cursor must pass the item without a password and wait for the missing sharekey');
+    attachmentCheck(array_column($read('get?id=202'), 'pwd', 'id') === [202 => ''], 'Item without a password not opened');
+    attachmentCheck($read('get?id=203') === [], 'Item opened without its sharekey');
+    $folder = array_column($read('inFolders?folders=10'), 'pwd', 'id');
+    attachmentCheck(($folder[201] ?? null) === $password && ($folder[202] ?? null) === '' && !isset($folder[203]),
+        'Folder read without the item that has no password');
+    attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 202 AND action = %s',
+        prefixTable('log_items'), 'at_shown') >= 1, 'Item without a password not audited');
+    // No sharekey to fail on: the restriction and the folder scope alone must refuse it.
+    DB::update(prefixTable('items'), ['restricted_to' => '999'], 'id = 202');
+    attachmentCheck($read('get?id=202') === [] && !in_array(202, array_column($read('inFolders?folders=10'), 'id'), true),
+        'Restricted item without a password disclosed');
+    $delta = $read('changes?since=7');
+    attachmentCheck($delta['changed'] === [] && array_column($delta['removed'], 'reason', 'id') === [202 => 'out_of_scope'],
+        'Restricted item without a password must leave the copy');
+    DB::update(prefixTable('items'), ['restricted_to' => ''], 'id = 202');
+    DB::insert(prefixTable('users_groups_forbidden'), ['user_id' => 42, 'group_id' => 10]);
+    attachmentCheck($read('get?id=202') === [], 'Item without a password disclosed in a denied folder');
+    DB::delete(prefixTable('users_groups_forbidden'), 'user_id = 42 AND group_id = 10');
+    DB::delete(prefixTable('items_revisions'), 'item_id IN (202, 203)');
+    DB::delete(prefixTable('log_items'), 'id_item IN (202, 203)');
+    DB::delete(prefixTable('items'), 'id IN (202, 203)');
 
     // The browser encodes the whole URL once, including any escapes in its path or query.
     $storedUrl = 'https://mail.example.test/été/a+b/%2B/%20/%25/%252B/a_b?next=b%26c%3Dd&x=a+b';
@@ -186,8 +235,11 @@ function checkItemReads(
             [, $enriched] = attachmentExpect(200, attachmentRequest($base, 'GET', $url . '&include_favorite=1', $reader),
                 'Favorite projection');
             $items = json_decode($enriched, true, 512, JSON_THROW_ON_ERROR);
-            attachmentCheck(count($items) === 1 && $items[0]['is_favorite'] === $starred, 'Favorite state for ' . $projection);
-            unset($items[0]['is_favorite']);
+            attachmentCheck((array_column($items, 'is_favorite', 'id')[201] ?? null) === $starred, 'Favorite state for ' . $projection);
+            foreach ($items as &$item) {
+                unset($item['is_favorite']);
+            }
+            unset($item);
             attachmentCheck($items === json_decode($plain, true, 512, JSON_THROW_ON_ERROR), 'Projection changed existing fields');
         }
     }
@@ -312,7 +364,8 @@ function checkItemReads(
     attachmentCheck(!DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE object_id > 201 AND (share_key <> %s OR encryption_version <> 1)',
         prefixTable('sharekeys_items'), 'opaque-key'), 'Browsing migrated a sharekey');
 
-    DB::delete(prefixTable('log_items'), 'id_item >= 201');
+    // The folder reads also audited the fixture's items without a password.
+    DB::query('DELETE FROM %b', prefixTable('log_items'));
     DB::delete(prefixTable('items_otp'), 'item_id IN (202, 209)');
     DB::delete(prefixTable('tags'), 'item_id = 202');
     DB::delete(prefixTable('categories_items'), 'item_id = 202');

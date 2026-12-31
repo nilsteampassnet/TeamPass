@@ -144,39 +144,44 @@ class ItemModel
         
         $ret = [];
         foreach ($rows as $row) {
-            $userKey = DB::queryFirstRow(
-                'SELECT share_key, increment_id
-                FROM ' . prefixTable('sharekeys_items') . '
-                WHERE user_id = %i AND object_id = %i',
-                $userId,
-                $row['id']
-            );
-            if (DB::count() === 0 || empty($row['pw']) === true) {
-                // No share key found
-                // Exit this item
-                continue;
-            }
-
-            // Get password (migration-aware: upgrades phpseclib v1 sharekeys to v3 on access)
+            // An item without a password has no sharekey and never will: clearing the password
+            // deletes them. It is complete as it is. Skipping it made item/changes wait for a
+            // key that never comes, which froze the caller's cursor. Access does not rest on
+            // the sharekey: the caller's folder scope and the restriction above both apply.
             $pwd = '';
-            try {
-                $pwd = base64_decode(
-                    (string) doDataDecryption(
-                        $row['pw'],
-                        decryptUserObjectKeyWithMigration(
-                            $userKey['share_key'],
-                            $userPrivateKey,
-                            $userPublicKey,
-                            (int) $userKey['increment_id'],
-                            'sharekeys_items'
-                        ),
-                        (string) ($row['pw_iv'] ?? '')
-                    )
+            if (empty($row['pw']) === false) {
+                $userKey = DB::queryFirstRow(
+                    'SELECT share_key, increment_id
+                    FROM ' . prefixTable('sharekeys_items') . '
+                    WHERE user_id = %i AND object_id = %i',
+                    $userId,
+                    $row['id']
                 );
-            } catch (Exception $e) {
-                error_log('[API] ItemModel::getItems decryption error for item ' . $row['id'] . ': ' . $e->getMessage());
-                // Skip this item — decryption failed (e.g. legacy sharekey not yet migrated)
-                continue;
+                if ($userKey === null) {
+                    // The sharekey is still being distributed: this item is not readable yet
+                    continue;
+                }
+
+                // Get password (migration-aware: upgrades phpseclib v1 sharekeys to v3 on access)
+                try {
+                    $pwd = base64_decode(
+                        (string) doDataDecryption(
+                            $row['pw'],
+                            decryptUserObjectKeyWithMigration(
+                                $userKey['share_key'],
+                                $userPrivateKey,
+                                $userPublicKey,
+                                (int) $userKey['increment_id'],
+                                'sharekeys_items'
+                            ),
+                            (string) ($row['pw_iv'] ?? '')
+                        )
+                    );
+                } catch (Exception $e) {
+                    error_log('[API] ItemModel::getItems decryption error for item ' . $row['id'] . ': ' . $e->getMessage());
+                    // Skip this item — decryption failed (e.g. legacy sharekey not yet migrated)
+                    continue;
+                }
             }
             
 
