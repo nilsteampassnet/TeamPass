@@ -217,7 +217,8 @@ foreach (DB::query(
     $profileV2Counters[$profileV2Row['action']] = (int) $profileV2Row['total'];
 }
 
-$profileV2Timeline = profileActivityTimeline($profileV2UserId, $lang, $SETTINGS);
+$profileV2Filter = profileActivityFilter($_GET['activity'] ?? null);
+$profileV2Timeline = profileActivityTimeline($profileV2UserId, $lang, $SETTINGS, $profileV2Filter);
 
 $profileV2Timezone = (string) $session->get('user-timezone');
 $profileV2Timezones = timezone_list();
@@ -303,6 +304,7 @@ $profileV2Data = [
         'opened' => $profileV2Counters['at_shown'] ?? 0,
         'seen' => $profileV2Counters['at_password_shown'] ?? 0,
     ],
+    'activityLinks' => profileActivityLinks($profileV2Filter, $lang),
     'timeline' => $profileV2Timeline,
     'languages' => array_map(
         static fn (array $row): array => ['value' => strtolower((string) $row['name']), 'label' => $profileV2Decode($row['label'])],

@@ -92,7 +92,7 @@ final class NewProfilePageTest extends TestCase
         }
         // It holds the API key
         self::assertStringContainsString("header('Cache-Control: no-store');", $page);
-        self::assertStringContainsString('profileActivityTimeline($profileV2UserId, $lang, $SETTINGS)', $page);
+        self::assertStringContainsString('profileActivityTimeline($profileV2UserId, $lang, $SETTINGS, $profileV2Filter)', $page);
     }
 
     public function testEveryTextOfThePageIsPassedToItAndTranslated(): void

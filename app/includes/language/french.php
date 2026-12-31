@@ -3896,7 +3896,7 @@ return array(
     'profile_preferences_display' => 'Langue et affichage',
     'profile_picture' => 'Photo',
     'profile_activity_title' => 'Activité récente',
-    'profile_activity_tip' => 'Vos 40 derniers événements, dont les connexions et les demandes d’accès.',
+    'profile_activity_tip' => 'Jusqu’à 40 événements récents par filtre. Seuls les titres des éléments encore accessibles sont affichés.',
     'profile_advanced_notice' => 'La plupart des utilisateurs n’ont jamais besoin de cette page. Venez-y lorsque votre administrateur ou le support vous le demande.',
     'profile_personal_items_check_title' => 'Vérifier mes éléments personnels',
     'profile_personal_items_check_tip' => 'Vérifie que vos éléments personnels restent récupérables si vous veniez à perdre votre propre clé, et reconstruit ce qui manque. Cette action est sans risque et ne modifie jamais le contenu de vos éléments.',
@@ -8245,5 +8245,7 @@ return array(
     'profile_activity_other' => 'Autre activité du compte',
     'pilot_field_rule_for' => 'Appliquer aux futurs sous-dossiers de #name#',
     'pilot_field_rule_help' => 'Cochez un dossier pour sélectionner sa branche. Une fois son interrupteur activé, chaque nouveau sous-dossier reçoit le groupe si son parent direct le possède.',
+    'profile_activity_edits' => 'Modifications d’éléments',
+    'profile_activity_edited' => 'Élément modifié',
 
 );
