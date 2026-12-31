@@ -3896,7 +3896,7 @@ return array(
     'profile_preferences_display' => 'Language and display',
     'profile_picture' => 'Picture',
     'profile_activity_title' => 'Recent activity',
-    'profile_activity_tip' => 'Your 40 most recent events, including sign-ins and access requests.',
+    'profile_activity_tip' => 'Up to 40 recent events per filter. You only see the titles of items you can still open.',
     'profile_advanced_notice' => 'Most people never need this page. Come here when your administrator or the support team asks you to.',
     'profile_personal_items_check_title' => 'Check my personal items',
     'profile_personal_items_check_tip' => 'Makes sure your personal items can still be recovered if you ever lose your own key, and rebuilds what is missing. It is safe to run at any time and never changes what your items contain.',
@@ -8245,5 +8245,7 @@ return array(
     'profile_activity_other' => 'Other account activity',
     'pilot_field_rule_for' => 'Apply to future subfolders of #name#',
     'pilot_field_rule_help' => 'Tick a folder to select its existing branch. Turn on its switch for future subfolders. Each new folder receives the group only if its direct parent has it.',
+    'profile_activity_edits' => 'Item edits',
+    'profile_activity_edited' => 'Item edited',
 
 );

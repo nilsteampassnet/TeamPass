@@ -8245,5 +8245,7 @@ return array(
     'profile_activity_other' => 'Other account activity',
     'pilot_field_rule_for' => 'Apply to future subfolders of #name#',
     'pilot_field_rule_help' => 'Tick a folder to select its existing branch. Turn on its switch for future subfolders. Each new folder receives the group only if its direct parent has it.',
+    'profile_activity_edits' => 'Item edits',
+    'profile_activity_edited' => 'Item edited',
 
 );
