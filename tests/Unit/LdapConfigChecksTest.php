@@ -300,7 +300,7 @@ class LdapConfigChecksTest extends TestCase
         self::assertSame('uid', $findings[0]['suggestion']);
     }
 
-    public function testFreeIpaIsReportedBecauseTheConnectionBuilderThrowsOnIt(): void
+    public function testStoredFreeIpaIsReportedBecauseTheConnectionBuilderThrowsOnIt(): void
     {
         $settings = self::workingSettings();
         $settings['ldap_type'] = 'FreeIPA';

@@ -427,7 +427,7 @@ function ldapConfigAudit(array $settings): array
     if ($ldapType === '') {
         $findings[] = ldapConfigFinding('ldap_type', LDAP_CHECK_ERROR, 'ldap_check_type_empty');
     } elseif (in_array($ldapType, ldapConfigSupportedTypes(), true) === false) {
-        // The select offers FreeIPA, initializeLdapConnection() throws on it.
+        // A value stored by an older version (the page used to offer FreeIPA): initializeLdapConnection() throws on it.
         $findings[] = ldapConfigFinding('ldap_type', LDAP_CHECK_ERROR, 'ldap_check_type_unsupported');
     }
 
