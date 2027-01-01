@@ -593,6 +593,7 @@ class DatabaseInstaller
             array('admin', 'restricted_to', '0'),
             array('admin', 'restricted_to_roles', '0'),
             array('admin', 'enable_send_email_on_user_login', '0'),
+            array('admin', 'new_device_login_alert', '1'),
             array('admin', 'enable_user_can_create_folders', '0'),
             array('admin', 'insert_manual_entry_item_history', '0'),
             array('admin', 'enable_kb', '0'),
@@ -2275,6 +2276,13 @@ class DatabaseInstaller
     {
         require_once __DIR__ . '/../../../app/sources/pilot.functions.php';
         DB::query(pilotSchemaSql($this->inputData['tablePrefix'])['pilot_state']);
+    }
+
+    // Create table users_known_devices (browsers each account has signed in from)
+    private function users_known_devices()
+    {
+        require_once __DIR__ . '/../../../app/sources/new_device_logic.php';
+        DB::query(newDeviceSchemaSql($this->inputData['tablePrefix'] . 'users_known_devices'));
     }
 
     // Create table import_tracking (per-operation import follow-up)

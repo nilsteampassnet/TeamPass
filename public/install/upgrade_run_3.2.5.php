@@ -322,6 +322,20 @@ if (addColumnIfNotExist($pre . 'categories_folders', 'inherit_subfolders', 'TINY
     exit();
 }
 
+// Alert of a sign-in from a browser the account was never opened from. On by default: the first
+// browser of each account is recorded without an alert, so the upgrade sends no email by itself.
+require_once TEAMPASS_ROOT . '/app/sources/new_device_logic.php';
+if (mysqli_query($db_link, newDeviceSchemaSql($pre . 'users_known_devices')) === false) {
+    echo '[{"finish":"1", "msg":"", "error":"Error creating users_known_devices table: ' . addslashes(mysqli_error($db_link)) . '"}]';
+    mysqli_close($db_link);
+    exit();
+}
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'new_device_login_alert', '1')"
+);
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

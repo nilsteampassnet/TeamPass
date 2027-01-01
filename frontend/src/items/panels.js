@@ -49,6 +49,13 @@ export function readNotification (row, texts, decode) {
       title: texts.notification_theme_kb,
       detail: texts.notification_type_kb_article_created.replace('%s', () => decode(payload.label)),
       link: 'index.php?page=kb' + (number('kb_id') > 0 ? '&id=' + number('kb_id') : '')
+    }),
+    new_device_login: () => ({
+      title: texts.notification_theme_sign_in,
+      detail: texts.notification_type_new_device_login.replace(
+        '%s', () => [decode(payload.browser) || texts.new_device_unknown_browser, decode(payload.ip)].filter(Boolean).join(' — ')
+      ),
+      link: 'index.php?page=profile'
     })
   }
   if (!Object.hasOwn(shown, row.type)) {

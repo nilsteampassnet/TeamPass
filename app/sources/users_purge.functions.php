@@ -70,6 +70,9 @@ function tpPurgeDeletedUserById(int $userId, string $uploadDirectory): array
         // Sign-in passkeys, some holding a copy of the private key
         DB::delete(prefixTable('user_webauthn_credentials'), 'user_id = %i', $userId);
 
+        // Browsers the account signed in from
+        DB::delete(prefixTable('users_known_devices'), 'user_id = %i', $userId);
+
         // Delete cache
         DB::delete(prefixTable('cache'), 'author = %i', $userId);
 

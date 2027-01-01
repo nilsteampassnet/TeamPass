@@ -137,7 +137,10 @@ $lang = new Language($session->get('user-language') ?? 'english');
             passwordExpiring: <?php echo json_encode($lang->get('notification_type_local_password_expiring'), JSON_UNESCAPED_UNICODE); ?>,
             kbArticleCreated: <?php echo json_encode($lang->get('notification_type_kb_article_created'), JSON_UNESCAPED_UNICODE); ?>,
             scheduledBackupFailed: <?php echo json_encode($lang->get('notification_type_scheduled_backup_failed'), JSON_UNESCAPED_UNICODE); ?>,
-            externalizedBackupFailed: <?php echo json_encode($lang->get('notification_type_externalized_backup_failed'), JSON_UNESCAPED_UNICODE); ?>
+            externalizedBackupFailed: <?php echo json_encode($lang->get('notification_type_externalized_backup_failed'), JSON_UNESCAPED_UNICODE); ?>,
+            themeSignIn: <?php echo json_encode($lang->get('notification_theme_sign_in'), JSON_UNESCAPED_UNICODE); ?>,
+            newDeviceLogin: <?php echo json_encode($lang->get('notification_type_new_device_login'), JSON_UNESCAPED_UNICODE); ?>,
+            unknownBrowser: <?php echo json_encode($lang->get('new_device_unknown_browser'), JSON_UNESCAPED_UNICODE); ?>
         }
 
         var EVENT_TYPES = [
@@ -147,7 +150,8 @@ $lang = new Language($session->get('user-language') ?? 'english');
             'folder_permission_changed',
             'local_password_expiring',
             'kb_article_created',
-            'backup_failed'
+            'backup_failed',
+            'new_device_login'
         ]
 
         // Type -> { theme(payload), detail(payload), link } presentation map.
@@ -208,6 +212,14 @@ $lang = new Language($session->get('user-language') ?? 'english');
                     return template.replace('%s', String(p.message || ''))
                 },
                 link: 'index.php?page=backups'
+            },
+            'new_device_login': {
+                theme: function () { return L.themeSignIn },
+                detail: function (p) {
+                    var place = [String(p.browser || L.unknownBrowser), String(p.ip || '')].filter(Boolean).join(' — ')
+                    return L.newDeviceLogin.replace('%s', function () { return place })
+                },
+                link: 'index.php?page=profile'
             }
         }
 

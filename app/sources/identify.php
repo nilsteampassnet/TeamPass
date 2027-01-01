@@ -1553,6 +1553,21 @@ function performPostLoginTasks(
             );
         }
     }
+
+    // Tell the account owner when the sign-in comes from a browser never seen for this account
+    try {
+        registerSignInDevice(
+            (int) $session->get('user-id'),
+            (string) $session->get('user-login'),
+            (string) ($userInfo['email'] ?? ''),
+            SymfonyRequest::createFromGlobals()->isSecure(),
+            $SETTINGS,
+            $lang
+        );
+    } catch (Throwable $e) {
+        // Never blocking: the sign-in has succeeded
+        error_log('TEAMPASS new device alert: ' . $e->getMessage());
+    }
 }
 
 /**

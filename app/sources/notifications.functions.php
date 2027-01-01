@@ -54,6 +54,7 @@ function notificationPersistableEvents(): array
         'local_password_expiring',
         'kb_article_created',
         'backup_failed',
+        'new_device_login',
     ];
 }
 
@@ -143,6 +144,12 @@ function notificationSanitizePayload(string $eventType, array $payload): array
             }
             $message = preg_replace('/\s+/u', ' ', $rawMessage);
             $clean['message'] = mb_substr(is_string($message) ? $message : '', 0, 300);
+            break;
+
+        case 'new_device_login':
+            // Names from a fixed list (newDeviceDescribeUserAgent) and a validated address
+            $clean['browser'] = mb_substr((string) ($payload['browser'] ?? ''), 0, 60);
+            $clean['ip'] = mb_substr((string) ($payload['ip'] ?? ''), 0, 45);
             break;
 
         default:

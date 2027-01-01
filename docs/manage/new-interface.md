@@ -239,6 +239,19 @@ A read-only account sees the page, and changes nothing.
 
 A manager finds in **Trash** the items and folders deleted from their own folders, with the same tools as the administrators: period, search, putting back in place, erasing for good. The deleted articles of the knowledge base stay with the administrators. When a folder holds something its manager does not see, it is not erased, and the page says so: only an administrator can erase it. A read-only account sees the list, and changes nothing.
 
+### Alert of a sign-in from a new browser
+
+A user is told when their account is opened from a browser it was never opened from: an email, a notification in the bell, and a line `new_device_login` in the connections log. The email gives the date, the browser, the system and the IP address, and holds no link.
+
+- A browser is recognised by a cookie, `teampass_device`, kept for 180 days and renewed at each sign-in. TeamPass stores a fingerprint of it, never its value, and the cookie gives no right by itself.
+- A private window, or a browser whose cookies were cleared, counts as a new browser.
+- The first browser of an account is recorded without an alert. So is the first sign-in of each user after the upgrade that brings this feature.
+- A browser not seen for 180 days is forgotten, and an account keeps 20 browsers at most.
+- Sign-ins through the API and the browser extension do not alert.
+- An account without an email address only gets the notification.
+
+The switch is **Alert a person when their account is opened from a new browser**, in the control centre of the administrators, with the sign-in rules and with the emails. It is on by default. The text of the email can be changed in the email templates (*Sign-in from a new browser*).
+
 ### Connections of the managers
 
 **Right now** shows a manager who is connected in their team, and which items of their folders are being edited. A human resources account sees everybody except the administrators and the managers. The page looks again every 30 seconds.
