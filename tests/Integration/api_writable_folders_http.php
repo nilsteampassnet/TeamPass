@@ -42,6 +42,17 @@ function checkWritableFolders(string $base, string $writer, string $readOnly): v
         attachmentCheck($rows[10]['is_readonly'] && !$rows[10]['can_create'] && !$rows[30]['is_readonly']
             && !isset($rows[20]), 'Direct grant overrode account restrictions or personal isolation');
 
+        // Folder 21 has no flag of its own. Its parent is the personal root of user 41.
+        DB::update(prefixTable('users'), ['read_only' => 1], 'id = 41');
+        try {
+            $levels = $access->getVisibleFolderAccessLevels($ids, 41);
+            attachmentCheck($levels[21] === $access->getFolderAccessLevelForUser(21, 41)
+                && $levels[21]['type'] === 'NDNE' && $levels[10]['type'] === 'R'
+                && $levels[30]['type'] === 'R', 'Legacy personal subfolder lost its effective permissions');
+        } finally {
+            DB::update(prefixTable('users'), ['read_only' => 0], 'id = 41');
+        }
+
         DB::insert(prefixTable('users_groups'), ['user_id' => 41, 'group_id' => 21]);
         attachmentCheck($list($writer)[21]['access_type'] === 'W', 'Direct grant lost precedence');
 

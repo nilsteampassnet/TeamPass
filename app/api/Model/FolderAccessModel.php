@@ -474,8 +474,16 @@ class FolderAccessModel
         $levels = [];
         if ($this->isReadOnlyAccount($userId)) {
             $levels = array_fill_keys($folderIds, self::accessFlags('R'));
+            // Match getFolderIdentityWithPersonalFlag() even for legacy descendants
+            // whose own flag is unset. Exclude foreign personal roots separately.
             $personal = DB::queryFirstColumn(
-                'SELECT id FROM ' . prefixTable('nested_tree') . ' WHERE id IN %li AND personal_folder = 1',
+                'SELECT nt.id FROM ' . prefixTable('nested_tree') . ' AS nt
+                WHERE nt.id IN %li
+                  AND (nt.personal_folder = 1 OR EXISTS (
+                      SELECT 1 FROM ' . prefixTable('nested_tree') . ' AS personal
+                      WHERE personal.personal_folder = 1
+                        AND nt.nleft >= personal.nleft AND nt.nright <= personal.nright
+                  ))',
                 $folderIds
             );
             $folderIds = $this->filterFoldersForUser($personal, $userId);
