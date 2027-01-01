@@ -523,7 +523,12 @@ function identifyUser(string $sentData, array $SETTINGS): bool
         $duo_data_dec = openssl_decrypt(base64_decode($session->get('user-duo_data')), 'AES-256-CBC', $key, 0, $iv);
         // Clear the data from the Duo process to continue clean with the standard login process
         $session->set('user-duo_data','');
-        if($duo_data_dec === false) {
+        // The data is an array of two strings: no object is ever rebuilt from it
+        $duo_data = $duo_data_dec === false ? false : unserialize($duo_data_dec, ['allowed_classes' => false]);
+        if (is_array($duo_data) === false
+            || is_string($duo_data['duo_pwd'] ?? null) === false
+            || is_string($duo_data['duo_login'] ?? null) === false
+        ) {
             // Add failed authentication log
             addFailedAuthentication(filter_var($dataReceived['login'], FILTER_SANITIZE_FULL_SPECIAL_CHARS), getClientIpServer(), $SETTINGS);
 
@@ -536,7 +541,6 @@ function identifyUser(string $sentData, array $SETTINGS): bool
             );
             return false;
         }
-        $duo_data = unserialize($duo_data_dec);
         $dataReceived['pw'] = $duo_data['duo_pwd'];
         $dataReceived['login'] = $duo_data['duo_login'];
     }
