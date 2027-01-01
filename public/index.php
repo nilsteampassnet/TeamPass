@@ -39,6 +39,10 @@ use TeampassClasses\ConfigManager\ConfigManager;
 header('X-XSS-Protection: 1; mode=block');
 // deepcode ignore TooPermissiveXFrameOptions: Not the case as sameorigin is used
 header('X-Frame-Options: SameOrigin');
+require_once dirname(__DIR__) . '/app/sources/http_security_headers_logic.php';
+foreach (tpWebSecurityHeaders() as $securityHeaderName => $securityHeaderValue) {
+    header($securityHeaderName . ': ' . $securityHeaderValue);
+}
 
 // Cache Headers
 header("Cache-Control: no-cache, no-store, must-revalidate");
