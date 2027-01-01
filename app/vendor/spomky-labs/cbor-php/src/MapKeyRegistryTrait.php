@@ -5,7 +5,12 @@ declare(strict_types=1);
 namespace CBOR;
 
 use function array_key_exists;
+use function bin2hex;
 use function get_debug_type;
+use function hash_final;
+use function hash_init;
+use function hash_update;
+use HashContext;
 use InvalidArgumentException;
 use function is_int;
 use function is_string;
@@ -21,13 +26,13 @@ use function sprintf;
  * enough to tell a genuine duplicate -- rejected -- from two distinct keys meeting on one offset.
  *
  * RFC 8949 section 3.1 allows any data item as a key, and a PHP array offset can only stand for some of them. A key
- * that does not normalize to an integer or a string -- a float, a boolean, null, a list, a map, a tag that expands
- * to an object -- or that resolves to an offset a key of another major type already owns is kept all the same, in
- * order, under an offset derived from its encoded bytes. Such a key is "opaque": the map decodes, iterates and
- * writes back exactly as it was read, and a repeated key is still caught. What cannot be done is to normalize the
- * map to a PHP array, or to reach the entry through get(), has() and remove(), whose offsets are the integers and
- * strings the other keys normalize to. An offset that keys of two major types resolve to is ambiguous and is not
- * reachable that way either.
+ * that does not normalize to an integer or a string -- a float, a boolean, null, a list, a map, a tag that expands to
+ * an object -- or that resolves to an offset a key of another major type already owns is kept all the same, in order,
+ * under an offset derived from a digest of its encoded bytes. Such a key is "opaque": the map decodes, iterates and
+ * writes back exactly as it was read, and a repeated key is still caught. What cannot be done is to normalize the map
+ * to a PHP array, or to reach the entry through get(), has() and remove(), whose offsets are the integers and strings
+ * the other keys normalize to. An offset that keys of two major types resolve to is ambiguous and is not reachable
+ * that way either.
  *
  * @internal
  */
@@ -85,7 +90,7 @@ trait MapKeyRegistryTrait
         if ($existing !== null && ! $allowReplace) {
             throw new InvalidArgumentException(sprintf(
                 'Invalid key. The key "%s" is defined more than once in the map.',
-                $opaque ? bin2hex(substr((string) $offset, 1)) : (string) $offset
+                $opaque ? bin2hex((string) $key) : (string) $offset
             ));
         }
 
@@ -186,13 +191,37 @@ trait MapKeyRegistryTrait
     }
 
     /**
-     * The encoded bytes of the key behind a NUL byte: an offset no normalized key produces, since an integer never
-     * starts with NUL and a text string never contains it. A byte string that happens to hold the same bytes would
-     * meet the opaque key on that offset, and the registry then reports the two as it does any other collision.
+     * A digest of the encoded key behind a NUL byte: an offset no integer produces, and that a string only produces
+     * when it is made for that. Such a string would meet the opaque key on that offset, and the registry then reports
+     * the two as it does any other collision.
+     *
+     * The encoding itself would do as well, but not at that price: a key nested in the keys of n maps would be encoded
+     * again, and kept, by each of them.
      */
     private static function opaqueOffsetOf(CBORObject $key): string
     {
-        return "\0" . $key;
+        $context = hash_init('sha256');
+        self::updateDigestWith($context, $key);
+
+        return "\0" . hash_final($context, true);
+    }
+
+    /**
+     * An opaque key is written as its offset, so that nothing below it is read again, behind a byte that no
+     * well-formed data item starts with: RFC 8949 section 3 reserves the additional information 28.
+     *
+     * @param MapItem[] $data
+     */
+    private function updateDigestWithEntries(HashContext $context, array $data): void
+    {
+        foreach ($data as $offset => $item) {
+            if (isset($this->opaqueOffsets[$offset])) {
+                hash_update($context, "\x1C" . $offset);
+            } else {
+                self::updateDigestWith($context, $item->getKey());
+            }
+            self::updateDigestWith($context, $item->getValue());
+        }
     }
 
     /**

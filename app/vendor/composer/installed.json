@@ -5335,17 +5335,17 @@
         },
         {
             "name": "spomky-labs/cbor-php",
-            "version": "3.5.1",
-            "version_normalized": "3.5.1.0",
+            "version": "3.5.2",
+            "version_normalized": "3.5.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Spomky-Labs/cbor-php.git",
-                "reference": "0fe47ba58ebba10c7748cdcca0ec69650dc669db"
+                "reference": "803cc0592deae69340e0f1834fc60a5b1252ddc0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/0fe47ba58ebba10c7748cdcca0ec69650dc669db",
-                "reference": "0fe47ba58ebba10c7748cdcca0ec69650dc669db",
+                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/803cc0592deae69340e0f1834fc60a5b1252ddc0",
+                "reference": "803cc0592deae69340e0f1834fc60a5b1252ddc0",
                 "shasum": ""
             },
             "require": {
@@ -5363,7 +5363,7 @@
                 "ext-bcmath": "Improves the library performance when ext-gmp is missing, and is required to handle the Big Float and Decimal Fraction Tags (4 and 5)",
                 "ext-gmp": "Strongly recommended when decoding untrusted input: without it, converting the byte string of a Big Number Tag (2 and 3) is quadratic in its length. Also improves the library performance overall"
             },
-            "time": "2026-12-23T15:14:15+00:00",
+            "time": "2026-12-31T16:23:27+00:00",
             "type": "library",
             "installation-source": "dist",
             "autoload": {
@@ -5393,7 +5393,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/cbor-php/issues",
-                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.5.1"
+                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.5.2"
             },
             "funding": [
                 {
@@ -10064,17 +10064,17 @@
         },
         {
             "name": "voku/anti-xss",
-            "version": "4.2.5",
-            "version_normalized": "4.2.5.0",
+            "version": "4.2.6",
+            "version_normalized": "4.2.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/anti-xss.git",
-                "reference": "1410cad9aaf018e86b3734d0cbdf70d9b4432c55"
+                "reference": "8846cec7a9e3e3dc3cbfedf9f1020494adab6c15"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/anti-xss/zipball/1410cad9aaf018e86b3734d0cbdf70d9b4432c55",
-                "reference": "1410cad9aaf018e86b3734d0cbdf70d9b4432c55",
+                "url": "https://api.github.com/repos/voku/anti-xss/zipball/8846cec7a9e3e3dc3cbfedf9f1020494adab6c15",
+                "reference": "8846cec7a9e3e3dc3cbfedf9f1020494adab6c15",
                 "shasum": ""
             },
             "require": {
@@ -10085,7 +10085,7 @@
             "require-dev": {
                 "phpunit/phpunit": "~7.0 || ~8.0 || ~9.0 || ~10.0 || ~11.0 || ~12.0"
             },
-            "time": "2026-12-27T16:43:31+00:00",
+            "time": "2026-12-30T23:55:34+00:00",
             "type": "library",
             "extra": {
                 "branch-alias": {
@@ -10123,7 +10123,7 @@
             ],
             "support": {
                 "issues": "https://github.com/voku/anti-xss/issues",
-                "source": "https://github.com/voku/anti-xss/tree/4.2.5"
+                "source": "https://github.com/voku/anti-xss/tree/4.2.6"
             },
             "funding": [
                 {

@@ -5104,16 +5104,16 @@
         },
         {
             "name": "spomky-labs/cbor-php",
-            "version": "3.5.1",
+            "version": "3.5.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Spomky-Labs/cbor-php.git",
-                "reference": "0fe47ba58ebba10c7748cdcca0ec69650dc669db"
+                "reference": "803cc0592deae69340e0f1834fc60a5b1252ddc0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/0fe47ba58ebba10c7748cdcca0ec69650dc669db",
-                "reference": "0fe47ba58ebba10c7748cdcca0ec69650dc669db",
+                "url": "https://api.github.com/repos/Spomky-Labs/cbor-php/zipball/803cc0592deae69340e0f1834fc60a5b1252ddc0",
+                "reference": "803cc0592deae69340e0f1834fc60a5b1252ddc0",
                 "shasum": ""
             },
             "require": {
@@ -5159,7 +5159,7 @@
             ],
             "support": {
                 "issues": "https://github.com/Spomky-Labs/cbor-php/issues",
-                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.5.1"
+                "source": "https://github.com/Spomky-Labs/cbor-php/tree/3.5.2"
             },
             "funding": [
                 {
@@ -5171,7 +5171,7 @@
                     "type": "patreon"
                 }
             ],
-            "time": "2026-12-23T15:14:15+00:00"
+            "time": "2026-12-31T16:23:27+00:00"
         },
         {
             "name": "spomky-labs/otphp",
@@ -9636,16 +9636,16 @@
         },
         {
             "name": "voku/anti-xss",
-            "version": "4.2.5",
+            "version": "4.2.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/voku/anti-xss.git",
-                "reference": "1410cad9aaf018e86b3734d0cbdf70d9b4432c55"
+                "reference": "8846cec7a9e3e3dc3cbfedf9f1020494adab6c15"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/voku/anti-xss/zipball/1410cad9aaf018e86b3734d0cbdf70d9b4432c55",
-                "reference": "1410cad9aaf018e86b3734d0cbdf70d9b4432c55",
+                "url": "https://api.github.com/repos/voku/anti-xss/zipball/8846cec7a9e3e3dc3cbfedf9f1020494adab6c15",
+                "reference": "8846cec7a9e3e3dc3cbfedf9f1020494adab6c15",
                 "shasum": ""
             },
             "require": {
@@ -9692,7 +9692,7 @@
             ],
             "support": {
                 "issues": "https://github.com/voku/anti-xss/issues",
-                "source": "https://github.com/voku/anti-xss/tree/4.2.5"
+                "source": "https://github.com/voku/anti-xss/tree/4.2.6"
             },
             "funding": [
                 {
@@ -9716,7 +9716,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-27T16:43:31+00:00"
+            "time": "2026-12-30T23:55:34+00:00"
         },
         {
             "name": "voku/portable-ascii",
@@ -12368,7 +12368,7 @@
     ],
     "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {},
+    "stability-flags": [],
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
@@ -12381,7 +12381,7 @@
         "ext-xml": "*",
         "ext-gd": "*"
     },
-    "platform-dev": {},
+    "platform-dev": [],
     "platform-overrides": {
         "php": "8.2"
     },

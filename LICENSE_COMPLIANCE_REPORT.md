@@ -1,6 +1,6 @@
 # Teampass License Compliance Report
 
-**Generated:** 2026-12-29 09:06:06
+**Generated:** 2027-01-01 09:57:42
 **Project License:** GNU General Public License v3.0
 
 ## PHP Dependencies (Composer)
@@ -86,7 +86,7 @@
 | seld/signal-handler | 2.0.2 | MIT | ✅ Compatible |
 | sergeytsalkov/meekrodb | v2.5.2 | LGPL-3.0 | ✅ Compatible |
 | spomky-labs/aes-key-wrap | 7.0.2 | MIT | ✅ Compatible |
-| spomky-labs/cbor-php | 3.5.1 | MIT | ✅ Compatible |
+| spomky-labs/cbor-php | 3.5.2 | MIT | ✅ Compatible |
 | spomky-labs/otphp | 11.6.1 | MIT | ✅ Compatible |
 | spomky-labs/pki-framework | 1.7.0 | MIT | ✅ Compatible |
 | symfony/clock | v7.4.21 | MIT | ✅ Compatible |
@@ -152,7 +152,7 @@
 | tecnickcom/tcpdf | 7.0.35 | LGPL-3.0-or-later | ✅ Compatible |
 | thenetworg/oauth2-azure | v2.2.6 | MIT | ✅ Compatible |
 | tiben/crontab-manager | v1.4.0 | Apache-2.0 | ✅ Compatible |
-| voku/anti-xss | 4.2.5 | MIT | ✅ Compatible |
+| voku/anti-xss | 4.2.6 | MIT | ✅ Compatible |
 | voku/portable-ascii | 2.1.2 | MIT | ✅ Compatible |
 | voku/portable-utf8 | 7.2.5 | (Apache-2.0 or GPL-2.0) | ✅ Compatible |
 | voku/portable-utf8-emoji-data | 1.1.1 | (Apache-2.0 OR GPL-2.0-only) | ✅ Compatible |
@@ -206,4 +206,4 @@ php _tools/licences/compliance-checker.php
 
 ---
 
-*Auto-generated report - Last updated: 2026-12-29 09:06:06*
+*Auto-generated report - Last updated: 2027-01-01 09:57:42*

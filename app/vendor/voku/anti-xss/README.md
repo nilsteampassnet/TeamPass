@@ -41,8 +41,12 @@ handling:
 
 - **Attribute values**: the output can contain quotes and (harmless) tags, so escape it for the attribute, e.g.
   `htmlspecialchars($clean, ENT_QUOTES)` in a quoted attribute; never use it in an **unquoted** attribute.
-- **URLs** (`href`, `src`, `action`, ...): plain text like `data:text/html,...` is kept, so validate the scheme
-  (e.g. allow only `http` / `https`) instead of relying on `xss_clean()`.
+- **URLs** (`href`, `src`, `action`, ...): `xss_clean()` does not validate URLs, e.g. plain text like `data:text/html,...`
+  is kept. Which URLs are allowed (schemes, hosts, relative URLs, ...) depends on your application and on the place where the
+  URL is used, so validate them separately. Only as an additional protection, the returned string never starts with
+  `javascript:` or another never allowed URL scheme like `vbscript:` (plain or encoded, see "Example 6" for the supported
+  encodings).
+- **Array keys**: `xss_clean()` cleans only the values of an array and not the keys, so escape a key if you output it.
 - **JavaScript** (`<script>`, event handlers, `javascript:` URLs) and **CSS** (`<style>`, `style` attributes): not
   supported; use JSON encoding / a CSS-specific allowlist.
 
@@ -196,6 +200,55 @@ $antiXss->isXssFound();
 
 // true
 ```
+
+A string that starts with `javascript:` is always reported, also if it looks like a title, because the browser runs it as
+code if it is used as a link (e.g. `Basics` can be a variable). The text is kept, but without the `:`.
+
+```php
+$antiXss->xss_clean('JavaScript: Basics'); // JavaScript - Basics
+$antiXss->isXssFound();                    // true
+
+$antiXss->xss_clean('<p>JavaScript: Basics</p>'); // <p>JavaScript: Basics</p>
+$antiXss->isXssFound();                           // false
+```
+
+This also applies to `JavaScript : Basics`: the browser does not run it because of the space, but code that compresses the
+html can remove spaces and newlines, and then it is a `javascript:` URL.
+
+The other never allowed URL schemes are handled in the same way: `vbscript:`, `vbs:`, `jscript:`, `wscript:`, `livescript:`,
+`mocha:`, `jar:`, `applescript:`, `view-source:`, `behavior:` and the ones from `addNeverAllowedCallStrings()`. Only old
+browsers run them, but e.g. `vbscript: msgbox 1` is code without any special char.
+
+```php
+$antiXss->xss_clean('VBScript: Basics'); // VBScript - Basics
+$antiXss->isXssFound();                  // true
+```
+
+Your application can decode the string again before it is used as a link, so an encoded `javascript:` is also found. Then
+only a `- ` is added in front of the text. The decoded text is never returned, because it can contain new html-tags.
+
+```php
+$antiXss->xss_clean('JavaScript%3A Basics'); // - JavaScript%3A Basics
+$antiXss->isXssFound();                      // true
+```
+
+This works for the following encodings, also if they are mixed, used more than once, decoded in another order or only partly
+decoded:
+
+- html: names (`&colon;`) and numbers (`&#58;`, `&#x3A;`), numbers and `&amp` also without the `;`
+- URL encoding: `%3A`, `+` for a space, and `%u003A` for old code (`escape()` / `unescape()` in JavaScript)
+- NUL bytes, because `innerHTML` removes them
+
+And for control chars and spaces in front of the decoded `javascript:` or in it, because the browser ignores some of them, and
+code that compresses the html can remove the others.
+
+It does not work for strings of JavaScript or JSON (`\u003A`, `\x3A`) or if your application changes the text in another
+way, e.g. if it removes other chars (also a no-break space), or if it removes tabs or newlines first and decodes the text
+after that. A browser does the first step if you read the text from an `<input>` or from a part of a URL (e.g.
+`location.hash`). So this does not replace the validation of URLs in your application.
+
+Only the first 256 bytes (without the spaces and newlines in front of the text) and max. 256 encoded chars are checked. If it
+is still not clear then, the string is handled like such a URL, e.g. `%20%20%20...`.
 
 Example 7: (allow e.g. iframes)
 
