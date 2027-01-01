@@ -453,8 +453,52 @@ class FolderAccessModel
         }
 
         // Multi-role rule shared with the web
-        $resolvedType = resolveFolderAccessTypes(array_column($accessRows, 'type'));
+        return self::accessFlags(resolveFolderAccessTypes(array_column($accessRows, 'type')));
+    }
 
+    /**
+     * Resolve permissions for the visible folder list, never for authorizing a mutation.
+     * Like getFolderAccessLevelForUser(), an already visible folder with no role rule
+     * defaults to W. A read-only account can only use that fallback in its own tree.
+     *
+     * @param int[] $folderIds Folder IDs already authorized by the router
+     * @return array<int, array{type: string, create: bool, edit: bool, delete: bool}>
+     */
+    public function getVisibleFolderAccessLevels(array $folderIds, int $userId): array
+    {
+        $folderIds = $this->normalizeFolderIds($folderIds);
+        if ($folderIds === [] || $userId <= 0) {
+            return [];
+        }
+
+        $levels = [];
+        if ($this->isReadOnlyAccount($userId)) {
+            $levels = array_fill_keys($folderIds, self::accessFlags('R'));
+            $personal = DB::queryFirstColumn(
+                'SELECT id FROM ' . prefixTable('nested_tree') . ' WHERE id IN %li AND personal_folder = 1',
+                $folderIds
+            );
+            $folderIds = $this->filterFoldersForUser($personal, $userId);
+            if ($folderIds === []) {
+                return $levels;
+            }
+        }
+
+        $grants = DB::queryFirstColumn(
+            'SELECT group_id FROM ' . prefixTable('users_groups') . ' WHERE user_id = %i AND group_id IN %li',
+            $userId,
+            $folderIds
+        );
+        $types = resolveFolderAccessTypesByFolder($folderIds, securityPostureUserRoleIds($userId, true), $grants);
+        foreach ($folderIds as $folderId) {
+            $levels[$folderId] = self::accessFlags($types[$folderId] ?? 'W');
+        }
+        return $levels;
+    }
+
+    /** @return array{type: string, create: bool, edit: bool, delete: bool} */
+    private static function accessFlags(string $resolvedType): array
+    {
         switch ($resolvedType) {
             case 'ND':   return ['type' => 'ND',   'create' => true,  'edit' => true,  'delete' => false];
             case 'NE':   return ['type' => 'NE',   'create' => true,  'edit' => false, 'delete' => true];

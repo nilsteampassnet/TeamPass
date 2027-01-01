@@ -245,12 +245,11 @@ class FolderController extends BaseController
 
                     // Complexity levels in one query, folder id => level
                     $complexityLevels = FolderModel::getComplexityLevels($userFolders);
+                    $accessLevels = $folderAccessModel->getVisibleFolderAccessLevels($userFolders, (int) $userId);
 
                     foreach ($rows as $row) {
                         $folderId = (int) $row['folder_id'];
-                        // Single resolution per folder — is_readonly and the granular
-                        // flags below all derive from it (no extra query).
-                        $access = $folderAccessModel->getFolderAccessLevelForUser($folderId, (int) $userData['id']);
+                        $access = $accessLevels[$folderId];
                         $isPersonal = (int) $row['personal_folder'] === 1;
                         $isPersonalRoot = $isPersonal === true && (int) $row['parent_id'] === 0;
                         // Named arguments: the evaluator takes five booleans in a row,

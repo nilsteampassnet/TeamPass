@@ -455,6 +455,8 @@ try {
     checkPasswordAuth($base);
     require_once __DIR__ . '/api_capabilities_http.php';
     checkApiCapabilities($base, $signingKey, $writer, $administrator, $readOnly);
+    require_once __DIR__ . '/api_writable_folders_http.php';
+    checkWritableFolders($base, $writer, $readOnly);
 
     // Share the disposable vault, RSA sessions and real HTTP router with item reads.
     require_once __DIR__ . '/api_item_reads_http.php';
