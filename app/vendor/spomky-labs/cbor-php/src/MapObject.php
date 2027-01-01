@@ -8,6 +8,8 @@ use ArrayAccess;
 use ArrayIterator;
 use function count;
 use Countable;
+use function hash_update;
+use HashContext;
 use InvalidArgumentException;
 use Iterator;
 use IteratorAggregate;
@@ -184,5 +186,12 @@ final class MapObject extends AbstractCBORObject implements Countable, IteratorA
     public function offsetUnset($offset): void
     {
         $this->remove($offset);
+    }
+
+    protected function updateDigest(HashContext $context): void
+    {
+        $this->refreshLength();
+        hash_update($context, parent::__toString() . ($this->length ?? ''));
+        $this->updateDigestWithEntries($context, $this->data);
     }
 }

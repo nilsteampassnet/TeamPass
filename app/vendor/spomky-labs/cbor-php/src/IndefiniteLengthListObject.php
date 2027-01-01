@@ -9,6 +9,8 @@ use ArrayAccess;
 use ArrayIterator;
 use function count;
 use Countable;
+use function hash_update;
+use HashContext;
 use InvalidArgumentException;
 use Iterator;
 use IteratorAggregate;
@@ -148,5 +150,14 @@ class IndefiniteLengthListObject extends AbstractCBORObject implements Countable
     public function offsetUnset($offset): void
     {
         $this->remove($offset);
+    }
+
+    protected function updateDigest(HashContext $context): void
+    {
+        hash_update($context, parent::__toString());
+        foreach ($this->data as $object) {
+            self::updateDigestWith($context, $object);
+        }
+        hash_update($context, "\xFF");
     }
 }

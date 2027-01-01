@@ -67,6 +67,29 @@ final class AntiXSS
     private const ENCODED_URL_LEADING_CHARS_REGEX = '&tab;|&newline;|&\#0*+(?:[12]?[0-9]|3[0-2])(?:;|(?![0-9]))|&\#x0*+(?:1?[0-9a-f]|20)(?:;|(?![0-9a-f]))';
 
     /**
+     * Max. bytes at the start of a string (without the spaces in front of it) that are checked for an encoded URL scheme
+     * like "javascript:".
+     */
+    private const MAX_ENCODED_URL_SCHEME_BYTES = 256;
+
+    /**
+     * Max. encoded chars that are read to find one encoded URL scheme like "javascript:".
+     *
+     * INFO: every step reads one encoded char and creates max. one new string, and no string is longer than
+     *       "MAX_ENCODED_URL_SCHEME_BYTES", so this limits the runtime and the memory
+     */
+    private const MAX_ENCODED_URL_SCHEME_STEPS = 256;
+
+    /**
+     * Regex for the encoded chars that "_isEncodedNeverAllowedUrl()" decodes: the first group is a complete encoded char, and
+     * without this group it is the start of an encoded char that needs the next encoded char, e.g. "%7" in "%7%36".
+     */
+    private const ENCODED_CHAR_REGEX = '~\G(?:'
+        . '(%[0-9a-f]{2}|%u[0-9a-f]{4}|&\#[0-9]++;?+|&\#x[0-9a-f]++;?+|&amp;?+|&[a-z][a-z0-9]*+;|\x00++)'
+        . '|[%&][a-z0-9\#]*+(?=[%&\x00]|\z)'
+        . ')~i';
+
+    /**
      * Regex for a ":" that can be encoded.
      */
     private const ENCODED_COLON_REGEX = '(?::|&colon;|&\#0*+58(?:;|(?![0-9]))|&\#x0*+3a(?:;|(?![0-9a-f])))';
@@ -779,6 +802,16 @@ final class AntiXSS
     private $_cache_never_allowed_call_strings_encoded_regex = [];
 
     /**
+     * @var string[] <p>regexes for a string that starts with a URL scheme from "_never_allowed_call_strings"</p>
+     */
+    private $_cache_never_allowed_url_schemes_regexes = [];
+
+    /**
+     * @var array<int|string, list<string>>|null <p>the URL schemes from "_never_allowed_call_strings", by their first char</p>
+     */
+    private $_cache_never_allowed_url_schemes;
+
+    /**
      * @var array<string, list<string>>|null
      */
     private $_cache_never_allowed_on_events_afterwards_chunks;
@@ -928,11 +961,18 @@ final class AntiXSS
      */
     private function _compact_exploded_words_callback($matches)
     {
-        return $matches['before'] . \preg_replace(
+        $word = \preg_replace(
             '/' . $this->_spacing_regex . '/ius',
             '',
             $matches['word']
-        ) . $matches['after'];
+        );
+        if ($word === null) {
+            // PCRE failed: fail closed (remove the word)
+            $this->_xss_found = true;
+            $word = '';
+        }
+
+        return $matches['before'] . $word . $matches['after'];
     }
 
     /**
@@ -972,6 +1012,8 @@ final class AntiXSS
             //
             // INFO: not if there is a quoted string in it, e.g. '<area href=d&#97;ta:...#x=\'y\'>' (see below), and not if
             //       the tag has another quoted value (e.g. of the name "a&#9;"): the "=" can be in that value
+            //
+            // INFO: if PCRE fails here ("false"), nothing is quoted: the next filters check the decoded tag anyway
             if (
                 $matchesTmp !== null
                 &&
@@ -995,6 +1037,8 @@ final class AntiXSS
                         if ($needQuotes === false) {
                             $value = \str_replace(['&lt;', '&gt;'], '', $matches[0]);
                             $value = $this->_entity_decode($this->_failClosedVendorCall([UTF8::class, 'rawurldecode'], $value));
+                            // INFO: if PCRE fails here ("false"), the value is quoted (the browser reads the same value) or
+                            //       not (the next filters check the decoded tag)
                             $needQuotes = \preg_match('/[^!-~]/', $matches[0] . $value) !== 0
                                 || \preg_match_all('/["\'<>=+\\\\]/', $value) > \preg_match_all('/["\'<>=+\\\\]/', $matches[0]);
                         }
@@ -1032,7 +1076,7 @@ final class AntiXSS
                 //       url-decoded (also not by the browser), and if the decoding returns another number of
                 //       placeholders (e.g. from "&#xFDD2;"), then the whole tag is decoded (fail closed)
                 if (\strpos($strMasked, '&') !== false) {
-                    $strMasked = (string) \preg_replace_callback(
+                    $strMasked = \preg_replace_callback(
                         '/=[\t\n\f\r ]*+\K[^\t\n\f\r >"\'][^\t\n\f\r >]*+/',
                         function ($matches) {
                             if (\strpos($matches[0], '&') === false) {
@@ -1047,7 +1091,10 @@ final class AntiXSS
                         $strMasked
                     );
 
-                    $strUnmasked = self::_unmask_quoted_attributes($strMasked, $quotedAttributes, $matchesTmp);
+                    // PCRE failed: fail closed (the whole tag is decoded)
+                    $strUnmasked = $strMasked === null
+                        ? null
+                        : self::_unmask_quoted_attributes($strMasked, $quotedAttributes, $matchesTmp);
                     if ($strUnmasked === null) {
                         $this->_xss_found = true;
 
@@ -1071,7 +1118,7 @@ final class AntiXSS
                             //       another host) and "javascript:alert(1)" to "(1)"; a "?", "&" or "|" in front of the
                             //       name is a parameter of a URL in the text, not an attribute
                             //
-                            // INFO: "false" (PCRE failed) -> fail closed (emptied)
+                            // INFO: if PCRE fails ("false"), the value is emptied, too (fail closed)
                             if (\preg_match('/^\x00?(?:href|src)\s*=/i', (string) $attrKey) !== 0) {
                                 $urlPartClean = $this->_replacement;
                             }
@@ -1531,6 +1578,7 @@ final class AntiXSS
         $blocks = [];
         $openTags = [];
         $offset = 0;
+        // INFO: if PCRE fails ("false"), no more blocks are kept, so the rest of the string is cleaned (fail closed)
         while (\preg_match($REGEX_NEXT_PRE_CODE_TAG, $str, $matches, \PREG_OFFSET_CAPTURE, $offset) === 1) {
             $offset += \strlen($matches[0][0]);
 
@@ -1564,6 +1612,7 @@ final class AntiXSS
 
             // INFO: also the content of "script" and "style", because the browser does not read it as text
             if (\preg_match_all('~<(?=[a-z])((?:script|style)(?=[ \t\r\n\f/>]))?+(?:[^"\'>]++|"[^"]*+"|\'[^\']*+\')*+>(?(1)[^<]*+)~i', $block, $matches) === false) {
+                // PCRE failed: fail closed (this block and the rest of the string are cleaned)
                 break;
             }
 
@@ -1612,8 +1661,19 @@ final class AntiXSS
     private function _never_allowed_call_string_encoded_regex($call)
     {
         if (!isset($this->_cache_never_allowed_call_strings_encoded_regex[$call])) {
+            // INFO: without PCRE, because the regex is cached: if the split fails, every later call would only find the
+            //       plain string (0x80-0xBF is never the first byte of an UTF-8 char)
+            $callChars = [];
+            foreach (\str_split($call) as $byte) {
+                if ($callChars !== [] && (\ord($byte) & 0xC0) === 0x80) {
+                    $callChars[\count($callChars) - 1] .= $byte;
+                } else {
+                    $callChars[] = $byte;
+                }
+            }
+
             $chars = [];
-            foreach (\preg_split('//u', $call, -1, \PREG_SPLIT_NO_EMPTY) ?: [$call] as $char) {
+            foreach ($callChars as $char) {
                 $charRegex = \preg_quote($char, '#');
 
                 // INFO: a URL scheme is ASCII-only, so other chars are only matched as they are
@@ -1633,6 +1693,130 @@ final class AntiXSS
         }
 
         return $this->_cache_never_allowed_call_strings_encoded_regex[$call];
+    }
+
+    /**
+     * Check if a string is a URL with a scheme from "_never_allowed_call_strings" (e.g. "javascript:" or "vbscript:") for the
+     * browser after the application decoded it.
+     *
+     * First the application decodes the string: replace one of these encoded chars with its ASCII char, as often as possible
+     * and in every order (a function can also decode only some of them, e.g. "htmlspecialchars_decode()"):
+     * - URL encoding: "%3A" and "%u003A" (nonstandard, only for old code with "unescape()")
+     * - html: "&#58;", "&#58", "&#x3A;", "&#x3A", all names of "html_entity_decode()" and "&amp"
+     * - NUL bytes: "innerHTML" removes them
+     *
+     * After that, all control chars and spaces are ignored, no matter where they are: the browser only ignores them in front of
+     * a URL, and tabs and newlines in it, but code that compresses the html can remove the others ("javascript :"). A "+" is
+     * a space after "urldecode()".
+     *
+     * All other chars stay as they are, so this does not find a scheme that needs another change of the string, e.g.
+     * a string of JavaScript / JSON ("\u003A") or if the application removes other chars (also a no-break space), or if it
+     * removes spaces, tabs or newlines before it decodes the string ("java%7\t3cript%3A").
+     *
+     * If the result is not clear (too long or too many ways to read the string), it is handled as such a URL.
+     */
+    private function _isEncodedNeverAllowedUrl(string $str): bool
+    {
+        // INFO: these chars are ignored anyway (see below), so a text behind many spaces or empty lines is not cut off here
+        $str = \ltrim($str, "\x00..\x20+");
+
+        $isCut = isset($str[self::MAX_ENCODED_URL_SCHEME_BYTES]);
+        $str = (string) \substr($str, 0, self::MAX_ENCODED_URL_SCHEME_BYTES);
+        $todo = [$str];
+        $done = [$str => true];
+        $steps = 0;
+
+        if ($this->_cache_never_allowed_url_schemes === null) {
+            $this->_cache_never_allowed_url_schemes = [];
+            foreach ($this->_never_allowed_call_strings as $call) {
+                // INFO: a "+" is removed from the decoded string (see below), so it is also removed here, e.g. for "web+foo"
+                $scheme = \strtolower(\str_replace('+', '', $call)) . ':';
+                $this->_cache_never_allowed_url_schemes[$scheme[0]][] = $scheme;
+            }
+        }
+        $schemes = $this->_cache_never_allowed_url_schemes;
+
+        while ($todo !== []) {
+            // the browser ignores these chars in front of a URL ("+" is a space after "urldecode()")
+            $str = \ltrim((string) \array_pop($todo), "\x00..\x20+");
+
+            // the text in front of the first encoded char does not change anymore
+            $offset = \strcspn($str, "%&\x00");
+            $start = \preg_replace('#[\x00-\x20+]++#', '', (string) \substr($str, 0, $offset));
+
+            // PCRE failed: fail closed
+            if ($start === null) {
+                return true;
+            }
+
+            // INFO: only the schemes with the same first char are checked, most strings do not start with one of them
+            $isStartOfScheme = $start === '';
+            foreach ($schemes[\strtolower($start[0] ?? '')] ?? [] as $scheme) {
+                if (\strncasecmp($start, $scheme, \strlen($scheme)) === 0) {
+                    return true;
+                }
+                $isStartOfScheme = $isStartOfScheme || \strncasecmp($start, $scheme, \strlen($start)) === 0;
+            }
+            if (!$isStartOfScheme) {
+                continue;
+            }
+            if ($isCut && $offset === \strlen($str)) {
+                return true;
+            }
+
+            while (($isFound = \preg_match(self::ENCODED_CHAR_REGEX, $str, $match, 0, $offset)) === 1) {
+                if (++$steps > self::MAX_ENCODED_URL_SCHEME_STEPS) {
+                    return true;
+                }
+
+                $encoded = $match[0];
+                $end = $offset + \strlen($encoded);
+
+                if (isset($match[1])) {
+                    if ($encoded[0] === '&' && $encoded[1] !== '#') {
+                        $char = \html_entity_decode(\rtrim($encoded, ';') . ';', \ENT_QUOTES | \ENT_HTML5, 'UTF-8');
+                        // INFO: "&fjlig;" is the only name for two ASCII chars
+                        $isAscii = \strlen($char) === 1 || $char === 'fj';
+                    } else {
+                        // INFO: without "ctype_digit()", "ext-ctype" is not required by this library
+                        $number = $encoded[0] === '&' && $encoded[2] !== 'x' && $encoded[2] !== 'X'
+                            ? (int) \substr($encoded, 2)
+                            : \hexdec(\trim($encoded, "\x00%&#xXuU;"));
+                        $isAscii = $number < 128;
+                        $char = $isAscii && $number > 0 ? \chr((int) $number) : '';
+                    }
+
+                    // this can not be a part of a URL scheme, also not with more digits
+                    if (!$isAscii) {
+                        break;
+                    }
+
+                    $strDecoded = \substr($str, 0, $offset) . $char . \substr($str, $end);
+                    if (!isset($done[$strDecoded])) {
+                        $done[$strDecoded] = true;
+                        $todo[] = $strDecoded;
+                    }
+
+                    // only without the ";", the next encoded char can also be a part of this one, e.g. "&#5" in "&#5%38;"
+                    if ($encoded[0] !== '&' || \substr($encoded, -1) === ';') {
+                        break;
+                    }
+                }
+
+                // the limit can be inside of this encoded char
+                if ($isCut && $end === \strlen($str)) {
+                    return true;
+                }
+                $offset = $end;
+            }
+
+            // PCRE failed: fail closed
+            if ($isFound === false) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1689,6 +1873,9 @@ final class AntiXSS
                 . ($hasCharacterReferences ? $this->_never_allowed_call_string_encoded_regex('javascript') : 'javascript')
                 . ')' . $colon;
 
+            // INFO: this is only about the text that is kept, and no security check: a returned string that starts with a
+            //       never allowed URL scheme is always changed and reported at the end of "xss_clean()"
+            //
             // A string that starts with "javascript:" is also a URL, and e.g. "javascript: name" is code. So here the
             // words behind it are only text (e.g. "JavaScript: The Good Parts"), if they are no code:
             // - two words in a row are a syntax error, if the first one is no keyword (e.g. "new") and the second one
@@ -2359,10 +2546,15 @@ final class AntiXSS
             }
 
             // INFO: "(?<!\s)" + "(?<![\p{L}...])" -> see "_decode_entity()", the same for the whitespace before the name
-            $matchesTmp = $this->_find_quoted_attributes('(?<!\s)\s*(?<![\p{L}\d_\-\[\]])[\p{L}\d_\-\[\]]++[)$]?+\s*=\s*(?:(["\'])(?:[^\1]*?)\\1|\\\"(?:[^"]*?)\\\")', $str);
+            //
+            // INFO: the value is read possessive (no ".*?"), otherwise PCRE fails for a value with more chars than
+            //       "pcre.backtrack_limit" (1 million by default)
+            $matchesTmp = $this->_find_quoted_attributes('(?<!\s)\s*(?<![\p{L}\d_\-\[\]])[\p{L}\d_\-\[\]]++[)$]?+\s*=\s*(?:"[^"\x01]*+"|\'[^\'\x01]*+\'|\\\"[^"]*+(?<=\\\)")', $str);
             if ($matchesTmp === null) {
-                // PCRE failed: fail closed, the whole string is checked by the caller
-                return $str;
+                // PCRE failed: fail closed (remove all attributes of the tag)
+                $this->_xss_found = true;
+
+                return '';
             }
             $out = \implode('', $matchesTmp);
         } else {
@@ -2428,7 +2620,7 @@ final class AntiXSS
             $str
         );
         if ($result === null) {
-            // PCRE failed (e.g. "pcre.backtrack_limit"): this must not be taken for "no more attributes"
+            // PCRE failed: the caller fails closed ("null" must not be taken for "no more attributes")
             $strMasked = $str;
             $quotedAttributes = [];
 
@@ -2523,7 +2715,7 @@ final class AntiXSS
             $str
         );
         if ($result === null) {
-            // PCRE failed (e.g. "pcre.backtrack_limit"): this must not be taken for "no more attributes"
+            // PCRE failed: the caller fails closed ("null" must not be taken for "no more attributes")
             return null;
         }
 
@@ -2841,7 +3033,7 @@ final class AntiXSS
             &&
             \strpbrk((string) \strstr($match[0], $attributes, true), '="\'') === false
         ) {
-            $attributes = \preg_replace_callback(
+            $attributesMasked = \preg_replace_callback(
                 '/(=[^\t\n\f\r \/>=]*+|[^\t\n\f\r \/>=]++)'
                 . '(?:[\t\n\f\r ]*+=[\t\n\f\r ]*+(?:("[^"]*+"|\'[^\']*+\')|[^\t\n\f\r >"\'][^\t\n\f\r >]*+|["\'].*+)|(*SKIP)(*FAIL))/s',
                 function ($matches) use ($search, $dataUrlRegex, &$otherValues) {
@@ -2881,7 +3073,13 @@ final class AntiXSS
                         . $matches[2][0];
                 },
                 \str_replace(self::PLACEHOLDER_QUOTED_ATTRIBUTE, '', $attributes)
-            ) ?? $attributes;
+            );
+            if ($attributesMasked === null) {
+                // PCRE failed: fail closed (remove all attributes of the tag)
+                $this->_xss_found = true;
+                $attributesMasked = '';
+            }
+            $attributes = $attributesMasked;
         }
 
         $replacer = $this->_filter_attributes($attributes);
@@ -2990,13 +3188,18 @@ final class AntiXSS
         
         if ($otherValues !== []) {
             $otherValues = \array_flip($otherValues);
-            $replacer = (string) \preg_replace_callback(
+            $replacer = \preg_replace_callback(
                 '/' . self::PLACEHOLDER_QUOTED_ATTRIBUTE . '(\d++)' . self::PLACEHOLDER_QUOTED_ATTRIBUTE . '/',
                 static function ($matches) use ($otherValues) {
                     return (string) $otherValues[(int) $matches[1]];
                 },
                 $replacer
             );
+            if ($replacer === null) {
+                // PCRE failed: fail closed (remove all attributes of the tag)
+                $this->_xss_found = true;
+                $replacer = '';
+            }
         }
 
         $result = \str_ireplace($match[1], $replacer, (string) $match[0]);
@@ -3113,6 +3316,13 @@ final class AntiXSS
      *
      * It's lossy on purpose (only used, if a step could not run at all) and idempotent (encode(decode(result)) is the
      * result), so the cleaning loops still converge. It reports the input as XSS.
+     *
+     * INFO: PCRE can fail in every regex call of this class: "preg_replace()" and "preg_replace_callback()" return null
+     *       then, "preg_match()" and "preg_match_all()" return false. This must never be taken for "nothing found":
+     *       - null: check it ("?? $this->_failClosedNeutralize($str)" or an own strict result + "_xss_found"), never
+     *         cast it to a string or go on with the unchecked string
+     *       - false: compare with "=== 0" or "=== 1", so that a failure ends in the strict branch
+     *       (see "PcreFailureTest::testEveryRegexCanFail()")
      * </p>
      *
      * @param string $str
@@ -4358,7 +4568,11 @@ final class AntiXSS
             $part = (string) \substr($part, $end + 1);
         }
 
-        $part = (string) \preg_replace('/=[\t\n\f\r ]*+(?:"[^"]*+"|\'[^\']*+\')/', '=x', $part);
+        $part = \preg_replace('/=[\t\n\f\r ]*+(?:"[^"]*+"|\'[^\']*+\')/', '=x', $part);
+        if ($part === null) {
+            // PCRE failed: fail closed (the attribute is only kept, if it is in a quoted value)
+            return '';
+        }
 
         return \preg_match('/=[\t\n\f\r ]*+(["\'])/', $part, $matches) === 1 ? $matches[1] : '';
     }
@@ -4655,6 +4869,7 @@ final class AntiXSS
 
             $closedUntil = 0;
             $openTemplates = [];
+            // INFO: if PCRE fails ("false"), all of these tags in the rest of the string are encoded (fail closed)
             while (\preg_match($regexTokens, $str, $matches, \PREG_OFFSET_CAPTURE, $closedUntil) === 1) {
                 $closedUntil += \strlen($matches[0][0]);
                 if (!isset($matches['template'], $matches['end'])) {
@@ -5285,6 +5500,8 @@ final class AntiXSS
             $strings,
             $this->_never_allowed_call_strings
         );
+        $this->_cache_never_allowed_url_schemes_regexes = [];
+        $this->_cache_never_allowed_url_schemes = null;
 
         return $this;
     }
@@ -5557,6 +5774,8 @@ final class AntiXSS
         }
 
         $this->_never_allowed_call_strings = \array_udiff($this->_never_allowed_call_strings, $strings, 'strcasecmp');
+        $this->_cache_never_allowed_url_schemes_regexes = [];
+        $this->_cache_never_allowed_url_schemes = null;
 
         return $this;
     }
@@ -5771,6 +5990,7 @@ final class AntiXSS
                 //       it again and again (e.g. one layer of "%%:3A3A" per call)
                 $this->_main_loop_passes <= self::MAX_MAIN_LOOP_PASSES
             );
+            $str_checked = $str;
 
             // A raw ESC byte is removed by the cleaning above, but on pages decoded as ISO-2022-JP the browser
             // also drops its escape sequences ("ESC ( B", "ESC ( J", "ESC ( I", "ESC $ @", "ESC $ B"), so that e.g.
@@ -5786,7 +6006,6 @@ final class AntiXSS
 
             // keep the old value, if there wasn't any XSS attack
             if ($this->isXssFound() !== true) {
-                $str_checked = $str;
                 $str = $old_str_backup;
 
                 // INFO: the filters ran on the normalized and decoded copy, in which e.g. "&quot;", "%3E" or a no-break
@@ -5833,6 +6052,59 @@ final class AntiXSS
                 if (\substr($str, -1) === '<') {
                     $this->_xss_found = true;
                     $str = \substr($str, 0, -1) . '&lt;';
+                }
+            }
+
+            // The filters keep a title like "JavaScript: The Good Parts", but the browser runs it as code, if it is the URL of
+            // a link, and the text does not show if that is harmless (e.g. "javascript: Foo" shows the variable "Foo" as
+            // html). So a returned string that starts with "javascript:" is always reported as XSS, no matter what is behind
+            // it, and the ":" is replaced: then it is no URL scheme anymore, also if something removes the whitespace. A
+            // "javascript :" is no URL scheme for the browser, but it is one if the html is compressed after that.
+            //
+            // The same applies to the other never allowed URL schemes: only words behind e.g. "vbscript:" are kept by the
+            // filters, but words are also code (e.g. "vbscript: msgbox 1").
+            //
+            // INFO: the text from "setReplacement()" is not used here, it could form a new URL with the text behind it
+            if (
+                $this->_nested_clean_depth === 0
+                &&
+                $this->_never_allowed_call_strings !== []
+            ) {
+                // Match leading URL whitespace and control characters,
+                // including their supported encoded representations.
+                //
+                // INFO: one regex per scheme, because one regex for all of them is too large for PCRE, if some schemes are
+                //       added via "addNeverAllowedCallStrings()": then every string would be reported
+                if ($this->_cache_never_allowed_url_schemes_regexes === []) {
+                    foreach ($this->_never_allowed_call_strings as $call) {
+                        $this->_cache_never_allowed_url_schemes_regexes[] = '#^((?:[\x00-\x20]|' . self::ENCODED_URL_LEADING_CHARS_REGEX . ')*+'
+                            . $this->_never_allowed_call_string_encoded_regex($call) . ')'
+                            . '(?:[\x00-\x20]|' . self::ENCODED_URL_LEADING_CHARS_REGEX . ')*+' . self::ENCODED_COLON_REGEX . '#i';
+                    }
+                }
+
+                $strTmp = \preg_replace($this->_cache_never_allowed_url_schemes_regexes, '$1 -', (string) $str);
+
+                if ($strTmp === null) {
+                    // PCRE failed: fail closed (with the "- " from below)
+                    $strTmp = '- ' . $this->_failClosedNeutralize((string) $str);
+                }
+
+                // The string that is returned is always checked, also if the ":" was already replaced.
+                //
+                // INFO: the decoded string is never returned, because it can contain new html-tags, and the "- " in front of
+                //       the string is no part of a URL scheme, no matter how often it is decoded
+                if (
+                    $this->_isEncodedNeverAllowedUrl($strTmp)
+                    ||
+                    ($strTmp === (string) $str && $this->_isEncodedNeverAllowedUrl((string) $str_checked))
+                ) {
+                    $strTmp = '- ' . $strTmp;
+                }
+
+                if ($strTmp !== (string) $str) {
+                    $this->_xss_found = true;
+                    $str = $strTmp;
                 }
             }
 

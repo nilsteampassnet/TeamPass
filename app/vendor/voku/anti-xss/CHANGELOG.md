@@ -1,5 +1,22 @@
 # Changelog
 
+### 4.2.6 (2026-12-31)
+
+**Security release:** please update, if you use a string from "xss_clean()" as a link (e.g. in `href`), or if you only check "isXssFound()" and then use the original string. Thanks to [Inanna Malick](https://github.com/inanna-malick) for the report, and for the review of the fix!
+
+- fix: the returned string never starts with "javascript:" (plain or encoded) anymore, and "isXssFound()" is always true for such a string. Since 4.2.2, text that looks like a title was kept and not reported, but the browser runs it, if the string itself is used as a link, e.g. `javascript: foo: break foo ; ...`, `javascript: 0 in%0bwindow ? ...` or `javascript: Foo` (shows the variable "Foo" as html). Older versions, also 4.1.x, only kept it, if there are only words behind the ":", e.g. `javascript: Foo`. Links in cleaned html were not affected
+- fix: this is also checked for an object with "__toString()", if PCRE fails and with every "setReplacement()"
+- fix: a "javascript:" that is encoded more than once, e.g. `javascript&amp;colon; Foo` or `javascript%253A Foo`, is also found, because the application can decode the string again. This works for html entities, URL encoding and "%u003A", no matter in which order they are decoded and also if only some chars are decoded, e.g. `javascript&amp;#58&#49;` with "htmlspecialchars_decode()". The string gets a "- " in front of it, the decoded text is never returned
+- fix: this also works for a string with spaces or control chars in the "javascript:", e.g. `javascript : Foo`. The browser does not run it, but many simple functions that compress html remove whitespace, and then it is a "javascript:" URL
+- fix: the same applies to the other never allowed URL schemes at the start of the string ("vbscript:", "vbs:", "jscript:", "wscript:", "livescript:", "mocha:", "jar:", "applescript:", "view-source:", "behavior:" and the ones from "addNeverAllowedCallStrings()"). Only words behind such a scheme were kept and not reported, but words are also code, e.g. `vbscript: msgbox 1` or `jscript: name` in old browsers
+- fix: three places did not fail closed, if PCRE failed. The attributes of "<a>" and "<img>" were not filtered, if a quoted value with "<", ">" or `\"` had more chars than "pcre.backtrack_limit" (1 million by default), so that e.g. "id" and "name" were kept and not reported (no event handlers, "style" or "javascript:" URLs: other filters remove them). After a call with a very low "pcre.backtrack_limit", the same instance did not find e.g. `java&#10;script:` in text anymore. And the check for "data:" URLs with encoded chars could be skipped
+- tests: most regex calls of the class (63 of 94) fail once, and this must never be taken for "nothing found"
+- docs: "xss_clean()" does not validate URLs, so the application must do that separately, with its own rules for the place where the URL is used
+- docs: "xss_clean()" does not clean or report the keys of an array, only the values. This is not new, but it was not documented
+- tests: the browser tests use cleaned strings as links, also in compressed html
+
+**Compatibility, titles:** this also changes harmless titles, but only at the start of the string: "JavaScript: The Good Parts" and "JavaScript : The Good Parts" are now "JavaScript - The Good Parts", "JavaScript%3A The Good Parts" is now "- JavaScript%3A The Good Parts" and "isXssFound()" is true, because nobody can tell such a title from code. The same applies to the other schemes, if only words are behind them: e.g. "Mocha: tests" is now "Mocha - tests" (with other chars, e.g. "Mocha: tests.", the text was already removed before). Titles behind other text or html, e.g. `<p>JavaScript: The Good Parts</p>`, are not changed. A string is also reported, if it is not clear after the first 256 bytes (without the spaces and newlines in front of the text) or after 256 encoded chars that it is no "javascript:", e.g. "%20%20%20...". `removeNeverAllowedCallStrings(['javascript'])` turns this off for "javascript:", but do not use it for html from a user: then a link like `<a href="javascript: Foo">` is kept, too.
+
 ### 4.2.5 (2026-12-27)
 
 - Laravel: projects with Laravel can install anti-xss 4.2 without an alias in their "composer.json", because "voku/portable-ascii" 2.1.2 is allowed, next to 3.x. Before, Composer kept them on 4.1.x. The filter gives the same results with both versions, and the slugs of Laravel stay the same. For all other projects nothing changes

@@ -6,6 +6,8 @@ namespace CBOR;
 
 use CBOR\Tag\TagInterface;
 use function chr;
+use function hash_update;
+use HashContext;
 use InvalidArgumentException;
 
 /**
@@ -41,6 +43,12 @@ abstract class Tag extends AbstractCBORObject implements TagInterface
     public function getValue(): CBORObject
     {
         return $this->object;
+    }
+
+    protected function updateDigest(HashContext $context): void
+    {
+        hash_update($context, parent::__toString() . ($this->data ?? ''));
+        self::updateDigestWith($context, $this->object);
     }
 
     /**

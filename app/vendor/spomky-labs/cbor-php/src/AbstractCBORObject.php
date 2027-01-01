@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace CBOR;
 
 use function chr;
+use function hash_update;
+use HashContext;
 
 abstract class AbstractCBORObject implements CBORObject
 {
@@ -29,5 +31,23 @@ abstract class AbstractCBORObject implements CBORObject
     public function getAdditionalInformation(): int
     {
         return $this->additionalInformation;
+    }
+
+    /**
+     * Adds the encoding of the item to the digest that identifies a map key. A container adds its items one by one,
+     * and a map stands for a key it holds by the digest it already has, so that nothing below that key is read again.
+     */
+    protected function updateDigest(HashContext $context): void
+    {
+        hash_update($context, (string) $this);
+    }
+
+    final protected static function updateDigestWith(HashContext $context, CBORObject $item): void
+    {
+        if ($item instanceof self) {
+            $item->updateDigest($context);
+        } else {
+            hash_update($context, (string) $item);
+        }
     }
 }
