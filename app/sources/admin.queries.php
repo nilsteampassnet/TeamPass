@@ -4472,9 +4472,9 @@ case 'websocket_start':
     $systemdManaged = ($sysState !== '' && $sysState !== 'not-found');
 
     if ($systemdManaged) {
-        // Use systemctl to start (requires sudoers: www-data ALL=(ALL) NOPASSWD: /bin/systemctl start teampass-websocket)
+        // Use systemctl to start. Needs the sudoers rule of docs/install/websocket.md; -n never waits for a password
         $startOut = [];
-        @exec('sudo systemctl start teampass-websocket 2>&1', $startOut, $startRet);
+        @exec('sudo -n systemctl start teampass-websocket 2>&1', $startOut, $startRet);
         if ($startRet !== 0) {
             echo prepareExchangedData(
                 array(
@@ -4584,9 +4584,9 @@ case 'websocket_stop':
 
     if ($systemdManaged) {
         // Must stop via systemctl – a direct SIGTERM would be overridden by Restart=always
-        // Requires sudoers: www-data ALL=(ALL) NOPASSWD: /bin/systemctl stop teampass-websocket
+        // Needs the sudoers rule of docs/install/websocket.md; -n never waits for a password
         $stopOut = [];
-        @exec('sudo systemctl stop teampass-websocket 2>&1', $stopOut, $stopRet);
+        @exec('sudo -n systemctl stop teampass-websocket 2>&1', $stopOut, $stopRet);
         if ($stopRet !== 0) {
             echo prepareExchangedData(
                 array(
