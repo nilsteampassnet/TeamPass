@@ -560,7 +560,7 @@ class ItemController extends BaseController
                         $sqlExtra, $intLimit, $userPrivateKey, $userData['id'], false, $intOffset, $sqlParams, $this->settings
                     );
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
-                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData));
+                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData), JSON_THROW_ON_ERROR);
                     $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
                 }
             } catch (Throwable $e) {
@@ -886,7 +886,7 @@ class ItemController extends BaseController
                     $arrItems = $itemModel->getItems(
                         $sqlExtra, $sqlLimit, $userPrivateKey, $userData['id'], $showItem, $sqlOffset, $sqlParams, $this->settings
                     );
-                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData));
+                    $responseData = json_encode($this->withFavoriteFlags($arrItems, $userData), JSON_THROW_ON_ERROR);
                     // Pagination contract only applies to searches (a get-by-id is a single resource)
                     if ($showItem === false) {
                         $arrSuccessHeaders[] = 'X-Total-Count: ' . $itemModel->countItems($sqlExtra, $sqlParams, (int) $userData['id']);
@@ -999,7 +999,7 @@ class ItemController extends BaseController
                         'generation' => $generation,
                         'changed' => [],
                         'removed' => [],
-                    ]),
+                    ], JSON_THROW_ON_ERROR),
                     ['Content-Type: application/json', 'HTTP/1.1 200 OK']
                 );
                 return;
@@ -1029,7 +1029,7 @@ class ItemController extends BaseController
                         'generation' => $generation,
                         'changed' => [],
                         'removed' => [],
-                    ]),
+                    ], JSON_THROW_ON_ERROR),
                     ['Content-Type: application/json', 'HTTP/1.1 200 OK']
                 );
                 return;
@@ -1076,11 +1076,11 @@ class ItemController extends BaseController
                     'generation' => $generation,
                     'changed' => $changes['changed'],
                     'removed' => $changes['removed'],
-                ]),
+                ], JSON_THROW_ON_ERROR),
                 ['Content-Type: application/json', 'HTTP/1.1 200 OK']
             );
-        } catch (Error | Exception $e) {
-            error_log('ItemController::changesAction error: ' . $e->getMessage());
+        } catch (Throwable $e) {
+            self::logReadFailure(__METHOD__, $e);
             $this->sendProblemFromHeader(
                 'HTTP/1.1 500 Internal Server Error',
                 'Something went wrong. Please contact support.'
@@ -1228,7 +1228,7 @@ class ItemController extends BaseController
                     }
 
                     // Empty collection → 200 + [] (a 204 must not carry a body — RFC 9110)
-                    $responseData = json_encode($this->withFavoriteFlags($ret, $userData));
+                    $responseData = json_encode($this->withFavoriteFlags($ret, $userData), JSON_THROW_ON_ERROR);
                     if (count($ret) > 0) {
                         $this->markApiFunctionalActivity($userData);
                     }
