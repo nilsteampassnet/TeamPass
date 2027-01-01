@@ -14454,3 +14454,111 @@ function tempFileClaimForUser(int $operationId, int $userId): ?string
 
     return (string) $record['valeur'];
 }
+
+/**
+ * Record the browser of a successful sign-in and alert the account owner when it is a new one.
+ *
+ * The browser is recognised by the cookie NEW_DEVICE_COOKIE (new_device_logic.php), renewed here.
+ * The alert is an email, a notification and a line in the connection log. The caller must not let
+ * an exception of this function stop the sign-in.
+ *
+ * @param int      $userId   Account that has just signed in
+ * @param string   $login    Its login, for the log
+ * @param string   $email    Its email address, may be empty
+ * @param bool     $isSecure The request came over HTTPS
+ * @param array    $SETTINGS Teampass settings
+ * @param Language $lang     Language of the account
+ *
+ * @return string 'off', 'known', 'first' or 'new'
+ */
+function registerSignInDevice(int $userId, string $login, string $email, bool $isSecure, array $SETTINGS, Language $lang): string
+{
+    if ($userId <= 0 || (int) ($SETTINGS['new_device_login_alert'] ?? 0) !== 1) {
+        return 'off';
+    }
+
+    require_once __DIR__ . '/new_device_logic.php';
+
+    $now = time();
+    $token = $_COOKIE[NEW_DEVICE_COOKIE] ?? null;
+    if (newDeviceTokenIsValid($token) === false) {
+        $token = bin2hex(random_bytes(32));
+    }
+    $hash = newDeviceHash((string) $token);
+    $ip = mb_substr(getClientIpServer(), 0, 45);
+    $userAgent = mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255);
+
+    $knownCount = (int) DB::queryFirstField(
+        'SELECT COUNT(*) FROM ' . prefixTable('users_known_devices') . ' WHERE user_id = %i',
+        $userId
+    );
+    $knownId = (int) DB::queryFirstField(
+        'SELECT increment_id FROM ' . prefixTable('users_known_devices') . ' WHERE user_id = %i AND device_hash = %s',
+        $userId,
+        $hash
+    );
+    $decision = newDeviceDecision($knownId > 0, $knownCount);
+
+    if ($decision === 'known') {
+        DB::update(
+            prefixTable('users_known_devices'),
+            ['last_seen_at' => $now, 'last_ip' => $ip, 'user_agent' => $userAgent],
+            'increment_id = %i',
+            $knownId
+        );
+    } else {
+        DB::insertIgnore(prefixTable('users_known_devices'), [
+            'user_id' => $userId,
+            'device_hash' => $hash,
+            'created_at' => $now,
+            'last_seen_at' => $now,
+            'last_ip' => $ip,
+            'user_agent' => $userAgent,
+        ]);
+        $forget = newDeviceIdsToForget(
+            DB::query(
+                'SELECT increment_id, last_seen_at FROM ' . prefixTable('users_known_devices') . ' WHERE user_id = %i',
+                $userId
+            ),
+            $now
+        );
+        if (count($forget) > 0) {
+            DB::delete(prefixTable('users_known_devices'), 'increment_id IN %li', $forget);
+        }
+    }
+
+    // Without the cookie the next sign-in from this browser alerts again: better than no alert.
+    if (headers_sent() === false) {
+        setcookie(NEW_DEVICE_COOKIE, (string) $token, newDeviceCookieOptions($now, $isSecure));
+    }
+
+    if ($decision !== 'new') {
+        return $decision;
+    }
+
+    $device = newDeviceDescribeUserAgent($userAgent);
+    $browser = implode(', ', array_filter([$device['browser'], $device['system']]));
+
+    logEvents($SETTINGS, 'user_connection', 'new_device_login', (string) $userId, stripslashes($login), $browser);
+
+    if ($email !== '') {
+        prepareSendingEmail(
+            $lang->get('email_subject_new_device_login'),
+            str_replace(
+                ['#tp_date#', '#tp_time#', '#tp_ip#', '#tp_browser#'],
+                [
+                    date($SETTINGS['date_format'], $now),
+                    date($SETTINGS['time_format'], $now),
+                    htmlspecialchars($ip, ENT_QUOTES, 'UTF-8'),
+                    $browser !== '' ? $browser : $lang->get('new_device_unknown_browser'),
+                ],
+                $lang->get('email_body_new_device_login')
+            ),
+            $email
+        );
+    }
+
+    tpPersistUserNotification('new_device_login', $userId, ['browser' => $browser, 'ip' => $ip]);
+
+    return $decision;
+}

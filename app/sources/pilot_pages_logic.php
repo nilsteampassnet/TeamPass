@@ -121,6 +121,7 @@ const PILOT_RULES = [
         ]],
         'https' => ['at' => 'session', 'icon' => 'lock', 'switch' => 'enable_sts'],
         'tell' => ['at' => 'session', 'icon' => 'mail', 'switch' => 'enable_send_email_on_user_login'],
+        'newplace' => ['at' => 'session', 'icon' => 'shield-alert', 'switch' => 'new_device_login_alert'],
     ],
     'blocks' => [
         'tries' => ['icon' => 'lock', 'knobs' => [
@@ -257,6 +258,7 @@ const PILOT_RULES = [
     ],
     'emails' => [
         'tell' => ['icon' => 'log-in', 'switch' => 'enable_send_email_on_user_login'],
+        'newplace' => ['icon' => 'shield-alert', 'switch' => 'new_device_login_alert'],
         'changed' => ['icon' => 'key-round', 'switch' => 'enable_email_notification_on_user_pw_change'],
         'seen' => ['icon' => 'eye', 'switch' => 'enable_email_notification_on_item_shown'],
         'custom' => ['icon' => 'mail', 'switch' => 'emails_templates_enabled'],

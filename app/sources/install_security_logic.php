@@ -187,6 +187,7 @@ function installAllowedActions(string $step): array
             'api_catalogues',
             'settings_journal',
             'pilot_state',
+            'users_known_devices',
             'webauthn_credentials',
             'sharekeys_webauthn',
             'user_webauthn_credentials',

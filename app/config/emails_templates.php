@@ -245,6 +245,18 @@ return [
         'trigger' => 'app/sources/identify.php:1272',
     ],
 
+    'user_new_device_login' => [
+        'group' => 'security',
+        'subject_key' => 'email_subject_new_device_login',
+        'subject_prefix' => '',
+        'body_key' => 'email_body_new_device_login',
+        'tokens' => ['#tp_date#', '#tp_time#', '#tp_ip#', '#tp_browser#'],
+        'required_tokens' => [],
+        'label' => 'email_tpl_user_new_device_login',
+        'description' => 'email_tpl_user_new_device_login_desc',
+        'trigger' => 'app/sources/main.functions.php:registerSignInDevice()',
+    ],
+
     'user_lock_notice' => [
         'group' => 'security',
         'subject_key' => 'email_subject_on_user_lock',

@@ -9,7 +9,8 @@ const load = () => import(pathToFileURL(join(__dirname, '../../frontend/src/item
 const texts = new Proxy({
   notification_type_security_nudge: '%s to treat',
   notification_type_local_password_expiring: 'in %s days',
-  notification_type_kb_article_created: 'New: %s'
+  notification_type_kb_article_created: 'New: %s',
+  notification_type_new_device_login: 'New browser: %s'
 }, { get: (target, key) => target[key] ?? String(key) })
 const decode = value => String(value ?? '').replaceAll('&amp;', '&')
 
@@ -60,6 +61,10 @@ test('each notification says what happened, and where to go', async () => {
   assert.equal(read('local_password_expiring', { days_remaining: 5 }).detail, 'in 5 days')
   const article = read('kb_article_created', { kb_id: '7&x=1', label: 'A $& B' })
   assert.deepEqual([article.link, article.detail], ['index.php?page=kb&id=7', 'New: A $& B'])
+  const place = read('new_device_login', { browser: 'Firefox, Windows', ip: '203.0.113.42' })
+  assert.deepEqual([place.title, place.link], ['notification_theme_sign_in', 'index.php?page=profile'])
+  assert.ok(place.detail.includes('Firefox, Windows — 203.0.113.42'))
+  assert.ok(read('new_device_login', {}).detail.includes('new_device_unknown_browser'))
   assert.equal(read('unknown', {}), null)
   assert.equal(read('toString', {}), null)
 })

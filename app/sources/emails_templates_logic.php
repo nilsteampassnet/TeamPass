@@ -162,6 +162,7 @@ if (function_exists('emailsTemplatesSampleValues') === false) {
             '#tp_ip#' => '203.0.113.42',
             '#tp_date#' => $date,
             '#tp_time#' => $time,
+            '#tp_browser#' => 'Firefox, Windows',
             '#tp_unlock_at#' => $datetime,
             // Security digest
             '#breached#' => '2',
