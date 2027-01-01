@@ -384,6 +384,12 @@ before opening links or loading icons. Keep URL percent escapes separate from
 HTML entity handling. Treat passwords, OTP secrets and custom field values as
 opaque data. Never apply a general text decoder to an entire response.
 
+If a stored sharekey is present but a password or visible encrypted field
+cannot be decrypted, `item/get`, `item/inFolders` and full-item `item/changes`
+return HTTP 500. Keep the last complete page and cursor and retry after
+the failure is resolved. A successfully decrypted empty string is valid.
+Items awaiting sharekey distribution still hold back the full-item cursor.
+
 The web editor can store rich descriptions with paragraphs, line breaks, lists
 and links. For a plain preview, preserve line breaks and extract text without
 inserting the source HTML into the page. Sanitize any rich rendering for its

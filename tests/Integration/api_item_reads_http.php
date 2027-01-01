@@ -139,6 +139,9 @@ function checkItemReads(
         'action' => 'updated', 'changed_at' => 123456,
     ]);
     $changes = '/api/index.php/v1/item/changes?since=';
+    require_once __DIR__ . '/api_item_decryption_http.php';
+    checkItemDecryption($base, $reader, $cipher, $password, $public, $serverLog);
+    DB::delete(prefixTable('log_items'), 'id_item = 201');
     [, $body] = attachmentExpect(200, attachmentRequest($base, 'GET', $changes . '0', $reader), 'Initial full sync');
     $initial = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
     attachmentCheck($initial['full_sync_required'] && $initial['cursor'] === 7 && !$initial['changed'], 'Historical baseline changed');

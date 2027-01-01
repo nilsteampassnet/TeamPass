@@ -162,26 +162,19 @@ class ItemModel
                     continue;
                 }
 
-                // Get password (migration-aware: upgrades phpseclib v1 sharekeys to v3 on access)
-                try {
-                    $pwd = base64_decode(
-                        (string) doDataDecryption(
-                            $row['pw'],
-                            decryptUserObjectKeyWithMigration(
-                                $userKey['share_key'],
-                                $userPrivateKey,
-                                $userPublicKey,
-                                (int) $userKey['increment_id'],
-                                'sharekeys_items'
-                            ),
-                            (string) ($row['pw_iv'] ?? '')
-                        )
-                    );
-                } catch (Exception $e) {
-                    error_log('[API] ItemModel::getItems decryption error for item ' . $row['id'] . ': ' . $e->getMessage());
-                    // Skip this item — decryption failed (e.g. legacy sharekey not yet migrated)
-                    continue;
-                }
+                // A present but unusable key must not turn a failed read into a deletion
+                // on a single-item lookup or a delivered revision in the change feed.
+                $pwd = self::decryptReadValue(
+                    $row['pw'],
+                    decryptUserObjectKeyWithMigration(
+                        (string) $userKey['share_key'],
+                        $userPrivateKey,
+                        $userPublicKey,
+                        (int) $userKey['increment_id'],
+                        'sharekeys_items'
+                    ),
+                    (string) ($row['pw_iv'] ?? '')
+                );
             }
             
 
@@ -267,6 +260,19 @@ class ItemModel
         return $ret;
     }
     //end getItems()
+
+    /**
+     * Fail the whole read before a client can persist a partial page or its cursor.
+     * An empty plaintext is valid when the decryption itself succeeded.
+     */
+    private static function decryptReadValue(string $data, string $objectKey, string $meta): string
+    {
+        $result = doDataDecryptionWithStatus($data, $objectKey, $meta);
+        if ($result['success'] === false) {
+            throw new RuntimeException('Unable to decrypt an item value.');
+        }
+        return base64_decode($result['string']);
+    }
 
     /**
      * Count items matching a WHERE clause — pagination total (X-Total-Count).
@@ -1632,24 +1638,17 @@ class ItemModel
                 );
                 // Decrypt only when a sharekey is available; otherwise leave the value empty
                 if (DB::count() > 0) {
-                    try {
-                        $value = (string) base64_decode(
-                            (string) doDataDecryption(
-                                $row['data'],
-                                decryptUserObjectKeyWithMigration(
-                                    $userKey['share_key'],
-                                    $userPrivateKey,
-                                    $userPublicKey,
-                                    (int) $userKey['increment_id'],
-                                    'sharekeys_fields'
-                                ),
-                                (string) ($row['data_iv'] ?? '')
-                            )
-                        );
-                    } catch (Exception $e) {
-                        error_log('[API] ItemModel::getItemCustomFields decryption error for field ' . $row['field_id'] . ': ' . $e->getMessage());
-                        $value = '';
-                    }
+                    $value = self::decryptReadValue(
+                        $row['data'],
+                        decryptUserObjectKeyWithMigration(
+                            (string) $userKey['share_key'],
+                            $userPrivateKey,
+                            $userPublicKey,
+                            (int) $userKey['increment_id'],
+                            'sharekeys_fields'
+                        ),
+                        (string) ($row['data_iv'] ?? '')
+                    );
                 }
             } else {
                 $value = (string) $row['data'];
