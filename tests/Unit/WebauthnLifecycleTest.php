@@ -30,7 +30,7 @@ final class WebauthnLifecycleTest extends TestCase
             'orphan cleanup' => ['/app/scripts/task_maintenance_clean_orphan_objects.php', 'function cleanOrphanObjectsAndScanIntegrity(', 'updateCacheTable('],
             'web move shared to personal' => ['/app/sources/items.queries.php', "case 'move_item':", "case 'mass_move_items':", 'moveSharedItemToPersonalFolderWithAttachmentLock('],
             'web mass move shared to personal' => ['/app/sources/items.queries.php', "case 'mass_move_items':", "\n        break;\n", 'moveSharedItemToPersonalFolderWithAttachmentLock('],
-            'web move sharekey purge' => ['/app/sources/main.functions.php', 'function moveSharedItemToPersonalFolderWithAttachmentLock(', "\n}\n"],
+            'web move sharekey purge' => ['/app/sources/main.functions.php', 'function moveSharedItemToPersonalFolderWithAttachmentLock(', "\n}\n", 'deleteForeignItemSharekeys($itemId, $ownerId)'],
             'lost password personal reset' => ['/app/sources/main.queries.php', 'function setUserOnlyPersonalItemsEncryption(', 'findValidPreviousPrivateKey('],
         ];
     }

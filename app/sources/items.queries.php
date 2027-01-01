@@ -6816,7 +6816,7 @@ switch ($inputData['type']) {
                     try {
                         moveSharedItemToPersonalFolderWithAttachmentLock(
                             (int) $item_id, (int) $dataSource['id_tree'], (int) $inputData['folderId'],
-                            (int) $session->get('user-id'), bulkMove: true
+                            (int) $session->get('user-id')
                         );
                     } catch (Throwable $exception) {
                         error_log('[TeamPass] Shared-to-personal bulk move failed (' . get_class($exception) . ')');

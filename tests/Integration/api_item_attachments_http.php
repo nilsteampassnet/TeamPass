@@ -69,7 +69,7 @@ if ($raceWorker) {
         $settings = (new TeampassClasses\ConfigManager\ConfigManager())->getAllSettings();
         echo json_encode((new ItemAttachmentModel())->listForItem($itemId, $userId, $settings), JSON_THROW_ON_ERROR);
     } elseif (in_array($mode, ['private-move', 'private-bulk-move'], true)) {
-        moveSharedItemToPersonalFolderWithAttachmentLock($itemId, 10, 21, $userId, $mode === 'private-bulk-move');
+        moveSharedItemToPersonalFolderWithAttachmentLock($itemId, 10, 21, $userId);
         echo '{"state":"moved"}';
     } elseif (in_array($mode, ['restore-upload', 'restore-delete', 'revoke-delete'], true)) {
         require $root . '/app/api/Model/ApiIdempotencyModel.php';
@@ -862,9 +862,9 @@ try {
         $recipients = array_map('intval', DB::queryFirstColumn(
             'SELECT user_id FROM %b WHERE object_id = %i ORDER BY user_id', prefixTable('sharekeys_files'), $justUploadedId
         ));
-        $expectedRecipients = $mode === 'private-bulk-move' ? [41] : [(int) TP_USER_ID, 41];
+        $expectedRecipients = [(int) TP_USER_ID, 41];
         sort($expectedRecipients);
-        attachmentCheck($recipients === $expectedRecipients, 'The Web move changed the existing rules for attachment keys');
+        attachmentCheck($recipients === $expectedRecipients, 'The Web move must keep the owner and the recovery key on attachments');
         [, $privateBytes] = attachmentExpect(200,
             attachmentRequest($base, 'GET', $download . $movingItem . '&file_id=' . $justUploadedId, $writer),
             'Read the just-uploaded file after the personal move');
