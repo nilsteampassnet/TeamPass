@@ -147,6 +147,14 @@ Press `Ctrl+C` to stop.
 
 Go to **Administration > Dashboard**. The health check section shows the WebSocket status with a Start/Stop button.
 
+When the daemon is a systemd service (option A), this button calls `sudo systemctl start|stop teampass-websocket`, which the web server account may not run by default. To allow it, add a rule limited to these two commands, and nothing else, with `sudo visudo -f /etc/sudoers.d/teampass-websocket`:
+
+```
+www-data ALL=(root) NOPASSWD: /usr/bin/systemctl start teampass-websocket, /usr/bin/systemctl stop teampass-websocket
+```
+
+Replace `www-data` with the account your web server or PHP-FPM runs as, and check the path with `command -v systemctl` (`/bin/systemctl` on some distributions). Do not grant `ALL` commands, and do not use a wildcard after `systemctl`: the rule must name the two actions and the service exactly. Without this rule the button reports that the service is managed by systemd, and nothing is started or stopped; use `sudo systemctl` from a shell instead, which is the safer choice when you do not need the button.
+
 
 ## 5. Verify the Installation
 
