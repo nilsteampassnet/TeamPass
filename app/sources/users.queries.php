@@ -3234,7 +3234,7 @@ if (null !== $post_type) {
                 } elseif (isset($SETTINGS['ldap_type']) === true && $SETTINGS['ldap_type'] === 'ActiveDirectory') {
                     $ldapGroupExtra = new ActiveDirectoryExtra();
                 } else {
-                    // Default to OpenLDAP for other types (FreeIPA, etc.)
+                    // Default to OpenLDAP for any other value
                     $ldapGroupExtra = new OpenLdapExtra();
                 }
 
