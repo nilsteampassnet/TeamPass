@@ -1,0 +1,36 @@
+name: Dependency audit
+
+# The PHP libraries are committed in app/vendor/, so Dependabot cannot open a usable pull request
+# for them: an update is done by hand, with the production autoloader. This workflow only tells
+# when one is needed. The weekly run checks the released code, on the default branch.
+on:
+  push:
+    branches: [master, develop]
+    paths: ['composer.lock', '.github/workflows/dependency-audit.yml']
+  pull_request:
+    branches: [master, develop]
+    paths: ['composer.lock', '.github/workflows/dependency-audit.yml']
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  composer-audit:
+    name: Known vulnerabilities in the PHP libraries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+          tools: composer
+
+      # Reads composer.lock only: nothing is installed. Development tools are not shipped.
+      - name: Look for known vulnerabilities
+        run: composer audit --locked --no-dev
