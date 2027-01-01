@@ -79,9 +79,9 @@ $server = [];
 $server['https'] = $request->isSecure();
 $server['request_uri'] = $request->getRequestUri();
 $server['http_host'] = $request->getHttpHost();
-$server['ssl_server_cert'] = $request->server->get('ssl_server_cert');
-$server['remote_addr'] = $request->server->get('remote_addr');
-$server['http_user_agent'] = $request->server->get('http_user_agent');
+$server['ssl_server_cert'] = $request->server->get('SSL_SERVER_CERT');
+$server['remote_addr'] = $request->server->get('REMOTE_ADDR');
+$server['http_user_agent'] = $request->server->get('HTTP_USER_AGENT');
 
 $get = [];
 $get['session'] = $request->query->get('session');
@@ -89,8 +89,16 @@ $get['action'] = $request->query->get('action');
 $get['type'] = $request->query->get('type');
 $get['page'] = $request->query->get('page');
 
+// HTTPS as the browser sees it: a trusted TLS-terminating proxy counts (Settings → Network)
+$server['https_for_client'] = $server['https'] === true || SessionManager::isTrustedForwardedHttps(
+    (string) $server['remote_addr'],
+    (string) $request->headers->get('X-Forwarded-Proto', ''),
+    (string) ($SETTINGS['network_security_mode'] ?? 'direct'),
+    (string) ($SETTINGS['network_trusted_proxies'] ?? '')
+);
+
 // Redirect needed? (only if not already on HTTPS and STS is enabled)
-if ($server['https'] === false
+if ($server['https_for_client'] === false
     && isset($SETTINGS['enable_sts']) === true
     && (int) $SETTINGS['enable_sts'] === 1
 ) {
@@ -316,32 +324,14 @@ if (isset($SETTINGS['maintenance_mode']) === true && (int) $SETTINGS['maintenanc
 }
 
 /* Force HTTPS Strict Transport Security */
-if (
-    isset($SETTINGS['enable_sts']) === true
-    && (int) $SETTINGS['enable_sts'] === 1
-    && isset($server['ssl_server_cert']) === true
-) {
-    // do a check to make sure that the certificate is not self signed.
-    // In apache's SSL configuration make sure "SSLOptions +ExportCertData" in enabled
-    $server_cert = openssl_x509_parse($server['ssl_server_cert']);
-    $cert_name = $server_cert['name'];
-    $cert_issuer = '';
-    $issuer = (array) $server_cert['issuer']; // $issuer is always an array (according to the structure of $server_cert)
-
-    foreach ($issuer as $key => $value) {
-        if (is_array($value) === false) {
-            $cert_issuer .= "/{$key}={$value}";
-        }
-    }
-    
-    if (isset($cert_name) === true && empty($cert_name) === false && $cert_name !== $cert_issuer) {
-        if ($server['https'] === true) {
-            header('Strict-Transport-Security: max-age=500');
-            $session->set('system-error_sts', 0);
-        }
-    } elseif ($cert_name === $cert_issuer) {
-        $session->set('system-error_sts', 1);
-    }
+require_once __DIR__ . '/http_security_headers_logic.php';
+$hstsHeader = tpHstsHeaderValue(
+    (int) ($SETTINGS['enable_sts'] ?? 0) === 1,
+    $server['https_for_client'],
+    is_string($server['ssl_server_cert']) === true ? $server['ssl_server_cert'] : null
+);
+if ($hstsHeader !== null && headers_sent() === false) {
+    header('Strict-Transport-Security: ' . $hstsHeader);
 }
 
 /* LOAD INFORMATION CONCERNING USER */
