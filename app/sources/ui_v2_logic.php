@@ -48,6 +48,34 @@ function uiV2RequestedInterface(mixed $value): string
     return in_array($value, ['classic', 'new'], true) === true ? (string) $value : '';
 }
 
+/** Only an integer ui-classic session flag can override the browser's login design. */
+function uiV2ClassicFlag(mixed $value): ?int
+{
+    return is_int($value) === true ? $value : null;
+}
+
+/**
+ * Keep the next login in the account's design, even when the session expires before logout.
+ * An explicit switch takes precedence over the account's current preference.
+ *
+ * @param string   $requestedInterface Result of uiV2RequestedInterface()
+ * @param int|null $classic            Session flag ui-classic, null when no account choice applies
+ * @param mixed    $cookie             Current teampass_ui cookie
+ *
+ * @return string 'classic' or 'new' to remember, or '' to leave the cookie alone
+ */
+function uiV2LoginCookie(string $requestedInterface, ?int $classic, mixed $cookie): string
+{
+    if ($requestedInterface !== '' || $classic === null) {
+        return $requestedInterface;
+    }
+
+    $account = $classic === 1 ? 'classic' : 'new';
+    $login = $cookie === 'classic' ? 'classic' : 'new';
+
+    return $account === $login ? '' : $account;
+}
+
 /**
  * Tell whether the TEAMPASS_CLASSIC_UI constant of app/config/settings.php turns the new
  * interface off for the whole instance, whatever the settings say.

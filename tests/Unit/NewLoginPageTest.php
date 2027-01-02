@@ -56,6 +56,42 @@ final class NewLoginPageTest extends TestCase
         }
     }
 
+    /** A missing or non-integer session flag must leave the login design alone. */
+    public function testOnlyIntegerSessionFlagsCanChangeTheLoginDesign(): void
+    {
+        self::assertSame(0, uiV2ClassicFlag(0));
+        self::assertSame(1, uiV2ClassicFlag(1));
+        foreach (['0', '1', false, true, 0.0, [], null] as $value) {
+            self::assertNull(uiV2ClassicFlag($value));
+            self::assertSame('', uiV2LoginCookie('', uiV2ClassicFlag($value), 'classic'));
+        }
+    }
+
+    /** The previous visitor on this browser may have chosen the other design. */
+    public function testTheNextLoginFollowsTheSignedInAccount(): void
+    {
+        self::assertSame('new', uiV2LoginCookie('', 0, 'classic'));
+        self::assertSame('classic', uiV2LoginCookie('', 1, 'new'));
+        self::assertSame('classic', uiV2LoginCookie('', 1, null));
+        self::assertSame('classic', uiV2LoginCookie('', 1, ['classic']));
+
+        // No cookie refresh on every page, or when there is no account preference.
+        self::assertSame('', uiV2LoginCookie('', 0, 'new'));
+        self::assertSame('', uiV2LoginCookie('', 1, 'classic'));
+        self::assertSame('', uiV2LoginCookie('', 0, null));
+        self::assertSame('', uiV2LoginCookie('', null, 'classic'));
+        self::assertSame('', uiV2LoginCookie('', null, 'new'));
+    }
+
+    /** An explicit switch wins immediately. A one-off classic page keeps the account choice. */
+    public function testSwitchingDesignBeforeAndAfterSignIn(): void
+    {
+        self::assertSame('new', uiV2LoginCookie('new', null, 'classic'));
+        self::assertSame('classic', uiV2LoginCookie('classic', 0, 'new'));
+        self::assertSame('new', uiV2LoginCookie('new', 1, 'classic'));
+        self::assertSame('', uiV2LoginCookie(uiV2RequestedInterface('classic-once'), 0, 'new'));
+    }
+
     public function testAssetUrlsChangeWithTheFile(): void
     {
         self::assertSame(
@@ -82,6 +118,9 @@ final class NewLoginPageTest extends TestCase
     {
         $index = self::source('public/index.php');
         self::assertSame(1, substr_count($index, 'uiV2RequestedInterface('));
+        self::assertStringContainsString('$loginInterface = uiV2LoginCookie(', $index);
+        self::assertStringContainsString("uiV2ClassicFlag(\$session->get('ui-classic'))", $index);
+        self::assertStringContainsString("setcookie('teampass_ui', \$loginInterface,", $index);
         self::assertStringContainsString("['new_design' => \$requestedInterface === 'new' ? 1 : 0]", $index);
         self::assertStringContainsString('id="ui-new-design"', $index);
         self::assertStringContainsString('id="ui-switch-design"', $index);

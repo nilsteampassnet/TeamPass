@@ -6,7 +6,7 @@ TeamPass has a new design. It is the display by default, and the former one stay
 
 | Who | How to choose |
 |-----|---------------|
-| Everyone, on the login page | The button under the form. The browser keeps the choice for a year |
+| Everyone, on the login page | Use the button under the form. The browser remembers your choice for up to a year. If your account uses a different design, it replaces that choice on the first page after sign-in. |
 | A user | **New design**, in the menu of the account, on the new pages and on the former ones |
 | An administrator | The button at the top of the pages, or **New design** in the menu of the account |
 
