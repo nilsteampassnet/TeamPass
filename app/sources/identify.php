@@ -1078,17 +1078,8 @@ function identifyFinishLogin(
 
         $session->set('pwd_attempts', 0);
 
-        // Check if any unsuccessfull login tries exist
-        handleLoginAttempts(
-            $userInfo['id'],
-            $userInfo['login'],
-            $userInfo['last_connexion'],
-            $username,
-            $SETTINGS,
-            $passkeyId > 0 ? webauthnLoginConnectionMarker($passkeyId) : null,
-        );
-
-        // A shared account holds a limited number of sessions at once
+        // A shared account holds a limited number of sessions at once. Refused before the
+        // connection is logged: nobody signed in.
         $isSharedAccount = tpWebSessionConcurrencyAllowedForRow($userInfo);
         if ($isSharedAccount === true && tpWebSessionLimitReached((int) $userInfo['id']) === true) {
             echo prepareExchangedData(
@@ -1100,6 +1091,16 @@ function identifyFinishLogin(
             );
             return false;
         }
+
+        // Check if any unsuccessfull login tries exist
+        handleLoginAttempts(
+            $userInfo['id'],
+            $userInfo['login'],
+            $userInfo['last_connexion'],
+            $username,
+            $SETTINGS,
+            $passkeyId > 0 ? webauthnLoginConnectionMarker($passkeyId) : null,
+        );
 
         // Avoid unlimited session: the general maximum, lowered by the account's own when it has one.
         $max_time = webSessionEffectiveMaxMinutes(
