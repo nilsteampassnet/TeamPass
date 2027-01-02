@@ -209,6 +209,21 @@ try {
 
         return $result;
     };
+    // MariaDB may still hold the previous request's lock when its HTTP response arrives.
+    // Like the wizard, poll only the read-only status endpoint while it reports busy.
+    $readCheckpoint = static function (?array $status = null) use ($send): array {
+        $deadline = microtime(true) + 5;
+        $status ??= $send('upgrade_scripts_manager.php');
+        while (($status['state'] ?? null) === 'busy') {
+            wizardTest(microtime(true) < $deadline, 'Upgrade status remained busy for five seconds');
+            usleep(20000);
+            $status = $send('upgrade_scripts_manager.php');
+        }
+        wizardTest(in_array($status['state'] ?? null, ['ready', 'review'], true) && is_string($status['revision'] ?? null),
+            'Status did not return an upgrade checkpoint');
+
+        return $status;
+    };
     $saved = static fn (): array => json_decode(DB::queryFirstField('SELECT valeur FROM ' . prefixTable('misc') . ' WHERE ' . UpgradeWizardCheckpoint::ROW), true, flags: JSON_THROW_ON_ERROR);
     $store = static function (array $state) use ($misc): void {
         DB::update($misc, ['valeur' => json_encode($state, JSON_THROW_ON_ERROR)], UpgradeWizardCheckpoint::ROW);
@@ -266,7 +281,7 @@ try {
         'The site URL message escaped quotes or backslashes twice');
     $originalPlan = $saved();
     $store(array_replace($originalPlan, ['session' => str_repeat('1', 64), 'pending' => true, 'attempts' => 1]));
-    $legacyReview = $send('upgrade_scripts_manager.php');
+    $legacyReview = $readCheckpoint();
     $send('upgrade_ajax.php', ['type' => 'wizard_restart', 'revision' => $legacyReview['restartRevision']]);
     wizardTest(strlen($saved()['session']) === 64 && $saved()['session'] !== str_repeat('1', 64),
         'Restart lost the legacy session requirement after the recorded database version changed');
@@ -276,7 +291,7 @@ try {
     $cli = new Process([PHP_BINARY, 'app/scripts/upgrade-cli.php', 'run', '--yes', '--skip-file-check'], $root);
     wizardTest($cli->run() === 60 && str_contains($cli->getErrorOutput(), 'Restart from the first script'), 'CLI did not point to web checkpoint recovery');
 
-    $initial = $send('upgrade_scripts_manager.php');
+    $initial = $readCheckpoint();
     $connection = new mysqli('127.0.0.1', 'root', $dbPassword, $database, $port);
     $lock = new UpgradeWizardCheckpoint($connection);
     wizardTest($lock->acquire(), 'Could not acquire the fixture advisory lock');
@@ -334,27 +349,32 @@ PHP);
     }
     wizardTest(is_file($signal), 'The concurrent HTTP worker did not acquire both locks');
     $started = microtime(true);
-    wizardTest($send('upgrade_scripts_manager.php')['state'] === 'busy' && microtime(true) - $started < 5,
+    $busy = $send('upgrade_scripts_manager.php');
+    wizardTest($busy['state'] === 'busy' && microtime(true) - $started < 5,
         'Status waited for the active migration session instead of reporting busy');
     unlink($signal);
     wizardTest($holder->wait() === 0 && $holder->getOutput() === 'released', 'The concurrent HTTP worker did not finish');
+    wizardTest($readCheckpoint($busy)['revision'] === $initial['revision'], 'Polling after a busy response lost the checkpoint');
 
     // Discard the successful response as a browser would after losing it to a proxy.
     $apply($initial);
-    $next = $send('upgrade_scripts_manager.php');
-    wizardTest($next['index'] === $initial['index'] + 1, 'Server did not retain a completed request');
+    $next = $readCheckpoint();
+    wizardTest($next['state'] === 'ready' && $next['index'] === $initial['index'] + 1, 'Server did not retain a completed request');
     $apply($initial, 409);
-    wizardTest($send('upgrade_scripts_manager.php')['revision'] === $next['revision'], 'A duplicate request advanced the migration');
+    $afterDuplicate = $readCheckpoint();
+    wizardTest($afterDuplicate['state'] === 'ready', 'The checkpoint required review after a duplicate request');
+    wizardTest($afterDuplicate['revision'] === $next['revision'] && $saved()['revision'] === $next['revision'],
+        'A duplicate request advanced the migration');
     $oldProof = $proof;
     [$csrf, $info] = $login();
-    wizardTest($send('upgrade_scripts_manager.php')['revision'] === $next['revision'], 'Reauthentication lost the migration checkpoint');
+    wizardTest($readCheckpoint()['revision'] === $next['revision'], 'Reauthentication lost the migration checkpoint');
     $send('upgrade_scripts_manager.php', ['upgrade_status_proof' => $oldProof], 403);
 
     $pending = $saved();
     $pending['pending'] = true;
     $pending['attempts'] = 1;
     $store($pending);
-    $reviewCheckpoint = $send('upgrade_scripts_manager.php');
+    $reviewCheckpoint = $readCheckpoint();
     wizardTest($reviewCheckpoint['state'] === 'review' && $reviewCheckpoint['restartRevision'] === $next['revision'],
         'Unverified legacy step did not offer an explicit restart');
     $apply($next, 409);
@@ -386,10 +406,10 @@ PHP);
     $pending['pending'] = true;
     $pending['attempts'] = 1;
     $store($pending);
-    wizardTest($send('upgrade_scripts_manager.php')['state'] === 'review', 'Incompatible OAuth2 schema was offered for replay');
+    wizardTest($readCheckpoint()['state'] === 'review', 'Incompatible OAuth2 schema was offered for replay');
     $apply($step, 409);
     $db->query("ALTER TABLE `{$users}` MODIFY oauth2_identity CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL");
-    wizardTest($send('upgrade_scripts_manager.php')['state'] === 'ready', 'Compatible partial OAuth2 schema was not resumable');
+    wizardTest($readCheckpoint()['state'] === 'ready', 'Compatible partial OAuth2 schema was not resumable');
     $result = $apply($step);
     wizardTest(isset($result['checkpoint']), 'The verified OAuth2 replay did not complete');
     wizardTest($db->query("SHOW INDEX FROM `{$users}` WHERE Key_name = 'oauth2_identity' AND Non_unique = 0")->num_rows === 1, 'OAuth2 replay did not add its unique index');
@@ -417,7 +437,7 @@ PHP);
     $legacy = $send($usersStep['file'], ['step' => 'step1', 'number' => '', 'info' => $info,
         'revision' => $usersStep['revision'], 'tp_user_done' => 0]);
     wizardTest(($legacy['next'] ?? null) === 'step2' && ($legacy['data'] ?? null) === '', 'Test user flow did not complete without uninitialized users');
-    wizardTest($send('upgrade_scripts_manager.php')['state'] === 'review', 'The legacy response was treated as recoverable');
+    wizardTest($readCheckpoint()['state'] === 'review', 'The legacy response was treated as recoverable');
     $completeUsers = $send('upgrade_ajax.php', ['type' => 'wizard_users_done', 'revision' => $legacy['checkpoint']['revision']]);
     $finalize = $completeUsers['checkpoint'];
     [, $prematureReview] = $http('upgrade.php', ['step' => '6']);
@@ -443,7 +463,7 @@ PHP);
         } finally {
             chmod($csrfDirectory, $directoryMode);
         }
-        $finalize = $send('upgrade_scripts_manager.php');
+        $finalize = $readCheckpoint();
     }
     $finalizeRequest = ['type' => 'step5', 'revision' => $finalize['revision'], 'url_path' => 'https://wizard.example.test'];
     $readyToFinalize = $saved();
@@ -467,7 +487,7 @@ PHP);
         $matches = array_filter($backups, static fn (string $path): bool => file_get_contents($path) === $originalConfig && (fileperms($path) & 0777) === 0600);
         wizardTest($matches !== [], 'The original CSRF configuration was not backed up privately');
     }
-    wizardTest($send('upgrade_scripts_manager.php')['phase'] === 'complete', 'Finalization was not confirmed');
+    wizardTest($readCheckpoint()['phase'] === 'complete', 'Finalization was not confirmed');
     wizardTest((string) DB::queryFirstField("SELECT valeur FROM {$misc} WHERE intitule = 'maintenance_mode' AND type = 'admin'") === '0', 'Initial maintenance value was not restored');
     $completed = $saved();
     // A new wizard session has authorization but lacks the permission flag issued by step 5.
@@ -521,16 +541,19 @@ PHP);
 
         return $value === null ? null : (int) $value;
     };
-    $killOwner = static function () use ($db, $owner): void {
+    // Both KILL and a client disconnect can return before MariaDB releases the lock.
+    $waitForUnlock = static function () use ($owner): void {
+        $deadline = microtime(true) + 5;
+        while ($owner() !== null) {
+            wizardTest(microtime(true) < $deadline, 'The disconnected fixture session kept its database lock');
+            usleep(20000);
+        }
+    };
+    $killOwner = static function () use ($db, $owner, $waitForUnlock): void {
         $id = $owner();
         wizardTest($id !== null, 'The fixture has no lock owner to disconnect');
         $db->query('KILL CONNECTION ' . $id);
-        // MariaDB may acknowledge KILL before the other connection releases its locks.
-        $deadline = microtime(true) + 5;
-        while ($owner() !== null && microtime(true) < $deadline) {
-            usleep(20000);
-        }
-        wizardTest($owner() === null, 'The disconnected fixture session kept its database lock');
+        $waitForUnlock();
     };
     $cliConnection = new mysqli(DB_HOST, DB_USER, $dbPassword, DB_NAME, DB_PORT);
     $cliConnection->query('SET SESSION wait_timeout = 2');
@@ -551,6 +574,7 @@ PHP);
     $recovered = $owner();
     wizardTest($recovered !== null && $recovered !== $cliConnectionId, 'The CLI did not safely take the lock again');
     unset($cliLock);
+    $waitForUnlock();
 
     foreach ([
         ['state' => array_replace($completed, ['phase' => 'manifest']), 'message' => 'web upgrade is unfinished'],
@@ -566,7 +590,8 @@ PHP);
         } catch (RuntimeException $error) {
             $failure = $error->getMessage();
         }
-        wizardTest(str_contains($failure, $case['message']) && $owner() === null, 'CLI recovery ignored changes to the web checkpoint');
+        wizardTest(str_contains($failure, $case['message']), 'CLI recovery ignored changes to the web checkpoint');
+        $waitForUnlock();
         $store($completed);
     }
 

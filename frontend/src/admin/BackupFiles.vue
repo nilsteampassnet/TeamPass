@@ -36,8 +36,9 @@ const read = async list => {
 }
 const orphans = ref(0)
 const countOrphans = async () => { orphans.value = (await props.flow.read('bck_meta_orphans_status', null, HANDLER))?.total ?? 0 }
-/** Reads again what is already shown. */
-const refresh = async () => {
+/** A new manual backup also renews the download links of the other lists. */
+const refresh = async (select = null) => {
+  if (select) tab.value = select
   await read('scheduled')
   await read('hand')
   if (tab.value === 'away' || lists.value.away) await read('away')

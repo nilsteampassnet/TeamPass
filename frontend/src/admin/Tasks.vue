@@ -99,7 +99,7 @@ const run = async plan => {
   picking.value = false
   chosen.value = null
   // A backup signs everybody else out: it asks first
-  if (plan.id === 'backup') await backup.value.start()
+  if (plan.id === 'backup') await backup.value.start('scheduled_run_now')
   else props.done(fill(t.pilot_task_run, { name: plan.name }), null)
 }
 

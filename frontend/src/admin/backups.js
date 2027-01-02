@@ -11,6 +11,20 @@ export const LISTS = {
   away: { read: 'externalized_list_backups', drop: 'externalized_delete_backup', scope: 'externalized' }
 }
 
+/**
+ * Wait for the connected users check. Only trim the key to check for an empty input.
+ *
+ * @param {string} key Key entered by the administrator
+ * @param {string} comment Optional note
+ * @param {boolean} documents Include attachments and avatars
+ * @param {Array<object>|null} people Other connected users, null until known
+ * @returns {object|null} Payload for onthefly_backup, or null until ready
+ */
+export function manualBackupRequest (key, comment, documents, people) {
+  if (key.trim() === '' || people?.length !== 0) return null
+  return { encryptionKey: key, comment, include_documents: documents ? 1 : 0 }
+}
+
 /** Secrets of a place, with where the server says that it holds one. */
 const SECRETS = {
   sftp_password: ['sftp', 'has_password'],
