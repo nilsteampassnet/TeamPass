@@ -56,6 +56,17 @@ final class NewLoginPageTest extends TestCase
         }
     }
 
+    /** A missing or non-integer session flag must leave the login design alone. */
+    public function testOnlyIntegerSessionFlagsCanChangeTheLoginDesign(): void
+    {
+        self::assertSame(0, uiV2ClassicFlag(0));
+        self::assertSame(1, uiV2ClassicFlag(1));
+        foreach (['0', '1', false, true, 0.0, [], null] as $value) {
+            self::assertNull(uiV2ClassicFlag($value));
+            self::assertSame('', uiV2LoginCookie('', uiV2ClassicFlag($value), 'classic'));
+        }
+    }
+
     /** The previous visitor on this browser may have chosen the other design. */
     public function testTheNextLoginFollowsTheSignedInAccount(): void
     {
@@ -108,6 +119,7 @@ final class NewLoginPageTest extends TestCase
         $index = self::source('public/index.php');
         self::assertSame(1, substr_count($index, 'uiV2RequestedInterface('));
         self::assertStringContainsString('$loginInterface = uiV2LoginCookie(', $index);
+        self::assertStringContainsString("uiV2ClassicFlag(\$session->get('ui-classic'))", $index);
         self::assertStringContainsString("setcookie('teampass_ui', \$loginInterface,", $index);
         self::assertStringContainsString("['new_design' => \$requestedInterface === 'new' ? 1 : 0]", $index);
         self::assertStringContainsString('id="ui-new-design"', $index);

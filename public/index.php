@@ -329,7 +329,7 @@ $uiV2SignedIn = empty($get['page']) === false && empty($session->get('user-id'))
 $uiV2IsOffered = uiV2IsOffered($SETTINGS, $uiV2SignedIn === true && (int) $session_user_admin === 1) === true && uiV2IsForcedClassic() === false;
 $loginInterface = uiV2LoginCookie(
     $requestedInterface,
-    $uiV2SignedIn === true && $uiV2IsOffered === true ? $session->get('ui-classic') : null,
+    $uiV2SignedIn === true && $uiV2IsOffered === true ? uiV2ClassicFlag($session->get('ui-classic')) : null,
     $_COOKIE['teampass_ui'] ?? null
 );
 if ($loginInterface !== '' && empty($get['otv']) === true) {

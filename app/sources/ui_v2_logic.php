@@ -48,6 +48,12 @@ function uiV2RequestedInterface(mixed $value): string
     return in_array($value, ['classic', 'new'], true) === true ? (string) $value : '';
 }
 
+/** Only an integer ui-classic session flag can override the browser's login design. */
+function uiV2ClassicFlag(mixed $value): ?int
+{
+    return is_int($value) === true ? $value : null;
+}
+
 /**
  * Keep the next login in the account's design, even when the session expires before logout.
  * An explicit switch takes precedence over the account's current preference.
