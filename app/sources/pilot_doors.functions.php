@@ -556,12 +556,12 @@ function pilotFree(string $source, string $value, int $userId, string $login, ar
 }
 
 /**
- * Writes the fields of a page. The secrets are encrypted, and stay out of the journal.
+ * Write the fields of a page. Only the names of changed secrets enter the journal.
  *
- * @param string               $page     Key of PILOT_FIELDS
- * @param mixed                $asked    Setting => value, from the browser
- * @param int                  $userId   Administrator
- * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param string               $page       Key of PILOT_FIELDS
+ * @param mixed                $asked      Setting => value, from the browser
+ * @param int                  $userId     Administrator
+ * @param array<string, mixed> $SETTINGS   TeamPass settings
  * @param bool                 $confirmMfa Administrator acknowledged the MFA warning
  *
  * @return array{refusal: string, batch: string|null}

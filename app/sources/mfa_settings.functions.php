@@ -35,7 +35,18 @@ function adminMfaCanConfirm(string $reason): bool
  * neither the role filter nor the per-user switch exempts an administrator.
  * A method being listed in the selector does not prove that the account can use it.
  *
- * @return string An empty string for a usable route, otherwise the message key.
+ * @param array{
+ *     admin_2fa_required?: int|string|null, google_authentication?: int|string|null,
+ *     yubico_authentication?: int|string|null, webauthn_login_mode?: int|string|null,
+ *     duo?: int|string|null, duo_host?: string|null, duo_ikey?: string|null, duo_skey?: string|null,
+ *     email_transport?: string|null, email_smtp_auth_mode?: string|null, email_smtp_auth?: int|string|null,
+ *     email_smtp_server?: string|null, email_microsoft_mailbox?: string|null, email_google_sender?: string|null
+ * } $settings MFA and email settings for the next sign-in
+ * @param array{email?: string|null, ga?: string|null, ga_temporary_code?: string|null} $user Administrator account
+ * @param bool $hasPasskey Whether this administrator has a passkey for the resulting relying party
+ *
+ * @return ''|'mfa_admin_confirm'|'mfa_admin_confirm_duo'|'mfa_admin_no_method'|'mfa_admin_no_address'|'mfa_admin_no_mail'
+ *     Empty when no action is needed, otherwise the warning or refusal message key.
  */
 function adminMfaRequirement(array $settings, array $user, bool $hasPasskey): string
 {
@@ -72,7 +83,11 @@ function adminMfaRequirement(array $settings, array $user, bool $hasPasskey): st
  * Read the same rows under lock for both interfaces, independent of the settings cache.
  * An acknowledgment never replaces a missing prerequisite.
  *
- * @param array<string, string|null> $changes Null removes a setting on undo.
+ * @param array<string, string|null> $changes   Null removes a setting on undo
+ * @param int                        $userId    Administrator making the change
+ * @param bool                       $confirmed Whether the administrator acknowledged the warning
+ *
+ * @return string Empty to proceed, otherwise the message key to display
  */
 function adminMfaRefusal(array $changes, int $userId, bool $confirmed): string
 {

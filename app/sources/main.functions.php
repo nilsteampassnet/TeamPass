@@ -2453,15 +2453,14 @@ function getStatisticsData(array $SETTINGS): array
 }
 
 /**
- * Permits to prepare the way to send the email
- * 
- * @param string $subject       email subject
- * @param string $body          email message
- * @param string $email         email
- * @param string $receiverName  Receiver name
- * @param string $encryptedUserPassword      encryptedUserPassword
+ * Queue an email for the background worker.
  *
- * @param bool $notifyHandler Set to false inside a transaction and notify after commit
+ * @param string $subject               Email subject
+ * @param string $body                  Message body
+ * @param string $email                 Recipient address
+ * @param string $receiverName          Recipient name
+ * @param string $encryptedUserPassword Encrypted user password
+ * @param bool   $notifyHandler         Set to false inside a transaction and notify after commit
  *
  * @return bool True when the email task was queued
  */

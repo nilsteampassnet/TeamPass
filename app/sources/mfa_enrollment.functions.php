@@ -17,6 +17,10 @@ require_once __DIR__ . '/emails_transport_logic.php';
 /**
  * Next step for Google Authenticator. Older accounts with a secret and no
  * enrolment marker already use their app. A displayed QR still needs proof.
+ *
+ * @param array{ga?: string|null, ga_temporary_code?: string|null} $user Authenticator fields from the user row
+ *
+ * @return 'new'|'temporary'|'pending_validation'|'active' Current enrollment state
  */
 function totpEnrollmentState(array $user): string
 {
@@ -34,6 +38,12 @@ function totpEnrollmentState(array $user): string
 /**
  * Save the new authenticator and its queued invitation together. A failed reset must
  * leave the previous authenticator working. The caller has already checked the demand.
+ *
+ * @param array<string, mixed> $settings Instance settings, including the selected email transport
+ * @param array{id: int|string, email: string|null, ga: string|null, ga_temporary_code: string|null} $user Account before enrollment
+ * @param string   $login Login for the audit entry
+ * @param Language $lang  Language for the invitation and response
+ * @param string   $token Replay token for self-service requests, empty otherwise
  *
  * @return array{error: bool, message: string, email_result?: string}
  */

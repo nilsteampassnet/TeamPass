@@ -1070,14 +1070,14 @@ function pilotFacts(array $SETTINGS, Language $lang): array
 }
 
 /**
- * Writes the settings of some notches, together.
+ * Apply regular settings and encrypted credentials in one transaction.
  *
- * @param array<string, array<string, mixed>> $steps   Chosen rules or page fields with optional sealedSecrets
- * @param array<string, mixed>                $facts   What pilotFacts() read
- * @param int                                 $userId  Administrator
- * @param string                              $subject Decision it comes from, 'bench' otherwise
+ * @param array<string, array<string, mixed>> $steps      Chosen rules or page fields with optional sealedSecrets
+ * @param array<string, mixed>                $facts      What pilotFacts() read
+ * @param int                                 $userId     Administrator
+ * @param string                              $subject    Decision it comes from, 'bench' otherwise
  * @param bool                                $confirmMfa Administrator acknowledged the MFA warning
- * @param string                              $refusal Reason for refusing the batch
+ * @param string                              $refusal    Reason for refusing the batch
  *
  * @return string Batch in the journal, empty when the change would shut the administrator out
  */
@@ -1219,8 +1219,11 @@ function pilotAct(string $action, array $SETTINGS, array $facts, int $userId, st
 /**
  * Brings back what some changes made together replaced. Refused when one of the settings changed since.
  *
- * @param string $batch  Changes made together
- * @param int    $userId Administrator
+ * @param string               $batch      Changes made together
+ * @param int                  $userId     Administrator
+ * @param string               $login      Administrator login
+ * @param array<string, mixed> $SETTINGS   TeamPass settings
+ * @param bool                 $confirmMfa Administrator acknowledged the MFA warning
  *
  * @return string '' when done, otherwise the language key of the refusal
  */

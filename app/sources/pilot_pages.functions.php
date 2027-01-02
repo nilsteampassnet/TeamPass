@@ -661,11 +661,12 @@ function pilotReadableList(array $row, array $roles, callable $say): array
 /**
  * Writes the rules of a page.
  *
- * @param string               $page     Key of PILOT_RULES
- * @param mixed                $asked    Rules changed, from the browser
- * @param int                  $userId   Administrator
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
+ * @param string               $page       Key of PILOT_RULES
+ * @param mixed                $asked      Rules changed, from the browser
+ * @param int                  $userId     Administrator
+ * @param array<string, mixed> $SETTINGS   TeamPass settings
+ * @param Language             $lang       Language
+ * @param bool                 $confirmMfa Administrator acknowledged the MFA warning
  *
  * @return array{refusal: string, batch: string|null}
  */
