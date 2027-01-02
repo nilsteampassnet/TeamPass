@@ -6725,3 +6725,147 @@ function tpRestoreAuthorizationUpdatePayload(int $id, array $payload): bool
             }
         }
 }
+
+/**
+ * Tell whether a backup could be restored on this instance, without importing anything.
+ *
+ * Replays the controls app/scripts/restore.php runs before it touches the database:
+ * decryption with the known keys, archive and checksums (attached files included),
+ * a full read of the dump, its schema level, the proof that it belongs to this
+ * instance key, and the presence of every table of the instance.
+ *
+ * Not proven: that the database server accepts every statement. Only an import does.
+ *
+ * @param string $backupFilePath Local backup (.sql or .tpbackup).
+ * @param array  $SETTINGS       TeamPass settings.
+ *
+ * @return array{status: string, reason: string, at: int, size_bytes: int, file_mtime: int, sha256: string, tables: int, rows: int, documents: int}
+ */
+function tpBackupVerifyRestorable(string $backupFilePath, array &$SETTINGS): array
+{
+    require_once __DIR__ . '/backup_verification_logic.php';
+
+    $now = time();
+    clearstatcache(true, $backupFilePath);
+    if (is_file($backupFilePath) === false) {
+        return tpBackupVerificationRecord(false, 'FILE_NOT_FOUND', [], [], $now);
+    }
+    // Rights of the account that runs the tasks: it says nothing about the backup.
+    if (is_readable($backupFilePath) === false) {
+        return tpBackupVerificationRecord(false, 'FILE_UNREADABLE', [], [], $now);
+    }
+    $file = [
+        'size_bytes' => (int) filesize($backupFilePath),
+        'file_mtime' => (int) filemtime($backupFilePath),
+        'sha256' => tpBackupFileSha256($backupFilePath),
+    ];
+
+    $keys = [];
+    try {
+        $keys = tpGetBackupScriptPasskeyCandidates($SETTINGS, false);
+    } catch (Throwable $exception) {
+        // No key at all ends as a decryption failure below.
+    }
+    $keys = $keys === [] ? [] : array_values(array_unique(array_merge(...array_map('tpBackupManualKeyCandidates', $keys))));
+
+    $tmpSql = tpBackupRestoreTempPath('sql');
+    if ($tmpSql === '') {
+        return tpBackupVerificationRecord(false, 'TEMP_FILE_FAILED', $file, [], $now);
+    }
+
+    try {
+        $manifest = [];
+        if (tpBackupIsPackageFilename(basename($backupFilePath)) === true) {
+            $prepared = tpBackupPreparePackageSqlForRestore($backupFilePath, $tmpSql, $keys, $SETTINGS, true, false);
+            if (empty($prepared['success'])) {
+                return tpBackupVerificationRecord(false, (string) ($prepared['error_code'] ?? ''), $file, [], $now);
+            }
+            $manifest = is_array($prepared['manifest'] ?? null) ? $prepared['manifest'] : [];
+        } else {
+            $decrypted = tpDefuseDecryptWithCandidates($backupFilePath, $tmpSql, $keys, $SETTINGS);
+            if (empty($decrypted['success'])) {
+                return tpBackupVerificationRecord(false, 'DECRYPT_FAILED', $file, [], $now);
+            }
+        }
+
+        $inventory = tpBackupPreflightRestoreSql($tmpSql, $manifest);
+
+        // The verdict is about the bytes that were read: a file replaced meanwhile gets none.
+        tpBackupAssertRestoreFileUnchanged($backupFilePath, $file['sha256']);
+
+        return tpBackupVerificationRecord(true, '', $file, [
+            'tables' => count($inventory['tables']),
+            'rows' => (int) array_sum($inventory['rows']),
+            'documents' => count(is_array($manifest['document_entries'] ?? null) ? $manifest['document_entries'] : []),
+        ], $now);
+    } catch (TeamPassRecoveryException $exception) {
+        return tpBackupVerificationRecord(false, $exception->reason, $file, [], $now);
+    } catch (Throwable $exception) {
+        // Driver and library messages may quote archived values: keep the code only.
+        return tpBackupVerificationRecord(false, 'VERIFICATION_FAILED', $file, [], $now);
+    } finally {
+        tpBackupCleanupRestoreFile($tmpSql);
+    }
+}
+
+/**
+ * Write the verdict of tpBackupVerifyRestorable() in the metadata of the backup.
+ *
+ * @param string               $backupFilePath Local backup.
+ * @param array<string, mixed> $record         Record built by tpBackupVerificationRecord().
+ *
+ * @return bool
+ */
+function tpBackupStoreVerification(string $backupFilePath, array $record): bool
+{
+    $updates = ['verification' => $record];
+    // A sidecar created here must not vouch for a schema the verification did not prove.
+    if (is_file(tpGetBackupMetadataPath($backupFilePath)) === false && ($record['status'] ?? '') !== 'ok') {
+        $updates += ['tp_files_version' => null, 'schema_level' => null];
+    }
+
+    return tpUpsertBackupMetadata($backupFilePath, $updates)['success'] === true;
+}
+
+/**
+ * Queue the restore verification of a scheduled backup, once.
+ *
+ * @param string $filename  Basename of the backup, in the scheduled backups directory.
+ * @param string $source    'scheduler' after a scheduled backup, 'manual' from the interface.
+ *
+ * @return string 'queued', 'pending' when one already waits for this file, 'invalid' otherwise.
+ */
+function tpBackupQueueVerification(string $filename, string $source): string
+{
+    $filename = basename($filename);
+    if (str_starts_with($filename, 'scheduled-') === false
+        || tpBackupFileExtensionIsSupported((string) pathinfo($filename, PATHINFO_EXTENSION)) === false) {
+        return 'invalid';
+    }
+
+    $waiting = DB::queryFirstColumn(
+        'SELECT arguments FROM ' . prefixTable('background_tasks') . '
+         WHERE process_type = %s AND is_in_progress IN (0, 1)
+           AND (finished_at IS NULL OR finished_at = "" OR finished_at = 0)',
+        'backup_verify'
+    );
+    foreach ($waiting as $arguments) {
+        $decoded = json_decode((string) $arguments, true);
+        if (is_array($decoded) && ($decoded['file'] ?? '') === $filename) {
+            return 'pending';
+        }
+    }
+
+    DB::insert(
+        prefixTable('background_tasks'),
+        [
+            'created_at' => (string) time(),
+            'process_type' => 'backup_verify',
+            'arguments' => json_encode(['file' => $filename, 'source' => $source === 'manual' ? 'manual' : 'scheduler'], JSON_UNESCAPED_SLASHES),
+            'is_in_progress' => 0,
+            'status' => 'new',
+        ]
+    );
+
+    return 'queued';
+}

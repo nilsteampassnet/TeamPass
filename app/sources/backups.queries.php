@@ -2345,6 +2345,21 @@ function tpCheckRestoreCompatibility(array $SETTINGS, string $serverScope = '', 
             }
 
 
+            require_once __DIR__ . '/backup_verification_logic.php';
+            $schemaLevel = tpGetSchemaLevel();
+            $verifying = [];
+            foreach (DB::queryFirstColumn(
+                'SELECT arguments FROM ' . prefixTable('background_tasks') . '
+                 WHERE process_type = %s AND is_in_progress IN (0, 1)
+                   AND (finished_at IS NULL OR finished_at = "" OR finished_at = 0)',
+                'backup_verify'
+            ) as $arguments) {
+                $decoded = json_decode((string) $arguments, true);
+                if (is_array($decoded) && is_string($decoded['file'] ?? null)) {
+                    $verifying[] = $decoded['file'];
+                }
+            }
+
             $files = [];
             $paths = array_merge(
                 glob(rtrim($dir, '/') . '/scheduled-*.sql') ?: [],
@@ -2365,15 +2380,52 @@ function tpCheckRestoreCompatibility(array $SETTINGS, string $serverScope = '', 
                     'backup_format_version' => $isPackage ? (int) ($meta['backup_format_version'] ?? tpBackupGetPackageFormatVersion()) : null,
                     'backup_type' => $backupType !== '' ? $backupType : 'unknown',
                     'restore_supported' => $restoreSupported,
+                    'verification' => ($proof = tpBackupVerificationState($meta, (int) @filesize($fp), (int) @filemtime($fp), $schemaLevel))
+                        + ['why' => $proof['state'] === 'failed' ? $lang->get(tpBackupVerificationReasonKey($proof['reason'])) : ''],
                     'download' => 'sources/backups.queries.php?type=scheduled_download_backup&file=' . urlencode($bn)
                         . '&key=' . urlencode((string) $session->get('key'))
                         . '&key_tmp=' . urlencode($keyTmp),
                 ];
             }
 
+            foreach ($files as &$listed) {
+                if (in_array($listed['name'], $verifying, true)) {
+                    $listed['verification']['state'] = 'pending';
+                }
+            }
+            unset($listed);
+
             usort($files, fn($a, $b) => $b['mtime'] <=> $a['mtime']);
 
             echo prepareExchangedData(['error' => false, 'files' => $files], 'encode');
+            break;
+
+        case 'scheduled_verify_backup':
+            // Queue the restore verification of one scheduled backup: nothing is imported.
+            if ($post_key !== $session->get('key') || (int)$session->get('user-admin') !== 1) {
+                echo prepareExchangedData(['error' => true, 'message' => 'Not allowed'], 'encode');
+                break;
+            }
+
+            $dataReceived = prepareExchangedData($post_data, 'decode');
+            if (!is_array($dataReceived)) $dataReceived = [];
+            $file = basename((string) ($dataReceived['file'] ?? ''));
+
+            $resolvedVerifyDir = tpBackupResolveScheduledOutputDir((string) tpGetSettingsValue('bck_scheduled_output_dir', tpGetScheduledBackupDefaultDir()), $SETTINGS);
+            if ($resolvedVerifyDir['success'] === false) {
+                echo prepareExchangedData(['error' => true, 'message' => $lang->get('bck_scheduled_output_dir_invalid')], 'encode');
+                break;
+            }
+            $queued = is_file(rtrim($resolvedVerifyDir['path'], '/') . '/' . $file) ? tpBackupQueueVerification($file, 'manual') : 'invalid';
+            if ($queued === 'invalid') {
+                echo prepareExchangedData(['error' => true, 'message' => 'Invalid filename'], 'encode');
+                break;
+            }
+            if ($queued === 'queued' && function_exists('triggerBackgroundHandler')) {
+                triggerBackgroundHandler();
+            }
+
+            echo prepareExchangedData(['error' => false, 'state' => 'pending'], 'encode');
             break;
 
         case 'scheduled_delete_backup':

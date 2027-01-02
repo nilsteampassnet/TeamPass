@@ -115,6 +115,36 @@ function adminNoticesCollectMaintenance(array $SETTINGS, Language $lang): array
         ]);
     }
 
+    // A backup nobody could restore is only found on the bad day. Stored dates only:
+    // the verification itself runs in a background task after each scheduled backup.
+    require_once __DIR__ . '/backup_verification_logic.php';
+    $backupState = [];
+    foreach (DB::query(
+        'SELECT intitule, valeur FROM ' . prefixTable('misc') . '
+        WHERE type = %s AND intitule IN %ls',
+        'settings',
+        ['bck_scheduled_enabled', 'bck_scheduled_verify', 'bck_scheduled_last_completed_at', 'bck_scheduled_last_status',
+            'bck_scheduled_verify_proven_at', 'bck_scheduled_verify_since']
+    ) as $row) {
+        $backupState[$row['intitule']] = (string) $row['valeur'];
+    }
+    if (tpBackupVerificationIsStale(
+        (int) ($backupState['bck_scheduled_enabled'] ?? 0) === 1 && (int) ($backupState['bck_scheduled_verify'] ?? 1) === 1,
+        ($backupState['bck_scheduled_last_status'] ?? '') === 'completed' ? (int) ($backupState['bck_scheduled_last_completed_at'] ?? 0) : 0,
+        (int) ($backupState['bck_scheduled_verify_proven_at'] ?? 0),
+        (int) ($backupState['bck_scheduled_verify_since'] ?? 0),
+        time()
+    ) === true) {
+        $notices[] = adminNoticeBuild([
+            'id' => 'backup_unverified',
+            'severity' => 'warning',
+            'icon' => 'fa-solid fa-shield-halved',
+            'title' => $lang->get('admin_notice_backup_unverified'),
+            'description' => sprintf($lang->get('admin_notice_backup_unverified_desc'), TP_BACKUP_VERIFICATION_STALE_DAYS),
+            'action' => adminNoticeActionLink('index.php?page=backups', $lang->get('open')),
+        ]);
+    }
+
     // Tasks manager has been mandatory since 3.0.0.23.
     if (isset($SETTINGS['enable_tasks_manager']) === true && (int) $SETTINGS['enable_tasks_manager'] === 0) {
         $notices[] = adminNoticeBuild([

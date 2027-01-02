@@ -11,7 +11,7 @@ import Command from './Command.vue'
 import Fields from './Fields.vue'
 import Rules from './Rules.vue'
 import StartBackup from './StartBackup.vue'
-import { PLACES, copyOf, hasPapers, placeForm, placeRequest } from './backups.js'
+import { PLACES, copyOf, hasPapers, placeForm, placeRequest, proofOf } from './backups.js'
 import { fill } from './flow.js'
 import { changedFields, count, drafted } from './pages.js'
 import { lastBackup, sizeOf } from './server.js'
@@ -67,13 +67,14 @@ const facts = computed(() => known.value && [
   // The other place is only known once it has been read
   lists.value.away && (lists.value.away.some(({ name }) => name === copyOf(known.value.name)) ? t.pilot_file_both : t.pilot_file_here)
 ].filter(Boolean).join('. '))
+const proof = computed(() => known.value ? proofOf(known.value, t, moment) : null)
 const source = ref(null)
 const goBack = () => { source.value = { list: 'scheduled', name: night.value.file.name, title: `${day(night.value, true)}, ${hour(night.value.file.at)}`, lost: lost.value, own: false } }
 const byHand = ref(false)
 
 const starter = ref(null)
 const started = type => props.done(type === 'externalized_run_now' ? t.pilot_copy_queued : t.pilot_backup_queued, null)
-const isMoving = computed(() => page.value.pending || page.value.copying)
+const isMoving = computed(() => page.value.pending || page.value.copying || page.value.verifying)
 let timer
 watch(isMoving, (on, before) => {
   window.clearInterval(timer)
@@ -168,9 +169,10 @@ onMounted(wish)
         <button v-for="(entry, index) in nights" :id="'night-' + index" :key="entry.day" type="button" class="h-20 @3xl:h-32 rounded-md flex flex-col justify-end items-center" :class="[picked === index ? 'bg-(--tint) ring-2 ring-primary' : entry.file && 'hover:bg-elevated', entry.file && 'cursor-pointer']" :disabled="!entry.file" :tabindex="picked === index ? 0 : -1" :aria-pressed="picked === index" :aria-label="entry.file ? `${day(entry, true)}, ${sizeOf(entry.file.size)}` : `${day(entry, true)}, ${t.pilot_night_none}`" :title="day(entry, true)" @click="picked = index"><span class="w-3/5 rounded-t-sm" :class="entry.file ? 'bg-primary' : 'bg-accented'" :style="{ height: entry.file ? `${Math.max(8, entry.file.size / largest * 62)}%` : '3px' }" /><span class="text-xs py-1" :class="picked === index ? 'font-bold text-highlighted' : 'text-muted'">{{ day(entry) }}</span></button>
       </div>
       <div v-if="night" id="night" class="mt-4 rounded-xl bg-(--tint) p-4 flex flex-wrap items-center gap-x-6 gap-y-3" aria-live="polite">
-        <div class="flex-1 basis-80 min-w-0"><h3 class="text-xl font-bold text-highlighted first-letter:uppercase">{{ day(night, true) }}, {{ hour(night.file.at) }}</h3><p class="mt-1">{{ sizeOf(night.file.size) }}. {{ lost }}</p><p v-if="facts" id="night-facts" class="text-sm text-muted">{{ facts }}</p></div>
+        <div class="flex-1 basis-80 min-w-0"><h3 class="text-xl font-bold text-highlighted first-letter:uppercase">{{ day(night, true) }}, {{ hour(night.file.at) }}</h3><p class="mt-1">{{ sizeOf(night.file.size) }}. {{ lost }}</p><p v-if="facts" id="night-facts" class="text-sm text-muted">{{ facts }}</p><p v-if="proof" id="night-proof" class="mt-1 flex items-start gap-2 text-sm"><UIcon :name="proof.icon" class="size-5 shrink-0" :class="[proof.tone, proof.state === 'pending' && 'animate-spin']" /><span class="min-w-0 break-words text-highlighted">{{ proof.line }}</span></p></div>
         <div class="flex flex-wrap gap-2">
           <UButton v-if="known" id="night-download" size="xl" color="neutral" variant="ghost" icon="i-lucide-download" :to="known.download" external>{{ t.pilot_file_download }}</UButton>
+          <UButton v-if="proof && proof.state !== 'pending'" id="night-verify" size="xl" color="neutral" variant="ghost" icon="i-lucide-shield-check" :loading="state.busy === 'scheduled_verify_backup'" @click="files.verify(known)">{{ t.pilot_verify_go }}</UButton>
           <UButton v-if="known" id="night-drop" size="xl" color="neutral" variant="ghost" icon="i-lucide-trash-2" @click="files.remove('scheduled', known)">{{ t.pilot_file_drop }}</UButton>
           <UButton id="go-back" size="xl" color="neutral" variant="outline" icon="i-lucide-history" @click="goBack">{{ t.pilot_go_back }}</UButton>
         </div>

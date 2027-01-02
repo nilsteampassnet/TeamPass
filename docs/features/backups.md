@@ -246,6 +246,30 @@ To restore from a scheduled backup:
 
 > 💡 Scheduled backups use the **instance encryption key** automatically. No manual key entry is required for restore.
 
+### Restore verification
+
+A backup that cannot be restored is usually found on the day it is needed. After each scheduled backup, TeamPass therefore checks that the file it has just written could be restored on this instance. It runs in a background task of its own: the backup neither waits for it nor fails because of it.
+
+The verification replays every control a restore runs before it touches the database, and imports nothing:
+
+- the file is decrypted with the instance encryption key;
+- the archive and its checksums are valid, the attached files included when the backup holds them;
+- the whole dump is read, statement by statement;
+- it was made for the current database schema;
+- it belongs to the instance key of this server, so its passwords could be read here;
+- every table of the instance is in it.
+
+What it does not prove: that the database server accepts each statement (only a real import does), and that the externalized copy is readable.
+
+The result is kept with the backup and shown in the control centre of the administrators (*Backups*): `Verified on …`, or the reason of the failure. The `Verify` button starts it again on any scheduled backup. On-the-fly backups, whose key the server does not hold, and externalized copies are not verified.
+
+- **When a verification fails**, administrators get a notification, and the email report when it is enabled.
+- **The last verified backup is never purged**, even when it is older than the retention: an old backup that restores is better than recent ones nobody could verify.
+- **A warning appears on the dashboard** when backups have been made for more than 7 days and none of them passed the verification.
+- **After an upgrade that changes the database schema**, earlier backups no longer count as verified: they cannot be restored on the new version. The next scheduled backup is verified as usual.
+
+The verification needs temporary space of the size of the backup, and takes about as long as the backup itself. It is on by default; the switch is **Each backup is verified once it is made**, with the rules of the backups.
+
 ### Using a different encryption key
 
 If you are restoring a backup from a different Teampass instance (migration scenario), you may need to provide the original encryption key:
@@ -448,7 +472,7 @@ Remote externalized destinations are not included in this local storage usage in
 
 1. **Regular backups**: Enable scheduled backups with daily frequency for critical installations
 2. **Off-site storage**: Use externalized backups or periodically download backups and store them in a separate location
-3. **Test restores**: Regularly test that backups can be restored successfully
+3. **Test restores**: Keep the restore verification of the scheduled backups on, and still run a real restore on a test server from time to time: only an import proves that the database server accepts the backup
 4. **Secure keys**: Store encryption keys securely, separate from the backup files
 5. **Monitor notifications**: Enable the in-app notification centre for administrator alerts, and optionally enable email reports for backup failures
 6. **Retention policy**: Balance storage space with your recovery requirements

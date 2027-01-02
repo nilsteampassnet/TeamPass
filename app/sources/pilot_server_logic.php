@@ -52,7 +52,7 @@ const PILOT_PLANS = [
 
 /** Background tasks => end of the language key that names them. */
 const PILOT_JOBS = [
-    'database_backup' => 'backup', 'externalized_backup' => 'offsite', 'send_email' => 'mail', 'secure_send_email' => 'mail',
+    'database_backup' => 'backup', 'externalized_backup' => 'offsite', 'backup_verify' => 'verify', 'send_email' => 'mail', 'secure_send_email' => 'mail',
     'new_item' => 'keys', 'item_copy' => 'keys', 'item_update_create_keys' => 'keys', 'restore_missing_sharekeys' => 'keys',
     'create_user_keys' => 'account', 'migrate_user_personal_items' => 'account', 'user_build_cache_tree' => 'tree',
     'file_integrity_scan' => 'files', 'inactive_users_housekeeping' => 'asleep', 'security_nudge_digest' => 'digest',

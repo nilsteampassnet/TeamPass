@@ -222,6 +222,7 @@ const PILOT_RULES = [
             'keep' => ['setting' => 'bck_scheduled_retention_days', 'values' => [], 'default' => '30', 'least' => 1, 'most' => 3650],
         ]],
         'papers' => ['icon' => 'file-check', 'switch' => 'bck_scheduled_include_documents', 'needs' => ['bck_scheduled_enabled']],
+        'verify' => ['icon' => 'shield-check', 'switch' => 'bck_scheduled_verify', 'needs' => ['bck_scheduled_enabled']],
         'report' => ['icon' => 'mail', 'switch' => 'bck_scheduled_email_report_enabled', 'needs' => ['bck_scheduled_enabled'], 'knobs' => [
             'when' => ['setting' => 'bck_scheduled_email_report_only_failures', 'values' => ['0', '1'], 'default' => '0'],
         ]],

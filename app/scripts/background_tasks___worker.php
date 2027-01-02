@@ -149,6 +149,9 @@ class TaskWorker {
                 case 'externalized_backup':
                     $this->handleExternalizedBackup($this->taskData);
                     break;
+                case 'backup_verify':
+                    $this->handleBackupVerify($this->taskData);
+                    break;
                 case 'inactive_users_housekeeping':
                     $this->handleInactiveUsersHousekeeping();
                     break;
@@ -334,6 +337,17 @@ class TaskWorker {
                 }
             }
 
+            // Restore verification runs apart: the backup neither waits for it nor fails with it.
+            try {
+                if ((int) $this->getMiscSetting('bck_scheduled_verify', '1') === 1) {
+                    tpBackupQueueVerification((string) $this->taskData['backup_file'], 'scheduler');
+                }
+            } catch (Throwable $e) {
+                if (LOG_TASKS === true) {
+                    $this->logger->log('database_backup: unable to queue the restore verification: ' . $e->getMessage(), 'ERROR');
+                }
+            }
+
             if ($externalizedQueued === false) {
                 $reportStatus = 'completed';
                 $reportMessage = $scheduledMessage;
@@ -368,6 +382,79 @@ class TaskWorker {
                 'database_backup: created ' . ($this->taskData['backup_file'] ?? '') . ' (' . $this->taskData['backup_size_bytes'] . ' bytes)',
                 'INFO'
             );
+        }
+    }
+
+    /**
+     * Verify that a scheduled backup could be restored, without importing it.
+     *
+     * The verdict goes to the metadata of the backup. A failure that only tells
+     * about the server (no temporary space) fails the task and leaves no verdict.
+     *
+     * @param array<string, mixed> $taskData Task arguments: file, source.
+     *
+     * @return void
+     */
+    private function handleBackupVerify(array $taskData): void
+    {
+        require_once __DIR__ . '/../sources/backup.functions.php';
+        require_once __DIR__ . '/../sources/backup_verification_logic.php';
+
+        $filename = basename((string) ($taskData['file'] ?? ''));
+        $directory = tpBackupResolveScheduledOutputDir($this->getMiscSetting('bck_scheduled_output_dir', ''), $this->settings);
+        if ($filename === '' || str_starts_with($filename, 'scheduled-') === false
+            || tpBackupFileExtensionIsSupported((string) pathinfo($filename, PATHINFO_EXTENSION)) === false
+            || $directory['success'] === false) {
+            throw new Exception('Invalid backup to verify: ' . $filename);
+        }
+        $path = rtrim((string) $directory['path'], '/\\') . '/' . $filename;
+        // Removed by an administrator or by the retention since it was queued: nothing to say.
+        if (is_file($path) === false) {
+            $this->taskData['verification'] = 'missing';
+            return;
+        }
+
+        $record = tpBackupVerifyRestorable($path, $this->settings);
+        $this->taskData['verification'] = $record['status'];
+        $this->taskData['verification_reason'] = $record['reason'];
+        if ($record['status'] !== 'ok' && tpBackupVerificationReasonIsAboutServer($record['reason']) === true) {
+            throw new Exception('Restore verification could not run: ' . $record['reason']);
+        }
+        if (tpBackupStoreVerification($path, $record) === false) {
+            throw new Exception('Restore verification result could not be written for ' . $filename);
+        }
+
+        if ($this->getMiscSetting('bck_scheduled_verify_since', '') === '') {
+            $this->upsertMiscSetting('bck_scheduled_verify_since', (string) $record['at']);
+        }
+        if ($record['status'] === 'ok') {
+            // When the most recent proven backup was written, not when it was verified.
+            if ($record['file_mtime'] > (int) $this->getMiscSetting('bck_scheduled_verify_proven_at', '0')) {
+                $this->upsertMiscSetting('bck_scheduled_verify_proven_at', (string) $record['file_mtime']);
+            }
+            if (LOG_TASKS === true) {
+                $this->logger->log('backup_verify: ' . $filename . ' is restorable (' . $record['tables'] . ' tables, ' . $record['rows'] . ' rows)', 'INFO');
+            }
+            return;
+        }
+
+        $message = 'Restore verification failed for ' . $filename . ': '
+            . (new Language('english'))->getShipped(tpBackupVerificationReasonKey($record['reason']))
+            . ' [' . $record['reason'] . ']';
+        if (LOG_TASKS === true) {
+            $this->logger->log('backup_verify: ' . $message, 'ERROR');
+        }
+        tpNotifyBackupFailure('verify-' . $filename, 'scheduled', $message);
+        try {
+            $this->queueScheduledBackupReportEmail('failed', $message, [], [
+                'file' => $filename,
+                'size_bytes' => $record['size_bytes'],
+                'output_dir' => (string) $directory['path'],
+                'retention_days' => (int) $this->getMiscSetting('bck_scheduled_retention_days', '30'),
+                'purge_deleted' => (int) $this->getMiscSetting('bck_scheduled_last_purge_deleted', '0'),
+            ]);
+        } catch (Throwable) {
+            // best effort only
         }
     }
 
@@ -1505,8 +1592,25 @@ class TaskWorker {
             glob(rtrim($dir, '/') . '/scheduled-*.sql') ?: [],
             glob(rtrim($dir, '/') . '/scheduled-*.' . tpBackupGetPackageExtension()) ?: []
         );
+
+        // The last backup proven restorable outlives the retention: better an old
+        // backup that restores than only recent ones nobody could verify.
+        require_once __DIR__ . '/../sources/backup_verification_logic.php';
+        $known = [];
+        $schemaLevel = tpGetSchemaLevel();
         foreach ($paths as $file) {
-            if (!is_file($file)) {
+            if (is_file($file)) {
+                $mtime = (int) @filemtime($file);
+                $known[$file] = [
+                    'mtime' => $mtime,
+                    'verified' => tpBackupVerificationState(tpReadBackupMetadata($file), (int) @filesize($file), $mtime, $schemaLevel)['state'] === 'ok',
+                ];
+            }
+        }
+        $kept = tpBackupVerificationKeptFile($known);
+
+        foreach ($paths as $file) {
+            if (!is_file($file) || $file === $kept) {
                 continue;
             }
 
@@ -1618,6 +1722,15 @@ class TaskWorker {
             return (string) json_encode([
                 'item_id' => $this->taskData['item_id'],
                 'author'  => $this->taskData['author'],
+            ]);
+        }
+
+        if ($this->processType === 'backup_verify') {
+            return (string) json_encode([
+                'file' => basename((string) ($this->taskData['file'] ?? '')),
+                'source' => (string) ($this->taskData['source'] ?? ''),
+                'verification' => (string) ($this->taskData['verification'] ?? ''),
+                'reason' => (string) ($this->taskData['verification_reason'] ?? ''),
             ]);
         }
 

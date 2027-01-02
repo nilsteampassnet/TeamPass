@@ -1585,6 +1585,10 @@ class BackgroundTasksHandler {
                 $endpointId = (int) ($args['endpoint_id'] ?? 0);
                 return $endpointId > 0 ? 'lapr-endpoint:' . $endpointId : null;
 
+            case 'backup_verify':
+                // One at a time: each reads a whole backup into a temporary file
+                return 'backup-verify';
+
             case 'lapr_rotation':
                 $endpointId = (int) ($task['lapr_endpoint_id'] ?? 0);
                 return $endpointId > 0 ? 'lapr-endpoint:' . $endpointId : null;
