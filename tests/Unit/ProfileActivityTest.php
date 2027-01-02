@@ -123,6 +123,7 @@ final class ProfileActivityTest extends TestCase
         foreach ([
             'at_access' => ['request', 'Demande d’accès', 'Access requested'],
             'at_shown' => ['view', 'Élément consulté', 'Item viewed'],
+            'at_creation' => ['create', 'Élément créé', 'Item created'],
             'at_modification' => ['edit', 'Élément modifié', 'Item edited'],
         ] as $action => [$kind, $french, $english]) {
             $row['item_action'] = $action;
@@ -154,6 +155,7 @@ final class ProfileActivityTest extends TestCase
             foreach (['all', 'connections', 'views', 'edits'] as $filter) {
                 $links = profileActivityLinks(profileActivityFilter($filter), $lang);
                 self::assertCount(4, $links);
+                self::assertSame($locale === 'french' ? 'Créations et modifications' : 'Item creations and edits', $links[3]['label']);
                 self::assertSame(1, count(array_filter(array_column($links, 'active'))));
                 foreach ($links as $link) {
                     parse_str((string) parse_url($link['href'], PHP_URL_QUERY), $query);
@@ -179,8 +181,8 @@ final class ProfileActivityTest extends TestCase
             }
         };
         $db->exec("CREATE TABLE sys (id INTEGER PRIMARY KEY, date TEXT, type TEXT, label TEXT, field_1 TEXT, qui TEXT);
-            CREATE TABLE actions (increment_id INTEGER PRIMARY KEY, date TEXT, action TEXT, id_user INTEGER, id_item INTEGER);
-            CREATE TABLE entries (id INTEGER PRIMARY KEY);
+            CREATE TABLE actions (increment_id INTEGER PRIMARY KEY, date TEXT, action TEXT, id_user INTEGER, id_item INTEGER, raison TEXT);
+            CREATE TABLE entries (id INTEGER PRIMARY KEY, created_at TEXT);
             INSERT INTO sys VALUES
                 (1, '999999999', 'user_connection', 'connection', '', '42'),
                 (2, '1700000000', 'user_mngt', 'at_api_session_revoked', '1', '42'),
@@ -188,8 +190,8 @@ final class ProfileActivityTest extends TestCase
                 (4, '1700000001', 'user_connection', 'connection', '', '43'),
                 (5, '1700000002', 'failed_auth', 'bad', '', '42'),
                 (6, '1700000003', 'error', 'error', '', '42.0.0.1');
-            INSERT INTO entries VALUES (7);
-            INSERT INTO actions VALUES
+            INSERT INTO entries VALUES (7, '1700000000'), (9, '1900000001');
+            INSERT INTO actions (increment_id, date, action, id_user, id_item) VALUES
                 (1, '1700000000', 'at_access', 42, 7),
                 (2, '1700000004', 'at_access', 43, 7),
                 (3, '1700000005', 'at_shown', 42, 7),
@@ -220,12 +222,17 @@ final class ProfileActivityTest extends TestCase
             (51, '1800000004', 'user_connection', 'at_2fa_google_code_send_by_email', '', '42'),
             (52, '1800000005', 'user_connection', 'connection', '', '43')");
         for ($i = 9; $i <= 50; ++$i) {
-            $db->exec("INSERT INTO actions VALUES ($i, '1900000000', 'at_shown', 42, 7)");
+            $db->exec("INSERT INTO actions VALUES ($i, '1900000000', 'at_shown', 42, 7, '')");
         }
+        // Opening the newly created item must not push an older view out of the first 40.
+        $db->exec("INSERT INTO actions VALUES
+            (51, '1900000001', 'at_creation', 42, 9, ''),
+            (52, '1900000002', 'at_shown', 42, 9, ''),
+            (53, '1900000003', 'at_creation', 43, 7, 'tp_src=api')");
         foreach ([
-            'all' => range(50, 11),
+            'all' => [51, ...range(50, 12)],
             'views' => range(50, 11),
-            'edits' => [5],
+            'edits' => [51, 5],
             'connections' => range(50, 11),
         ] as $filter => $expected) {
             [$sql, $args] = profileActivityQuery(42, $tables, $filter);

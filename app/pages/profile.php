@@ -696,6 +696,7 @@ $activeTab = ($profileSections[$get['tab']] ?? false) === true ? $get['tab'] : '
                                 'passkey' => 'fa-fingerprint text-success',
                                 'request' => 'fa-key text-muted',
                                 'view' => 'fa-eye text-muted',
+                                'create' => 'fa-plus text-muted',
                                 'edit' => 'fa-pen text-muted',
                                 'device' => 'fa-mobile-screen text-muted',
                                 'extension' => 'fa-puzzle-piece text-muted',
