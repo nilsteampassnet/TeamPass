@@ -52,7 +52,7 @@ foreach ([
     'index_get_identified', 'index_login', 'index_maintenance_mode_admin', 'index_password',
     'index_session_duration', 'loading_main_page', 'log_in', 'login_change_account',
     'login_classic_page', 'login_code_app_help', 'login_code_email_help', 'login_code_new',
-    'login_code_temporary', 'login_code_title', 'login_code_use_app', 'login_code_use_temporary',
+    'login_code_setup_title', 'login_code_setup', 'login_code_start', 'login_code_temporary', 'login_code_title', 'login_code_use_app', 'login_code_use_temporary',
     'login_duo_help', 'login_duo_start', 'login_duration_change', 'login_duration_summary',
     'login_hide_password', 'login_method_code', 'login_or', 'login_other_method',
     'login_page_refresh_countdown', 'login_page_refresh_needed',

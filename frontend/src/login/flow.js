@@ -273,7 +273,8 @@ export function createLoginFlow (state, config, deps) {
         duo_code: config.duo.code, duo_state: config.duo.state, user_2fa_selection: 'duo'
       })
     } else if (method === 'google') {
-      data.GACode = state.code
+      if (state.codeKind === 'setup') data.start_totp = true
+      else data.GACode = state.code
     } else if (method === 'yubico') {
       Object.assign(data, {
         yubico_key: state.yubicoKey,
@@ -394,8 +395,9 @@ export function createLoginFlow (state, config, deps) {
       return
     }
     state.code = ''
-    state.codeKind = 'app'
-    state.screen = state.methods[0]
+    const step = result.mfa_methods?.google_enrollment
+    state.codeKind = step === 'new' ? 'setup' : step === 'temporary' ? 'temporary' : 'app'
+    state.screen = data.start_totp && state.methods.includes('google') ? 'google' : state.methods[0]
     if (result.mfa_enrollment_started === true) {
       // A temporary code has just been sent by e-mail: this is the one to type
       if (state.methods.includes('google')) {
@@ -450,7 +452,7 @@ export function createLoginFlow (state, config, deps) {
       state.missing = true
       return
     }
-    if (state.screen === 'google') {
+    if (state.screen === 'google' && state.codeKind !== 'setup') {
       state.code = state.code.trim()
       if (state.code === '') {
         state.badCode = true

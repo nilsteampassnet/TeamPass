@@ -188,7 +188,7 @@ See [Passkeys](passkeys.md#signing-in-to-teampass-with-a-passkey) for the settin
 
 When `Google Authenticator` is the selected MFA protocol, a user has to enroll their authenticator app (Google Authenticator, FreeOTP, Authy, etc.) the first time. The flow is:
 
-1. A **temporary code** is sent to the user by e-mail (automatically when MFA is first required, or when an administrator generates one — see below).
+1. After the password is verified, TeamPass queues a **temporary code** by e-mail if the authenticator app is the only method. If several methods are available, choose the app and select **Email me the setup code**. Choosing another method sends nothing. If a code is already pending, enter it or request a new one.
 2. On the login page the user enters their **login**, **password** and this **temporary code**.
 3. Once the temporary code is accepted, Teampass displays a **QR code**. The user scans it with their authenticator app.
 4. The user logs in again, this time entering the **6-digit code** produced by the app. Enrollment is complete only at this step.

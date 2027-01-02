@@ -230,6 +230,30 @@ test('the second factor is asked by the server, then sent with the same credenti
   assert.equal(page.requests[2].sent.data.pw, 'enc-p<w>é')
 })
 
+test('first TOTP setup with another method is explicit, retryable and resumes after a lost response', async () => {
+  const challenge = step => answer({ error: '2fa_not_set',
+    mfa_methods: { google: true, webauthn: true, google_enrollment: step } })
+  const page = await createPage({ server: [challenge('new'), answer({ error: true, mfa_setup_error: true, message: 'Unavailable' }), challenge('temporary')] })
+  typed(page)
+  await page.flow.submit()
+  assert.equal(page.state.screen, 'webauthn')
+  page.flow.chooseMethod('google')
+  assert.equal(page.state.codeKind, 'setup')
+  assert.equal(page.requests.length, 1)
+  await page.flow.submit()
+  assert.equal(page.requests[1].sent.data.start_totp, true)
+  assert.equal(page.requests[1].sent.data.GACode, undefined)
+  assert.equal(page.state.notice.text, 'Unavailable')
+  assert.equal(page.state.codeKind, 'setup')
+  page.flow.chooseMethod('webauthn')
+  page.flow.chooseMethod('google')
+  await page.flow.submit()
+  assert.equal(page.state.screen, 'google')
+  assert.equal(page.state.codeKind, 'temporary')
+  page.flow.changeAccount()
+  assert.equal(page.state.codeKind, 'app')
+})
+
 test('the temporary code of a first enrolment leads to the QR code', async () => {
   const page = await createPage({
     server: [

@@ -327,6 +327,8 @@ declare(strict_types=1);
     function resetMfaStep() {
         mfaStepPending = false;
         cachedMfaData = null;
+        $('#but_identify_user').removeClass('hidden');
+        $('#div-2fa-google-qr').html('');
         webauthnMfaPending = null;
         $('#2fa_user_selection').val('');
         $('#2fa_methods_selector').addClass('hidden');
@@ -516,6 +518,10 @@ declare(strict_types=1);
             // Clear userOauth2Info
             store.set('userOauth2Info', '');
             launchIdentify(false, '<?php echo isset($nextUrl) === true ? $nextUrl : ''; ?>');
+        });
+
+        $('#start-totp').click(function() {
+            launchIdentify(false, <?php echo json_encode($nextUrl ?? '', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>);
         });
 
         // Passkey second factor. Without a pending challenge the button asks the server for
@@ -1186,7 +1192,14 @@ declare(strict_types=1);
 
         // Google 2FA
         if (mfaMethod === 'google' && availableMfaMethods !== null && availableMfaMethods.google === true) {
-            mfaData['GACode'] = $('#ga_code').val();
+            if (availableMfaMethods.google_enrollment === 'new') {
+                if ($('#2fa_user_selection').val() !== 'google') {
+                    return false;
+                }
+                mfaData['start_totp'] = true;
+            } else {
+                mfaData['GACode'] = $('#ga_code').val();
+            }
         }
 
         // Yubico
@@ -1371,7 +1384,10 @@ declare(strict_types=1);
                         cachedMfaData = data.mfa_methods;
                     }
                     let continueWithoutInput = false;
-                    if (cachedMfaData !== null) {
+                    if (sharedData.start_totp === true && cachedMfaData?.google === true) {
+                        // Keep the existing method selector and the user's choice.
+                        showGoogleEnrollment(cachedMfaData.google_enrollment);
+                    } else if (cachedMfaData !== null) {
                         continueWithoutInput = showMFAMethodForUser(cachedMfaData);
                     }
                     if (data.mfa_enrollment_started === true) {
@@ -1490,6 +1506,8 @@ declare(strict_types=1);
                             '<?php echo $lang->get('mfa_flash'); ?></p></div>');
                     // Render the QR code locally from the otpauth:// URI (no external service)
                     renderTotpQrCode('div-2fa-google-qr-canvas', data.qr_text);
+                    cachedMfaData.google_enrollment = 'pending_validation';
+                    $('#ga-temporary').addClass('hidden');
                     $('#ga_code')
                         .val('')
                         .focus();
@@ -1963,7 +1981,13 @@ declare(strict_types=1);
                         }
                     );
                 } else {
-                    // Inform user
+                    if (cachedMfaData === null || cachedMfaData.google !== true) {
+                        return;
+                    }
+                    cachedMfaData.google_enrollment = 'temporary';
+                    $('#div-2fa-google-qr').html('');
+                    $('#ga_code').val('');
+                    showGoogleEnrollment('temporary');
                     toastr.remove();
                     toastr.success(
                         data.email_result,
@@ -1987,6 +2011,15 @@ declare(strict_types=1);
         // MFA selector is hidden by default and shown only after verifying
         // that the specific user belongs to a role that requires MFA.
         // See showMFAMethodForUser() called from launchIdentify().
+    }
+
+    // A user without an authenticator needs an invitation before there is a code to type.
+    function showGoogleEnrollment(step) {
+        const setup = step === 'new';
+        $('#ga-setup')[setup ? 'removeClass' : 'addClass']('hidden');
+        $('#ga-input, #but_identify_user')[setup ? 'addClass' : 'removeClass']('hidden');
+        $('#ga-temporary')[step === 'temporary' ? 'removeClass' : 'addClass']('hidden');
+        $(setup ? '#start-totp' : '#ga_code').focus();
     }
 
     /**
@@ -2055,8 +2088,9 @@ declare(strict_types=1);
                     $('#div-2fa-' + twofaMethod).removeClass('hidden');
 
                     // Make focus
+                    $('#but_identify_user').removeClass('hidden');
                     if (twofaMethod === 'google') {
-                        $('#ga_code').focus();
+                        showGoogleEnrollment(cachedMfaData.google_enrollment);
                     } else if (twofaMethod === 'yubico') {
                         $('#yubico_key').focus();
                     } else if (twofaMethod === 'webauthn') {
@@ -2070,7 +2104,7 @@ declare(strict_types=1);
             if (data.google === true) {
                 $('#2fa_user_selection').val('google');
                 $('#div-2fa-google').removeClass('hidden');
-                $('#ga_code').focus();
+                showGoogleEnrollment(data.google_enrollment);
             } else if (data.yubico === true) {
                 $('#2fa_user_selection').val('yubico');
                 $('#div-2fa-yubico').removeClass('hidden');

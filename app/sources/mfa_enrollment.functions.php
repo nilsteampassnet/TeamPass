@@ -15,6 +15,23 @@ use TeampassClasses\Language\Language;
 require_once __DIR__ . '/emails_transport_logic.php';
 
 /**
+ * Next step for Google Authenticator. Older accounts with a secret and no
+ * enrolment marker already use their app. A displayed QR still needs proof.
+ */
+function totpEnrollmentState(array $user): string
+{
+    if (trim((string) ($user['ga'] ?? '')) === '') {
+        return 'new';
+    }
+
+    return match (trim((string) ($user['ga_temporary_code'] ?? ''))) {
+        '', 'none', 'done' => 'active',
+        'pending_validation' => 'pending_validation',
+        default => 'temporary',
+    };
+}
+
+/**
  * Save the new authenticator and its queued invitation together. A failed reset must
  * leave the previous authenticator working. The caller has already checked the demand.
  *

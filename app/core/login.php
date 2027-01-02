@@ -250,7 +250,12 @@ if ((int) ($SETTINGS['webauthn_login_mode'] ?? 0) !== 0) {
 if (isset($SETTINGS['google_authentication']) === true && (int) $SETTINGS['google_authentication'] === 1) {
     echo '
         <div id="div-2fa-google" class="mb-3 div-2fa-method hidden">
-            <div class="input-group has-feedback mb-2">
+            <div id="ga-setup" class="hidden">
+                <p>' . htmlspecialchars($lang->get('login_code_setup'), ENT_QUOTES, 'UTF-8') . '</p>
+                <button type="button" class="btn btn-primary btn-block" id="start-totp">' . htmlspecialchars($lang->get('login_code_start'), ENT_QUOTES, 'UTF-8') . '</button>
+            </div>
+            <p id="ga-temporary" class="hidden">' . htmlspecialchars($lang->get('login_code_email_help'), ENT_QUOTES, 'UTF-8') . '</p>
+            <div id="ga-input" class="input-group has-feedback mb-2">
                 <div class="input-group-prepend infotip" title="' . $lang->get('mfa_unique_code') . '">
                     <span class="input-group-text"><i class="fa-solid fa-key fa-fw"></i></span>
                 </div>
