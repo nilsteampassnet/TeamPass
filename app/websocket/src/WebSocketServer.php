@@ -138,7 +138,10 @@ class WebSocketServer
 
         // Check connection limit per user
         $existingConnections = $this->connections->getUserConnections($userData['user_id']);
-        $maxConnections = $this->config['max_connections_per_user'] ?? 5;
+        // Everybody signed in with a shared account counts as that one user
+        $maxConnections = ($userData['shared_account'] ?? false) === true
+            ? \TP_WEB_SESSION_MAX_PER_ACCOUNT
+            : ($this->config['max_connections_per_user'] ?? 5);
 
         if (count($existingConnections) >= $maxConnections) {
             $conn->closeCause = 'max_connections';

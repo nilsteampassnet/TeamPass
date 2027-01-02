@@ -91,14 +91,24 @@ class AuthValidator
         $userId = (int) ($userData['user-id'] ?? 0);
         $key = $userData['key'] ?? null;
         $user = $userId > 0 ? \webSocketActiveHttpUser($userId) : null;
-        if ($user === null || !is_string($key) || !hash_equals((string) $user['key_tempo'], $key)) {
+        if ($user === null || !is_string($key) || \tpWebSessionKeyMatches($userId, $key, $user) === false) {
+            return null;
+        }
+        // A shared account: the socket stands on the session of this person, not on the account
+        $user = \webSocketHttpSession($userId, (int) $user['allow_concurrent_sessions'] === 1 ? \tpWebSessionIdOfKey($userId, $key) : null);
+        if ($user === null) {
             return null;
         }
 
         $formatted = $this->formatUserData($userData);
         if ($formatted !== null) {
-            $formatted['session_fingerprint'] = hash('sha256', $key);
+            // The marker of the account, as every recheck compares it: the key of the session
+            // for one person, the epoch of the account when several people share it. The
+            // session itself is then rechecked through web_session_id.
+            $formatted['session_fingerprint'] = hash('sha256', (string) $user['key_tempo']);
             $formatted['is_admin'] = (int) $user['admin'] === 1;
+            $formatted['web_session_id'] = $user['web_session_id'];
+            $formatted['shared_account'] = $user['web_session_id'] !== null;
         }
         return $formatted;
     }
@@ -187,6 +197,8 @@ class AuthValidator
             ),
             'is_admin' => (int) $tokenData['admin'] === 1,
             'auth_method' => 'ws_token',
+            'web_session_id' => $tokenData['web_session_id'],
+            'shared_account' => $tokenData['web_session_id'] !== null,
             'session_fingerprint' => hash('sha256', (string) $tokenData['key_tempo']),
             'reconnect_token' => $reconnectToken,
             'reconnect_session_end' => (int) $tokenData['session_end'],
@@ -272,7 +284,9 @@ class AuthValidator
             $user = $this->loadApiUser($userId);
             return $user !== null && $this->isApiSessionActive($data, (string) $user['session_key']);
         }
-        $httpUser = \webSocketActiveHttpUser($userId);
+        // For a shared account, the session of this socket only: closing it closes the socket
+        $webSessionId = $data['web_session_id'] ?? null;
+        $httpUser = \webSocketHttpSession($userId, is_int($webSessionId) ? $webSessionId : null);
         return $httpUser !== null && hash_equals(hash('sha256', (string) $httpUser['key_tempo']), $fingerprint);
     }
 

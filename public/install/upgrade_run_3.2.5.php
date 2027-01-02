@@ -336,6 +336,32 @@ mysqli_query(
      VALUES ('admin', 'new_device_login_alert', '1')"
 );
 
+// Shared accounts: several people signed in at once with one designated account, and an own
+// session maximum for any account. Off by default, and no account is designated.
+require_once TEAMPASS_ROOT . '/app/sources/web_sessions_logic.php';
+foreach (webSessionUserColumns() as $column => $definition) {
+    if (addColumnIfNotExist($pre . 'users', $column, $definition) === false) {
+        echo '[{"finish":"1", "msg":"", "error":"Error adding column ' . $column . ' to users table: ' . addslashes(mysqli_error($db_link)) . '"}]';
+        mysqli_close($db_link);
+        exit();
+    }
+}
+foreach ([
+    'web_sessions' => webSessionsSchemaSql($pre . 'web_sessions'),
+    'log_items_web_sessions' => webSessionsLogLinkSchemaSql($pre . 'log_items_web_sessions'),
+] as $table => $sql) {
+    if (mysqli_query($db_link, $sql) === false) {
+        echo '[{"finish":"1", "msg":"", "error":"Error creating ' . $table . ' table: ' . addslashes(mysqli_error($db_link)) . '"}]';
+        mysqli_close($db_link);
+        exit();
+    }
+}
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'concurrent_web_sessions_enabled', '0')"
+);
+
 // Restore verification of each scheduled backup, without import. On by default: it only reads
 // the backup that was just written, in a background task of its own.
 mysqli_query(

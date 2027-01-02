@@ -107,7 +107,8 @@ final class AuthorizationTestSocket implements ConnectionInterface
 $schema = [
     'users' => 'id INT PRIMARY KEY, login VARCHAR(100), name VARCHAR(100), lastname VARCHAR(100), admin TINYINT,
         read_only TINYINT DEFAULT 0, disabled TINYINT DEFAULT 0, personal_folder TINYINT DEFAULT 0, auth_type VARCHAR(16) DEFAULT "local",
-        deleted_at INT NULL, key_tempo VARCHAR(100), session_end INT',
+        deleted_at INT NULL, key_tempo VARCHAR(100), session_end INT, gestionnaire TINYINT DEFAULT 0,
+        can_manage_all_users TINYINT DEFAULT 0, can_manage_lapr TINYINT DEFAULT 0, allow_concurrent_sessions TINYINT DEFAULT 0',
     'websocket_tokens' => 'id INT PRIMARY KEY AUTO_INCREMENT, user_id INT, token VARCHAR(64) UNIQUE, expires_at DATETIME, used TINYINT',
     'users_groups' => 'user_id INT, group_id INT',
     'users_roles' => 'user_id INT, role_id INT',

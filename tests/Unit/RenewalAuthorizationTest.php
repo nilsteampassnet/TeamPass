@@ -55,7 +55,8 @@ class RenewalAuthorizationTest extends TestCase
         DB::$connection->exec(<<<'SQL'
             CREATE TABLE renewal_users (id INTEGER PRIMARY KEY, login TEXT, key_tempo TEXT,
                 admin INTEGER DEFAULT 0, gestionnaire INTEGER DEFAULT 0, can_manage_all_users INTEGER DEFAULT 0,
-                can_manage_lapr INTEGER DEFAULT 0, deleted_at TEXT, personal_folder INTEGER DEFAULT 1);
+                can_manage_lapr INTEGER DEFAULT 0, deleted_at TEXT, personal_folder INTEGER DEFAULT 1,
+                read_only INTEGER DEFAULT 0, allow_concurrent_sessions INTEGER DEFAULT 0);
             INSERT INTO renewal_users (id, login, key_tempo) VALUES (7, 'alice', 'test-key');
             CREATE TABLE renewal_users_groups (user_id INTEGER, group_id INTEGER);
             CREATE TABLE renewal_users_groups_forbidden (user_id INTEGER, group_id INTEGER);

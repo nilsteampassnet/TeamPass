@@ -69,6 +69,8 @@ The privilege level is a single choice among five mutually exclusive options:
 
 > 🔔 Only an Administrator can assign the Administrator or HR Manager privilege to another account.
 
+> A **Read-only** account can be designated as a shared account, which several people use at the same time. See [Shared accounts](../manage/new-interface.md#shared-accounts).
+
 ### Roles
 
 The **Roles** field (multi-select) links the user to one or more Teampass roles. Roles define which folders the user can access and with what permission level. See [Rights](rights.md) for the full explanation of how multiple roles combine.

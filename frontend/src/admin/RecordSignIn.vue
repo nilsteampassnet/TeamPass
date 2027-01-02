@@ -36,7 +36,8 @@ const QUESTIONS = {
   code: { icon: 'i-lucide-mail', title: t.pilot_code_send, text: t.pilot_code_sure, act: () => send() },
   unlink: { icon: 'i-lucide-unlink', title: t.pilot_unlink, text: t.pilot_unlink_sure, act: () => origin('oauth2', t.pilot_did_unlink) },
   origin: { icon: 'i-lucide-book-user', title: t.pilot_origin_change, text: t.pilot_origin_sure, act: ({ to }) => origin(to, t.pilot_did_origin) },
-  passkey: { icon: 'i-lucide-fingerprint', title: t.pilot_passkey_drop, text: t.pilot_passkey_sure, act: ({ id }) => dropKey(id) }
+  passkey: { icon: 'i-lucide-fingerprint', title: t.pilot_passkey_drop, text: t.pilot_passkey_sure, act: ({ id }) => dropKey(id) },
+  session: { icon: 'i-lucide-log-out', title: t.pilot_session_close, text: t.pilot_session_close_sure, act: ({ id }) => closeSession(id) }
 }
 const question = computed(() => asked.value ? QUESTIONS[asked.value.what] : null)
 const isAsked = computed({ get: () => asked.value !== null, set: on => { if (!on) asked.value = null } })
@@ -76,6 +77,27 @@ const dropKey = async id => {
   const dropped = await flow.askFormer('webauthn_login_admin_delete', { user_id: props.person.id, id }, {}, USERS)
   if (dropped) props.done(t.pilot_did_passkey, null, '')
   return dropped !== null
+}
+
+// ---- an account several people use at once, for administrators
+const shared = computed(() => props.sheet?.shared ?? null)
+// What keeps it from being shared, '' when nothing does
+const sharedWhy = computed(() => !shared.value ? '' : !shared.value.rule ? t.pilot_shared_rule_off : shared.value.refusal ? t['pilot_shared_refused_' + shared.value.refusal] : '')
+const sharedText = computed(() => sharedWhy.value || (shared.value?.on ? t.pilot_shared_help_on : t.pilot_shared_help_off))
+const caps = computed(() => [...new Set([0, 5, 10, 15, 30, 60, 120, 240, 480].filter(minutes => minutes <= shared.value.max).concat(shared.value.cap))].sort((a, b) => a - b)
+  .map(minutes => ({ value: minutes, label: minutes ? fill(t.pilot_session_cap_minutes, { n: minutes }) : t.pilot_session_cap_none })))
+const share = async on => {
+  await props.change([props.person], 'shared', { on })
+  emit('read')
+}
+const cap = async minutes => {
+  await props.change([props.person], 'cap', { minutes })
+  emit('read')
+}
+const closeSession = async id => {
+  const closed = await flow.closeSession(props.person.id, id)
+  if (closed) props.done(t.pilot_did_session_close, null, '')
+  return closed !== null
 }
 const factorText = computed(() => [props.person.mfa ? t.pilot_factor_asked : t.pilot_factor_not_asked, props.person.factor ? t.pilot_person_factor : t.pilot_factor_missing].join(' '))
 </script>
@@ -125,6 +147,29 @@ const factorText = computed(() => [props.person.mfa ? t.pilot_factor_asked : t.p
         <div class="flex-1 basis-60"><h3 class="font-semibold text-highlighted">{{ t.pilot_api_access }}</h3><p>{{ person.api ? t.pilot_person_api : t.pilot_api_not_used }}</p></div>
         <USwitch id="api" :model-value="person.apiAllowed" size="xl" :aria-label="t.pilot_api_access" :disabled="state.busy !== ''" @update:model-value="on => change([person], 'api', { on })" />
       </li>
+      <li v-if="shared && !person.admin">
+        <UIcon name="i-lucide-users" class="size-6 text-primary" />
+        <div class="flex-1 basis-60">
+          <h3 class="font-semibold text-highlighted">{{ t.pilot_shared }}</h3>
+          <p>{{ sharedText }}</p>
+          <template v-if="shared.on && sharedWhy === ''">
+            <h4 class="mt-3 font-medium text-highlighted">{{ t.pilot_sessions_open }}</h4>
+            <p v-if="!shared.sessions.length">{{ t.pilot_sessions_none }}</p>
+            <ul v-else id="open-sessions" class="divide-y divide-default">
+              <li v-for="open in shared.sessions" :key="open.id" class="flex flex-wrap items-center gap-3 py-2">
+                <span class="flex-1 basis-48"><span class="block text-highlighted break-words">{{ open.where || t.pilot_unknown }}</span><span class="block text-sm text-muted">{{ fill(t.pilot_session_line, { since: when(open.since), ends: when(open.ends) }) }}</span></span>
+                <UButton size="lg" color="error" variant="outline" @click="ask('session', { id: open.id })">{{ t.pilot_session_close }}</UButton>
+              </li>
+            </ul>
+          </template>
+        </div>
+        <USwitch id="shared" :model-value="shared.on" size="xl" :aria-label="t.pilot_shared" :disabled="state.busy !== '' || (!shared.on && sharedWhy !== '')" @update:model-value="share" />
+      </li>
+      <li v-if="shared">
+        <UIcon name="i-lucide-hourglass" class="size-6 text-primary" />
+        <div class="flex-1 basis-60"><h3 class="font-semibold text-highlighted">{{ t.pilot_session_cap }}</h3><p>{{ t.pilot_session_cap_help }}</p></div>
+        <USelect id="session-cap" :model-value="shared.cap" :items="caps" size="xl" class="w-56" :aria-label="t.pilot_session_cap" :disabled="state.busy !== ''" @update:model-value="cap" />
+      </li>
       <li v-if="!isLocal && !isMe">
         <UIcon name="i-lucide-shield-check" class="size-6 text-primary" />
         <div class="flex-1 basis-60"><h3 class="font-semibold text-highlighted">{{ t.pilot_keys }}</h3><p>{{ t.pilot_keys_help }}</p></div>
@@ -143,7 +188,7 @@ const factorText = computed(() => [props.person.mfa ? t.pilot_factor_asked : t.p
           <p v-if="page.noMail && ['password', 'keys'].includes(asked.what)" class="rounded-xl bg-warning/12 p-4 text-highlighted">{{ t.pilot_secret_no_mail }}</p>
           <UCheckbox v-else-if="asked.what === 'password'" id="show-secret" v-model="showIt" size="xl" :label="t.pilot_secret_show" />
           <div class="flex flex-wrap gap-2">
-            <UButton id="do-it" size="xl" icon="i-lucide-check" :color="asked.what === 'passkey' ? 'error' : 'primary'" :loading="state.busy !== ''" @click="answer">{{ question.title }}</UButton>
+            <UButton id="do-it" size="xl" icon="i-lucide-check" :color="['passkey', 'session'].includes(asked.what) ? 'error' : 'primary'" :loading="state.busy !== ''" @click="answer">{{ question.title }}</UButton>
             <UButton id="not-it" size="xl" color="neutral" variant="ghost" @click="asked = null">{{ t.pilot_draft_cancel }}</UButton>
           </div>
         </div>

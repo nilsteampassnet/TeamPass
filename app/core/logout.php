@@ -66,17 +66,22 @@ if ($session->has('user-id') && null !== $session->get('user-id') && empty($sess
 
 if (empty($user_id) === false) {
     // clear in db
-    DB::update(
-        DB_PREFIX.'users',
-        [
-            'key_tempo' => '',
-            'timestamp' => '',
-            'session_end' => '',
-        ],
-        'id=%i || key_tempo=%s',
-        $user_id,
-        isset($user_token) === true ? $user_token : ''
-    );
+    if ($session->has('user-web_session_id') === true) {
+        // Shared account: the other people signed in with it stay signed in
+        tpWebSessionRelease((int) $user_id, (string) $session->get('key'), 'logout');
+    } else {
+        DB::update(
+            DB_PREFIX.'users',
+            [
+                'key_tempo' => '',
+                'timestamp' => '',
+                'session_end' => '',
+            ],
+            'id=%i || key_tempo=%s',
+            $user_id,
+            isset($user_token) === true ? $user_token : ''
+        );
+    }
     //Log into DB the user's disconnection
     if (isset($SETTINGS['log_connections']) === true
         && (int) $SETTINGS['log_connections'] === 1

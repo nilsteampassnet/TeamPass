@@ -1088,10 +1088,25 @@ function identifyFinishLogin(
             $passkeyId > 0 ? webauthnLoginConnectionMarker($passkeyId) : null,
         );
 
-        // Avoid unlimited session.
-        $max_time = isset($SETTINGS['maximum_session_expiration_time']) ? (int) $SETTINGS['maximum_session_expiration_time'] : 60;
-        $session_time = min($dataReceived['duree_session'], $max_time);
-        $lifetime = time() + ($session_time * 60);
+        // A shared account holds a limited number of sessions at once
+        $isSharedAccount = tpWebSessionConcurrencyAllowedForRow($userInfo);
+        if ($isSharedAccount === true && tpWebSessionLimitReached((int) $userInfo['id']) === true) {
+            echo prepareExchangedData(
+                [
+                    'error' => true,
+                    'message' => $lang->get('shared_account_sessions_limit'),
+                ],
+                'encode'
+            );
+            return false;
+        }
+
+        // Avoid unlimited session: the general maximum, lowered by the account's own when it has one.
+        $max_time = webSessionEffectiveMaxMinutes(
+            isset($SETTINGS['maximum_session_expiration_time']) ? (int) $SETTINGS['maximum_session_expiration_time'] : 60,
+            isset($userInfo['max_session_duration']) ? (int) $userInfo['max_session_duration'] : null
+        );
+        $lifetime = webSessionLoginEnd(time(), (int) $dataReceived['duree_session'], $max_time);
 
         // Build user session - Extracted to separate function for readability
         $sessionData = buildUserSession($session, $userInfo, $username, $passwordClear, $SETTINGS, $lifetime, $privateKeyClear);
@@ -1107,6 +1122,8 @@ function identifyFinishLogin(
         }
         $old_key = $sessionData['old_key'];
         $returnKeys = $sessionData['returnKeys'];
+        // Extending the session is held to the same maximum as opening it
+        $session->set('user-max_session_duration', (int) ($userInfo['max_session_duration'] ?? 0));
         // Opening the keys may have put the account in a new state (#5494)
         $userInfo['special'] = $session->get('user-special');
 
@@ -1455,6 +1472,28 @@ function performPostLoginTasks(
         'user_ip' => getClientIpServer(),
     ];
 
+    // Shared account: the users row holds the epoch of the account, not the key of this session,
+    // and session_end is the latest end among the people signed in (web sessions registry).
+    $session->remove('user-web_session_id');
+    $isSharedAccount = tpWebSessionConcurrencyAllowedForRow($userInfo);
+    if ($isSharedAccount === true) {
+        try {
+            $registered = tpWebSessionRegister(
+                (int) $userInfo['id'],
+                (string) $session->get('key'),
+                (int) $session->get('user-session_duration'),
+                getClientIpServer(),
+                (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')
+            );
+            $session->set('user-web_session_id', $registered['id']);
+            unset($finalUpdateData['key_tempo'], $finalUpdateData['key_tempo_created_at'], $finalUpdateData['session_end']);
+        } catch (Throwable $e) {
+            // Back to a single session, which signs the others out: never to an unchecked one
+            $isSharedAccount = false;
+            error_log('TEAMPASS web session registration failed for user ' . (int) $userInfo['id'] . ': ' . $e->getMessage());
+        }
+    }
+
     // Merge encryption keys update if needed
     if (!empty($returnKeys['update_keys_in_db'])) {
         $finalUpdateData = array_merge($finalUpdateData, $returnKeys['update_keys_in_db']);
@@ -1562,7 +1601,8 @@ function performPostLoginTasks(
             (string) ($userInfo['email'] ?? ''),
             SymfonyRequest::createFromGlobals()->isSecure(),
             $SETTINGS,
-            $lang
+            $lang,
+            $isSharedAccount
         );
     } catch (Throwable $e) {
         // Never blocking: the sign-in has succeeded

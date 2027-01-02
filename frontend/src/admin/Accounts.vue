@@ -107,7 +107,7 @@ const who = people => people.length > 3 ? count(t, 'pilot_people', people.length
 const change = async (people, act, more = {}) => {
   const list = ['off', 'trash'].includes(act) ? people.filter(({ id }) => id !== props.config.user.id) : people
   if (list.length === 0) return props.done(t.pilot_not_yourself, null, '')
-  const key = act === 'factor' ? (more.on ? 'factor_on' : 'factor_off') : act === 'api' ? (more.on ? 'api_on' : 'api_off') : act
+  const key = ['factor', 'api', 'shared'].includes(act) ? act + (more.on ? '_on' : '_off') : act
   const answer = await flow.changeAccounts(list.map(({ id }) => id), act, more)
   if (!answer) return
   picked.value = new Set()

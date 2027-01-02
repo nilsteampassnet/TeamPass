@@ -60,14 +60,19 @@ if (
 ) {
     // Update table by deleting ID
     if ($session->has('user-id') && null !== $session->get('user-id')) {
-        DB::update(
-            DB_PREFIX . 'users',
-            [
-                'key_tempo' => '',
-            ],
-            'id=%i',
-            $session->get('user-id')
-        );
+        if ($session->has('user-web_session_id') === true) {
+            // Shared account: the other people signed in with it stay signed in
+            tpWebSessionRelease((int) $session->get('user-id'), (string) $session->get('key'), 'expired');
+        } else {
+            DB::update(
+                DB_PREFIX . 'users',
+                [
+                    'key_tempo' => '',
+                ],
+                'id=%i',
+                $session->get('user-id')
+            );
+        }
     }
 
     //Log into DB the user's disconnection

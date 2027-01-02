@@ -162,7 +162,9 @@ try {
     }
     DB::query('CREATE TABLE ' . prefixTable('users') . ' (id INT PRIMARY KEY, login VARCHAR(255), name VARCHAR(100), lastname VARCHAR(100), auth_type VARCHAR(32),
         disabled INT DEFAULT 0, admin INT DEFAULT 0, deleted_at INT NULL, is_ready_for_usage INT DEFAULT 1, public_key TEXT,
-        key_tempo VARCHAR(64), key_tempo_created_at INT DEFAULT 0, session_end BIGINT) ENGINE=InnoDB');
+        key_tempo VARCHAR(64), key_tempo_created_at INT DEFAULT 0, session_end BIGINT, gestionnaire INT DEFAULT 0,
+        can_manage_all_users INT DEFAULT 0, can_manage_lapr INT DEFAULT 0, read_only INT DEFAULT 0,
+        allow_concurrent_sessions INT DEFAULT 0) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('misc') . ' (type VARCHAR(32), intitule VARCHAR(64), valeur TEXT, UNIQUE KEY setting(type,intitule)) ENGINE=InnoDB');
     DB::query('CREATE TABLE ' . prefixTable('log_system') . ' (type VARCHAR(32), date INT, label VARCHAR(64), qui VARCHAR(32), field_1 TEXT) ENGINE=InnoDB');
     DB::insert(prefixTable('users'), ['id' => 42, 'login' => 'fixture', 'auth_type' => 'local', 'public_key' => $userKeys['publickey'], 'key_tempo' => 'fixture-session-key', 'session_end' => time() + 3600]);

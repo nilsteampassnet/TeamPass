@@ -188,6 +188,8 @@ function installAllowedActions(string $step): array
             'settings_journal',
             'pilot_state',
             'users_known_devices',
+            'web_sessions',
+            'log_items_web_sessions',
             'webauthn_credentials',
             'sharekeys_webauthn',
             'user_webauthn_credentials',

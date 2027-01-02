@@ -310,6 +310,13 @@ switch ((string) $request->request->get('type', '')) {
         }
         break;
 
+    case 'pilot_session_close':
+        $refusal = pilotCloseWebSession((int) ($data['id'] ?? 0), (int) ($data['session'] ?? 0), $userId, $userLogin, $SETTINGS);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
+        break;
+
     case 'pilot_free_item':
         $refusal = pilotFreeItem((int) ($data['id'] ?? 0), $userId, $userLogin, $SETTINGS);
         if ($refusal !== '') {

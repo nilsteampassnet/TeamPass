@@ -246,11 +246,47 @@ A user is told when their account is opened from a browser it was never opened f
 - A browser is recognised by a cookie, `teampass_device`, kept for 180 days and renewed at each sign-in. TeamPass stores a fingerprint of it, never its value, and the cookie gives no right by itself.
 - A private window, or a browser whose cookies were cleared, counts as a new browser.
 - The first browser of an account is recorded without an alert. So is the first sign-in of each user after the upgrade that brings this feature.
-- A browser not seen for 180 days is forgotten, and an account keeps 20 browsers at most.
+- A browser not seen for 180 days is forgotten, and an account keeps 20 browsers at most (200 for a [shared account](#shared-accounts)).
 - Sign-ins through the API and the browser extension do not alert.
 - An account without an email address only gets the notification.
 
 The switch is **Alert a person when their account is opened from a new browser**, in the control centre of the administrators, with the sign-in rules and with the emails. It is on by default. The text of the email can be changed in the email templates (*Sign-in from a new browser*).
+
+### Shared accounts
+
+TeamPass signs a person out when somebody else signs in with the same account. A **shared account** is the exception: several people are signed in with it at the same time, each in their own session. It is meant for a team that shares a generic directory account and cannot be given personal ones.
+
+> Prefer one account per person whenever you can: it keeps a personal history, a personal second factor, and an account you can close when that person leaves. With *Local and LDAP users* enabled, people without a directory account can get a local TeamPass account with the same role.
+
+Two things are needed, both decided by an administrator in the control centre:
+
+1. The rule **Let several people be signed in at once with the accounts designated for it**, with the sign-in rules. It is off by default.
+2. The switch **Shared account** in the record of the account, under *Sign-in*.
+
+An account can be shared only if it is **read-only**, and never if it belongs to an administrator, a manager or somebody who runs the Linux accounts. An account that stops meeting these conditions falls back to one person at a time, and whoever was signed in is signed out.
+
+What changes for a shared account:
+
+- Signing out, or a session that expires, ends one session and leaves the others alone. Up to 50 people can be signed in at once.
+- The record lists who is **signed in now**, with the address, the browser and the times, and **Sign out** closes one session, with its real-time connection. *Disconnect* and closing or deleting the account still sign everybody out, and so does changing the switch.
+- In the *Activity* of the account, each action on an item is signed **From** the address and the browser of the session that made it, for administrators. This tells apart workstations, not people.
+- The payment cards and the pairing of a phone are not available.
+- The alert of a sign-in from a new browser stays on, and is the main sign that somebody else uses the account: a newcomer no longer signs anybody out. Give the account a mailbox that somebody reads.
+- After a person who knew the password leaves, change it in the directory **and** disconnect the account.
+
+**Longest session.** In the same place, every account can be given its own longest session, within the general maximum. It holds when signing in and when extending the session, which can never go beyond that duration counted from now. For a shared account, 10 to 15 minutes works as a presence check: a session left open on a workstation closes by itself.
+
+To look further than the activity page, the sessions are in the table `web_sessions` and the link with the item history in `log_items_web_sessions` (with the prefix of your installation):
+
+```sql
+SELECT FROM_UNIXTIME(l.date) AS at, l.action, i.label, s.ip_address, s.user_agent, FROM_UNIXTIME(s.created_at) AS signed_in
+FROM teampass_log_items AS l
+JOIN teampass_log_items_web_sessions AS ls ON ls.log_increment_id = l.increment_id
+JOIN teampass_web_sessions AS s ON s.id = ls.web_session_id
+JOIN teampass_items AS i ON i.id = l.id_item
+WHERE l.id_user = 42 -- the shared account
+ORDER BY l.date DESC;
+```
 
 ### Connections of the managers
 

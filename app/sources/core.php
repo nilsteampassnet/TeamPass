@@ -163,16 +163,21 @@ if ((isset($get['session']) === true
 ) {
     // Clear User tempo key
     if ($session->has('user-id') && null !== $session->get('user-id')) {
-        DB::update(
-            prefixTable('users'),
-            [
-                'key_tempo' => '',
-                'timestamp' => '',
-                'session_end' => '',
-            ],
-            'id=%i',
-            $session->get('user-id')
-        );
+        if ($session->has('user-web_session_id') === true) {
+            // Shared account: the other people signed in with it stay signed in
+            tpWebSessionRelease((int) $session->get('user-id'), (string) $session->get('key'), 'expired');
+        } else {
+            DB::update(
+                prefixTable('users'),
+                [
+                    'key_tempo' => '',
+                    'timestamp' => '',
+                    'session_end' => '',
+                ],
+                'id=%i',
+                $session->get('user-id')
+            );
+        }
     }
     // CLear PHPSESSID
     $session->invalidate();
@@ -191,12 +196,19 @@ if ((isset($get['session']) === true
 // CHECK IF SESSION EXISTS AND IF SESSION IS VALID
 if (empty($session->get('user-session_duration')) === false) {
     $dataSession = DB::queryFirstRow(
-        'SELECT key_tempo, deleted_at FROM ' . prefixTable('users') . ' WHERE id=%i',
+        'SELECT key_tempo, deleted_at, ' . TP_WEB_SESSION_USER_COLUMNS . ' FROM ' . prefixTable('users') . ' WHERE id=%i',
         $session->get('user-id')
     );
     // Ensure deleted_at is set
     if (!isset($dataSession['deleted_at'])) {
         $dataSession['deleted_at'] = null;
+    }
+    // Shared account: its marker is not enough, this very session must still be open
+    if (
+        (int) ($dataSession['allow_concurrent_sessions'] ?? 0) === 1
+        && tpWebSessionKeyMatches((int) $session->get('user-id'), (string) $session->get('key'), (array) $dataSession) === false
+    ) {
+        $dataSession['key_tempo'] = '';
     }
 } else {
     $dataSession['key_tempo'] = '';
@@ -215,16 +227,21 @@ if (
         || $dataSession['deleted_at'] !== null)
 ) {
     // Update table by deleting ID
-    DB::update(
-        prefixTable('users'),
-        [
-            'key_tempo' => '',
-            'timestamp' => '',
-            'session_end' => '',
-        ],
-        'id=%i',
-        $session->get('user-id')
-    );
+    $ownSessionOnly = $session->has('user-web_session_id') === true;
+    if ($ownSessionOnly === true) {
+        tpWebSessionRelease((int) $session->get('user-id'), (string) $session->get('key'), 'expired');
+    } else {
+        DB::update(
+            prefixTable('users'),
+            [
+                'key_tempo' => '',
+                'timestamp' => '',
+                'session_end' => '',
+            ],
+            'id=%i',
+            $session->get('user-id')
+        );
+    }
     //Log into DB the user's disconnection
     if (
         isset($SETTINGS['log_connections']) === true
@@ -237,8 +254,9 @@ if (
 
     // Notify other open tabs via WebSocket before invalidating the session.
     // The user ID must be captured here as it is no longer accessible after invalidate().
+    // Not for a shared account: the event reaches the account, so everybody signed in with it.
     $expiredUserId = (int) $session->get('user-id');
-    if ($expiredUserId > 0) {
+    if ($expiredUserId > 0 && $ownSessionOnly === false) {
         emitWebSocketEvent('session_expired', 'user', $expiredUserId, [
             'reason' => 'session_timeout',
         ]);

@@ -122,6 +122,7 @@ const PILOT_RULES = [
         'https' => ['at' => 'session', 'icon' => 'lock', 'switch' => 'enable_sts'],
         'tell' => ['at' => 'session', 'icon' => 'mail', 'switch' => 'enable_send_email_on_user_login'],
         'newplace' => ['at' => 'session', 'icon' => 'shield-alert', 'switch' => 'new_device_login_alert'],
+        'shared' => ['at' => 'session', 'icon' => 'users', 'switch' => 'concurrent_web_sessions_enabled'],
     ],
     'blocks' => [
         'tries' => ['icon' => 'lock', 'knobs' => [
