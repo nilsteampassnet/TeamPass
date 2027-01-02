@@ -46,8 +46,9 @@ const draft = ref(cardOf(props.person))
 const changes = computed(() => changedCard(props.person, draft.value))
 const isIdentity = ref(false)
 watch(() => changes.value.count, n => { state.writing = n > 0 })
-// Changed elsewhere meanwhile, the record starts again from what is there
-watch(() => JSON.stringify(cardOf(props.person)), () => { draft.value = cardOf(props.person) })
+// Changed elsewhere meanwhile, the record starts again from what is there; what the sheet
+// says of the account (may it be shared?) follows its kind
+watch(() => JSON.stringify(cardOf(props.person)), () => { draft.value = cardOf(props.person); read() })
 onBeforeUnmount(() => {
   window.clearInterval(watching)
   state.writing = false

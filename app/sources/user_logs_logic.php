@@ -172,6 +172,9 @@ function userLogsActivityText(array $row, Language $lang): string
         if ($label === 'disconnect') {
             return $lang->getShipped('disconnect');
         }
+        if ($label === 'new_device_login') {
+            return $lang->getShipped('email_tpl_user_new_device_login');
+        }
     }
     if (logsSystemTypeKey($type) === 'admin') {
         $label = formatAdminLogLabel($label, $lang);

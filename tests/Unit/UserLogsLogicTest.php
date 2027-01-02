@@ -66,6 +66,9 @@ final class UserLogsLogicTest extends TestCase
         self::assertSame('', userLogsTargetText($connection));
         $connection['label'] = 'disconnect';
         self::assertSame('Déconnexion', userLogsActivityText($connection, $lang));
+        // A sign-in from a browser the account was never opened from is told in words, not by its label
+        $connection['label'] = 'new_device_login';
+        self::assertSame('Connexion depuis un nouveau navigateur', userLogsActivityText($connection, $lang));
 
         $item = ['is_item' => 1, 'action' => 'at_shown', 'label' => 'Portail'];
         self::assertSame('Élément consulté', userLogsActivityText($item, $lang));
