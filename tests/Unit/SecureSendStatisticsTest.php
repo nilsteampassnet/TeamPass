@@ -65,7 +65,8 @@ class SecureSendStatisticsTest extends TestCase
         DB::$connection->exec('CREATE TABLE stats_fixture_users (
             id INTEGER PRIMARY KEY, login TEXT, name TEXT, lastname TEXT, disabled INTEGER DEFAULT 0,
             deleted_at TEXT, email TEXT, admin INTEGER DEFAULT 0, gestionnaire INTEGER DEFAULT 0,
-            can_manage_all_users INTEGER DEFAULT 0, can_manage_lapr INTEGER DEFAULT 0, key_tempo TEXT)');
+            can_manage_all_users INTEGER DEFAULT 0, can_manage_lapr INTEGER DEFAULT 0, key_tempo TEXT,
+            allow_concurrent_sessions INTEGER DEFAULT 0, read_only INTEGER DEFAULT 0)');
         DB::$connection->exec("INSERT INTO stats_fixture_users (id, login, name, lastname, email)
             VALUES (42, 'alice', 'Alice', 'Sender', 'private-email-canary')");
         $this->previousLog = (string) ini_get('error_log');

@@ -56,7 +56,7 @@ const PILOT_LOG_TOLD = [
 ];
 
 /** Management of the accounts by the control centre: like USER_LOGS_ACCOUNT_EVENTS, the detail is the id of an account. */
-const PILOT_LOG_ACCOUNT_EVENTS = ['user_purged', 'pilot_roles_changed', 'pilot_factor_changed', 'pilot_card_changed'];
+const PILOT_LOG_ACCOUNT_EVENTS = ['user_purged', 'pilot_roles_changed', 'pilot_factor_changed', 'pilot_card_changed', 'pilot_shared_changed_on', 'pilot_shared_changed_off', 'pilot_session_cap_changed'];
 
 /**
  * Start or end of a day or of an hour, where the server is. A day lasts 23 or 25 hours twice a year.

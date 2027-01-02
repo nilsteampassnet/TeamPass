@@ -49,6 +49,31 @@ class PerformChecks
     }
 
     /**
+     * Columns that tell an account several people share from the others: the same list as
+     * TP_WEB_SESSION_USER_COLUMNS, kept here so that the class needs no other file to check a session.
+     */
+    private const SHARED_ACCOUNT_COLUMNS = 'allow_concurrent_sessions, admin, gestionnaire, can_manage_all_users, can_manage_lapr, read_only';
+
+    /**
+     * Does the key of this session still open the account?
+     *
+     * users.key_tempo is that key for an account one person uses at a time. An account several
+     * people share is looked up in the web sessions registry (web_sessions.functions.php).
+     *
+     * @param array<string,mixed>|null $userData key_tempo and the columns of SHARED_ACCOUNT_COLUMNS
+     * @return bool
+     */
+    private function sessionKeyMatches(?array $userData): bool
+    {
+        $sessionKey = (string) ($this->sessionVar['user_key'] ?? '');
+        if ((int) ($userData['allow_concurrent_sessions'] ?? 0) === 1) {
+            return \tpWebSessionKeyMatches((int) $this->sessionVar['user_id'], $sessionKey, (array) $userData);
+        }
+
+        return empty($userData['key_tempo']) === false && $userData['key_tempo'] === $sessionKey;
+    }
+
+    /**
      * Checks if session variables are the expected one
      *
      * @return bool
@@ -84,15 +109,16 @@ class PerformChecks
                 && empty($this->sessionVar['user_key']) === false
             ) {
                 $userData = DB::queryfirstrow(
-                    'SELECT key_tempo, session_end, deleted_at FROM ' . prefixTable('users') . ' WHERE id = %i',
+                    'SELECT key_tempo, session_end, deleted_at, ' . self::SHARED_ACCOUNT_COLUMNS . ' FROM ' . prefixTable('users') . ' WHERE id = %i',
                     (int) $this->sessionVar['user_id']
                 );
+                // Read before any other query: DB::count() tells about the last one only
+                $userFound = DB::count() > 0;
 
                 if (
-                    DB::count() === 0
+                    $userFound === false
                     || (isset($userData['deleted_at']) && $userData['deleted_at'] !== null)
-                    || empty($userData['key_tempo']) === true
-                    || $userData['key_tempo'] !== $this->sessionVar['user_key']
+                    || $this->sessionKeyMatches($userData) === false
                     || empty($userData['session_end']) === true
                     || (int) $userData['session_end'] < time()
                 ) {
@@ -232,7 +258,7 @@ class PerformChecks
         
         // load user's data
         $data = DB::queryfirstrow(
-            'SELECT id, login, key_tempo, admin, gestionnaire, can_manage_all_users, can_manage_lapr, deleted_at FROM ' . prefixTable('users') . ' WHERE id = %i',
+            'SELECT id, login, key_tempo, deleted_at, ' . self::SHARED_ACCOUNT_COLUMNS . ' FROM ' . prefixTable('users') . ' WHERE id = %i',
             $this->sessionVar['user_id']
         );
 
@@ -242,7 +268,7 @@ class PerformChecks
         }
 
         // check if user exists and tempo key is coherant
-        if (empty($data['login']) === true || empty($data['key_tempo']) === true || $data['key_tempo'] !== $this->sessionVar['user_key']) {
+        if (empty($data['login']) === true || $this->sessionKeyMatches($data) === false) {
             return false;
         }
 

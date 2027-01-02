@@ -553,7 +553,7 @@ export function createPilotFlow (state, config, env) {
         const { aaData, iTotalDisplayRecords } = client.read(answer, text => JSON.parse(text))
         return {
           total: Number(iTotalDisplayRecords),
-          lines: aaData.map(([at, what, on, by]) => ({ at: env.decodeEntities(at), what: env.decodeEntities(what), on: env.decodeEntities(on), api: by === 'api' }))
+          lines: aaData.map(([at, what, on, by, , from]) => ({ at: env.decodeEntities(at), what: env.decodeEntities(what), on: env.decodeEntities(on), api: by === 'api', from: env.decodeEntities(from ?? '') }))
         }
       } catch (error) {
         client.report(error)
@@ -628,6 +628,8 @@ export function createPilotFlow (state, config, env) {
     /** @param {Object<string, {every: string, at: string, day: number}>} plans Task => when it starts */
     plan: plans => run('pilot_plan', { plans }),
     disconnect: id => run('pilot_leave', { id }),
+    /** Signs out one of the people signed in with a shared account. @param {number} id Account @param {number} session Its session */
+    closeSession: (id, session) => run('pilot_session_close', { id, session }),
     /** Devices paired, thirty at a time. @param {string} term @param {number} from @returns {Promise<{devices: Array<object>, has_more: boolean}|null>} */
     readDevices: (term, from) => quietly('pilot_devices', { term, from }),
     /** Closes the access of a device. @param {number} person Its owner @param {number} id */

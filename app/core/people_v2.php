@@ -127,6 +127,11 @@ foreach ([
     'pilot_origin_ldap_help', 'pilot_origin_local', 'pilot_origin_local_help', 'pilot_origin_oauth2',
     'pilot_origin_oauth2_help', 'pilot_origin_sure', 'pilot_own', 'pilot_passkey_drop', 'pilot_passkey_sure',
     'pilot_passkey_unused', 'pilot_passkey_used', 'pilot_passkeys', 'pilot_passkeys_none', 'pilot_password',
+    // Shared accounts: administrators only, but the record is the same component
+    'pilot_shared', 'pilot_shared_help_on', 'pilot_shared_help_off', 'pilot_shared_rule_off',
+    'pilot_session_cap', 'pilot_session_cap_help', 'pilot_session_cap_none', 'pilot_session_cap_minutes',
+    'pilot_sessions_open', 'pilot_sessions_none', 'pilot_session_line', 'pilot_session_close',
+    'pilot_session_close_sure', 'pilot_did_session_close', 'pilot_signed_from',
     'pilot_password_change', 'pilot_password_help', 'pilot_password_sure', 'pilot_people_many',
     'pilot_people_one', 'pilot_period', 'pilot_period_30', 'pilot_period_7', 'pilot_period_all',
     'pilot_period_custom', 'pilot_person_api', 'pilot_person_factor', 'pilot_pick', 'pilot_picked_many',

@@ -358,7 +358,100 @@ function pilotAccountSheet(int $userId, array $SETTINGS): array
     return ['refusal' => '', 'sheet' => [
         'keys' => $steps === null || (int) $steps['steps'] === 0 ? null : ['done' => (int) $steps['done'], 'steps' => (int) $steps['steps']],
         'passkeys' => webauthnLoginRows($userId, webauthnLoginRpId($SETTINGS)),
+        // Administrators only: managers neither share an account out nor see where it is used from
+        'shared' => (int) SessionManager::getSession()->get('user-admin') === 1 ? pilotSharedAccountSheet($userId, $SETTINGS) : null,
     ]];
+}
+
+/**
+ * An account several people may use at once: what is decided for it, and who is signed in with it now.
+ *
+ * @param int                  $userId   Account
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return array<string, mixed> `rule`: the rule of the page Sign-in is on; `on`: asked for this account; `refusal`: '' or what
+ *                              prevents it ('privileged', 'writes'); `cap`: own longest session in minutes, 0 for none
+ */
+function pilotSharedAccountSheet(int $userId, array $SETTINGS): array
+{
+    $row = (array) DB::queryFirstRow('SELECT max_session_duration, ' . TP_WEB_SESSION_USER_COLUMNS . ' FROM ' . prefixTable('users') . ' WHERE id = %i', $userId);
+    $refusal = webSessionConcurrencyRefusalReason($row);
+
+    return [
+        'rule' => tpConcurrentWebSessionsEnabled(),
+        'on' => (int) ($row['allow_concurrent_sessions'] ?? 0) === 1,
+        'refusal' => ['privileged_account' => 'privileged', 'not_read_only' => 'writes'][$refusal] ?? '',
+        'cap' => (int) ($row['max_session_duration'] ?? 0),
+        'max' => max(1, (int) ($SETTINGS['maximum_session_expiration_time'] ?? 60)),
+        'limit' => TP_WEB_SESSION_MAX_PER_ACCOUNT,
+        'sessions' => array_map(static fn (array $open): array => [
+            'id' => $open['id'], 'since' => $open['since'], 'seen' => $open['seen'], 'ends' => $open['ends'],
+            'where' => tpWebSessionLabel($open['ip'], $open['agent']),
+        ], tpWebSessionList($userId)),
+    ];
+}
+
+/**
+ * Lets several people sign in at once with an account, or stops it. Whoever is signed in with it is signed out:
+ * the sessions opened under the former rule do not go on under the new one.
+ *
+ * @param int                  $id       Account
+ * @param bool                 $on       Several people at once
+ * @param int                  $userId   Administrator
+ * @param string               $login    Its login, for the log
+ * @param array<string, mixed> $SETTINGS TeamPass settings
+ *
+ * @return string Language key of what prevents it, '' once done
+ */
+function pilotSetSharedAccount(int $id, bool $on, int $userId, string $login, array $SETTINGS): string
+{
+    $row = DB::queryFirstRow('SELECT ' . TP_WEB_SESSION_USER_COLUMNS . ' FROM ' . prefixTable('users') . ' WHERE id = %i', $id);
+    if ($row === null || in_array($id, teampassGetSystemAccountIds(), true) === true) {
+        return 'user_not_exists';
+    }
+    if ($on === true) {
+        if (tpConcurrentWebSessionsEnabled() === false) {
+            return 'pilot_shared_rule_off';
+        }
+        $reason = webSessionConcurrencyRefusalReason($row);
+        if ($reason !== '') {
+            return $reason === 'privileged_account' ? 'pilot_shared_refused_privileged' : 'pilot_shared_refused_writes';
+        }
+    }
+    if ((int) $row['allow_concurrent_sessions'] === (int) $on) {
+        return '';
+    }
+    DB::update(
+        prefixTable('users'),
+        ['allow_concurrent_sessions' => (int) $on, 'key_tempo' => '', 'timestamp' => '', 'session_end' => ''],
+        'id = %i',
+        $id
+    );
+    emitWebSocketEvent('session_expired', 'user', $id, ['reason' => 'session_policy_changed']);
+    logEvents($SETTINGS, 'user_mngt', $on === true ? 'pilot_shared_changed_on' : 'pilot_shared_changed_off', (string) $userId, $login, (string) $id);
+
+    return '';
+}
+
+/**
+ * Signs out one of the people signed in with a shared account, and only that one.
+ *
+ * @param int                  $id        Account
+ * @param int                  $sessionId Session, as pilotSharedAccountSheet() lists it
+ * @param int                  $userId    Administrator
+ * @param string               $login     Its login, for the log
+ * @param array<string, mixed> $SETTINGS  TeamPass settings
+ *
+ * @return string Language key of what prevents it, '' once done
+ */
+function pilotCloseWebSession(int $id, int $sessionId, int $userId, string $login, array $SETTINGS): string
+{
+    if (in_array($id, teampassGetSystemAccountIds(), true) === true || tpWebSessionClose($id, $sessionId) === false) {
+        return 'pilot_session_gone';
+    }
+    logEvents($SETTINGS, 'admin_action', 'pilot_session_closed', (string) $userId, $login, 'user_id=' . $id);
+
+    return '';
 }
 
 /**

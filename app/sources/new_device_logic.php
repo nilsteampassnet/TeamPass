@@ -96,10 +96,11 @@ function newDeviceDecision(bool $isKnown, int $knownCount): string
  *
  * @param array<int, array{increment_id: int|string, last_seen_at: int|string}> $devices Rows of one account
  * @param int $now Current timestamp
+ * @param int $max Browsers kept: more for an account several people share
  *
  * @return array<int, int> increment_id of the rows to delete
  */
-function newDeviceIdsToForget(array $devices, int $now): array
+function newDeviceIdsToForget(array $devices, int $now, int $max = NEW_DEVICE_MAX_PER_USER): array
 {
     usort(
         $devices,
@@ -113,7 +114,7 @@ function newDeviceIdsToForget(array $devices, int $now): array
         if ($rank === 0) {
             continue;
         }
-        if ($rank >= NEW_DEVICE_MAX_PER_USER || (int) $device['last_seen_at'] < $oldest) {
+        if ($rank >= $max || (int) $device['last_seen_at'] < $oldest) {
             $forget[] = (int) $device['increment_id'];
         }
     }

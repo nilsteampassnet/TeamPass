@@ -337,7 +337,9 @@ function performStep5() {
         { id: 'check89', action: 'api_catalogues' },
         { id: 'check90', action: 'settings_journal' },
         { id: 'check91', action: 'pilot_state' },
-        { id: 'check92', action: 'users_known_devices' }
+        { id: 'check92', action: 'users_known_devices' },
+        { id: 'check93', action: 'web_sessions' },
+        { id: 'check94', action: 'log_items_web_sessions' }
     ];
     
     let errorOccurred = false; // Variable to track errors

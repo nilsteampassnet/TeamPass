@@ -101,6 +101,8 @@ The session duration is configurable by your administrator. By default, it is **
 
 This depends on your organization's configuration. Contact your administrator if you need a longer session duration for your work.
 
+An administrator can also give an account its own, shorter, longest session. Extending the session never goes beyond that duration counted from the moment you extend it.
+
 ### My counter displays an incorrect time
 
 If you notice the counter doesn't seem correct:

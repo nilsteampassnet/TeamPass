@@ -73,6 +73,9 @@ function tpPurgeDeletedUserById(int $userId, string $uploadDirectory): array
         // Browsers the account signed in from
         DB::delete(prefixTable('users_known_devices'), 'user_id = %i', $userId);
 
+        // Sessions of a shared account, and what tied the item history to them
+        tpWebSessionsForget($userId);
+
         // Delete cache
         DB::delete(prefixTable('cache'), 'author = %i', $userId);
 

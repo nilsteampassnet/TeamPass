@@ -74,7 +74,7 @@ const days = computed(() => (lines.value ?? []).reduce((list, line) => {
       <section v-for="day in days" :key="day.day" class="rounded-2xl border border-default bg-default overflow-clip">
         <h3 class="sticky top-(--pinned) z-10 bg-elevated px-5 py-2.5 font-semibold text-highlighted">{{ day.day }}</h3>
         <ul class="divide-y divide-default">
-          <li v-for="(line, index) in day.lines" :key="index" class="flex flex-wrap items-center gap-x-4 px-5 py-2.5"><span class="tabular-nums text-muted">{{ line.hour }}</span><span class="flex-1 basis-52"><span class="block text-highlighted">{{ line.what }}</span><span class="block text-sm text-muted break-words">{{ line.on }}</span></span><span class="text-sm text-muted">{{ line.api ? 'API' : t.pilot_channel_web }}</span></li>
+          <li v-for="(line, index) in day.lines" :key="index" class="flex flex-wrap items-center gap-x-4 px-5 py-2.5"><span class="tabular-nums text-muted">{{ line.hour }}</span><span class="flex-1 basis-52"><span class="block text-highlighted">{{ line.what }}</span><span class="block text-sm text-muted break-words">{{ line.on }}</span><span v-if="line.from" class="block text-sm text-muted break-words">{{ fill(t.pilot_signed_from, { where: line.from }) }}</span></span><span class="text-sm text-muted">{{ line.api ? 'API' : t.pilot_channel_web }}</span></li>
         </ul>
       </section>
       <UButton v-if="lines.length < total" id="more-activity" size="xl" color="neutral" variant="outline" :loading="reading" @click="read(true)">{{ fill(t.pilot_see_all, { n: total - lines.length }) }}</UButton>

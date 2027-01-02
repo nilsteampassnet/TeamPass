@@ -207,6 +207,12 @@ foreach ($accounts as $account) {
     );
 }
 
+// Shared account: the session behind each line, for administrators only (it holds an address)
+$signedBy = (int) $session->get('user-admin') !== 1 ? [] : tpWebSessionsOfLogs(array_map(
+    static fn (array $row): int => (int) $row['event_id'],
+    array_filter($rows, static fn (array $row): bool => (int) $row['is_item'] === 1)
+));
+
 $aaData = [];
 foreach ($rows as $row) {
     $isItem = (int) $row['is_item'] === 1;
@@ -220,6 +226,7 @@ foreach ($rows as $row) {
         htmlspecialchars(userLogsTargetText($row, $accountTargets), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
         $isApi ? 'api' : 'web',
         $isItem ? (int) $row['item_id'] : null,
+        htmlspecialchars($isItem ? ($signedBy[(int) $row['event_id']] ?? '') : '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'),
     ];
 }
 

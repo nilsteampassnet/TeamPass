@@ -494,7 +494,10 @@ function userHandler(string $post_type, array $dataReceived, array $SETTINGS, st
         case 'increase_session_time'://action_user
             return increaseSessionDuration(
                 (int) filter_input(INPUT_POST, 'duration', FILTER_SANITIZE_NUMBER_INT),
-                isset($SETTINGS['maximum_session_expiration_time']) === true ? (int) $SETTINGS['maximum_session_expiration_time'] : 60
+                webSessionEffectiveMaxMinutes(
+                    isset($SETTINGS['maximum_session_expiration_time']) === true ? (int) $SETTINGS['maximum_session_expiration_time'] : 60,
+                    (int) $session->get('user-max_session_duration')
+                )
             );
 
         /*
@@ -587,7 +590,10 @@ function userHandler(string $post_type, array $dataReceived, array $SETTINGS, st
         case 'user_get_session_time'://action_user
             return userGetSessionTime(
                 (int) $session->get('user-id'),
-                (int) $SETTINGS['maximum_session_expiration_time'],
+                webSessionEffectiveMaxMinutes(
+                    (int) $SETTINGS['maximum_session_expiration_time'],
+                    (int) $session->get('user-max_session_duration')
+                ),
             );
 
         case 'save_user_location'://action_user
@@ -4262,7 +4268,7 @@ function queuePersonalItemsRecoveryTask(int $userId, string $currentPassword, st
  * Extend the user's session
  *
  * @param int $duration Duration in seconds to add
- * @param int $maximumSessionMinutes Setting maximum_session_expiration_time, in minutes
+ * @param int $maximumSessionMinutes Longest session of this account, in minutes
  * @return string
  */
 function increaseSessionDuration(
@@ -4279,14 +4285,19 @@ function increaseSessionDuration(
             sessionExtensionEnd((int) $session->get('user-session_duration'), $duration, time(), $maximumSessionMinutes)
         );
         // Update table
-        DB::update(
-            prefixTable('users'),
-            array(
-                'session_end' => $session->get('user-session_duration'),
-            ),
-            'id = %i',
-            $session->get('user-id')
-        );
+        if ($session->has('user-web_session_id') === true) {
+            // Shared account: the registry keeps the end of each session, and of the account
+            tpWebSessionExtend((int) $session->get('user-id'), (string) $session->get('key'), (int) $session->get('user-session_duration'));
+        } else {
+            DB::update(
+                prefixTable('users'),
+                array(
+                    'session_end' => $session->get('user-session_duration'),
+                ),
+                'id = %i',
+                $session->get('user-id')
+            );
+        }
         // Return data
         return '[{"new_value":"' . $session->get('user-session_duration') . '"}]';
     }

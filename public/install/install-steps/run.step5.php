@@ -594,6 +594,7 @@ class DatabaseInstaller
             array('admin', 'restricted_to_roles', '0'),
             array('admin', 'enable_send_email_on_user_login', '0'),
             array('admin', 'new_device_login_alert', '1'),
+            array('admin', 'concurrent_web_sessions_enabled', '0'),
             array('settings', 'bck_scheduled_verify', '1'),
             array('admin', 'enable_user_can_create_folders', '0'),
             array('admin', 'insert_manual_entry_item_history', '0'),
@@ -987,6 +988,8 @@ class DatabaseInstaller
             `otp_provided` BOOLEAN NOT NULL DEFAULT FALSE,
             `ongoing_process_id` VARCHAR(100) NULL DEFAULT NULL,
             `mfa_enabled` tinyint(1) NOT null DEFAULT '1',
+            `allow_concurrent_sessions` TINYINT(1) NOT NULL DEFAULT '0' COMMENT 'Several web sessions may be open at once (shared account). 0=no, 1=yes',
+            `max_session_duration` INT(6) NULL DEFAULT NULL COMMENT 'Own session maximum in minutes; NULL = maximum_session_expiration_time',
             `inactivity_warned_at` VARCHAR(30) NULL DEFAULT NULL COMMENT 'Inactive users mgmt: warning timestamp',
             `inactivity_action_at` VARCHAR(30) NULL DEFAULT NULL COMMENT 'Inactive users mgmt: action timestamp',
             `inactivity_action` VARCHAR(20) NULL DEFAULT NULL COMMENT 'Inactive users mgmt: action (disable|soft_delete|hard_delete)',
@@ -2284,6 +2287,20 @@ class DatabaseInstaller
     {
         require_once __DIR__ . '/../../../app/sources/new_device_logic.php';
         DB::query(newDeviceSchemaSql($this->inputData['tablePrefix'] . 'users_known_devices'));
+    }
+
+    // Create table web_sessions (one row per web session of a shared account)
+    private function web_sessions()
+    {
+        require_once __DIR__ . '/../../../app/sources/web_sessions_logic.php';
+        DB::query(webSessionsSchemaSql($this->inputData['tablePrefix'] . 'web_sessions'));
+    }
+
+    // Create table log_items_web_sessions (web session that wrote a line of the item history)
+    private function log_items_web_sessions()
+    {
+        require_once __DIR__ . '/../../../app/sources/web_sessions_logic.php';
+        DB::query(webSessionsLogLinkSchemaSql($this->inputData['tablePrefix'] . 'log_items_web_sessions'));
     }
 
     // Create table import_tracking (per-operation import follow-up)

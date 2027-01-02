@@ -47,7 +47,7 @@ require_once __DIR__ . '/leaver.functions.php';
 require_once __DIR__ . '/pilot_people.functions.php';
 
 /** Fields of the journal written by these pages: a list of values by account, by role and folder, by address or by group. */
-const PILOT_LISTS = ['@people_card', '@people_roles', '@people_state', '@people_factor', '@people_api', '@people_api_rights', '@rights', '@network', '@ldap_groups', '@people_lapr'];
+const PILOT_LISTS = ['@people_card', '@people_roles', '@people_state', '@people_factor', '@people_shared', '@people_cap', '@people_api', '@people_api_rights', '@rights', '@network', '@ldap_groups', '@people_lapr'];
 /** The ones pilot_doors.functions.php reads and writes. */
 const PILOT_DOORS = ['@people_api', '@people_api_rights', '@people_lapr', '@network', '@ldap_groups'];
 
@@ -304,10 +304,12 @@ function pilotReadList(string $field, array $keys): array
 
         return $values;
     }
-    foreach (DB::query('SELECT id, disabled, deleted_at, mfa_enabled FROM ' . prefixTable('users') . ' WHERE id IN %li', array_map('intval', $keys) ?: [0]) as $row) {
+    foreach (DB::query('SELECT id, disabled, deleted_at, mfa_enabled, allow_concurrent_sessions, max_session_duration FROM ' . prefixTable('users') . ' WHERE id IN %li', array_map('intval', $keys) ?: [0]) as $row) {
         $values[(string) $row['id']] = match ($field) {
             '@people_roles' => array_map('intval', getUserRoles((int) $row['id'], 'manual')),
             '@people_state' => $row['deleted_at'] !== null ? 'trash' : ((int) $row['disabled'] === 1 ? 'off' : 'open'),
+            '@people_shared' => (int) $row['allow_concurrent_sessions'],
+            '@people_cap' => (int) $row['max_session_duration'],
             default => (int) $row['mfa_enabled'],
         };
     }
@@ -442,6 +444,15 @@ function pilotWriteList(string $field, array $values, int $userId, string $login
             setUserRoles($id, array_map('intval', (array) $value), 'manual');
             logEvents($SETTINGS, 'user_mngt', 'pilot_roles_changed', (string) $userId, $login, (string) $id);
             emitWebSocketEvent('folder_permission_changed', 'user', $id, ['reason' => 'roles_changed']);
+        } elseif ($field === '@people_shared') {
+            $refusal = pilotSetSharedAccount($id, (int) $value === 1, $userId, $login, $SETTINGS);
+            if ($refusal !== '') {
+                return $refusal;
+            }
+        } elseif ($field === '@people_cap') {
+            $minutes = webSessionCapAsked((int) $value, (int) ($SETTINGS['maximum_session_expiration_time'] ?? 60));
+            DB::update(prefixTable('users'), ['max_session_duration' => $minutes === 0 ? null : $minutes], 'id = %i', $id);
+            logEvents($SETTINGS, 'user_mngt', 'pilot_session_cap_changed', (string) $userId, $login, (string) $id);
         } else {
             DB::update(prefixTable('users'), ['mfa_enabled' => (int) $value], 'id = %i', $id);
             logEvents($SETTINGS, 'user_mngt', 'pilot_factor_changed', (string) $userId, $login, (string) $id);
@@ -458,8 +469,9 @@ function pilotWriteList(string $field, array $values, int $userId, string $login
  * Changes accounts together.
  *
  * @param array<int, int>      $ids      Accounts
- * @param string               $do       'roles', 'factor', 'api', 'rights', 'lapr', 'unlock', or one of PILOT_ACCOUNT_STATES
- * @param array<string, mixed> $data     `add` and `remove` for the roles, `on` for the second factor, the API and the Linux accounts, `rights` on the API, `mark` to mark
+ * @param string               $do       'roles', 'factor', 'shared', 'cap', 'api', 'rights', 'lapr', 'unlock', or one of PILOT_ACCOUNT_STATES
+ * @param array<string, mixed> $data     `add` and `remove` for the roles, `on` for the second factor, the shared account, the API and the Linux accounts, `minutes` for
+ *                                       the longest session, `rights` on the API, `mark` to mark
  *                                       the passwords known by the people who leave
  * @param int                  $userId   Administrator
  * @param string               $login    Its login, for the log
@@ -471,7 +483,7 @@ function pilotChangeAccounts(array $ids, string $do, array $data, int $userId, s
 {
     $refuse = static fn (string $key): array => ['refusal' => $key, 'batch' => null, 'marked' => 0];
     $ids = array_values(array_diff($ids, teampassGetSystemAccountIds()));
-    $field = in_array($do, PILOT_ACCOUNT_STATES, true) ? '@people_state' : ['roles' => '@people_roles', 'factor' => '@people_factor', 'api' => '@people_api', 'rights' => '@people_api_rights', 'lapr' => '@people_lapr'][$do] ?? '';
+    $field = in_array($do, PILOT_ACCOUNT_STATES, true) ? '@people_state' : ['roles' => '@people_roles', 'factor' => '@people_factor', 'shared' => '@people_shared', 'cap' => '@people_cap', 'api' => '@people_api', 'rights' => '@people_api_rights', 'lapr' => '@people_lapr'][$do] ?? '';
     $batch = bin2hex(random_bytes(16));
     if ($do === 'unlock') {
         $logins = $ids === [] ? [] : DB::queryFirstColumn('SELECT login FROM ' . prefixTable('users') . ' WHERE id IN %li', $ids);
@@ -497,6 +509,7 @@ function pilotChangeAccounts(array $ids, string $do, array $data, int $userId, s
         '@people_roles' => pilotRolesAfter($value, $add, $remove),
         '@people_state' => $do,
         '@people_api_rights' => pilotApiRightsAfter((string) $value, $data['rights'] ?? null),
+        '@people_cap' => webSessionCapAsked((int) ($data['minutes'] ?? 0), (int) ($SETTINGS['maximum_session_expiration_time'] ?? 60)),
         default => (int) (($data['on'] ?? false) === true),
     }, $before);
     $after = array_filter($after, static fn (mixed $value, int|string $id): bool => $value !== $before[$id], ARRAY_FILTER_USE_BOTH);
@@ -635,6 +648,8 @@ function pilotReadableList(array $row, array $roles, callable $say): array
         '@people_state' => $say('pilot_account_' . $value),
         '@people_api_rights' => pilotReadableApiRights((string) $value, $say),
         '@people_api', '@people_lapr' => $say((int) $value === 1 ? 'pilot_api_on' : 'pilot_api_off'),
+        '@people_shared' => $say((int) $value === 1 ? 'pilot_shared_on' : 'pilot_shared_off'),
+        '@people_cap' => (int) $value === 0 ? $say('pilot_session_cap_none') : $say('pilot_session_cap_minutes', ['n' => (int) $value]),
         default => $say((int) $value === 1 ? 'pilot_factor_on' : 'pilot_factor_off'),
     };
     // Several people may start from different places: only what they have in common is told

@@ -65,6 +65,7 @@ require_once __DIR__ . '/folder_cache_logic.php';
 require_once __DIR__ . '/personal_root.functions.php';
 require_once __DIR__ . '/api_auth_logic.php';
 require_once __DIR__ . '/websocket_auth.functions.php';
+require_once __DIR__ . '/web_sessions.functions.php';
 require_once __DIR__ . '/ldap_config_logic.php';
 require_once __DIR__ . '/branding_logic.php';
 require_once __DIR__ . '/user_keys_task_logic.php';
@@ -3813,6 +3814,12 @@ function logItems(
         }
         // Logging must never break API or UI flows
         return;
+    }
+
+    // Shared account: sign the line with the session that wrote it, so that the people who
+    // use the account can be told apart (address, browser, time of sign-in).
+    if ($isApiContext === false) {
+        tpWebSessionSignLog((int) DB::insertId(), $id_user);
     }
 
     // Timestamp the last change
@@ -12301,68 +12308,6 @@ function sanitizeData(array $rawData, array $inputsDefinition): array
     );
 }
 
-
-// <--
-/**
- * Get or regenerate temporary key based on lifetime
- * Creates a new key if current one is older than lifetime, otherwise returns existing key
- * 
- * @param int $userId User ID
- * @param int $lifetimeSeconds Key lifetime in seconds (default: 3600 = 1 hour)
- * 
- * @return string Valid temporary key (existing or newly generated)
- */
-function getOrRotateKeyTempo(int $userId, int $lifetimeSeconds = 3600): string
-{
-    $userData = DB::queryFirstRow(
-        'SELECT key_tempo, key_tempo_created_at FROM %l WHERE id=%i',
-        prefixTable('users'),
-        $userId
-    );
-    
-    // No key exists or no timestamp - generate new one
-    if (!$userData || empty($userData['key_tempo']) || $userData['key_tempo_created_at'] === null) {
-        return generateNewKeyTempo($userId);
-    }
-    
-    // Check if key is expired
-    $age = time() - (int)$userData['key_tempo_created_at'];
-    
-    if ($age > $lifetimeSeconds) {
-        // Key expired - generate new one
-        return generateNewKeyTempo($userId);
-    }
-    
-    // Key still valid - return existing
-    return $userData['key_tempo'];
-}
-
-/**
- * Generate a new temporary key with timestamp
- * 
- * @param int $userId User ID
- * 
- * @return string Generated key
- */
-function generateNewKeyTempo(int $userId): string
-{
-    $keyTempo = bin2hex(random_bytes(16));
-    $createdAt = time();
-    
-    DB::update(
-        prefixTable('users'),
-        [
-            'key_tempo' => $keyTempo,
-            'key_tempo_created_at' => $createdAt
-        ],
-        'id=%i',
-        $userId
-    );
-    
-    return $keyTempo;
-}
-// -->
-
 /**
  * Trigger the background tasks handler manually.
  *
@@ -13359,8 +13304,9 @@ function generateWebSocketToken(int $userId, int $validitySeconds = 60): ?string
         if ((int) $session->get('user-id') !== $userId || !is_string($key) || $key === '') {
             return null;
         }
-        $user = webSocketActiveHttpUser($userId);
-        if ($user === null || !hash_equals((string) $user['key_tempo'], $key)) {
+        // A shared account: the credential belongs to the session of this person only
+        $user = webSocketHttpSession($userId, ((int) $session->get('user-web_session_id')) ?: null);
+        if ($user === null || tpWebSessionKeyMatches($userId, $key, $user) === false) {
             return null;
         }
         if ((int) DB::queryFirstField('SELECT valeur FROM %l WHERE intitule = %s', prefixTable('misc'), 'websocket_enabled') !== 1) {
@@ -14468,10 +14414,11 @@ function tempFileClaimForUser(int $operationId, int $userId): ?string
  * @param bool     $isSecure The request came over HTTPS
  * @param array    $SETTINGS Teampass settings
  * @param Language $lang     Language of the account
+ * @param bool     $isSharedAccount Several people sign in with it: more browsers are remembered
  *
  * @return string 'off', 'known', 'first' or 'new'
  */
-function registerSignInDevice(int $userId, string $login, string $email, bool $isSecure, array $SETTINGS, Language $lang): string
+function registerSignInDevice(int $userId, string $login, string $email, bool $isSecure, array $SETTINGS, Language $lang, bool $isSharedAccount = false): string
 {
     if ($userId <= 0 || (int) ($SETTINGS['new_device_login_alert'] ?? 0) !== 1) {
         return 'off';
@@ -14520,7 +14467,9 @@ function registerSignInDevice(int $userId, string $login, string $email, bool $i
                 'SELECT increment_id, last_seen_at FROM ' . prefixTable('users_known_devices') . ' WHERE user_id = %i',
                 $userId
             ),
-            $now
+            $now,
+            // Each workstation of a shared account is a browser of its own
+            $isSharedAccount === true ? TP_WEB_SESSION_KNOWN_BROWSERS : NEW_DEVICE_MAX_PER_USER
         );
         if (count($forget) > 0) {
             DB::delete(prefixTable('users_known_devices'), 'increment_id IN %li', $forget);

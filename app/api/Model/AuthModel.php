@@ -261,7 +261,7 @@ class AuthModel
     /**
      * Issue the API JWT for an already-authenticated user.
      *
-     * Rotates key_tempo, re-wraps the cleartext private key under a fresh server-side
+     * Draws a key_tempo for this API session, re-wraps the cleartext private key under a fresh server-side
      * session_aes_key (stored in teampass_api, never in the JWT), refreshes the folders
      * cache, logs the connection and returns the signed JWT. Shared by the password and
      * the Personal Access Token authentication paths.
@@ -283,11 +283,11 @@ class AuthModel
         ?int $extensionTokenId = null
     ): array
     {
-        // Device JWTs own their API session key. Rotating the user's web key here would
-        // disconnect the browser that is waiting for pairing completion after an hour.
-        $keyTempo = $sourceTokenId === null
-            ? getOrRotateKeyTempo($userInfo['id'], 3600)
-            : bin2hex(random_bytes(16));
+        // Every API session owns its key (api_sessions.key_tempo, and the legacy
+        // api.session_key). users.key_tempo is the web session marker: rotating it here
+        // signed the browser of the same user out after an hour, and reusing it copied
+        // the web session key into the JWT.
+        $keyTempo = bin2hex(random_bytes(16));
 
         // Generate a unique session key for this API session (256 bits / 32 bytes).
         $sessionKey = random_bytes(32);
