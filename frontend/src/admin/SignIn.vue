@@ -141,6 +141,7 @@ const told = computed(() => {
       <Rules :view="VIEW" :at="chosen" bare :boxes="METHODS" :boxes-title="t.pilot_methods" :config="config" :state="state" :flow="flow" :done="done" :told="told">
         <template v-for="method in METHODS.filter(id => held(id).length)" #[`in-${method}`]>
           <UButton :id="'set-' + method" class="mt-1 -ms-2.5" size="lg" color="neutral" variant="ghost" :trailing-icon="isUnfolded(method) ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'" :disabled="isTyped(method)" :aria-expanded="isUnfolded(method)" :aria-label="`${t.pilot_method_set} (${nameOf(method)})`" @click="unfolded[method] = !isUnfolded(method)">{{ t.pilot_method_set }}</UButton>
+          <UButton v-if="method === 'totp'" icon="i-lucide-mail" color="neutral" variant="link" @click="flow.go('emails')">{{ t.pilot_topic_emails }}</UButton>
           <div v-if="isUnfolded(method)" :id="'fields-' + method" class="mt-3 space-y-4">
             <Fields v-model="draft" :name="method" :texts="t" :fields="held(method)" :changed="isTyped(method)" :busy="state.busy === 'pilot_fields'" @save="save(method)" @cancel="draft = without(method)" />
             <div v-if="method === 'duo'" class="flex flex-wrap items-center gap-3">

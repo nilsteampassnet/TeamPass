@@ -183,6 +183,40 @@ test('a decision is settled with what was shown, and a refusal keeps it', async 
   assert.deepEqual([id, title, step], ['links', 'Shorten', '3'])
 })
 
+test('cancelling the email warning keeps the rule, accepting retries only that change', async () => {
+  const page = await createPage((type, data) => type === 'pilot_sentences' && !data.confirm_mfa
+    ? { error: true, message: 'Test your email first', confirm_mfa: true }
+    : { error: false, batch: 'B1', page: createPageData() })
+  const questions = []
+  page.state.confirmMfa = async question => questions.push(question) === 2
+  assert.equal(await page.flow.turnOn('signin', 'totp'), null)
+  assert.equal(page.state.busy, '')
+  assert.equal(page.notices.length, 0)
+  assert.equal((await page.flow.turnOn('signin', 'totp')).batch, 'B1')
+  const sent = page.sent.filter(([type]) => type === 'pilot_sentences').map(([, data]) => data)
+  assert.equal(sent.length, 3)
+  assert.deepEqual(sent[0], sent[1])
+  assert.deepEqual(sent[2], { ...sent[1], confirm_mfa: true })
+  assert.deepEqual(questions, ['Test your email first', 'Test your email first'])
+})
+
+test('a refused undo cannot be confirmed, and a new refusal after confirmation stops there', async () => {
+  let warn = false
+  const page = await createPage(type => type === 'pilot_undo'
+    ? { error: true, message: 'Cannot continue', confirm_mfa: warn }
+    : { error: false, page: createPageData() })
+  let prompts = 0
+  page.state.confirmMfa = async () => { prompts++; return true }
+  await page.flow.undo('B1')
+  assert.equal(prompts, 0)
+  warn = true
+  await page.flow.undo('B2')
+  assert.equal(prompts, 1)
+  assert.equal(page.sent.filter(([type]) => type === 'pilot_undo').length, 3)
+  assert.equal(page.notices.length, 2)
+  assert.equal(page.state.busy, '')
+})
+
 test('a try moves the bench only, until it is sent', async () => {
   const page = await createPage(() => ({ error: false, batch: 'B2', page: createPageData() }))
   page.flow.prepare({ links: '3', shown: 'unknown' })

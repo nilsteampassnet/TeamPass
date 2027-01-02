@@ -301,7 +301,9 @@ final class WebauthnLoginWiringTest extends TestCase
         $handler = $this->between($generic, "\$('.toggle').on('toggle', function(e, active) {", '// .-> END. TOGGLES');
         $skip = "if (\$(e.target).hasClass('no-save') === true) {";
         $this->assertStringContainsString($skip, $handler);
-        $this->assertLessThan(strpos($handler, '$.post('), strpos($handler, $skip));
+        $save = strpos($handler, 'saveAdminOption(');
+        $this->assertIsInt($save);
+        $this->assertLessThan($save, strpos($handler, $skip));
 
         $js = (string) file_get_contents(__DIR__ . '/../../app/pages/2fa.js.php');
         $own = $this->between($js, "\$(document).on('toggle', '#webauthn_login_require_prf'", "\$(document).on('click', '#button-duo-config-check'");
@@ -392,7 +394,7 @@ final class WebauthnLoginWiringTest extends TestCase
         $this->assertCount(1, $field);
         $this->assertMatchesRegularExpression('/class="[^"]*\bno-save\b/', $field[0]);
         $js = (string) file_get_contents(__DIR__ . '/../../app/pages/2fa.js.php');
-        $this->assertStringContainsString("saveFieldValue(\$field, 'webauthn_rp_id', false);", $js);
+        $this->assertStringContainsString("saveFieldValue(\$field, 'webauthn_rp_id', false, function() {", $js);
     }
 
     public function testThePasswordlessChallengeNeverReplacesACeremonyInProgress(): void

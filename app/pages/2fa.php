@@ -172,6 +172,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                                         <?php echo $lang->get('admin_2factors_authentication_setting'); ?>
                                         <small class='form-text text-muted'>
                                             <?php echo $lang->get('admin_2factors_authentication_setting_tip'); ?>
+                                            <a href="index.php?page=emails"><?php echo $lang->get('pilot_topic_emails'); ?></a>
                                         </small>
                                     </div>
                                     <div class="col-3 d-flex justify-content-end">
@@ -310,7 +311,7 @@ header('Cache-Control: no-cache, no-store, must-revalidate');
                                         </small>
                                     </div>
                                     <div class="col-5">
-                                        <select class='form-control form-control-sm select2' id='webauthn_login_mode' style="width:100%;">
+                                        <select class='form-control form-control-sm select2' id='webauthn_login_mode' data-saved-value='<?php echo $webauthnLoginMode; ?>' style="width:100%;">
                                             <?php
                                             foreach ([0, 1, 2] as $mode) {
                                                 echo '

@@ -160,7 +160,11 @@ As an Administrator, select the `Settings \ MFA` option in the left menu.
 
 🔔 Once an MFA protocol is enabled, the MFA code is mandatory for each user to get authenticated in Teampass. 3 exceptions are possible.
 
-👉 Administrator users can have this rule disabled globally using dedicated option.
+👉 The administrator requirement applies independently of the role filter and the individual MFA switch.
+
+When you change the MFA settings, TeamPass checks whether **your own administrator account** would need to set up an authenticator at the next sign-in. This check also applies to the control centre and to undoing a change. If you have an active authenticator, a sign-in passkey for this site or a configured Duo alternative, you can continue with that enabled method.
+
+If you depend on first-time authenticator setup, save a valid email address on your account and configure outgoing mail first. In **Emails**, send a test message and verify receipt before confirming the change. TeamPass checks the configuration, but cannot guarantee delivery. Check the other administrators’ access separately.
 
 ![Settings tasks options](../_media/tp3_auth_mfa_2.png)
 

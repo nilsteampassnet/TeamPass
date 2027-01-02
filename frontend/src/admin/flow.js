@@ -287,6 +287,7 @@ export function createPilotState (config) {
     problem: '',
     // Name of the action in progress
     busy: '',
+    confirmMfa: null,
     // Page of the control centre: 'today', a subject, one of PAGES, or 'rules'
     view: config.view || 'today',
     // Indicator opened
@@ -391,7 +392,16 @@ export function createPilotFlow (state, config, env) {
     state.busy = type
     try {
       const { view } = state
-      const answer = await client.ask(type, { names: state.named, ...(isPage(view) ? { view } : {}), ...data })
+      const payload = { names: state.named, ...(isPage(view) ? { view } : {}), ...data }
+      let answer
+      try {
+        answer = await client.ask(type, payload)
+      } catch (error) {
+        // Only a delivery warning can be acknowledged. The server checks the whole change again.
+        if (error.answer?.confirm_mfa !== true || !state.confirmMfa) throw error
+        if (!await state.confirmMfa(error.message)) return null
+        answer = await client.ask(type, { ...payload, confirm_mfa: true })
+      }
       if (answer.page) show(answer.page)
       if (answer.view) keepPage(data.view ?? view, answer.view)
       return answer

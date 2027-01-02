@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Teampass - a collaborative passwords manager.
+ * Copyright (c) 2009-2027 Teampass.net
+ * Licensed under the GNU General Public License, version 3 or later.
+ * See <https://www.gnu.org/licenses/>.
+ */
+
+require_once __DIR__ . '/mfa_enrollment.functions.php';
+require_once __DIR__ . '/webauthn_login.functions.php';
+
+/** Only changes to an enforced method, its prerequisites or the passkey scope can remove a route. */
+const ADMIN_MFA_SETTINGS = [
+    'admin_2fa_required', 'google_authentication', 'yubico_authentication', 'duo',
+    'duo_host', 'duo_ikey', 'duo_skey', 'webauthn_login_mode', 'webauthn_rp_id', 'cpassman_url',
+];
+
+/**
+ * What would the administrator need at the next sign-in? As in userNeedsMfa(),
+ * neither the role filter nor the per-user switch exempts an administrator.
+ * A method being listed in the selector does not prove that the account can use it.
+ *
+ * @return string An empty string for a usable route, otherwise the message key.
+ */
+function adminMfaRequirement(array $settings, array $user, bool $hasPasskey): string
+{
+    $google = (int) ($settings['google_authentication'] ?? 0) === 1;
+    $duo = (int) ($settings['duo'] ?? 0) === 1;
+    if ((int) ($settings['admin_2fa_required'] ?? 0) !== 1
+        || (!$google && !$duo && (int) ($settings['yubico_authentication'] ?? 0) !== 1)
+    ) {
+        return '';
+    }
+    if ($hasPasskey && webauthnLoginMode($settings) !== TP_WEBAUTHN_LOGIN_MODE_DISABLED) {
+        return '';
+    }
+    if ($duo && trim((string) ($settings['duo_host'] ?? '')) !== ''
+        && !empty($settings['duo_ikey']) && !empty($settings['duo_skey'])
+    ) {
+        return '';
+    }
+    if (!$google) {
+        return 'mfa_admin_no_method';
+    }
+    if (totpEnrollmentState($user) === 'active') {
+        return '';
+    }
+    if (filter_var(trim((string) ($user['email'] ?? '')), FILTER_VALIDATE_EMAIL) === false) {
+        return 'mfa_admin_no_address';
+    }
+
+    return emailTransportIsConfigured($settings) ? 'mfa_admin_confirm' : 'mfa_admin_no_mail';
+}
+
+/**
+ * Check the final settings of a whole save or undo, inside the caller's transaction.
+ * Read the same rows under lock for both interfaces, independent of the settings cache.
+ * A confirmation can only acknowledge a working configuration's delivery warning.
+ *
+ * @param array<string, string|null> $changes Null removes a setting on undo.
+ */
+function adminMfaRefusal(array $changes, int $userId, bool $confirmed): string
+{
+    $changes = array_intersect_key($changes, array_flip(ADMIN_MFA_SETTINGS));
+    if ($changes === []) {
+        return '';
+    }
+
+    $before = [];
+    $fields = array_merge(ADMIN_MFA_SETTINGS, [
+        'email_transport', 'email_smtp_auth_mode', 'email_smtp_auth', 'email_smtp_server',
+        'email_microsoft_mailbox', 'email_google_sender',
+    ]);
+    foreach (DB::query(
+        'SELECT intitule, valeur FROM ' . prefixTable('misc') . '
+        WHERE type = %s AND intitule IN %ls ORDER BY intitule FOR UPDATE',
+        'admin',
+        $fields
+    ) as $row) {
+        $before[$row['intitule']] = (string) $row['valeur'];
+    }
+    $after = $changes + $before;
+    $user = DB::queryFirstRow(
+        'SELECT email, ga, ga_temporary_code FROM ' . prefixTable('users') . '
+        WHERE id = %i AND admin = 1 AND disabled = 0 AND deleted_at IS NULL FOR UPDATE',
+        $userId
+    );
+    if (!is_array($user)) {
+        return 'error_not_allowed_to';
+    }
+    $hasPasskey = static function (array $settings) use ($userId): bool {
+        $rpId = webauthnLoginRpId($settings);
+        return webauthnLoginMode($settings) !== TP_WEBAUTHN_LOGIN_MODE_DISABLED
+            && $rpId !== '' && webauthnLoginUserHasPasskey($userId, $rpId);
+    };
+
+    $need = adminMfaRequirement($after, $user, $hasPasskey($after));
+    if ($need === '' || ($confirmed && $need === 'mfa_admin_confirm')) {
+        return '';
+    }
+    // Leave existing policies alone when editing a different method or repairing a setup.
+    return $need === adminMfaRequirement($before, $user, $hasPasskey($before)) ? '' : $need;
+}

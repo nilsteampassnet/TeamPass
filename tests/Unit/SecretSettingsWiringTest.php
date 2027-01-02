@@ -155,7 +155,7 @@ class SecretSettingsWiringTest extends TestCase
 
     public function testTheBrowserSendsCredentialsUnsanitised(): void
     {
-        $save = $this->section($this->source('app/pages/admin.js.php'), 'function saveFieldValue(', '.fail(function()');
+        $save = $this->section($this->source('app/pages/admin.js.php'), 'function saveFieldValue(', '.finally(function()');
 
         self::assertStringContainsString("var isSecret = \$field.hasClass('setting-secret');", $save);
         self::assertStringContainsString('isSelect2 === false && isSecret === false', $save);

@@ -565,7 +565,7 @@ function pilotFree(string $source, string $value, int $userId, string $login, ar
  *
  * @return array{refusal: string, batch: string|null}
  */
-function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTINGS): array
+function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTINGS, bool $confirmMfa = false): array
 {
     $fields = pilotFieldsAsked($page, $asked, $page === 'directories' ? array_column(pilotRoleSheets(), 'id') : []);
     if ($fields === null) {
@@ -615,9 +615,10 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
         static fn (string $value, string $field): bool => $value !== (string) pilotStoredSetting($field),
         ARRAY_FILTER_USE_BOTH
     );
-    $batch = $settings === [] ? null : pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page);
+    $refusal = '';
+    $batch = $settings === [] ? null : pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page, $confirmMfa, $refusal);
     if ($batch === '') {
-        return ['refusal' => 'pilot_shut_out', 'batch' => null];
+        return ['refusal' => $refusal, 'batch' => null];
     }
     foreach ($secrets as $field => $value) {
         DB::query(
