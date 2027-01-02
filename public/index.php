@@ -327,14 +327,21 @@ require_once TEAMPASS_APP . '/sources/ui_v2_logic.php';
 $requestedInterface = uiV2RequestedInterface($_GET['ui'] ?? '');
 $uiV2SignedIn = empty($get['page']) === false && empty($session->get('user-id')) === false;
 $uiV2IsOffered = uiV2IsOffered($SETTINGS, $uiV2SignedIn === true && (int) $session_user_admin === 1) === true && uiV2IsForcedClassic() === false;
-if ($requestedInterface !== '' && empty($get['otv']) === true) {
-    setcookie('teampass_ui', $requestedInterface, [
+$loginInterface = uiV2LoginCookie(
+    $requestedInterface,
+    $uiV2SignedIn === true && $uiV2IsOffered === true ? $session->get('ui-classic') : null,
+    $_COOKIE['teampass_ui'] ?? null
+);
+if ($loginInterface !== '' && empty($get['otv']) === true) {
+    setcookie('teampass_ui', $loginInterface, [
         'expires' => time() + 31536000,
         'path' => '/',
         'secure' => $request->isSecure(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
+}
+if ($requestedInterface !== '' && empty($get['otv']) === true) {
     if ($uiV2SignedIn === true) {
         $session->set('ui-classic', $requestedInterface === 'classic' ? 1 : 0);
         // Kept for this session only until the database is upgraded
@@ -358,7 +365,7 @@ if (empty($get['page']) === true && empty($get['otv']) === true
         || $session->get('user-validite_pw') === 0)
 ) {
     require_once TEAMPASS_APP . '/sources/http_request_login_logic.php';
-    // Sign-in by HTTP authentication and the logout redirection stay on the classic page
+    // The classic page handles HTTP authentication and the intermediate session_over redirect.
     if (uiV2PageIsEnabled('login', $uiV2IsOffered, __DIR__ . '/dist') === true
         && isset($_GET['session_over']) === false
         && httpRequestLoginIsActive($SETTINGS, $request->getUser(), $request->getPassword()) === false
