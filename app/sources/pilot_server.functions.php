@@ -426,7 +426,7 @@ function pilotBackupsPage(array $SETTINGS, Language $lang): array
     $server = pilotServer($SETTINGS, $lang, $now);
     $waiting = DB::queryFirstColumn(
         'SELECT DISTINCT process_type FROM ' . prefixTable('background_tasks') . ' WHERE process_type IN %ls AND is_in_progress IN (0, 1) AND (finished_at IS NULL OR finished_at IN %ls)',
-        ['database_backup', 'externalized_backup'],
+        ['database_backup', 'externalized_backup', 'backup_verify'],
         ['', '0']
     );
     $cleaned = static fn (string $what): ?array => (int) ($SETTINGS[$what . '_last_purge_at'] ?? 0) === 0 ? null : ['at' => (int) $SETTINGS[$what . '_last_purge_at'], 'files' => (int) ($SETTINGS[$what . '_last_purge_deleted'] ?? 0)];
@@ -435,6 +435,8 @@ function pilotBackupsPage(array $SETTINGS, Language $lang): array
         'nights' => $nights,
         'pending' => in_array('database_backup', $waiting, true),
         'copying' => in_array('externalized_backup', $waiting, true),
+        // A restore verification waits or runs
+        'verifying' => in_array('backup_verify', $waiting, true),
         'failed' => ($SETTINGS['bck_scheduled_last_status'] ?? '') === 'failed' ? (string) ($SETTINGS['bck_scheduled_last_message'] ?? '') : null,
         // When the next one starts, 0 until the scheduler has counted it
         'next' => (int) ($SETTINGS['bck_scheduled_enabled'] ?? 0) === 1 ? (int) ($SETTINGS['bck_scheduled_next_run_at'] ?? 0) : 0,

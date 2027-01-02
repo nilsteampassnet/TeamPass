@@ -4,7 +4,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import LoadingBones from '../frame/LoadingBones.vue'
 import Box from './Box.vue'
-import { LISTS, hasPapers } from './backups.js'
+import { LISTS, hasPapers, proofOf } from './backups.js'
 import { fill } from './flow.js'
 import { count } from './pages.js'
 import { sizeOf } from './server.js'
@@ -53,6 +53,8 @@ watch(() => props.hasAway, on => {
   if (!on && tab.value === 'away') tab.value = 'scheduled'
 })
 
+// File => what its restore verification says, null in the lists that are not verified
+const proofs = computed(() => Object.fromEntries((files.value ?? []).map(file => [file.name, proofOf(file, t, when)])))
 const content = file => [hasPapers(file) ? t.pilot_file_papers : t.pilot_file_base, file.instance_key && t.pilot_file_own_key].filter(Boolean).join('. ')
 const restore = file => emit('restore', { list: tab.value, name: file.name, title: when(file.mtime), lost: '', own: tab.value === 'hand' && !file.instance_key })
 const purge = async () => {
@@ -80,7 +82,13 @@ const keep = async () => {
   noted.value = null
   await read('hand')
 }
-defineExpose({ refresh, remove })
+/** Asks the server to verify that a nightly backup could be restored. Nothing is imported. */
+const verify = async file => {
+  if (!await props.flow.askFormer('scheduled_verify_backup', { file: file.name }, {}, HANDLER)) return
+  props.done(t.pilot_verify_queued, null)
+  await read('scheduled')
+}
+defineExpose({ refresh, remove, verify })
 </script>
 
 <template>
@@ -100,9 +108,10 @@ defineExpose({ refresh, remove })
             <th scope="row" class="py-1.5 pe-4 text-start font-medium text-highlighted whitespace-nowrap">{{ when(file.mtime) }}</th>
             <td class="pe-4 whitespace-nowrap tabular-nums">{{ sizeOf(file.size_bytes) }}</td>
             <td class="pe-4 whitespace-nowrap">{{ file.tp_files_version ?? '–' }}</td>
-            <td class="pe-4"><span class="block">{{ content(file) }}</span><span v-if="file.comment" class="block text-sm text-muted break-words whitespace-pre-line">{{ file.comment }}</span></td>
+            <td class="pe-4"><span class="block">{{ content(file) }}</span><span v-if="file.comment" class="block text-sm text-muted break-words whitespace-pre-line">{{ file.comment }}</span><span v-if="proofs[file.name]" class="flex items-start gap-1.5 text-sm"><UIcon :name="proofs[file.name].icon" class="size-4 mt-0.5 shrink-0" :class="[proofs[file.name].tone, proofs[file.name].state === 'pending' && 'animate-spin']" /><span class="min-w-0 break-words">{{ proofs[file.name].line }}</span></span></td>
             <td class="whitespace-nowrap text-end">
               <UButton v-if="tab === 'hand'" size="lg" color="neutral" variant="ghost" icon="i-lucide-pencil" :aria-label="t.pilot_file_note" :title="t.pilot_file_note" @click="write(file)" />
+              <UButton v-if="tab === 'scheduled'" size="lg" color="neutral" variant="ghost" icon="i-lucide-shield-check" :disabled="file.verification?.state === 'pending'" :aria-label="t.pilot_verify_go" :title="t.pilot_verify_go" @click="verify(file)" />
               <UButton size="lg" color="neutral" variant="ghost" icon="i-lucide-download" :to="file.download" external :aria-label="t.pilot_file_download" :title="t.pilot_file_download" />
               <UButton size="lg" color="neutral" variant="ghost" icon="i-lucide-trash-2" :aria-label="t.pilot_file_drop" :title="t.pilot_file_drop" @click="remove(tab, file)" />
               <UButton size="lg" color="neutral" variant="ghost" icon="i-lucide-history" :disabled="!file.restore_supported" :aria-label="t.pilot_restore_this" :title="t.pilot_restore_this" @click="restore(file)" />

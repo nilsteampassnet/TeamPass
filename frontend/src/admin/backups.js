@@ -64,6 +64,29 @@ export const placeRequest = (settings, form, on) => ({
 /** @param {object} file File of a list @returns {boolean} It holds the attached files */
 export const hasPapers = ({ backup_type: type }) => ['db_documents', 'database_documents'].includes(type)
 
+/** States of a restore verification: icon, colour and text of each. */
+const PROOFS = {
+  ok: ['i-lucide-shield-check', 'text-success', 'pilot_verify_ok'],
+  failed: ['i-lucide-shield-alert', 'text-error', 'pilot_verify_failed'],
+  pending: ['i-lucide-loader-circle', 'text-primary', 'pilot_verify_pending'],
+  none: ['i-lucide-shield', 'text-muted', 'pilot_verify_none']
+}
+
+/**
+ * What the restore verification of a backup says. Only the nightly backups are verified.
+ *
+ * @param {object} file File of a list
+ * @param {object} texts Texts of the page
+ * @param {Function} when Seconds => date as it is read
+ * @returns {{state: string, icon: string, tone: string, line: string}|null} Null when the list is not verified
+ */
+export function proofOf (file, texts, when) {
+  if (!file.verification) return null
+  const state = PROOFS[file.verification.state] ? file.verification.state : 'none'
+  const [icon, tone, text] = PROOFS[state]
+  return { state, icon, tone, line: texts[text].replaceAll('#at#', () => when(file.verification.at)).replaceAll('#why#', () => file.verification.why ?? '').trim() }
+}
+
 /** @param {string} name Backup of this server @returns {string} Name of its copy elsewhere (tpBackupCopyScheduledArchive) */
 export const copyOf = name => name.replace(/^scheduled-/, 'externalized-')
 

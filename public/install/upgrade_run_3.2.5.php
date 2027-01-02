@@ -336,6 +336,14 @@ mysqli_query(
      VALUES ('admin', 'new_device_login_alert', '1')"
 );
 
+// Restore verification of each scheduled backup, without import. On by default: it only reads
+// the backup that was just written, in a background task of its own.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('settings', 'bck_scheduled_verify', '1')"
+);
+
 // Save upgrade timestamp (upsert: always update if exists)
 mysqli_query(
     $db_link,

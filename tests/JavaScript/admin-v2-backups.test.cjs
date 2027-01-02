@@ -41,6 +41,18 @@ test('each source of a restore sends its key where the server reads it', async (
   assert.equal(copyOf('scheduled-1-scheduled-2'), 'externalized-1-scheduled-2')
 })
 
+test('a backup says what its restore verification found, and the other lists say nothing', async () => {
+  const { proofOf } = await from('backups.js')
+  const texts = { pilot_verify_ok: 'Verified on #at#', pilot_verify_failed: 'Failed on #at#. #why#', pilot_verify_pending: 'Running', pilot_verify_none: 'Not verified' }
+  const when = seconds => 'day ' + seconds
+  assert.equal(proofOf({ name: 'by-hand.sql' }, texts, when), null)
+  assert.deepEqual(proofOf({ verification: { state: 'ok', at: 5, why: '' } }, texts, when), { state: 'ok', icon: 'i-lucide-shield-check', tone: 'text-success', line: 'Verified on day 5' })
+  assert.equal(proofOf({ verification: { state: 'failed', at: 5, why: 'Tables are missing.' } }, texts, when).line, 'Failed on day 5. Tables are missing.')
+  assert.equal(proofOf({ verification: { state: 'pending', at: 0 } }, texts, when).line, 'Running')
+  // A state this page does not know is never shown as a success
+  assert.equal(proofOf({ verification: { state: 'later', at: 5 } }, texts, when).state, 'none')
+})
+
 test('a day is only said with the rhythm it belongs to', async () => {
   const { isSaid } = await from('pages.js')
   const rule = { knobs: { often: {}, dow: { with: { often: 'weekly' } } } }

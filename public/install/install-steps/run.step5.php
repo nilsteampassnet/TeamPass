@@ -594,6 +594,7 @@ class DatabaseInstaller
             array('admin', 'restricted_to_roles', '0'),
             array('admin', 'enable_send_email_on_user_login', '0'),
             array('admin', 'new_device_login_alert', '1'),
+            array('settings', 'bck_scheduled_verify', '1'),
             array('admin', 'enable_user_can_create_folders', '0'),
             array('admin', 'insert_manual_entry_item_history', '0'),
             array('admin', 'enable_kb', '0'),
