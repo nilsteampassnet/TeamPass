@@ -300,10 +300,9 @@ class FolderController extends BaseController
                     }
                 }
 
-                $responseData = json_encode($writableFolders);
-
-            } catch (Error $e) {
-                error_log('[API] FolderController::writableFoldersAction error: ' . $e->getMessage());
+                $responseData = json_encode($writableFolders, JSON_THROW_ON_ERROR);
+            } catch (Throwable $e) {
+                self::logReadFailure(__METHOD__, $e);
                 $strErrorDesc = 'An internal error occurred. Please contact support.';
                 $strErrorHeader = 'HTTP/1.1 500 Internal Server Error';
             }

@@ -149,6 +149,36 @@ function checkItemReads(
         'Historical delta behavior changed');
     attachmentCheck((int) DB::queryFirstField('SELECT COUNT(*) FROM %b WHERE id_item = 201 AND action = %s',
         prefixTable('log_items'), 'at_shown') === 1, 'Historical changes lost its audit');
+
+    // Use v2: the legacy CBC reader itself checks UTF-8 before JSON encoding.
+    $writePassword = static function (string $text) use ($cipher): void {
+        $value = \TeampassClasses\CryptoManager\CryptoManager::aesGcmEncrypt(
+            $text, base64_decode($cipher['objectKey'], true)
+        );
+        DB::update(prefixTable('items'), [
+            'pw' => base64_encode($value['ciphertext']), 'pw_iv' => base64_encode($value['meta']),
+        ], 'id = 201');
+    };
+    try {
+        $text = "Café e\u{0301} 🔐 <tag>\n";
+        $writePassword($text);
+        attachmentCheck($open()[0]['pwd'] === $text, 'Valid UTF-8 changed on read');
+        $writePassword($password . "\xC3\x28");
+        foreach (['get?id=201', 'get?label=Mailbox', 'inFolders?folders=10', 'changes?since=6'] as $query) {
+            [, $body, $headers] = attachmentExpect(500,
+                attachmentRequest($base, 'GET', '/api/index.php/v1/item/' . $query, $reader), 'Unencodable ' . $query);
+            $problem = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+            attachmentCheck(($problem['status'] ?? null) === 500 && !array_key_exists('cursor', $problem)
+                && stripos($headers, 'application/problem+json') !== false
+                && stripos($headers, 'X-Total-Count:') === false
+                && !str_contains($body, $password) && !str_contains($body, 'Mailbox'),
+                'Failed encoding leaked a value or a success marker');
+        }
+        attachmentCheck(!str_contains(file_get_contents($serverLog), $password), 'Encoding failure logged a value');
+    } finally {
+        DB::update(prefixTable('items'), ['pw' => $cipher['encrypted'], 'pw_iv' => $cipher['meta']], 'id = 201');
+    }
+
     DB::delete(prefixTable('items_revisions'), 'item_id = 201');
 
     // Clearing a password deletes the sharekeys: the item is complete, not waiting for a key.
