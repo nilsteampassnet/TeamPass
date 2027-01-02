@@ -1274,6 +1274,15 @@ class TaskWorker {
         return array_merge($context, $overrides);
     }
 
+    /** Translate the report labels for display only. Task state and delivery rules use the original codes. */
+    private function backupReportStatusLabel(Language $lang, string $status): string
+    {
+        return match ($status) {
+            'completed', 'failed' => (string) $lang->get($status),
+            default => $status,
+        };
+    }
+
     /**
      * Build the HTML block describing the externalized backup step for the report email.
      *
@@ -1313,7 +1322,7 @@ class TaskWorker {
                 '#tp_externalized_retry#',
             ],
             [
-                $this->escapeEmailValue((string)($externalizedReport['status'] ?? '')),
+                $this->escapeEmailValue($this->backupReportStatusLabel($lang, (string) ($externalizedReport['status'] ?? ''))),
                 $this->escapeEmailValue((string)($externalizedReport['message'] ?? '')),
                 $this->escapeEmailValue((string)($externalizedReport['destination_type'] ?? '')),
                 $this->escapeEmailValue($target !== '' ? $target : '-'),
@@ -1402,12 +1411,13 @@ class TaskWorker {
                 }
             }
 
-            $subject = str_replace(['#tp_status#'], [$status], $subjectTpl);
+            $statusLabel = $this->backupReportStatusLabel($lang, $status);
+            $subject = str_replace('#tp_status#', $statusLabel, $subjectTpl);
 
             $body = str_replace(
                 ['#tp_status#', '#tp_datetime#', '#tp_message#', '#tp_file#', '#tp_size#', '#tp_output_dir#', '#tp_retention_days#', '#tp_purge_deleted#', '#tp_externalized_report#'],
                 [
-                    $this->escapeEmailValue((string)$status),
+                    $this->escapeEmailValue($statusLabel),
                     $this->escapeEmailValue((string)$dt),
                     $this->escapeEmailValue((string)$message),
                     $this->escapeEmailValue((string)$backupFile),

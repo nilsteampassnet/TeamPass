@@ -57,6 +57,7 @@ function teampassGetSystemAccountIds(): array
 function prepareSendingEmail(string $subject, string $body, string $email, string $login): bool
 {
     ScheduledBackupReportRecipientsTest::$queued[] = [$login, $email];
+    ScheduledBackupReportRecipientsTest::$messages[$login] = [$subject, $body];
     return true;
 }
 
@@ -64,10 +65,13 @@ function prepareSendingEmail(string $subject, string $body, string $email, strin
 final class ScheduledBackupReportRecipientsTest extends TestCase
 {
     public static array $queued = [];
+    public static array $messages = [];
 
-    /** Exercise the report method without starting the worker's CLI entry point. */
-    public function testOnlyActiveHumanAdministratorsReceiveScheduledReports(): void
+    protected function setUp(): void
     {
+        self::$queued = [];
+        self::$messages = [];
+        DB::$onlyFailures = false;
         DB::$connection = new \PDO('sqlite::memory:');
         DB::$connection->exec(<<<'SQL'
             CREATE TABLE report_users (id INTEGER PRIMARY KEY, login TEXT, email TEXT,
@@ -83,18 +87,25 @@ final class ScheduledBackupReportRecipientsTest extends TestCase
                 (90, 'TP', 'none', 1, 0, NULL),
                 (91, 'service', 'service@example.test', 1, 0, NULL);
             SQL);
+    }
 
+    /** Exercise the report method without starting the worker's CLI entry point. */
+    private function worker(): object
+    {
         $source = (string) file_get_contents(__DIR__ . '/../../app/scripts/background_tasks___worker.php');
         $methods = [
             'queueScheduledBackupReportEmail', 'getMiscSetting', 'buildExternalizedReportEmailBlock',
-            'escapeEmailValue', 'formatBytes',
+            'backupReportStatusLabel', 'escapeEmailValue', 'formatBytes',
         ];
-        $worker = eval('namespace ' . __NAMESPACE__ . '; use TeampassClasses\Language\Language; return new class {'
+        return eval('namespace ' . __NAMESPACE__ . '; use TeampassClasses\Language\Language; return new class {'
             . implode("\n", array_map(static fn (string $name): string => functionSource($source, $name), $methods)) . '};');
+    }
 
+    /** The delivery policy uses the original status code regardless of the recipient language. */
+    public function testOnlyActiveHumanAdministratorsReceiveScheduledReports(): void
+    {
+        $worker = $this->worker();
         $expected = [['alice', 'alice@example.test'], ['bob', 'bob@example.test'], ['carol', 'carol@example.test']];
-        self::$queued = [];
-        DB::$onlyFailures = false;
         $worker->queueScheduledBackupReportEmail('completed', 'Created', [], ['file' => 'example.sql']);
         sort(self::$queued);
         self::assertSame($expected, self::$queued);
@@ -108,5 +119,28 @@ final class ScheduledBackupReportRecipientsTest extends TestCase
         $worker->queueScheduledBackupReportEmail('failed', 'Transfer failed', ['status' => 'failed'], ['file' => 'example.sql']);
         sort(self::$queued);
         self::assertSame($expected, self::$queued);
+    }
+
+    /** One queued report per administrator, including the optional external copy in the same language. */
+    public function testReportStatusesAreTranslatedPerRecipient(): void
+    {
+        DB::$connection->exec("UPDATE report_users SET user_language = 'french' WHERE login = 'alice'");
+        DB::$connection->exec("UPDATE report_users SET user_language = 'missing' WHERE login = 'carol'");
+        $worker = $this->worker();
+        foreach (['completed', 'failed'] as $status) {
+            foreach ([[], ['status' => $status]] as $copy) {
+                self::$messages = [];
+                $worker->queueScheduledBackupReportEmail($status, 'R&D <test>', $copy, ['file' => 'example.sql']);
+                foreach (['alice' => 'french', 'bob' => 'english', 'carol' => 'english'] as $login => $language) {
+                    $texts = require __DIR__ . '/../../app/includes/language/' . $language . '.php';
+                    $label = $texts[$status];
+                    [$subject, $body] = self::$messages[$login];
+                    self::assertSame(str_replace('#tp_status#', $label, $texts['email_subject_scheduled_backup_report']), $subject);
+                    self::assertSame($copy === [] ? 1 : 2, substr_count($body, $label));
+                    self::assertStringContainsString('R&amp;D &lt;test&gt;', $body);
+                    self::assertStringNotContainsString('#tp_', $body);
+                }
+            }
+        }
     }
 }
