@@ -192,55 +192,70 @@ $('.toggle').on('toggle', function(e, active) {
         return;
     }
 
-    var data = {
-        "field": e.target.id,
-        "value": $("#" + e.target.id + "_input").val(),
+    const $toggle = $(e.target);
+    const $input = $('#' + e.target.id + '_input');
+    const restore = function(value) {
+        $toggle.data('toggles').toggle(value, false, true);
+        $input.val(value ? 1 : 0);
+    };
+    if ($toggle.data('saving')) {
+        restore(!active);
+        return;
     }
-    if (debugJavascript === true) {
-        console.log('Sending to server:');
-        console.log(data);
-    }
-    // Store in DB
-    $.post(
-        "sources/admin.queries.php", {
-            type: "save_option_change",
-            data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-            key: "<?php echo $session->get('key'); ?>"
-        },
-        function(data) {
-            // Handle server answer
-            try {
-                data = prepareExchangedData(data, "decode", "<?php echo $session->get('key'); ?>");
-            } catch (e) {
-                // error
-                toastr.remove();
-                toastr.error(
-                    '<?php echo $lang->get('server_answer_error') . '<br />' . $lang->get('server_returned_data') . ':<br />'; ?>' + data.error,
-                    '', {
-                        closeButton: true,
-                        positionClass: 'toast-bottom-right'
-                    }
-                );
-                return false;
-            }
-            if (debugJavascript === true) {
-                console.log('Response from server:');
-                console.log(data);
-            }
-            if (data.error === false) {
-                toastr.remove();
-                toastr.success(
-                    '<?php echo $lang->get('saved'); ?>',
-                    '', {
-                        timeOut: 2000,
-                        progressBar: true
-                    }
-                );
+    $toggle.data('saving', true);
+    saveAdminOption({ field: e.target.id, value: $input.val() }).then(function(data) {
+        if (data.error === false) {
+            toastr.remove();
+            toastr.success(<?php echo json_encode($lang->get('saved'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>, '', { timeOut: 2000, progressBar: true });
+        } else {
+            restore(!active);
+            if (!data.cancelled) {
+                toastr.error(data.message, '', { escapeHtml: true, closeButton: true, timeOut: 0 });
             }
         }
-    );
+    }).finally(function() {
+        $toggle.removeData('saving');
+    });
 });
 // .-> END. TOGGLES
+
+/**
+ * Save the same change again only if the administrator accepts the MFA warning.
+ * A missing prerequisite is a refusal, even on the second request.
+ */
+async function saveAdminOption(change) {
+    const send = async function(data) {
+        const answer = await $.post('sources/admin.queries.php', {
+            type: "save_option_change",
+            data: prepareExchangedData(JSON.stringify(data), 'encode', '<?php echo $session->get('key'); ?>'),
+            key: '<?php echo $session->get('key'); ?>'
+        });
+        return prepareExchangedData(answer, 'decode', '<?php echo $session->get('key'); ?>');
+    };
+    try {
+        const answer = await send(change);
+        if (answer.confirm_mfa !== true) {
+            return answer;
+        }
+        const accepted = await new Promise(function(resolve) {
+            let confirmed = false;
+            launchConfirmDialog(
+                <?php echo json_encode($lang->get('confirm'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
+                $('<span>').text(answer.message).html(),
+                function() { confirmed = true; }
+            );
+            $('#warningModal').one('hidden.bs.modal', function() { resolve(confirmed); });
+        });
+        return accepted ? await send({ ...change, confirm_mfa: true }) : { error: true, cancelled: true };
+    } catch (error) {
+        return { error: true, message: <?php echo json_encode($lang->get('server_answer_error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?> };
+    }
+}
+
+// An enforced second factor may depend on the current site name or Duo host.
+$('#webauthn_rp_id, #duo_host, #cpassman_url').each(function() {
+    $(this).attr('data-saved-value', $(this).val());
+});
 
 // <- PREPARE SELECT2
 $('.select2').select2({
@@ -291,7 +306,7 @@ $(document).on('change', '.form-control-sm:not(.select2[multiple]), .setting-lda
     saveFieldValue($field, field, isSelect2);
 });
 
-function saveFieldValue($field, field, isSelect2) {
+function saveFieldValue($field, field, isSelect2, onSaved) {
     // Prevent launch of similar query in case of doubleclick
     if (requestRunning === true) {
         return false;
@@ -331,63 +346,40 @@ function saveFieldValue($field, field, isSelect2) {
         "value": value,
     }
     
-    // Store in DB   
-    $.post(
-        "sources/admin.queries.php", {
-            type: "save_option_change",
-            data: prepareExchangedData(JSON.stringify(data), "encode", "<?php echo $session->get('key'); ?>"),
-            key: "<?php echo $session->get('key'); ?>"
-        },
-        function(data) {
-            // Handle server answer
-            try {
-                data = prepareExchangedData(data, "decode", "<?php echo $session->get('key'); ?>");
-            } catch (e) {
-                // error
-                toastr.remove();
-                toastr.error(
-                    '<?php echo $lang->get('server_answer_error') . '<br />' . $lang->get('server_returned_data') . ':<br />'; ?>' + data.error,
-                    '', {
-                        closeButton: true,
-                        positionClass: 'toast-bottom-right'
-                    }
-                );
-                requestRunning = false;
-                return false;
+    saveAdminOption(data).then(function(data) {
+        if (data.error === false) {
+            if (onSaved) {
+                onSaved();
             }
-            
-            if (data.error === false) {
-                // A field carrying data-saved-value (OAuth username claim and allowed domains)
-                // remembers what is stored, to be put back if a later change is refused
-                if ($field.is('[data-saved-value]') === true) {
-                    $field.attr('data-saved-value', value);
+            // Remember the stored value in case the next change is refused.
+            if ($field.is('[data-saved-value]') === true) {
+                $field.attr('data-saved-value', value);
+            }
+            if (isSecret === true) {
+                $field.val('').attr('placeholder', <?php echo json_encode($lang->get('bck_externalized_secret_keep_existing'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
+            }
+            toastr.remove();
+            toastr.success(
+                <?php echo json_encode($lang->get('saved'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>,
+                '', {
+                    timeOut: 2000,
+                    progressBar: true
                 }
-                if (isSecret === true) {
-                    $field.val('').attr('placeholder', <?php echo json_encode($lang->get('bck_externalized_secret_keep_existing'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>);
+            );
+        } else {
+            // The server refused the value: show the stored one again, not the refused one
+            if ($field.is('[data-saved-value]') === true) {
+                $field.val($field.attr('data-saved-value'));
+                if (isSelect2) {
+                    $field.trigger('change.select2');
                 }
-                toastr.remove();
-                toastr.success(
-                    '<?php echo $lang->get('saved'); ?>',
-                    '', {
-                        timeOut: 2000,
-                        progressBar: true
-                    }
-                );
-            } else {
-                // The server refused the value: show the stored one again, not the refused one
-                if ($field.is('[data-saved-value]') === true) {
-                    $field.val($field.attr('data-saved-value'));
-                }
+            }
+            if (!data.cancelled) {
                 toastr.error(data.message || <?php echo json_encode($lang->get('error'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT); ?>, '', { timeOut: 5000, escapeHtml: true });
             }
-            requestRunning = false;
         }
-    ).fail(function() {
+    }).finally(function() {
         requestRunning = false;
-        toastr.error('<?php echo $lang->get('error'); ?>', '', {
-            closeButton: true,
-            positionClass: 'toast-bottom-right'
-        });
     });
 }
 //<![CDATA[

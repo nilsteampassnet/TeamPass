@@ -30,6 +30,7 @@ import Settings from './Settings.vue'
 import Sharing from './Sharing.vue'
 import SideMenu from './SideMenu.vue'
 import SignIn from './SignIn.vue'
+import Sure from './Sure.vue'
 import Tasks from './Tasks.vue'
 import Today from './Today.vue'
 import Topic from './Topic.vue'
@@ -51,6 +52,8 @@ const { config, state, flow } = props
 const t = config.texts
 const toast = useToast()
 props.shell.toast = toast
+const mfa = ref(null)
+state.confirmMfa = message => mfa.value.ask([message])
 
 const VIEWS = { today: Today, rules: Bench, accounts: Accounts, rights: Rights, directories: Directories, signin: SignIn, blocks: Blocks, secrets: Secrets, api: Api, health: Health, keys: Keys, tasks: Tasks, backups: Backups, emails: Emails, linux: Linux, reviews: Reviews, reports: Reports, usage: Usage, logs: Logs, trash: Trash, sharing: Sharing, fields: ItemFields, identity: Identity, import: Import, settings: Settings }
 const about = computed(() => PAGES[state.view] || SUBJECTS.some(({ id }) => id === state.view) ? t[`pilot_topic_${state.view}_about`] : '')
@@ -277,6 +280,7 @@ onBeforeUnmount(() => Object.entries(listeners).forEach(([name, listener]) => wi
       </template>
     </USlideover>
 
+    <Sure ref="mfa" :texts="t" />
     <Palette v-model:open="palette" :texts="t" :groups="groups" :loading="isReading" />
   </UApp>
 </template>

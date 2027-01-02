@@ -661,15 +661,16 @@ function pilotReadableList(array $row, array $roles, callable $say): array
 /**
  * Writes the rules of a page.
  *
- * @param string               $page     Key of PILOT_RULES
- * @param mixed                $asked    Rules changed, from the browser
- * @param int                  $userId   Administrator
- * @param array<string, mixed> $SETTINGS TeamPass settings
- * @param Language             $lang     Language
+ * @param string               $page       Key of PILOT_RULES
+ * @param mixed                $asked      Rules changed, from the browser
+ * @param int                  $userId     Administrator
+ * @param array<string, mixed> $SETTINGS   TeamPass settings
+ * @param Language             $lang       Language
+ * @param bool                 $confirmMfa Administrator acknowledged the MFA warning
  *
  * @return array{refusal: string, batch: string|null}
  */
-function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTINGS, Language $lang): array
+function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTINGS, Language $lang, bool $confirmMfa = false): array
 {
     $settings = pilotRuleSettings($page, pilotRules($page, pilotWithLists($page, $SETTINGS), pilotSay($lang)), $asked);
     if ($settings === null || $settings === []) {
@@ -691,7 +692,7 @@ function pilotApplyRules(string $page, mixed $asked, int $userId, array $SETTING
     if ($settings === []) {
         return ['refusal' => 'pilot_settled_meanwhile', 'batch' => null];
     }
-    $batch = pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page);
+    $batch = pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page, $confirmMfa, $refusal);
 
-    return $batch === '' ? ['refusal' => 'pilot_shut_out', 'batch' => null] : ['refusal' => '', 'batch' => $batch];
+    return ['refusal' => $refusal, 'batch' => $batch === '' ? null : $batch];
 }

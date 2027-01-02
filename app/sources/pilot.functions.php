@@ -36,6 +36,7 @@ use TeampassClasses\ConfigManager\ConfigManager;
 use TeampassClasses\Language\Language;
 
 require_once __DIR__ . '/pilot_logic.php';
+require_once __DIR__ . '/mfa_settings.functions.php';
 require_once __DIR__ . '/pilot_pages.functions.php';
 require_once __DIR__ . '/pilot_views_logic.php';
 require_once __DIR__ . '/pilot_gauges_logic.php';
@@ -812,13 +813,17 @@ function pilotPeople(array $SETTINGS, array $use, array $roles, int $now, bool $
     }
     $passkeys = webauthnLoginMode($SETTINGS) === TP_WEBAUTHN_LOGIN_MODE_DISABLED
         ? []
-        : array_map('intval', DB::queryFirstColumn('SELECT DISTINCT user_id FROM ' . prefixTable('user_webauthn_credentials')));
+        : array_map('intval', DB::queryFirstColumn(
+            'SELECT DISTINCT user_id FROM ' . prefixTable('user_webauthn_credentials') . ' WHERE rp_id IS NULL OR rp_id = %s',
+            webauthnLoginRpId($SETTINGS)
+        ));
     $allowed = array_map('intval', DB::queryFirstColumn('SELECT user_id FROM ' . prefixTable('api') . ' WHERE type = %s AND enabled = 1 AND user_id IS NOT NULL', 'user'));
 
     $people = [];
     foreach (DB::query(
         'SELECT id, name, lastname, login, email, admin, gestionnaire, can_manage_all_users, read_only, disabled, deleted_at, mfa_enabled, last_connexion, created_at, auth_type,
-            (COALESCE(ga, "") <> "" AND otp_provided = 1) AS has_otp, COALESCE(yubico_user_id, "") <> "" AS has_yubico
+            (TRIM(COALESCE(ga, "")) <> "" AND TRIM(COALESCE(ga_temporary_code, "")) IN ("done", "none", "")) AS has_otp,
+            COALESCE(yubico_user_id, "") NOT IN ("", "none") AS has_yubico
         FROM ' . prefixTable('users') . '
         WHERE id NOT IN %li' . ($closed ? '' : ' AND disabled = 0 AND deleted_at IS NULL') . '
         ORDER BY id',
@@ -1065,20 +1070,37 @@ function pilotFacts(array $SETTINGS, Language $lang): array
 }
 
 /**
- * Writes the settings of some notches, together.
+ * Apply regular settings and encrypted credentials in one transaction.
  *
- * @param array<string, array<string, mixed>> $steps   Rule => notch, from pilotChosenSteps()
- * @param array<string, mixed>                $facts   What pilotFacts() read
- * @param int                                 $userId  Administrator
- * @param string                              $subject Decision it comes from, 'bench' otherwise
+ * @param array<string, array<string, mixed>> $steps      Chosen rules or page fields with optional sealedSecrets
+ * @param array<string, mixed>                $facts      What pilotFacts() read
+ * @param int                                 $userId     Administrator
+ * @param string                              $subject    Decision it comes from, 'bench' otherwise
+ * @param bool                                $confirmMfa Administrator acknowledged the MFA warning
+ * @param string                              $refusal    Reason for refusing the batch
  *
- * @return string Batch in the journal, '' when the lists of addresses would shut the administrator out
+ * @return string Batch in the journal, empty when the change would shut the administrator out
  */
-function pilotApplySteps(array $steps, array $facts, int $userId, string $subject): string
+function pilotApplySteps(
+    array $steps,
+    array $facts,
+    int $userId,
+    string $subject,
+    bool $confirmMfa = false,
+    string &$refusal = ''
+): string
 {
     $batch = bin2hex(random_bytes(16));
     DB::startTransaction();
     try {
+        $changes = array_merge(...array_column($steps, 'settings'));
+        $secrets = array_merge(...array_column($steps, 'sealedSecrets'));
+        $refusal = adminMfaRefusal($changes + $secrets, $userId, $confirmMfa);
+        if ($refusal !== '') {
+            DB::rollback();
+            return '';
+        }
+
         // Nobody closes the door behind them: the address in use enters the white list first
         if (($steps['blocks']['settings']['network_whitelist_enabled'] ?? '') === '1') {
             $mine = (string) (teampassGetClientIpForSecurity($steps['blocks']['settings'] + pilotNetworkSettings())['detected_ip'] ?? '');
@@ -1106,7 +1128,21 @@ function pilotApplySteps(array $steps, array $facts, int $userId, string $subjec
                 }
             }
         }
+        foreach ($secrets as $field => $value) {
+            if (!in_array($field, tpSecretSettingNames(), true) || !tpIsInstanceKeyCiphertext($value)) {
+                throw new InvalidArgumentException('Invalid encrypted setting.');
+            }
+            $data = ['valeur' => $value, 'is_encrypted' => 1];
+            if (pilotStoredSetting($field) === null) {
+                DB::insert(prefixTable('misc'), $data + ['type' => 'admin', 'intitule' => $field, 'created_at' => time()]);
+            } else {
+                DB::update(prefixTable('misc'), $data + ['updated_at' => time()], 'type = %s AND intitule = %s', 'admin', $field);
+            }
+            // Record only the field name, outside the undo batch.
+            pilotJournal(bin2hex(random_bytes(16)), $userId, 'pilot', $subject, '@secret', '', $field);
+        }
         if (isset($steps['blocks']) && pilotIsShutOut()) {
+            $refusal = 'pilot_shut_out';
             DB::rollback();
 
             return '';
@@ -1183,17 +1219,23 @@ function pilotAct(string $action, array $SETTINGS, array $facts, int $userId, st
 /**
  * Brings back what some changes made together replaced. Refused when one of the settings changed since.
  *
- * @param string $batch  Changes made together
- * @param int    $userId Administrator
+ * @param string               $batch      Changes made together
+ * @param int                  $userId     Administrator
+ * @param string               $login      Administrator login
+ * @param array<string, mixed> $SETTINGS   TeamPass settings
+ * @param bool                 $confirmMfa Administrator acknowledged the MFA warning
  *
  * @return string '' when done, otherwise the language key of the refusal
  */
-function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS): string
+function pilotUndo(string $batch, int $userId, string $login, array $SETTINGS, bool $confirmMfa = false): string
 {
     DB::startTransaction();
     try {
         $rows = DB::query('SELECT * FROM ' . prefixTable('settings_journal') . ' WHERE batch = %s AND undone_at IS NULL ORDER BY id DESC FOR UPDATE', $batch);
         $refusal = $rows === [] ? 'pilot_undo_gone' : '';
+        if ($refusal === '') {
+            $refusal = adminMfaRefusal(array_column($rows, 'old_value', 'field'), $userId, $confirmMfa);
+        }
         foreach ($rows as $row) {
             if (pilotCanUndo((string) $row['field']) === false) {
                 $refusal = 'pilot_undo_never';

@@ -26,7 +26,7 @@ const isSecondFactor = computed(() => ['webauthn', 'google', 'yubico', 'duo'].in
 const title = computed(() => ({
   credentials: toText(config.title) || t.index_get_identified,
   webauthn: t.login_passkey_title,
-  google: state.qrText !== '' ? t.login_qr_title : t.login_code_title,
+  google: state.codeKind === 'setup' ? t.login_code_setup_title : state.qrText !== '' ? t.login_qr_title : t.login_code_title,
   yubico: t.login_yubikey_title,
   duo: 'Duo Security',
   wait: t.please_wait,
@@ -74,7 +74,7 @@ const focusField = async () => {
   await nextTick()
   const ids = {
     credentials: state.login === '' ? 'login' : 'pw',
-    google: isTemporaryCode.value ? 'ga_code' : 'totp',
+    google: state.codeKind === 'setup' ? 'start-totp' : isTemporaryCode.value ? 'ga_code' : 'totp',
     yubico: 'yubico_key',
     webauthn: 'webauthn-2fa-button'
   }
@@ -158,6 +158,11 @@ watch(() => state.screen, () => { showPassword.value = false })
               <template v-if="state.screen === 'webauthn'">
                 <p>{{ t.webauthn_login_2fa_prompt }}</p>
                 <UButton id="webauthn-2fa-button" type="submit" size="xl" block icon="i-lucide-fingerprint" class="min-h-12" :loading="locked">{{ t.webauthn_login_2fa_button }}</UButton>
+              </template>
+
+              <template v-else-if="state.screen === 'google' && state.codeKind === 'setup'">
+                <p>{{ t.login_code_setup }}</p>
+                <UButton id="start-totp" type="submit" size="xl" block icon="i-lucide-mail" class="min-h-12" :loading="locked">{{ t.login_code_start }}</UButton>
               </template>
 
               <template v-else-if="state.screen === 'google'">

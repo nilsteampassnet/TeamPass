@@ -28,6 +28,7 @@ require_once __DIR__ . '/../../app/sources/storage_folder_logic.php';
 require_once __DIR__ . '/../../app/sources/emails_transport_logic.php';
 require_once __DIR__ . '/../../app/sources/setting_value_logic.php';
 require_once __DIR__ . '/../../app/sources/maintenance_task_schedule.php';
+require_once __DIR__ . '/../../app/sources/mfa_settings.functions.php';
 
 /** Observe only persistence calls made by the real save_option_change handler. */
 final class DB

@@ -45,6 +45,7 @@ use TeampassClasses\EmailService\EmailSettings;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/mfa_enrollment.functions.php';
 require_once __DIR__ . '/main_queries_logic.php';
 
 loadClasses('DB');
@@ -1704,122 +1705,13 @@ function generateQRCode(
         );
     }
 
-    if (empty($dataUser['email']) === true) {
-        return prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => $lang->get('no_email_set'),
-            ),
-            'encode'
-        );
+    // A code that is never sent would leave its owner unable to complete enrolment.
+    if ((int) $post_send_mail !== 1 || ($isAdminDemand === false && empty($post_token))) {
+        return prepareExchangedData(['error' => true, 'message' => $lang->get('error_not_allowed_to')], 'encode');
     }
 
-    // Check if token already used
-    $dataToken = DB::queryFirstRow(
-        'SELECT end_timestamp, reason
-        FROM ' . prefixTable('tokens') . '
-        WHERE token = %s AND user_id = %i',
-        $post_token,
-        $dataUser['id']
-    );
-    $tokenId = '';
-    if (DB::count() > 0 && is_null($dataToken['end_timestamp']) === false && $dataToken['reason'] === 'auth_qr_code') {
-        // This token has already been used
-        return prepareExchangedData(
-            array(
-                'error' => true,
-                'message' => 'TOKEN already used',//$lang->get('no_email_set'),
-            ),
-            'encode'
-        );
-    } elseif(DB::count() === 0) {
-        // Store token for this action
-        DB::insert(
-            prefixTable('tokens'),
-            array(
-                'user_id' => (int) $dataUser['id'],
-                'token' => $post_token,
-                'reason' => 'auth_qr_code',
-                'creation_timestamp' => time(),
-            )
-        );
-        $tokenId = DB::insertId();
-    }
-    
-    // generate new GA user code
-    $tfa = new TwoFactorAuth($SETTINGS['ga_website_name']);
-    $gaSecretKey = $tfa->createSecret();
-    $gaTemporaryCode = GenerateCryptKey(12, false, true, true, false, true);
-
-    DB::update(
-        prefixTable('users'),
-        [
-            'ga' => $gaSecretKey,
-            'ga_temporary_code' => $gaTemporaryCode,
-        ],
-        'id = %i',
-        $dataUser['id']
-    );
-
-    // Log event
-    logEvents($SETTINGS, 'user_connection', 'at_2fa_google_code_send_by_email', (string) $dataUser['id'], stripslashes($post_login), stripslashes($post_login));
-
-    // Update token status
-    DB::update(
-        prefixTable('tokens'),
-        [
-            'end_timestamp' => time(),
-        ],
-        'id = %i',
-        $tokenId
-    );
-
-    // send mail?
-    if ((int) $post_send_mail === 1) {
-        $queued = prepareSendingEmail(
-            $lang->get('email_ga_subject'),
-            str_replace(
-                '#2FACode#',
-                $gaTemporaryCode,
-                $lang->get('email_ga_text')
-            ),
-            $dataUser['email']
-        );
-        if ($queued === false) {
-            return prepareExchangedData([
-                'error' => true,
-                'message' => $lang->get('email_queue_failed'),
-            ], 'encode');
-        }
-
-        // send back
-        return prepareExchangedData(
-            array(
-                'error' => false,
-                'message' => $post_send_mail,
-                'email' => $dataUser['email'],
-                'email_result' => str_replace(
-                    '#email#',
-                    '<b>' . obfuscateEmail($dataUser['email']) . '</b>',
-                    addslashes($lang->get('admin_email_result_ok'))
-                ),
-            ),
-            'encode'
-        );
-    }
-    
-    // send back
     return prepareExchangedData(
-        array(
-            'error' => false,
-            'message' => '',
-            'email' => $dataUser['email'],
-            'email_result' => str_replace(
-                '#email#',
-                '<b>' . obfuscateEmail($dataUser['email']) . '</b>',
-                addslashes($lang->get('admin_email_result_ok'))
-            ),
-        ),
+        queueTotpEnrollment($SETTINGS, $dataUser, (string) $post_login, $lang, (string) $post_token),
         'encode'
     );
 }

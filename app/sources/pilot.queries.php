@@ -71,7 +71,11 @@ header('Content-type: text/html; charset=utf-8');
 header('Cache-Control: no-cache, no-store, must-revalidate');
 
 $refuse = static function (string $key) use ($lang): never {
-    echo (string) prepareExchangedData(['error' => true, 'message' => $lang->get($key)], 'encode');
+    echo (string) prepareExchangedData([
+        'error' => true,
+        'message' => $lang->get($key),
+        'confirm_mfa' => adminMfaCanConfirm($key),
+    ], 'encode');
     exit;
 };
 if (hash_equals((string) $session->get('key'), (string) $request->request->get('key', '')) === false) {
@@ -91,6 +95,8 @@ $withNames = ($data['names'] ?? false) === true;
 $batch = null;
 $more = [];
 $withPage = true;
+$confirmMfa = ($data['confirm_mfa'] ?? false) === true;
+$refusal = '';
 
 // Who does what is personal data: reading the names leaves a trace, whatever is asked with them
 if ($withNames === true && (int) $session->get('pilot-names') !== 1) {
@@ -136,7 +142,10 @@ switch ((string) $request->request->get('type', '')) {
             if ($steps === [] || $text('step') !== $decision['step']) {
                 $refuse('pilot_settled_meanwhile');
             }
-            $batch = pilotApplySteps($steps, $facts, $userId, (string) $decision['id']);
+            $batch = pilotApplySteps($steps, $facts, $userId, (string) $decision['id'], $confirmMfa, $refusal);
+            if ($refusal !== '') {
+                $refuse($refusal);
+            }
         } elseif (isset($decision['do']) && ($decision['do'] !== 'block' || (int) ($SETTINGS['network_blacklist_enabled'] ?? 0) === 1)) {
             if ($text('title') !== $decision['title']) {
                 $refuse('pilot_settled_meanwhile');
@@ -163,7 +172,10 @@ switch ((string) $request->request->get('type', '')) {
             logEvents($SETTINGS, 'admin_action', 'pilot_watched', (string) $userId, $userLogin, implode(', ', array_keys($steps)));
             break;
         }
-        $batch = pilotApplySteps($steps, $facts, $userId, 'bench');
+        $batch = pilotApplySteps($steps, $facts, $userId, 'bench', $confirmMfa, $refusal);
+        if ($refusal !== '') {
+            $refuse($refusal);
+        }
         pilotRemember(0, 'watch', []);
         logEvents($SETTINGS, 'admin_action', 'pilot_applied', (string) $userId, $userLogin, implode(', ', array_keys($steps)));
         break;
@@ -176,7 +188,7 @@ switch ((string) $request->request->get('type', '')) {
         if (preg_match('/^[0-9a-f]{32}$/', $text('batch')) !== 1) {
             $refuse('error_not_allowed_to');
         }
-        $refusal = pilotUndo($text('batch'), $userId, $userLogin, $SETTINGS);
+        $refusal = pilotUndo($text('batch'), $userId, $userLogin, $SETTINGS, $confirmMfa);
         if ($refusal !== '') {
             $refuse($refusal);
         }
@@ -240,7 +252,7 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_sentences':
-        $done = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang);
+        $done = pilotApplyRules($text('view'), $data['rules'] ?? null, $userId, $SETTINGS, $lang, $confirmMfa);
         if ($done['refusal'] !== '') {
             $refuse($done['refusal']);
         }
@@ -249,7 +261,7 @@ switch ((string) $request->request->get('type', '')) {
         break;
 
     case 'pilot_fields':
-        $done = pilotWriteFields($text('view'), $data['fields'] ?? null, $userId, $SETTINGS);
+        $done = pilotWriteFields($text('view'), $data['fields'] ?? null, $userId, $SETTINGS, $confirmMfa);
         if ($done['refusal'] !== '') {
             $refuse($done['refusal']);
         }

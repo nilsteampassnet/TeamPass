@@ -53,7 +53,7 @@ function createLogin(loginSource = source) {
   for (const id of ['ga_code', 'yubico_key', 'yubico_user_id', 'yubico_user_key',
     '2fa_user_selection', 'duo_code', 'duo_state']) field(id, '', 'input', 'text', ['submit-button'])
   for (const id of ['but_identify_user', 'but_login_with_oauth2', 'forgot-local-password-link',
-    'send-temporary-code', 'webauthn-2fa-button', 'but_login_with_passkey']) field(id, '', 'button')
+    'start-totp', 'send-temporary-code', 'webauthn-2fa-button', 'but_login_with_passkey']) field(id, '', 'button')
   for (const method of ['google', 'yubico', 'duo', 'webauthn']) {
     const radio = field(`radio-${method}`, '', 'input', 'radio', ['2fa_selector_select'])
     radio.dataset.mfa = method
@@ -61,6 +61,7 @@ function createLogin(loginSource = source) {
     radio.inLoginBox = false
     field(`method-${method}`, method, 'span', '', ['btn', 'radiosforbuttons-2fa_selector_select'])
   }
+  for (const id of ['ga-input', 'ga-setup', 'ga-temporary']) field(id, '', 'div')
   field('login-box', '', 'div', '', ['login-box'])
 
   function select(selector) {
@@ -175,7 +176,7 @@ function createLogin(loginSource = source) {
   new vm.Script(loginSource)
   vm.runInContext(section('var debugJavascript', '$(function() {', loginSource), context)
   vm.runInContext(section('function launchIdentify(', 'function renderTotpQrCode(', loginSource), context)
-  vm.runInContext(loginSource.slice(loginSource.indexOf('function showMFAMethodForUser(')), context)
+  vm.runInContext(loginSource.slice(loginSource.indexOf('function showGoogleEnrollment(')), context)
   context.renderTotpQrCode = () => {}
   vm.runInContext(section("$('#but_identify_user').click(", 'const storedOauth2Info =', loginSource), context)
   vm.runInContext(section("$('.submit-button').keypress", "$(document).on('click', '#register-yubiko-key'", loginSource), context)
@@ -190,7 +191,7 @@ function createLogin(loginSource = source) {
       nodes.get('pw').handlers.keypress({ keyCode, preventDefault() { prevented = true } })
       assert.equal(prevented, keyCode === 10 || keyCode === 13)
     },
-    click(id = 'but_identify_user') { nodes.get(id).handlers.click() },
+    click(id = 'but_identify_user') { nodes.get(id).handlers.click.call(nodes.get(id)) },
     advanceTime(milliseconds) {
       elapsed += milliseconds
       for (const request of requests) {
@@ -369,6 +370,36 @@ for (const method of ['google', 'yubico']) {
     assert.equal(app.requests[2].body.data.payload.user_2fa_selection, method)
   })
 }
+
+test('choosing an unregistered authenticator offers setup and waits for an explicit request', async () => {
+  const app = createLogin()
+  const respond = async step => {
+    app.requests.at(-1).resolve({ error: '2fa_not_set',
+      mfa_methods: { mfa_required: true, google: true, duo: true, google_enrollment: step } })
+    await flush()
+  }
+  app.launch()
+  await flush()
+  await respond('new')
+  app.click('method-google')
+  assert.equal(app.requests.length, 1)
+  assert.equal(app.focused, 'start-totp')
+  assert.ok(app.nodes.get('ga-input').classes.has('hidden'))
+  app.click('method-duo')
+  assert.ok(!app.nodes.get('but_identify_user').classes.has('hidden'))
+  app.click('method-google')
+  app.click('start-totp')
+  await flush()
+  assert.equal(app.requests[1].body.data.payload.start_totp, true)
+  assert.equal(app.requests[1].body.data.payload.user_2fa_selection, 'google')
+  await respond('temporary')
+  assert.equal(app.focused, 'ga_code')
+  assert.ok(!app.nodes.get('ga-temporary').classes.has('hidden'))
+  assert.ok(!app.nodes.get('ga-input').classes.has('hidden'))
+  app.click('method-duo')
+  app.click('method-google')
+  assert.equal(app.focused, 'ga_code')
+})
 
 test('missing YubiKey input releases a locally rejected attempt', async () => {
   const app = createLogin()

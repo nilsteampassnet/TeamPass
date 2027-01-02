@@ -1670,6 +1670,25 @@ switch ($post_type) {
             }
         }
 
+        $guardMfa = in_array($post_field, ADMIN_MFA_SETTINGS, true);
+        if ($guardMfa) {
+            DB::startTransaction();
+            $refusal = adminMfaRefusal(
+                [$post_field => (string) $post_value],
+                (int) $session->get('user-id'),
+                ($dataReceived['confirm_mfa'] ?? false) === true
+            );
+            if ($refusal !== '') {
+                DB::rollback();
+                echo prepareExchangedData([
+                    'error' => true,
+                    'message' => $lang->get($refusal),
+                    'confirm_mfa' => adminMfaCanConfirm($refusal),
+                ], 'encode');
+                break;
+            }
+        }
+
         $timestamp = time();
 
         // Check if setting is already in DB. If NO then insert, if YES then update.
@@ -1838,6 +1857,10 @@ switch ($post_type) {
             isset($data[0]['valeur']) ? (string) $data[0]['valeur'] : null,
             (string) $post_value
         );
+
+        if ($guardMfa) {
+            DB::commit();
+        }
 
         // Keep local settings array aligned with the saved value
         $SETTINGS[$post_field] = $post_value;

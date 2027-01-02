@@ -21,7 +21,7 @@ require __DIR__ . '/php_source_structure.php';
 $mode = $argv[1];
 $queued = str_ends_with($mode, '-ok');
 $state = ['queued_calls' => 0, 'reset' => false, 'revoked' => false, 'consumed' => false, 'audit' => []];
-$SETTINGS = ['default_language' => 'english', 'ga_website_name' => 'Synthetic vault'];
+$SETTINGS = ['default_language' => 'english', 'ga_website_name' => 'Synthetic vault', 'email_smtp_server' => 'relay.example.test'];
 $GLOBALS['SETTINGS'] = $SETTINGS;
 
 final class Language
@@ -40,10 +40,21 @@ final class SessionManager
 final class DB
 {
     private static int $count = 0;
+    /** Capture the transaction boundaries without a database. */
+    public static function startTransaction(): void { $GLOBALS['state']['events'][] = 'begin'; }
+    /** Mark the queue item visible. */
+    public static function commit(): void { $GLOBALS['state']['events'][] = 'commit'; }
+    /** Discard a failed attempt. */
+    public static function rollback(): void { $GLOBALS['state']['events'][] = 'rollback'; }
+    /** Simulate a replay for one case. */
+    public static function queryFirstField(mixed ...$arguments): ?int { return $GLOBALS['mode'] === 'ga-replay' ? 1 : null; }
     /** Return a synthetic user or an unused MFA token. */
     public static function queryFirstRow(string $sql, mixed ...$values): ?array
     {
         self::$count = str_contains($sql, 'fixture_users') ? 1 : 0;
+        if (str_contains($sql, 'FOR UPDATE') && $GLOBALS['mode'] === 'ga-changed') {
+            return ['ga' => 'changed'] + testUser();
+        }
         return self::$count === 1 ? testUser() : null;
     }
     /** Preserve the production user/token branch decisions. */
@@ -53,14 +64,28 @@ final class DB
     /** Supply a synthetic token id. */
     public static function insertId(): int { return 1; }
     /** No real user/MFA setting is changed. */
-    public static function update(mixed ...$arguments): void {}
+    public static function update(mixed ...$arguments): void { $GLOBALS['state']['events'][] = 'update'; }
     /** No real authentication record is deleted. */
     public static function delete(mixed ...$arguments): void {}
 }
 /** Synthetic account used by both recovery and MFA flows. */
 function testUser(): array { return ['id' => 7, 'login' => 'fixture-user', 'email' => 'recipient@example.test', 'name' => 'Fixture', 'lastname' => 'User', 'user_language' => 'english', 'ga' => '', 'ga_temporary_code' => 'pending']; }
+/** Observe the notification after commit. */
+function triggerBackgroundHandler(): void
+{
+    $GLOBALS['state']['events'][] = 'wake';
+    if ($GLOBALS['mode'] === 'first-delayed-ok') {
+        throw new \RuntimeException('private-temporary-credential');
+    }
+}
 /** Stand in only for the tested enqueue boundary; the actual mail wrapper and callers run below. */
-function prepareSendingEmail(mixed ...$arguments): bool { global $queued, $state; ++$state['queued_calls']; return $queued; }
+function prepareSendingEmail(mixed ...$arguments): bool
+{
+    global $queued, $state;
+    ++$state['queued_calls'];
+    $state['notify_immediately'] = $arguments['notifyHandler'] ?? true;
+    return $queued;
+}
 /** Keep the response adapter independent of the live session key. */
 function prepareExchangedData(mixed $data, string $operation): mixed { return $operation === 'encode' ? json_encode($data, JSON_THROW_ON_ERROR) : json_decode($data, true, 512, JSON_THROW_ON_ERROR); }
 /** Keep all SQL names synthetic. */
@@ -104,10 +129,24 @@ if (str_starts_with($mode, 'reset-')) {
     eval('namespace ' . __NAMESPACE__ . ';' . functionSource($source, 'resetPasswordRenderPage') . functionSource($source, 'resetPasswordInvalidBlock'));
     register_shutdown_function(static function () use (&$state): void { echo "\n<!-- state:" . json_encode($state) . ' -->'; });
     eval('namespace ' . __NAMESPACE__ . ';' . substr($source, variableOffset($source, '$token')));
-} elseif (str_starts_with($mode, 'ga-')) {
-    $queries = (string) file_get_contents(dirname(__DIR__, 2) . '/app/sources/main.queries.php');
-    eval('namespace ' . __NAMESPACE__ . '; use RobThree\\Auth\\TwoFactorAuth;' . functionSource($queries, 'generateQRCode'));
-    echo generateQRCode(7, true, '1', '', '', 'synthetic-token', $SETTINGS);
+} elseif (str_starts_with($mode, 'ga-') || str_starts_with($mode, 'first-')) {
+    $sources = dirname(__DIR__, 2) . '/app/sources/';
+    require_once $sources . 'emails_transport_logic.php';
+    $enrollment = (string) file_get_contents($sources . 'mfa_enrollment.functions.php');
+    eval('namespace ' . __NAMESPACE__ . '; use Throwable; use RobThree\\Auth\\TwoFactorAuth;' . functionSource($enrollment, 'queueTotpEnrollment'));
+    if ($mode === 'first-unconfigured') {
+        unset($SETTINGS['email_smtp_server']);
+    }
+    if (str_starts_with($mode, 'first-')) {
+        $identify = (string) file_get_contents($sources . 'identify.php');
+        eval('namespace ' . __NAMESPACE__ . ';' . functionSource($identify, 'googleMfaSecretExists') . functionSource($identify, 'initializeGoogleMfaEnrollment'));
+        $answer = initializeGoogleMfaEnrollment($SETTINGS, testUser(), 'fixture-user', new Language());
+    } else {
+        $queries = (string) file_get_contents($sources . 'main.queries.php');
+        eval('namespace ' . __NAMESPACE__ . ';' . functionSource($queries, 'generateQRCode'));
+        $answer = json_decode(generateQRCode(7, true, '1', '', '', 'synthetic-token', $SETTINGS), true);
+    }
+    echo json_encode($answer + ['state' => $state], JSON_THROW_ON_ERROR);
 } else {
     echo json_encode(['response' => sendMailToUser('recipient@example.test', 'Synthetic body', 'Synthetic subject', []), 'state' => $state], JSON_THROW_ON_ERROR);
 }

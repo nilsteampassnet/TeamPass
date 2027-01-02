@@ -44,6 +44,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/mfa_enrollment.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/http_request_login_logic.php';
 require_once __DIR__ . '/webauthn_login.functions.php';
@@ -405,56 +406,8 @@ function initializeGoogleMfaEnrollment(
         ];
     }
 
-    if (empty($userInfo['email']) === true) {
-        return [
-            'error' => true,
-            'message' => $lang->get('no_email_set'),
-        ];
-    }
-
-    $tfa = new TwoFactorAuth($SETTINGS['ga_website_name']);
-    $gaSecretKey = $tfa->createSecret();
-    $gaTemporaryCode = GenerateCryptKey(12, false, true, true, false, true);
-
-    DB::update(
-        prefixTable('users'),
-        [
-            'ga' => $gaSecretKey,
-            'ga_temporary_code' => $gaTemporaryCode,
-        ],
-        'id = %i',
-        $userInfo['id']
-    );
-
-    logEvents(
-        $SETTINGS,
-        'user_connection',
-        'at_2fa_google_code_send_by_email',
-        (string) $userInfo['id'],
-        stripslashes($username),
-        stripslashes($username)
-    );
-
-    prepareSendingEmail(
-        $lang->get('email_ga_subject'),
-        str_replace(
-            '#2FACode#',
-            $gaTemporaryCode,
-            $lang->get('email_ga_text')
-        ),
-        $userInfo['email']
-    );
-
-    return [
-        'error' => false,
-        'started' => true,
-        'message' => $lang->get('mfa_code_send_by_email'),
-        'email_result' => str_replace(
-            '#email#',
-            '<b>' . obfuscateEmail($userInfo['email']) . '</b>',
-            addslashes($lang->get('admin_email_result_ok'))
-        ),
-    ];
+    $result = queueTotpEnrollment($SETTINGS, $userInfo, $username, $lang);
+    return $result + ['started' => !$result['error']];
 }
 
 /**
@@ -756,13 +709,18 @@ function identifyUser(string $sentData, array $SETTINGS): bool
 
     // Check if MFA is required after the primary authentication factor is valid.
     if ($mfaMethods['mfa_required'] === true) {
-        if (empty($dataReceived['user_2fa_selection']) === true) {
+        // With several choices, wait for the user to request the first code.
+        // Replaying that request after a lost response must not rotate a secret.
+        $startTotp = $mfaMethods['google'] === true
+            && ($dataReceived['user_2fa_selection'] ?? '') === 'google'
+            && ($dataReceived['start_totp'] ?? false) === true;
+        if (empty($dataReceived['user_2fa_selection']) === true || $startTotp) {
             $mfaEnrollment = [
                 'error' => false,
                 'started' => false,
             ];
 
-            if ($mfaMethods['google'] === true && countEnabledMfaMethods($mfaMethods) === 1) {
+            if ($mfaMethods['google'] === true && ($startTotp || countEnabledMfaMethods($mfaMethods) === 1)) {
                 $mfaEnrollment = initializeGoogleMfaEnrollment(
                     $SETTINGS,
                     $userInfo,
@@ -781,6 +739,10 @@ function identifyUser(string $sentData, array $SETTINGS): bool
                     );
                     return false;
                 }
+            }
+
+            if ($mfaMethods['google'] === true) {
+                $mfaMethods['google_enrollment'] = $mfaEnrollment['started'] ? 'temporary' : totpEnrollmentState($userInfo);
             }
 
             $session->set('mfa_primary_login_validated', [
@@ -2699,7 +2661,8 @@ function googleMFACheck(string $username, array $userInfo, $dataReceived, array 
         $gaSecret = trim((string) ($userInfo['ga'] ?? ''));
         $gaTemporaryCode = trim((string) ($userInfo['ga_temporary_code'] ?? ''));
 
-        if ($gaSecret === '') {
+        $enrollment = totpEnrollmentState($userInfo);
+        if ($enrollment === 'new') {
             return [
                 'error' => true,
                 'message' => $lang->get('i_need_to_generate_new_ga_code'),
@@ -2714,9 +2677,7 @@ function googleMFACheck(string $username, array $userInfo, $dataReceived, array 
         //   <temp code>          : the e-mailed code has not been entered yet
         //   'pending_validation' : QR shown, waiting for the first valid TOTP
         //   'done' / 'none'      : enrolled, normal TOTP verification
-        if ($gaTemporaryCode !== '' && $gaTemporaryCode !== 'none'
-            && $gaTemporaryCode !== 'done' && $gaTemporaryCode !== 'pending_validation'
-        ) {
+        if ($enrollment === 'temporary') {
             // STATE 1 - the user must first enter the e-mailed temporary code
             if (hash_equals($gaTemporaryCode, (string) $dataReceived['GACode']) === false) {
                 return [
@@ -2747,9 +2708,14 @@ function googleMFACheck(string $username, array $userInfo, $dataReceived, array 
                 [
                     'ga_temporary_code' => 'pending_validation',
                 ],
-                'id=%i',
-                $userInfo['id']
+                'id=%i AND ga=%s AND ga_temporary_code=%s',
+                $userInfo['id'],
+                $gaSecret,
+                $gaTemporaryCode
             );
+            if (DB::affectedRows() !== 1) {
+                return ['error' => true, 'message' => $lang->get('mfa_enrollment_changed'), 'mfa_setup_error' => true];
+            }
             $firstTime = [
                 'value' => '',
                 'qr_text' => $new_2fa_qr_text,
@@ -2759,7 +2725,7 @@ function googleMFACheck(string $username, array $userInfo, $dataReceived, array 
                 'message' => $lang->get('ga_flash_qr_and_login'),
                 'mfaStatus' => 'ga_temporary_code_correct',
             ];
-        } elseif ($gaTemporaryCode === 'pending_validation') {
+        } elseif ($enrollment === 'pending_validation') {
             // STATE 2 - QR has been shown, complete enrollment on the first
             // valid TOTP. While here the user is not yet 'done', so the
             // login-page reset link remains available if the scan failed.
@@ -2769,9 +2735,14 @@ function googleMFACheck(string $username, array $userInfo, $dataReceived, array 
                     [
                         'ga_temporary_code' => 'done',
                     ],
-                    'id=%i',
-                    $userInfo['id']
+                    'id=%i AND ga=%s AND ga_temporary_code=%s',
+                    $userInfo['id'],
+                    $gaSecret,
+                    'pending_validation'
                 );
+                if (DB::affectedRows() !== 1) {
+                    return ['error' => true, 'message' => $lang->get('mfa_enrollment_changed'), 'mfa_setup_error' => true];
+                }
                 $proceedIdentification = true;
             } else {
                 return [

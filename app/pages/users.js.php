@@ -1482,9 +1482,10 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         // Inform user
                         toastr.remove();
                         toastr.success(
-                            '<?php echo $lang->get('share_sent_ok'); ?>',
+                            data.email_result,
                             '', {
-                                timeOut: 1000
+                                escapeHtml: true,
+                                timeOut: 5000
                             }
                         );
                     }

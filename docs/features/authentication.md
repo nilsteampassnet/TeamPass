@@ -158,13 +158,19 @@ As an Administrator, select the `Settings \ MFA` option in the left menu.
 
 ### Generalities
 
-🔔 Once an MFA protocol is enabled, the MFA code is mandatory for each user to get authenticated in Teampass. 3 exceptions are possible.
+Once a method is enabled, three settings determine who must use a second factor.
 
-👉 Administrator users can have this rule disabled globally using dedicated option.
+👉 **Require MFA for administrators** applies to all administrators, independently of the role filter and the individual MFA switch.
+
+When you change the MFA settings, TeamPass checks whether **your own administrator account** would need to set up an authenticator at the next sign-in. This check also applies to the control centre and to undoing a change. An active authenticator or a sign-in passkey for this site lets you continue if that method is enabled.
+
+If you depend on Duo, TeamPass checks that the host and both keys are configured. Only Duo can verify your enrollment. Before saving, confirm that you can use Duo with these settings. This also applies when you replace the Duo host or either key.
+
+If you depend on first-time authenticator setup, save a valid email address on your account and configure outgoing mail first. In **Emails**, send a test message and verify receipt before confirming the change. TeamPass checks the configuration, but cannot guarantee delivery. Check the other administrators’ access separately.
 
 ![Settings tasks options](../_media/tp3_auth_mfa_2.png)
 
-👉 By default, each user has to authenticated with an MFA code. But this can be disabled through the user form inside page `Users` using the input `MFA enabled`.
+👉 For other users, you can turn off the requirement on the **Users** page with the **MFA enabled** switch.
 
 ![Settings tasks options](../_media/tp3_auth_mfa_4.png)
 
@@ -186,12 +192,12 @@ See [Passkeys](passkeys.md#signing-in-to-teampass-with-a-passkey) for the settin
 
 ### Google Authenticator enrollment
 
-When `Google Authenticator` is the selected MFA protocol, a user has to enroll their authenticator app (Google Authenticator, FreeOTP, Authy, etc.) the first time. The flow is:
+When you first choose **Google Authenticator**, follow these steps to link a compatible app such as Google Authenticator, FreeOTP or Authy.
 
-1. A **temporary code** is sent to the user by e-mail (automatically when MFA is first required, or when an administrator generates one — see below).
-2. On the login page the user enters their **login**, **password** and this **temporary code**.
-3. Once the temporary code is accepted, Teampass displays a **QR code**. The user scans it with their authenticator app.
-4. The user logs in again, this time entering the **6-digit code** produced by the app. Enrollment is complete only at this step.
+1. Sign in with your usual credentials. If the authenticator app is the only method, TeamPass queues a **temporary code** by email. If several methods are available, choose the app and select **Email me the setup code**. Choosing another method sends nothing.
+2. Enter the **temporary code** from the email. If you already requested a code, you can resume with that code or request a new one.
+3. Scan the **QR code** displayed by TeamPass with your authenticator app.
+4. Enter the **6-digit code** from the app to complete enrollment and sign in.
 
 > **Anti-lockout** — the account is marked as fully enrolled **only after the first valid 6-digit code has been verified**, not as soon as the QR code is shown. As long as enrollment is not finished, a new QR code can still be issued (login-page link or administrator). A failed or missed scan can therefore never leave a user enrolled without a working authenticator.
 
@@ -212,13 +218,14 @@ If a user changes phone or loses their authenticator, a new code can be issued. 
 | **Enabled** | The user can request a new code themselves, using the dedicated link on the login page. |
 | **Disabled** (default) | The user **cannot** reset their own code. They see the message *"Your administrator has disabled self-reset of the 2FA code. Please ask them to send you a new code."* and must contact an administrator. |
 
-**Administrator reset** — from the `Users` page, select the user and use the action that sends a Google Authenticator code by e-mail. This **always works**, regardless of the *User can reset his 2FA code* option, and puts the user back at step 1 of the enrollment flow above.
+**Administrator reset** — On the **Users** page, select the user and request a new Google Authenticator code by email. This action is available even when self-reset is disabled. If TeamPass cannot queue the email, the existing authenticator stays unchanged. Once the new code is queued, the user needs it to link the new app, starting at step 2 above.
 
 ### Troubleshooting
 
 | Symptom | Cause / resolution |
 |---|---|
-| The QR code does not appear (not even a broken image) | Make sure the page fully loaded; do a hard refresh (the QR library is served with a version query string). The QR is generated locally, so no internet access is required. |
+| The email is queued but has not arrived | Check the recipient address, spam folder, background tasks and mail settings. Send a test message before requesting a replacement code. |
+| The QR code does not appear | Check that the temporary code was accepted and the page finished loading. The QR code is generated locally. If you missed the scan, request a new temporary code to display a new QR code. |
 | *"Your administrator has disabled self-reset of the 2FA code…"* | The **User can reset his 2FA code** option is disabled. Ask an administrator to send a new code, or enable the option in `Settings → MFA`. |
 | A user is enrolled but has no working code | An administrator must reset the user's code from the `Users` page (see above). |
 
