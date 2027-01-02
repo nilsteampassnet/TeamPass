@@ -541,16 +541,19 @@ PHP);
 
         return $value === null ? null : (int) $value;
     };
-    $killOwner = static function () use ($db, $owner): void {
+    // Both KILL and a client disconnect can return before MariaDB releases the lock.
+    $waitForUnlock = static function () use ($owner): void {
+        $deadline = microtime(true) + 5;
+        while ($owner() !== null) {
+            wizardTest(microtime(true) < $deadline, 'The disconnected fixture session kept its database lock');
+            usleep(20000);
+        }
+    };
+    $killOwner = static function () use ($db, $owner, $waitForUnlock): void {
         $id = $owner();
         wizardTest($id !== null, 'The fixture has no lock owner to disconnect');
         $db->query('KILL CONNECTION ' . $id);
-        // MariaDB may acknowledge KILL before the other connection releases its locks.
-        $deadline = microtime(true) + 5;
-        while ($owner() !== null && microtime(true) < $deadline) {
-            usleep(20000);
-        }
-        wizardTest($owner() === null, 'The disconnected fixture session kept its database lock');
+        $waitForUnlock();
     };
     $cliConnection = new mysqli(DB_HOST, DB_USER, $dbPassword, DB_NAME, DB_PORT);
     $cliConnection->query('SET SESSION wait_timeout = 2');
@@ -571,6 +574,7 @@ PHP);
     $recovered = $owner();
     wizardTest($recovered !== null && $recovered !== $cliConnectionId, 'The CLI did not safely take the lock again');
     unset($cliLock);
+    $waitForUnlock();
 
     foreach ([
         ['state' => array_replace($completed, ['phase' => 'manifest']), 'message' => 'web upgrade is unfinished'],
@@ -586,7 +590,8 @@ PHP);
         } catch (RuntimeException $error) {
             $failure = $error->getMessage();
         }
-        wizardTest(str_contains($failure, $case['message']) && $owner() === null, 'CLI recovery ignored changes to the web checkpoint');
+        wizardTest(str_contains($failure, $case['message']), 'CLI recovery ignored changes to the web checkpoint');
+        $waitForUnlock();
         $store($completed);
     }
 
