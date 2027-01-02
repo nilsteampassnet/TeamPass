@@ -237,12 +237,16 @@ final class NewFrameTest extends TestCase
      */
     public function testEveryPageIsOutlinedUntilItStarts(): void
     {
-        $boot = uiV2Boot();
+        // The script is a file: the Content-Security-Policy of these pages refuses inline scripts
+        $boot = self::source('frontend/static/boot.js');
+        self::assertSame($boot, self::source('public/dist/boot.js'));
         self::assertStringContainsString("localStorage.getItem('tpTheme')", $boot);
         self::assertStringContainsString("const SAVED = 'tpTheme'", self::source('frontend/src/shared/theme.js'));
         // What the browser kept only ever names a colour
         self::assertStringContainsString('/^[a-z]+$/.test(value)', $boot);
-        self::assertStringContainsString('class="tp-boot" aria-hidden="true"', $boot);
+        self::assertStringContainsString('class="tp-boot" aria-hidden="true"', uiV2Boot());
+        self::assertStringNotContainsString('<script', uiV2Boot());
+        self::assertStringNotContainsString('style=', uiV2Boot());
         foreach (self::PAGES as $page) {
             self::assertStringContainsString('<div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>', self::source('app/core/' . $page . '_v2.php'), $page);
             $sheet = self::source('public/dist/' . $page . '.css');

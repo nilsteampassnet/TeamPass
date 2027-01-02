@@ -89,7 +89,7 @@ const PILOT_SETTINGS = [
     'oauth2_client_endpoint', 'oauth2_username_claim', 'oauth2_allowed_email_domains', 'oauth_self_register_groups',
     'pw_life_duration', 'webauthn_login_mode', 'google_authentication', 'ga_reset_by_user', 'duo', 'yubico_authentication',
     'default_session_expiration_time', 'maximum_session_expiration_time', 'enable_sts', 'enable_send_email_on_user_login',
-    'new_device_login_alert', 'concurrent_web_sessions_enabled',
+    'new_device_login_alert', 'concurrent_web_sessions_enabled', 'web_csp_mode',
     'nb_bad_authentication', 'nb_bad_authentication_by_ip', 'bruteforce_lock_duration', 'network_blacklist_enabled', 'network_whitelist_enabled',
     'network_security_mode', 'network_security_header', 'network_trusted_proxies',
     'pwd_default_length', 'clipboard_life_duration', 'hibp_enabled', 'hibp_check_interval_days', 'activate_expiration',

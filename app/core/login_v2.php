@@ -118,6 +118,7 @@ if ($loginV2WebauthnMode !== 0) {
 if ((int) ($SETTINGS['google_authentication'] ?? 0) === 1) {
     $loginV2Scripts[] = 'plugins/qrcodejs/qrcode.min.js';
 }
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $loginV2Escape($loginV2Language); ?>"<?php echo $loginV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -130,21 +131,13 @@ if ((int) ($SETTINGS['google_authentication'] ?? 0) === 1) {
     <link rel="icon" href="<?php echo $favicon; ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/login.css', $loginV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $loginV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?ui=classic"><?php echo $loginV2Escape((string) $lang->get('login_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never lock users out
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $loginV2Data,
@@ -154,6 +147,6 @@ if ((int) ($SETTINGS['google_authentication'] ?? 0) === 1) {
     <?php foreach ($loginV2Scripts as $loginV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($loginV2Script, $loginV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/login.js', $loginV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/login.js', $loginV2Public); ?>" data-tp-app></script>
 </body>
 </html>

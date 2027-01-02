@@ -262,6 +262,7 @@ $peopleV2Scripts = [
     'assets/js/secure-clipboard-cleaner.js',
     'assets/js/icon-picker.js',
 ];
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $peopleV2Escape($peopleV2Language); ?>"<?php echo $peopleV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -277,21 +278,13 @@ $peopleV2Scripts = [
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('plugins/fontawesome-free/css/' . $peopleV2Icons . '.min.css', $peopleV2Public); ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/people.css', $peopleV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $peopleV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=<?php echo $peopleV2Page; ?>&amp;ui=classic"><?php echo $peopleV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from the page
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $peopleV2Data,
@@ -301,6 +294,6 @@ $peopleV2Scripts = [
     <?php foreach ($peopleV2Scripts as $peopleV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($peopleV2Script, $peopleV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/people.js', $peopleV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/people.js', $peopleV2Public); ?>" data-tp-app></script>
 </body>
 </html>

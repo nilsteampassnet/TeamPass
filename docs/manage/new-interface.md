@@ -288,6 +288,37 @@ WHERE l.id_user = 42 -- the shared account
 ORDER BY l.date DESC;
 ```
 
+### Content-Security-Policy
+
+The pages of the new design are sent with a Content-Security-Policy: the browser only runs the scripts served by the instance itself, and loads nothing from another site. A script injected in a page, through a stored text for instance, is not run. The policy also covers the installation, upgrade and restoration assistants. The classic pages have none: they are made of inline scripts.
+
+The rule is **Browsers ignore / report / block what the pages of the new design are not meant to load**, in the control centre of the administrators, with the sign-in rules (*Session*):
+
+| Choice | Header sent | What happens |
+| --- | --- | --- |
+| **ignore** | none | No policy. |
+| **report** (default) | `Content-Security-Policy-Report-Only` | Nothing is blocked. What the policy would block is written in the log. |
+| **block** | `Content-Security-Policy` | The browser blocks it, and it is written in the log. |
+
+The reports are in the logs, under *Errors*, as lines starting with `CSP`: the directive, what was blocked, the page and the script. Read them for a few days in the **report** mode, then choose **block** when none comes from TeamPass itself. A browser extension that injects content into the pages can produce reports of its own: they name a file that is not one of TeamPass.
+
+- The same report is written once a day, and 60 reports an hour at most for the whole instance: a flood cannot fill the log.
+- A report keeps no query string, apart from the name of the page, and never the refused code.
+- The browsers post their reports to `csp-report.php`, at the root of the site, without a session. Let this address through a reverse proxy or a WAF that filters the paths.
+- The assistants of `public/install/` always block, and report nowhere: nobody would read the log during an installation. If one of them does not start, its link to the former assistant opens the classic page.
+
+The policy is the following, with the address of the WebSocket server when it is enabled:
+
+```
+default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:;
+font-src 'self'; connect-src 'self' ws://<host> wss://<host>; manifest-src 'self'; form-action 'self';
+base-uri 'none'; frame-ancestors 'self'; report-uri /csp-report.php
+```
+
+Styles keep `'unsafe-inline'`: the component library writes the sheet of the chosen colours in the page, and the descriptions, articles and e-mails written by users carry style attributes. With nothing allowed outside the instance, such a style cannot send anything away.
+
+If your web server or reverse proxy already adds a `Content-Security-Policy` header to every answer, the browser applies both policies at once, and the stricter one wins on each point. Remove the one of the web server for the pages of TeamPass, or check that it allows what the policy above allows.
+
 ### Connections of the managers
 
 **Right now** shows a manager who is connected in their team, and which items of their folders are being edited. A human resources account sees everybody except the administrators and the managers. The page looks again every 30 seconds.
@@ -453,6 +484,8 @@ The sources are in `frontend/` (Vue, Nuxt UI, Tailwind CSS). The result of the b
 The bar at the top of the pages, the panorama and the appearance are in `frontend/src/frame/`, shared by every signed-in page. The server prepares their data in `uiV2Frame()` (`app/sources/ui_v2_frame.php`), which also decides the pages offered.
 
 Anything that waits for the server is outlined with `LoadingBones.vue` (`rows`, `lines`, `cards`, `details`, `form`, `article` or `posture`), and must go away when the request fails too. Before the application starts, `uiV2Boot()` draws the bar and a few lines in the colours chosen by the user.
+
+The pages are served with a [Content-Security-Policy](#content-security-policy) that refuses inline code. A page template (`app/core/*_v2.php`) therefore holds no `<script>` block, no `onclick=`-like attribute and no `style=` attribute: the only script loaded before the application is `frontend/static/boot.js`, copied as it is into `public/dist/`, and the data of the page travels in the `<script type="application/json" id="tp-data">` block, which the browser does not run. In a component, bind styles with `:style` (applied through the DOM, which the policy allows) and never build HTML holding a `<script>` or an event attribute. `tests/Unit/CspLogicTest.php` checks the templates, and each template calls `uiV2SendCsp()` right before it writes the page.
 
 After any change in `frontend/`, with Node.js 22.12 or later:
 

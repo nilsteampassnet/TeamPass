@@ -560,6 +560,7 @@ $adminV2Scripts = [
     'assets/js/icon-picker.js',
     'plugins/qrcodejs/qrcode.min.js',
 ];
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $adminV2Escape($adminV2Language); ?>"<?php echo $adminV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -575,21 +576,13 @@ $adminV2Scripts = [
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('plugins/fontawesome-free/css/' . $adminV2Icons . '.min.css', $adminV2Public); ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/admin.css', $adminV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $adminV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=<?php echo ['accounts' => 'users', 'rights' => 'roles', 'directories' => 'ldap', 'signin' => '2fa', 'api' => 'api', 'health' => 'utilities.health', 'keys' => 'tools', 'tasks' => 'tasks', 'backups' => 'backups', 'emails' => 'emails', 'linux' => 'admin_lapr', 'reviews' => 'reviews', 'reports' => 'reports', 'usage' => 'statistics', 'logs' => 'utilities.logs', 'trash' => 'utilities.deletion', 'sharing' => 'uploads', 'fields' => 'fields', 'identity' => 'options', 'settings' => 'options', 'import' => 'import'][$adminV2View] ?? 'admin'; ?>&amp;ui=classic"><?php echo $adminV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from the page
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $adminV2Data,
@@ -599,6 +592,6 @@ $adminV2Scripts = [
     <?php foreach ($adminV2Scripts as $adminV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($adminV2Script, $adminV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/admin.js', $adminV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/admin.js', $adminV2Public); ?>" data-tp-app></script>
 </body>
 </html>

@@ -386,6 +386,36 @@ function uiV2SocketAddress(array $SETTINGS): string
 }
 
 /**
+ * Sends the Content-Security-Policy of a page of the new interface, in the mode the administrator
+ * chose (setting web_csp_mode). To call before the page writes anything.
+ *
+ * The pages of the installation, of the upgrade and of the recovery have no setting to read and
+ * nobody to read a report: they give null, and the policy is enforced there.
+ *
+ * @param array<string, mixed>|null $SETTINGS Null on the pages that run without the settings
+ */
+function uiV2SendCsp(?array $SETTINGS): void
+{
+    require_once __DIR__ . '/csp_logic.php';
+    if (headers_sent() === true) {
+        return;
+    }
+    if ($SETTINGS === null) {
+        $header = tpCspHeader('enforce', tpCspPolicy([], null));
+    } else {
+        // The pages are served by index.php, at the root of the site or of its folder
+        $root = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/index.php'))), '/.');
+        $header = tpCspHeader(
+            tpCspMode($SETTINGS),
+            tpCspPolicy(tpCspSocketSources($SETTINGS, (string) ($_SERVER['HTTP_HOST'] ?? '')), $root . '/csp-report.php')
+        );
+    }
+    if ($header !== null) {
+        header($header[0] . ': ' . $header[1]);
+    }
+}
+
+/**
  * URL of a file of public/, versioned by its modification time: an upgrade never leaves a
  * browser with the previous build.
  *

@@ -310,6 +310,21 @@ One-click setup of the browser extension from the web app: a same-origin `window
 
 **Rule: both PAT gates (issuance in `users.queries.php`, consumption in `AuthModel::getUserAuthByToken`) are relaxed only behind the admin toggle `extension_token_all_auth_types`** (default `0`, Settings → API → Browser extension). Off ⇒ OAuth2-only behaviour preserved. **Rule: the auto-config PAT is durable** (`expires_at = NULL`), not single-use — token mode reuses it for silent re-auth; only the bundle has a 24h staleness window. **Rule: reload the unpacked extension fully after changing `content/`, `background/`, or `confirm/`** — Chrome does not hot-reload them.
 
+## Content-Security-Policy (new design)
+
+> Admin guide: `docs/manage/new-interface.md` (*Content-Security-Policy*) — plan: `workReadmeFiles/csp-new-design-plan.md`
+
+The 16 templates `app/core/*_v2.php` are sent with `script-src 'self'` (DB-free logic in
+`app/sources/csp_logic.php`, setting `web_csp_mode` = `off|report|enforce`, reports received by
+`public/csp-report.php`). The classic pages have no policy.
+
+**Rule: a `*_v2.php` template holds no inline `<script>`, no `on…=` attribute and no `style=` attribute**,
+and calls `uiV2SendCsp()` right before `<!DOCTYPE html>` — `tests/Unit/CspLogicTest.php` fails otherwise.
+Code that must run before the application goes in `frontend/static/boot.js` (copied to `public/dist/`).
+**Rule: a new external origin (script, image, font, connection) must be added to `tpCspPolicy()` and justified** —
+nothing is loaded from outside the instance today. **Rule: a CSP report is untrusted, unauthenticated input** —
+only `tpCspReportLine()` turns it into a log line.
+
 ## Security Considerations
 
 1. **Parameterized queries always:**

@@ -120,6 +120,9 @@ const PILOT_RULES = [
             'most' => ['setting' => 'maximum_session_expiration_time', 'values' => ['60', '240', '480', '720'], 'default' => '60', 'unit' => 'minutes'],
         ]],
         'https' => ['at' => 'session', 'icon' => 'lock', 'switch' => 'enable_sts'],
+        'csp' => ['at' => 'session', 'icon' => 'shield-check', 'knobs' => [
+            'policy' => ['setting' => 'web_csp_mode', 'values' => ['off', 'report', 'enforce'], 'default' => 'report'],
+        ]],
         'tell' => ['at' => 'session', 'icon' => 'mail', 'switch' => 'enable_send_email_on_user_login'],
         'newplace' => ['at' => 'session', 'icon' => 'shield-alert', 'switch' => 'new_device_login_alert'],
         'shared' => ['at' => 'session', 'icon' => 'users', 'switch' => 'concurrent_web_sessions_enabled'],

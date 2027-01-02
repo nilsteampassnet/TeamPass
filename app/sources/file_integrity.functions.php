@@ -81,6 +81,7 @@ function tpFileIntegrityLegacyRootFiles(): array
 {
     return [
         'changelog.txt',
+        'csp-report.php',
         'error.php',
         'favicon.ico',
         'index.php',
