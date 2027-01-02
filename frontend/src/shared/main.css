@@ -88,6 +88,12 @@ html:not([data-tp-started]) {
 }
 
 /* Link to the classic page, shown when the application does not start */
+#tp-classic-page {
+  padding: 24px;
+  font-family: sans-serif;
+  text-align: center;
+}
+
 .dark:not([data-tp-started]) #tp-classic-page {
   color: #fff;
 }
@@ -116,6 +122,28 @@ html:not([data-tp-started]) body {
 
 .dark .tp-boot > :first-child {
   background: var(--tp-boot-bar, var(--color-brand-900));
+}
+
+/* A title, then lines of several lengths */
+.tp-boot > :nth-child(2) {
+  width: 30%;
+  height: 1.75rem;
+}
+
+.tp-boot > :nth-child(3) {
+  width: 75%;
+}
+
+.tp-boot > :nth-child(4) {
+  width: 60%;
+}
+
+.tp-boot > :nth-child(5) {
+  width: 80%;
+}
+
+.tp-boot > :nth-child(6) {
+  width: 50%;
 }
 
 @media (prefers-reduced-motion: reduce) {

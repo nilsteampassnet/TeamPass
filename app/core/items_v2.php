@@ -327,6 +327,7 @@ if ($itemsV2Live !== null) {
 if ($itemsV2Cards !== null) {
     array_push($itemsV2Scripts, 'assets/js/webauthn-login.js', 'assets/js/payment-cards.js');
 }
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $itemsV2Escape($itemsV2Language); ?>"<?php echo $itemsV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -342,21 +343,13 @@ if ($itemsV2Cards !== null) {
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('plugins/fontawesome-free/css/' . $itemsV2Icons . '.min.css', $itemsV2Public); ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/items.css', $itemsV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $itemsV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=items&amp;ui=classic"><?php echo $itemsV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from their passwords
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $itemsV2Data,
@@ -366,6 +359,6 @@ if ($itemsV2Cards !== null) {
     <?php foreach ($itemsV2Scripts as $itemsV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($itemsV2Script, $itemsV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/items.js', $itemsV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/items.js', $itemsV2Public); ?>" data-tp-app></script>
 </body>
 </html>

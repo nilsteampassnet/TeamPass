@@ -362,6 +362,14 @@ mysqli_query(
      VALUES ('admin', 'concurrent_web_sessions_enabled', '0')"
 );
 
+// Content-Security-Policy of the pages of the new interface. It starts by reporting only: what
+// it would block is written in the system log, and nothing changes for the users.
+mysqli_query(
+    $db_link,
+    "INSERT IGNORE INTO `" . $pre . "misc` (`type`, `intitule`, `valeur`)
+     VALUES ('admin', 'web_csp_mode', 'report')"
+);
+
 // Restore verification of each scheduled backup, without import. On by default: it only reads
 // the backup that was just written, in a background task of its own.
 mysqli_query(

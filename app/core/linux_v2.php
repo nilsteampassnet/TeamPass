@@ -146,6 +146,7 @@ $linuxV2Scripts = [
     'assets/lib/cryptojs/encryption.js',
     'assets/js/secure-clipboard-cleaner.js',
 ];
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $linuxV2Escape($linuxV2Language); ?>"<?php echo $linuxV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -158,21 +159,13 @@ $linuxV2Scripts = [
     <link rel="icon" href="<?php echo $favicon; ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/linux.css', $linuxV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $linuxV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=lapr_endpoints&amp;ui=classic"><?php echo $linuxV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from the page
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $linuxV2Data,
@@ -182,6 +175,6 @@ $linuxV2Scripts = [
     <?php foreach ($linuxV2Scripts as $linuxV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($linuxV2Script, $linuxV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/linux.js', $linuxV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/linux.js', $linuxV2Public); ?>" data-tp-app></script>
 </body>
 </html>

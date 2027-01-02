@@ -153,6 +153,7 @@ $kbV2Scripts = [
 if ($kbV2Live !== null) {
     $kbV2Scripts[] = 'assets/js/teampass-websocket.js';
 }
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $kbV2Escape($kbV2Language); ?>"<?php echo $kbV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -165,21 +166,13 @@ if ($kbV2Live !== null) {
     <link rel="icon" href="<?php echo $favicon; ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/kb.css', $kbV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $kbV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=kb&amp;ui=classic"><?php echo $kbV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from their articles
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $kbV2Data,
@@ -189,6 +182,6 @@ if ($kbV2Live !== null) {
     <?php foreach ($kbV2Scripts as $kbV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($kbV2Script, $kbV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/kb.js', $kbV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/kb.js', $kbV2Public); ?>" data-tp-app></script>
 </body>
 </html>

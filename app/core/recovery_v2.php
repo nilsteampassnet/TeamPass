@@ -79,6 +79,7 @@ $recoveryV2Asset = static fn (string $path): string => '.' . uiV2AssetUrl($path,
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Frame-Options: SameOrigin');
+uiV2SendCsp(null);
 ?>
 <!DOCTYPE html>
 <html lang="en"<?php echo $recoveryV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -88,27 +89,19 @@ header('X-Frame-Options: SameOrigin');
     <title>TeamPass restoration</title>
     <link rel="icon" href="../favicon.ico">
     <link rel="stylesheet" href="<?php echo $recoveryV2Asset('dist/setup.css'); ?>">
+    <script src="<?php echo $recoveryV2Asset('dist/boot.js'); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="recovery.php?ui=classic">Use the former assistant</a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never prevent a restoration
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $recoveryV2Data,
             JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE
         );
     ?></script>
-    <script type="module" src="<?php echo $recoveryV2Asset('dist/setup.js'); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo $recoveryV2Asset('dist/setup.js'); ?>" data-tp-app></script>
 </body>
 </html>

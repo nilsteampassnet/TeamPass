@@ -38,6 +38,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: './',
+    // Files copied as they are: boot.js, the only script the pages load before their application
+    publicDir: path('./static'),
     plugins: [
       vue(),
       ui({

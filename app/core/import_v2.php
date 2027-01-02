@@ -144,6 +144,7 @@ $importV2Scripts = [
     'assets/lib/cryptojs/encryption.js',
     'assets/js/secure-clipboard-cleaner.js',
 ];
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $importV2Escape($importV2Language); ?>"<?php echo $importV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -156,21 +157,13 @@ $importV2Scripts = [
     <link rel="icon" href="<?php echo $favicon; ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/import.css', $importV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $importV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=import&amp;ui=classic"><?php echo $importV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from the page
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $importV2Data,
@@ -180,6 +173,6 @@ $importV2Scripts = [
     <?php foreach ($importV2Scripts as $importV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($importV2Script, $importV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/import.js', $importV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/import.js', $importV2Public); ?>" data-tp-app></script>
 </body>
 </html>

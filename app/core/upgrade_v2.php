@@ -90,6 +90,7 @@ $upgradeV2Dark = ($_COOKIE['teampass_theme'] ?? 'light') === 'dark';
 $upgradeV2Asset = static fn (string $path): string => '.' . uiV2AssetUrl($path, $upgradeV2Public);
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
+uiV2SendCsp(null);
 ?>
 <!DOCTYPE html>
 <html lang="en"<?php echo $upgradeV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -99,21 +100,13 @@ header('Cache-Control: no-store');
     <title>TeamPass upgrade</title>
     <link rel="icon" href="../favicon.ico">
     <link rel="stylesheet" href="<?php echo $upgradeV2Asset('dist/setup.css'); ?>">
+    <script src="<?php echo $upgradeV2Asset('dist/boot.js'); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="<?php echo htmlspecialchars($upgradeV2Classic, ENT_QUOTES, 'UTF-8'); ?>">Use the former assistant</a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never prevent an upgrade
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $upgradeV2Data,
@@ -121,6 +114,6 @@ header('Cache-Control: no-store');
         );
     ?></script>
     <script src="js/aes.min.js"></script>
-    <script type="module" src="<?php echo $upgradeV2Asset('dist/setup.js'); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo $upgradeV2Asset('dist/setup.js'); ?>" data-tp-app></script>
 </body>
 </html>

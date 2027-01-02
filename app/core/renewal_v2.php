@@ -107,6 +107,7 @@ $renewalV2Scripts = [
     'assets/lib/cryptojs/encryption.js',
     'assets/js/secure-clipboard-cleaner.js',
 ];
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $renewalV2Escape($renewalV2Language); ?>"<?php echo $renewalV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -119,21 +120,13 @@ $renewalV2Scripts = [
     <link rel="icon" href="<?php echo $favicon; ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/renewal.css', $renewalV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $renewalV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=utilities.renewal&amp;ui=classic"><?php echo $renewalV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from the page
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $renewalV2Data,
@@ -143,6 +136,6 @@ $renewalV2Scripts = [
     <?php foreach ($renewalV2Scripts as $renewalV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($renewalV2Script, $renewalV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/renewal.js', $renewalV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/renewal.js', $renewalV2Public); ?>" data-tp-app></script>
 </body>
 </html>

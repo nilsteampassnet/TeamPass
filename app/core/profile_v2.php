@@ -336,6 +336,7 @@ $profileV2Scripts = array_merge(
     $profileV2PasskeysMode !== 0 ? ['assets/js/webauthn-login.js'] : [],
     ($profileV2Devices['allowed'] ?? false) === true ? ['plugins/qrcodejs/qrcode.min.js'] : []
 );
+uiV2SendCsp($SETTINGS);
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $profileV2Escape($profileV2Language); ?>"<?php echo $profileV2Dark === true ? ' class="dark"' : ''; ?>>
@@ -348,21 +349,13 @@ $profileV2Scripts = array_merge(
     <link rel="icon" href="<?php echo $favicon; ?>">
     <?php } ?>
     <link rel="stylesheet" href="<?php echo uiV2AssetUrl('dist/profile.css', $profileV2Public); ?>">
+    <script src="<?php echo uiV2AssetUrl('dist/boot.js', $profileV2Public); ?>"></script>
 </head>
 <body>
     <div id="app" class="isolate"><?php echo uiV2Boot(); ?></div>
-    <div id="tp-classic-page" hidden style="padding:24px;font-family:sans-serif;text-align:center">
+    <div id="tp-classic-page" hidden>
         <a href="index.php?page=profile&amp;ui=classic"><?php echo $profileV2Escape((string) $lang->get('vault_classic_page')); ?></a>
     </div>
-    <script>
-        // An application that does not start (old browser, blocked file) must never keep users from their profile
-        function tpShowClassicPageLink() {
-            if (document.documentElement.getAttribute('data-tp-started') !== '1') {
-                document.getElementById('tp-classic-page').hidden = false;
-            }
-        }
-        setTimeout(tpShowClassicPageLink, 8000);
-    </script>
     <script type="application/json" id="tp-data"><?php
         echo json_encode(
             $profileV2Data,
@@ -372,6 +365,6 @@ $profileV2Scripts = array_merge(
     <?php foreach ($profileV2Scripts as $profileV2Script) { ?>
     <script src="<?php echo uiV2AssetUrl($profileV2Script, $profileV2Public); ?>"></script>
     <?php } ?>
-    <script type="module" src="<?php echo uiV2AssetUrl('dist/profile.js', $profileV2Public); ?>" onerror="tpShowClassicPageLink()"></script>
+    <script type="module" src="<?php echo uiV2AssetUrl('dist/profile.js', $profileV2Public); ?>" data-tp-app></script>
 </body>
 </html>
