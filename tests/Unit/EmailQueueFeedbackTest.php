@@ -55,6 +55,7 @@ final class EmailQueueFeedbackTest extends TestCase
             $ok = json_decode($this->probe($path . '-ok'), true, 512, JSON_THROW_ON_ERROR);
             self::assertFalse($ok['error']);
             self::assertStringContainsString('queued', $ok['email_result']);
+            self::assertFalse($ok['state']['notify_immediately']);
             self::assertSame(['begin', 'update', 'commit', 'wake'], $ok['state']['events']);
             self::assertSame(['at_2fa_google_code_send_by_email'], $ok['state']['audit']);
             $failed = json_decode($this->probe($path . '-fail'), true, 512, JSON_THROW_ON_ERROR);
@@ -67,6 +68,17 @@ final class EmailQueueFeedbackTest extends TestCase
                 self::assertFalse($failed['started']);
             }
         }
+    }
+
+    /** A delayed background worker does not invalidate a committed invitation. */
+    public function testTheNextWorkerCanStillDeliverTheSameCode(): void
+    {
+        $answer = json_decode($this->probe('first-delayed-ok'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertFalse($answer['error']);
+        self::assertTrue($answer['started']);
+        self::assertStringContainsString('queued', $answer['email_result']);
+        self::assertSame(1, $answer['state']['queued_calls']);
+        self::assertSame(['begin', 'update', 'commit', 'wake'], $answer['state']['events']);
     }
 
     /** A missing transport, a replay and a competing enrolment never replace the existing factor. */

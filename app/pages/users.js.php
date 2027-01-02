@@ -1484,7 +1484,8 @@ if ($checkUserAccess->checkSession() === false || $checkUserAccess->userAccessPa
                         toastr.success(
                             data.email_result,
                             '', {
-                                timeOut: 1000
+                                escapeHtml: true,
+                                timeOut: 5000
                             }
                         );
                     }

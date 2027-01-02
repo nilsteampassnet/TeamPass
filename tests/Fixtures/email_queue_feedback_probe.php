@@ -71,9 +71,21 @@ final class DB
 /** Synthetic account used by both recovery and MFA flows. */
 function testUser(): array { return ['id' => 7, 'login' => 'fixture-user', 'email' => 'recipient@example.test', 'name' => 'Fixture', 'lastname' => 'User', 'user_language' => 'english', 'ga' => '', 'ga_temporary_code' => 'pending']; }
 /** Observe the notification after commit. */
-function triggerBackgroundHandler(): void { $GLOBALS['state']['events'][] = 'wake'; }
+function triggerBackgroundHandler(): void
+{
+    $GLOBALS['state']['events'][] = 'wake';
+    if ($GLOBALS['mode'] === 'first-delayed-ok') {
+        throw new \RuntimeException('private-temporary-credential');
+    }
+}
 /** Stand in only for the tested enqueue boundary; the actual mail wrapper and callers run below. */
-function prepareSendingEmail(mixed ...$arguments): bool { global $queued, $state; ++$state['queued_calls']; return $queued; }
+function prepareSendingEmail(mixed ...$arguments): bool
+{
+    global $queued, $state;
+    ++$state['queued_calls'];
+    $state['notify_immediately'] = $arguments['notifyHandler'] ?? true;
+    return $queued;
+}
 /** Keep the response adapter independent of the live session key. */
 function prepareExchangedData(mixed $data, string $operation): mixed { return $operation === 'encode' ? json_encode($data, JSON_THROW_ON_ERROR) : json_decode($data, true, 512, JSON_THROW_ON_ERROR); }
 /** Keep all SQL names synthetic. */
