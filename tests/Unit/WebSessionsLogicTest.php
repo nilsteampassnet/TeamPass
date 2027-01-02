@@ -195,6 +195,18 @@ class WebSessionsLogicTest extends TestCase
         self::assertStringNotContainsString('function getOrRotateKeyTempo', (string) file_get_contents($root . '/app/sources/main.functions.php'));
     }
 
+    /** A sign-in refused because the account is full is not written as a connection. */
+    public function testASignInRefusedAtTheLimitIsNotLoggedAsAConnection(): void
+    {
+        $source = (string) file_get_contents(dirname(__DIR__, 2) . '/app/sources/identify.php');
+        $limit = strpos($source, 'tpWebSessionLimitReached(');
+        $logged = strpos($source, "        handleLoginAttempts(\n");
+
+        self::assertNotFalse($limit);
+        self::assertNotFalse($logged);
+        self::assertLessThan($logged, $limit);
+    }
+
     /** Sharing an account out is the decision of an administrator: managers cannot ask for it. */
     public function testManagersCannotShareAnAccountOut(): void
     {
