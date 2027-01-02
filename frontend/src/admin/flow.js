@@ -397,7 +397,7 @@ export function createPilotFlow (state, config, env) {
       try {
         answer = await client.ask(type, payload)
       } catch (error) {
-        // Only a delivery warning can be acknowledged. The server checks the whole change again.
+        // Only an explicit MFA warning can be acknowledged. The server checks the whole change again.
         if (error.answer?.confirm_mfa !== true || !state.confirmMfa) throw error
         if (!await state.confirmMfa(error.message)) return null
         answer = await client.ask(type, { ...payload, confirm_mfa: true })

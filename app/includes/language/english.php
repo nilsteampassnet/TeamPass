@@ -4531,6 +4531,7 @@ return array(
     'mfa_admin_no_method' => 'This change would leave you without a usable sign-in method. Set up a second factor before requiring MFA for administrators.',
     'mfa_admin_no_address' => 'You need a temporary code by email to set up your authenticator. Add a valid email address to your account first.',
     'mfa_admin_no_mail' => 'You need a temporary code by email to set up your authenticator. Configure email and check that you receive a test message before saving this change.',
+    'mfa_admin_confirm_duo' => 'TeamPass cannot verify whether your account is enrolled in Duo. Continue only if you can sign in with Duo using these settings.',
     'mfa_admin_confirm' => 'At your next sign-in, you will need a temporary code by email before you can scan the QR code. Continue only if you have received a test email from TeamPass.',
     'mfa_email_unavailable' => 'Email is not configured. Contact your administrator to set up your authenticator.',
     'mfa_enrollment_changed' => 'Your authenticator settings changed. Please sign in again.',

@@ -1076,7 +1076,7 @@ function pilotFacts(array $SETTINGS, Language $lang): array
  * @param array<string, mixed>                $facts   What pilotFacts() read
  * @param int                                 $userId  Administrator
  * @param string                              $subject Decision it comes from, 'bench' otherwise
- * @param bool                                $confirmMfa Administrator acknowledged the first sign-in email requirement
+ * @param bool                                $confirmMfa Administrator acknowledged the MFA warning
  * @param string                              $refusal Reason for refusing the batch
  *
  * @return string Batch in the journal, empty when the change would shut the administrator out

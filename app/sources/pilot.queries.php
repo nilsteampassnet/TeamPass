@@ -74,7 +74,7 @@ $refuse = static function (string $key) use ($lang): never {
     echo (string) prepareExchangedData([
         'error' => true,
         'message' => $lang->get($key),
-        'confirm_mfa' => $key === 'mfa_admin_confirm',
+        'confirm_mfa' => adminMfaCanConfirm($key),
     ], 'encode');
     exit;
 };

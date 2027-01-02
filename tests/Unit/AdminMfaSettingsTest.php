@@ -9,7 +9,6 @@ declare(strict_types=1);
  * See <https://www.gnu.org/licenses/>.
  */
 
-
 use PHPUnit\Framework\TestCase;
 
 require_once __DIR__ . '/../../app/sources/mfa_settings.functions.php';
@@ -55,7 +54,33 @@ final class AdminMfaSettingsTest extends TestCase
         $duo = ['admin_2fa_required' => '1', 'duo' => '1', 'duo_host' => 'duo.example.test'];
         self::assertSame('mfa_admin_no_method', adminMfaRequirement($duo, [], false));
         self::assertSame('mfa_admin_no_mail', adminMfaRequirement($duo + self::REQUIRED, self::ADMIN, false));
-        self::assertSame('', adminMfaRequirement($duo + ['duo_ikey' => 'fixture', 'duo_skey' => 'fixture'], [], false));
+    }
+
+    /** Only a locally verifiable alternative removes the need to check Duo access. */
+    public function testDuoRequiresConfirmationWhenTheAdministratorDependsOnIt(): void
+    {
+        $duo = [
+            'admin_2fa_required' => '1', 'duo' => '1', 'duo_host' => 'duo.example.test',
+            'duo_ikey' => 'fixture', 'duo_skey' => 'fixture',
+        ];
+        self::assertSame('mfa_admin_confirm_duo', adminMfaRequirement($duo, [], false));
+        self::assertSame('mfa_admin_confirm_duo', adminMfaRequirement($duo + self::REQUIRED, self::ADMIN, false));
+        self::assertSame('', adminMfaRequirement($duo + self::REQUIRED, ['ga' => 'fixture', 'ga_temporary_code' => 'done'], false));
+        self::assertSame('', adminMfaRequirement($duo + ['webauthn_login_mode' => '1'], [], true));
+        self::assertSame('', adminMfaRequirement(['admin_2fa_required' => '0'] + $duo, [], false));
+        foreach (['duo_host', 'duo_ikey', 'duo_skey'] as $field) {
+            self::assertSame('mfa_admin_no_method', adminMfaRequirement([$field => ''] + $duo, [], false));
+        }
+    }
+
+    /** A confirmation must never override missing prerequisites. */
+    public function testOnlyDuoAndEmailWarningsCanBeConfirmed(): void
+    {
+        self::assertTrue(adminMfaCanConfirm('mfa_admin_confirm'));
+        self::assertTrue(adminMfaCanConfirm('mfa_admin_confirm_duo'));
+        foreach (['', 'mfa_admin_no_method', 'mfa_admin_no_address', 'mfa_admin_no_mail', 'error_not_allowed_to'] as $reason) {
+            self::assertFalse(adminMfaCanConfirm($reason));
+        }
     }
 
     /** The selected email transport takes precedence over leftover SMTP settings. */

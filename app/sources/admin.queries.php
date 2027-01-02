@@ -1683,7 +1683,7 @@ switch ($post_type) {
                 echo prepareExchangedData([
                     'error' => true,
                     'message' => $lang->get($refusal),
-                    'confirm_mfa' => $refusal === 'mfa_admin_confirm',
+                    'confirm_mfa' => adminMfaCanConfirm($refusal),
                 ], 'encode');
                 break;
             }

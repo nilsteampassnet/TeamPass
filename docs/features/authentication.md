@@ -162,7 +162,9 @@ Once a method is enabled, three settings determine who must use a second factor.
 
 👉 **Require MFA for administrators** applies to all administrators, independently of the role filter and the individual MFA switch.
 
-When you change the MFA settings, TeamPass checks whether **your own administrator account** would need to set up an authenticator at the next sign-in. This check also applies to the control centre and to undoing a change. If you have an active authenticator, a sign-in passkey for this site or a configured Duo alternative, you can continue with that enabled method.
+When you change the MFA settings, TeamPass checks whether **your own administrator account** would need to set up an authenticator at the next sign-in. This check also applies to the control centre and to undoing a change. An active authenticator or a sign-in passkey for this site lets you continue if that method is enabled.
+
+If you depend on Duo, TeamPass checks that the host and both keys are configured. Only Duo can verify your enrollment. Before saving, confirm that you can use Duo with these settings. This also applies when you replace the Duo host or either key.
 
 If you depend on first-time authenticator setup, save a valid email address on your account and configure outgoing mail first. In **Emails**, send a test message and verify receipt before confirming the change. TeamPass checks the configuration, but cannot guarantee delivery. Check the other administrators’ access separately.
 

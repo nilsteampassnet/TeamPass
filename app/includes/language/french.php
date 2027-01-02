@@ -4205,6 +4205,7 @@ return array(
     'mfa_admin_no_method' => 'Cette modification vous empêcherait de vous reconnecter. Configurez un second facteur avant d’imposer la MFA aux administrateurs.',
     'mfa_admin_no_address' => 'Vous aurez besoin d’un code temporaire par e-mail pour associer votre application d’authentification. Ajoutez d’abord une adresse e-mail valide à votre compte.',
     'mfa_admin_no_mail' => 'Vous aurez besoin d’un code temporaire par e-mail pour associer votre application d’authentification. Configurez l’envoi des e-mails et vérifiez que vous recevez un message de test avant d’enregistrer cette modification.',
+    'mfa_admin_confirm_duo' => 'TeamPass ne peut pas vérifier si votre compte est inscrit à Duo. Continuez uniquement si vous pouvez vous connecter avec Duo en utilisant ces paramètres.',
     'mfa_admin_confirm' => 'À la prochaine connexion, vous aurez besoin d’un code temporaire par e-mail avant de scanner le QR code. Continuez uniquement si vous avez reçu un e-mail de test de TeamPass.',
     'mfa_email_unavailable' => 'L’envoi d’e-mails n’est pas configuré. Contactez votre administrateur pour associer votre application d’authentification.',
     'mfa_enrollment_changed' => 'La configuration de votre authentificateur a changé. Veuillez vous reconnecter.',

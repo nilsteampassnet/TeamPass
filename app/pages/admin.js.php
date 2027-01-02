@@ -220,7 +220,7 @@ $('.toggle').on('toggle', function(e, active) {
 // .-> END. TOGGLES
 
 /**
- * Save the same change again only if the administrator accepts the email warning.
+ * Save the same change again only if the administrator accepts the MFA warning.
  * A missing prerequisite is a refusal, even on the second request.
  */
 async function saveAdminOption(change) {

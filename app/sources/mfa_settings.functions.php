@@ -19,6 +19,18 @@ const ADMIN_MFA_SETTINGS = [
 ];
 
 /**
+ * Only risks the administrator can check outside TeamPass may be acknowledged.
+ *
+ * @param string $reason Message key returned by the MFA guard
+ *
+ * @return bool Whether both settings interfaces can offer confirmation
+ */
+function adminMfaCanConfirm(string $reason): bool
+{
+    return in_array($reason, ['mfa_admin_confirm', 'mfa_admin_confirm_duo'], true);
+}
+
+/**
  * What would the administrator need at the next sign-in? As in userNeedsMfa(),
  * neither the role filter nor the per-user switch exempts an administrator.
  * A method being listed in the selector does not prove that the account can use it.
@@ -34,19 +46,19 @@ function adminMfaRequirement(array $settings, array $user, bool $hasPasskey): st
     ) {
         return '';
     }
-    if ($hasPasskey && webauthnLoginMode($settings) !== TP_WEBAUTHN_LOGIN_MODE_DISABLED) {
+    if (($hasPasskey && webauthnLoginMode($settings) !== TP_WEBAUTHN_LOGIN_MODE_DISABLED)
+        || ($google && totpEnrollmentState($user) === 'active')
+    ) {
         return '';
     }
     if ($duo && trim((string) ($settings['duo_host'] ?? '')) !== ''
         && !empty($settings['duo_ikey']) && !empty($settings['duo_skey'])
     ) {
-        return '';
+        // Only Duo knows whether this administrator can complete the challenge.
+        return 'mfa_admin_confirm_duo';
     }
     if (!$google) {
         return 'mfa_admin_no_method';
-    }
-    if (totpEnrollmentState($user) === 'active') {
-        return '';
     }
     if (filter_var(trim((string) ($user['email'] ?? '')), FILTER_VALIDATE_EMAIL) === false) {
         return 'mfa_admin_no_address';
@@ -58,7 +70,7 @@ function adminMfaRequirement(array $settings, array $user, bool $hasPasskey): st
 /**
  * Check the final settings of a whole save or undo, inside the caller's transaction.
  * Read the same rows under lock for both interfaces, independent of the settings cache.
- * A confirmation can only acknowledge a working configuration's delivery warning.
+ * An acknowledgment never replaces a missing prerequisite.
  *
  * @param array<string, string|null> $changes Null removes a setting on undo.
  */
@@ -98,8 +110,16 @@ function adminMfaRefusal(array $changes, int $userId, bool $confirmed): string
     };
 
     $need = adminMfaRequirement($after, $user, $hasPasskey($after));
-    if ($need === '' || ($confirmed && $need === 'mfa_admin_confirm')) {
+    if ($need === '' || ($confirmed && adminMfaCanConfirm($need))) {
         return '';
+    }
+    // Changing the Duo integration can invalidate access even when Duo was already required.
+    if ($need === 'mfa_admin_confirm_duo') {
+        foreach (['duo_host', 'duo_ikey', 'duo_skey'] as $field) {
+            if (($before[$field] ?? null) !== ($after[$field] ?? null)) {
+                return $need;
+            }
+        }
     }
     // Leave existing policies alone when editing a different method or repairing a setup.
     return $need === adminMfaRequirement($before, $user, $hasPasskey($before)) ? '' : $need;
