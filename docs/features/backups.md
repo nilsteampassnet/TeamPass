@@ -9,7 +9,9 @@ Teampass provides a complete backup and restore solution to protect your passwor
 - **Scheduled**: Automated backups with configurable frequency and retention
 - **Externalized**: Automated or manual copies to an external destination
 
-All backups are encrypted to ensure data security. On-the-fly backups use the encryption key entered by the administrator. Scheduled and externalized backups use the Teampass instance key automatically.
+All backups are encrypted. For an on-the-fly backup, the administrator can keep the suggested
+instance backup key or choose another key for that file. Scheduled and externalized backups
+use the Teampass instance key automatically.
 
 > ⚠️ Only administrators have access to the backup functionality.
 
@@ -44,9 +46,11 @@ of `storage/backups`; use the deep CLI scan to inspect scheduled backup files.
 
 The on-the-fly backup allows you to create an immediate backup of your database.
 
-In the control centre, choose **Back up now**. Enter or generate your own key, optionally add a note
-and include documents, then choose **Back up**. The download link appears and the **By hand** list
-shows the new file. This backup stays until you delete it and sends no scheduled backup report.
+In the control centre, choose **Back up now**. The form suggests the same instance backup key
+as the classic interface. Use the eye button to show it, or enter or generate a different key
+for this backup only. Optionally add a note and include documents, then choose **Back up**.
+The download link appears and the **By hand** list shows the new file. This backup stays until
+you delete it and sends no scheduled backup report.
 
 To run the scheduled job immediately, choose **Run scheduled backup** or start it from **Tasks**.
 It uses the instance key and the configured retention, verification, external copy and email settings.
@@ -55,7 +59,7 @@ In the classic interface, follow these steps.
 
 1. Navigate to `Backups` in the left menu
 2. Stay on the `On the fly` tab
-3. Enter an **encryption key** (or click the random generator button to create one)
+3. Keep the suggested **encryption key**, enter your own or generate a new one
 4. Optionally enter a **comment**
 5. Optionally enable **Include documents**
 6. Click `Perform backup`

@@ -43,6 +43,63 @@ test('a manual backup waits for a key and the connected users check, preserving 
   assert.equal(LISTS.hand.read, 'onthefly_list_backups')
 })
 
+test('the manual form suggests the instance key only for the current opening and respects edits', async () => {
+  const { manualBackupRequest } = await from('backups.js')
+  const reads = []
+  const flow = {
+    read: (type, data, url) => new Promise(resolve => reads.push({ type, url, resolve }))
+  }
+  // Drive the dialog watcher and its cleanup, including replies that arrive out of order.
+  let changed, cleanup
+  const setup = component('BackupByHand').split('<script setup>')[1].split('</script>')[0]
+  const { key, people, request } = runInNewContext(setup.replace(/^import .+$/gm, '') + '\n;({ key, people, request })', {
+    ref: value => ({ value }), computed: get => ({ get value () { return get() } }),
+    defineProps: () => ({ flow }), defineEmits: () => () => {}, defineModel: () => ({ value: false }),
+    watch: (_, callback) => { changed = callback }, manualBackupRequest
+  })
+  const open = value => {
+    cleanup?.()
+    return changed(value, !value, fn => { cleanup = fn })
+  }
+  assert.equal(reads.length, 0)
+  const first = open(true)
+  assert.equal(reads.length, 1)
+  assert.equal(reads[0].type, 'copy_instance_key')
+  assert.equal(reads[0].url, 'sources/backups.queries.php')
+  people.value = []
+  assert.equal(request.value, null)
+  reads[0].resolve({ instanceKey: 'first' })
+  await first
+  assert.equal(request.value.encryptionKey, 'first')
+  await open(false)
+  assert.equal(key.value, '')
+
+  const stale = open(true)
+  await open(false)
+  const next = open(true)
+  reads[1].resolve({ instanceKey: 'stale' })
+  await stale
+  reads[2].resolve({ instanceKey: 'current' })
+  await next
+  assert.equal(key.value, 'current')
+  for (const edit of ['my own key', '']) {
+    await open(false)
+    const loading = open(true)
+    key.value = edit
+    reads.at(-1).resolve({ instanceKey: 'late' })
+    await loading
+    assert.equal(key.value, edit)
+  }
+  await open(false)
+  const failed = open(true)
+  reads.at(-1).resolve(null)
+  await failed
+  people.value = []
+  assert.equal(request.value, null)
+  key.value = 'custom'
+  assert.equal(request.value.encryptionKey, 'custom')
+})
+
 test('a second click cannot replace a scheduled backup with an external copy while users are checked', async () => {
   const sent = []
   let answer

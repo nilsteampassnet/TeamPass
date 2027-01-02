@@ -209,7 +209,7 @@ foreach ([
     'pilot_group_teampass', 'pilot_group_unlinked', 'pilot_group_vault', 'pilot_groups_alone',
     'pilot_groups_alone_help', 'pilot_groups_help', 'pilot_groups_none', 'pilot_groups_opens_nothing',
     'pilot_hand', 'pilot_hand_done', 'pilot_hand_draw', 'pilot_hand_go', 'pilot_hand_help', 'pilot_hand_key',
-    'pilot_hand_key_help', 'pilot_hand_note', 'pilot_hand_note_help', 'pilot_hand_papers',
+    'pilot_hand_key_help', 'pilot_hand_hide_key', 'pilot_hand_show_key', 'pilot_hand_note', 'pilot_hand_note_help', 'pilot_hand_papers',
     'pilot_health_bad_many', 'pilot_health_bad_one', 'pilot_health_good', 'pilot_hello', 'pilot_here',
     'pilot_topic_keys', 'pilot_topic_keys_about', 'pilot_keys_start', 'pilot_keys_start_help',
     'pilot_keys_look', 'pilot_keys_look_again', 'pilot_keys_looking', 'pilot_keys_fine',
