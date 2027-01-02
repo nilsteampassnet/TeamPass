@@ -1921,57 +1921,6 @@ declare(strict_types=1);
         });
     }
 
-    function getGASynchronization() {
-        if ($("#login").val() != "" && $("#pw").val() != "") {
-            $("#ajax_loader_connexion").show();
-            $("#connection_error").hide();
-            $("#div_ga_url").hide();
-
-            data = {
-                'login': $("#login").val(),
-                'pw': $("#pw").val(),
-                'send_mail': 1,
-                'token': CreateRandomString(100)
-            }
-            $.post(
-                'sources/main.queries.php', {
-                    type: 'ga_generate_qr',
-                    type_category: 'action_user',
-                    data: prepareExchangedData(JSON.stringify(data), "encode", tpSessionKey),
-                    key: tpSessionKey
-                },
-                function(data) {
-                    data = prepareExchangedData(data, 'decode', tpSessionKey);
-                    if (debugJavascript === true) console.log(data);
-
-                    if (data.error !== false) {
-                        // Show error
-                        toastr.remove();
-                        toastr.error(
-                            data.message,
-                            '<?php echo $lang->get('caution'); ?>', {
-                                timeOut: 5000,
-                                progressBar: true
-                            }
-                        );
-                    } else {
-                        // Inform user
-                        toastr.remove();
-                        toastr.error(
-                            '<?php echo $lang->get('share_sent_ok'); ?>',
-                            '<?php echo $lang->get('caution'); ?>', {
-                                timeOut: 5000,
-                                progressBar: true
-                            }
-                        );
-                    }
-                }
-            );
-        } else {
-            $("#connection_error").html("<?php echo $lang->get('ga_enter_credentials'); ?>").show();
-        }
-    }
-
     function send_user_new_temporary_ga_code() {
         // Check login and password
         if ($("#login").val() === "" || $("#pw").val() === "") {

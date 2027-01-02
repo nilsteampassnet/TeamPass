@@ -44,6 +44,7 @@ use TeampassClasses\OAuth2Controller\OAuth2Controller;
 
 // Load functions
 require_once 'main.functions.php';
+require_once __DIR__ . '/mfa_enrollment.functions.php';
 require_once __DIR__ . '/api_access_logic.php';
 require_once __DIR__ . '/http_request_login_logic.php';
 require_once __DIR__ . '/webauthn_login.functions.php';
@@ -405,56 +406,8 @@ function initializeGoogleMfaEnrollment(
         ];
     }
 
-    if (empty($userInfo['email']) === true) {
-        return [
-            'error' => true,
-            'message' => $lang->get('no_email_set'),
-        ];
-    }
-
-    $tfa = new TwoFactorAuth($SETTINGS['ga_website_name']);
-    $gaSecretKey = $tfa->createSecret();
-    $gaTemporaryCode = GenerateCryptKey(12, false, true, true, false, true);
-
-    DB::update(
-        prefixTable('users'),
-        [
-            'ga' => $gaSecretKey,
-            'ga_temporary_code' => $gaTemporaryCode,
-        ],
-        'id = %i',
-        $userInfo['id']
-    );
-
-    logEvents(
-        $SETTINGS,
-        'user_connection',
-        'at_2fa_google_code_send_by_email',
-        (string) $userInfo['id'],
-        stripslashes($username),
-        stripslashes($username)
-    );
-
-    prepareSendingEmail(
-        $lang->get('email_ga_subject'),
-        str_replace(
-            '#2FACode#',
-            $gaTemporaryCode,
-            $lang->get('email_ga_text')
-        ),
-        $userInfo['email']
-    );
-
-    return [
-        'error' => false,
-        'started' => true,
-        'message' => $lang->get('mfa_code_send_by_email'),
-        'email_result' => str_replace(
-            '#email#',
-            '<b>' . obfuscateEmail($userInfo['email']) . '</b>',
-            addslashes($lang->get('admin_email_result_ok'))
-        ),
-    ];
+    $result = queueTotpEnrollment($SETTINGS, $userInfo, $username, $lang);
+    return $result + ['started' => !$result['error']];
 }
 
 /**
