@@ -25,6 +25,7 @@ declare(strict_types=1);
  * @see       https://www.teampass.net
  */
 
+use Symfony\Component\HttpFoundation\Exception\JsonException as RequestJsonException;
 use Symfony\Component\HttpFoundation\Request AS symfonyRequest;
 use TeampassClasses\ConfigManager\ConfigManager;
 
@@ -33,6 +34,8 @@ require_once __DIR__ . '/../../Model/ItemSummaryModel.php';
 
 class ItemController extends BaseController
 {
+    private const INVALID_FIELD_TEXT = 'Custom field values must be valid UTF-8 text.';
+
     /** Reuse the router's settings for folder access and item hydration. */
     public function __construct(private readonly array $settings = [], private readonly bool $includeFavorite = false)
     {
@@ -378,6 +381,16 @@ class ItemController extends BaseController
         return $userKeys['private_key'];
     }
 
+    /** A malformed JSON envelope cannot be validated as an item or custom field. */
+    private function itemWriteParams(): array|string|null
+    {
+        try {
+            return $this->getQueryStringParams();
+        } catch (RequestJsonException) {
+            $this->sendProblem(400, 'Invalid JSON request body.');
+            return null;
+        }
+    }
 
     /**
      * Normalize the optional custom-fields payload.
@@ -387,12 +400,15 @@ class ItemController extends BaseController
      * without an 'id' are dropped.
      *
      * @param mixed $raw Raw fields input
-     * @return array<int, array{id:int, value:string}>
+     * @return array<int, array{id:int, value:string}>|null Null for invalid text
      */
-    private function normalizeFields($raw): array
+    private function normalizeFields($raw): ?array
     {
         if (is_string($raw)) {
             $decoded = json_decode($raw, true);
+            if (in_array(json_last_error(), [JSON_ERROR_UTF8, JSON_ERROR_UTF16], true)) {
+                return null;
+            }
             $raw = is_array($decoded) ? $decoded : [];
         }
 
@@ -403,9 +419,15 @@ class ItemController extends BaseController
         $out = [];
         foreach ($raw as $field) {
             if (is_array($field) && isset($field['id'])) {
+                // Form values can contain arbitrary bytes. Encryption would hide them
+                // from the database's character set checks until the next API read.
+                $value = $field['value'] ?? '';
+                if (!is_scalar($value) || !mb_check_encoding((string) $value, 'UTF-8')) {
+                    return null;
+                }
                 $out[] = [
                     'id' => (int) $field['id'],
-                    'value' => (string) ($field['value'] ?? ''),
+                    'value' => (string) $value,
                 ];
             }
         }
@@ -665,8 +687,10 @@ class ItemController extends BaseController
                 // folders_list is already filtered by index.php — normalize to int[] only
                 $userData['folders_list'] = $folderAccessModel->normalizeFolderIds($userData['folders_list']);
 
-                // get parameters
-                $arrQueryStringParams = $this->getQueryStringParams();
+                $arrQueryStringParams = $this->itemWriteParams();
+                if ($arrQueryStringParams === null) {
+                    return;
+                }
 
                 try {
                     $idempotencyKey = $this->getIdempotencyKey($request);
@@ -685,6 +709,11 @@ class ItemController extends BaseController
                         $strErrorDesc = $arrCheck['strErrorDesc'];
                         $strErrorHeader = $arrCheck['strErrorHeader'];
                     } else {
+                        $fields = $this->normalizeFields($arrQueryStringParams['fields'] ?? []);
+                        if ($fields === null) {
+                            $this->sendProblem(422, self::INVALID_FIELD_TEXT);
+                            return;
+                        }
                         // Prepare array of item parameters
                         $arrItemParams = [
                             'folder_id' => (int) $arrQueryStringParams['folder_id'],
@@ -703,7 +732,7 @@ class ItemController extends BaseController
                             'totp_algorithm' => (string) ($arrQueryStringParams['totp_algorithm'] ?? ITEM_TOTP_DEFAULT_ALGORITHM),
                             'totp_digits' => (int) ($arrQueryStringParams['totp_digits'] ?? ITEM_TOTP_DEFAULT_DIGITS),
                             'totp_period' => (int) ($arrQueryStringParams['totp_period'] ?? ITEM_TOTP_DEFAULT_PERIOD),
-                            'fields' => $this->normalizeFields($arrQueryStringParams['fields'] ?? []),
+                            'fields' => $fields,
                         ];
 
                         if (array_key_exists('renewal_period', $arrQueryStringParams)) {
@@ -1490,8 +1519,10 @@ class ItemController extends BaseController
                 // folders_list is already filtered by index.php — normalize to int[] only
                 $userData['folders_list'] = $folderAccessModel->normalizeFolderIds($userData['folders_list']);
 
-                // Get parameters
-                $arrQueryStringParams = $this->getQueryStringParams();
+                $arrQueryStringParams = $this->itemWriteParams();
+                if ($arrQueryStringParams === null) {
+                    return;
+                }
 
                 // Check that the parameters are indeed an array before using them
                 if (is_array($arrQueryStringParams)) {
@@ -1571,6 +1602,10 @@ class ItemController extends BaseController
                                         // Normalize custom fields payload (accepts JSON array or JSON-encoded string)
                                         if (isset($arrQueryStringParams['fields'])) {
                                             $arrQueryStringParams['fields'] = $this->normalizeFields($arrQueryStringParams['fields']);
+                                            if ($arrQueryStringParams['fields'] === null) {
+                                                $this->sendProblem(422, self::INVALID_FIELD_TEXT);
+                                                return;
+                                            }
                                         }
                                         // Get user's private key for password encryption/decryption
                                         $userPrivateKey = $this->getUserPrivateKey($userData);

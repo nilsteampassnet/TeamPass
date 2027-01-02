@@ -909,7 +909,7 @@ payload returns `409`. A duplicate request still processing returns `409` and `R
 | `totp_algorithm` | string | ❌ | Algorithm for a bare secret: `sha1` (default), `sha256`, or `sha512`; ignored when supplied by a URI |
 | `totp_digits` | integer | ❌ | Code length for a bare secret: 6 (default) or 8 |
 | `totp_period` | integer | ❌ | Period for a bare secret: 30 seconds by default, from 1 to 86400 |
-| `fields` | array | ❌ | Custom fields: array of `{ "id": <field_id>, "value": "<text>" }`. Only fields tied to the item's folder are stored; empty values are ignored. Requires the *item extra fields* feature to be enabled. |
+| `fields` | array | ❌ | Array of `{ "id": <field_id>, "value": "<text>" }`. Values must be valid UTF-8 text or the request fails with HTTP 422 before creation. Only non-empty fields tied to the item's folder are stored. Requires the *item extra fields* feature. |
 | `restricted_to` | array | ❌ | Restrict the item to these user IDs (at most 100). See *Item restriction* below. |
 | `restricted_to_roles` | array | ❌ | Restrict the item to the members of these role IDs (at most 100). See *Item restriction* below. |
 
@@ -1180,7 +1180,7 @@ sent back byte for byte is also preserved.
 | `totp_algorithm` | string | ❌ | TOTP algorithm: `sha1`, `sha256`, or `sha512` |
 | `totp_digits` | integer | ❌ | TOTP code length: 6 or 8 |
 | `totp_period` | integer | ❌ | TOTP period in seconds, from 1 to 86400 |
-| `fields` | array | ❌ | Custom fields to set: array of `{ "id": <field_id>, "value": "<text>" }`. A field is created if absent and updated when its value changes; empty values are ignored. Requires the *item extra fields* feature. |
+| `fields` | array | ❌ | Array of `{ "id": <field_id>, "value": "<text>" }`. Values must be valid UTF-8 text or the entire update fails with HTTP 422. Non-empty values are created or updated when changed. Requires the *item extra fields* feature. |
 | `restricted_to` | array | ❌ | User IDs the item is restricted to, replacing the current list; `[]` removes the user restriction. See *Changing the restriction* below. |
 | `restricted_to_roles` | array | ❌ | Role IDs the item is restricted to, replacing the current list; `[]` removes the role restriction. See *Changing the restriction* below. |
 

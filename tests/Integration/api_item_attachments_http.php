@@ -977,6 +977,8 @@ try {
 
     require_once __DIR__ . '/api_item_addresses_http.php';
     checkItemAddresses($base, $writer);
+    require_once __DIR__ . '/api_custom_field_text_http.php';
+    checkCustomFieldText($base, $writer);
     require_once __DIR__ . '/api_read_only_account_http.php';
     checkReadOnlyAccount($base, $signingKey, $readOnly, $writer);
     checkLeaseRevocation($base, $signingKey);
