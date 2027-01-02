@@ -20,7 +20,10 @@ final class EmailQueueFeedbackTest extends TestCase
         $process->setTimeout(15);
         $process->run();
         self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
-        self::assertStringNotContainsString('private-temporary-credential', $process->getOutput());
+        self::assertStringNotContainsString('private-temporary-credential', $process->getOutput() . $process->getErrorOutput());
+        if ($mode === 'first-delayed-ok') {
+            self::assertSame('', $process->getErrorOutput());
+        }
         return $process->getOutput();
     }
 

@@ -110,13 +110,13 @@ function queueTotpEnrollment(
         throw $error;
     }
 
-    // A worker can only see committed tasks. If it cannot start, the next run
-    // can still process the queued email. Retrying here would replace the code.
+    // A worker can only see committed tasks.
     try {
         triggerBackgroundHandler();
-    } catch (Throwable $error) {
-        error_log('TOTP email worker notification failed: ' . get_class($error));
+    } catch (Throwable) {
+        // The next run can still deliver the queued email. Retrying here would replace the code.
     }
+
     return [
         'error' => false,
         'message' => $lang->get('mfa_email_queued'),
