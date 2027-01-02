@@ -1,8 +1,9 @@
 <script setup>
 // A backup with a key of one's own, to take away or to keep apart
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import DialogTitle from '../frame/DialogTitle.vue'
 import { randomString } from '../shared/random.js'
+import { manualBackupRequest } from './backups.js'
 import OthersHere from './OthersHere.vue'
 
 const props = defineProps({ texts: { type: Object, required: true }, state: { type: Object, required: true }, flow: { type: Object, required: true } })
@@ -14,10 +15,12 @@ const note = ref('')
 const papers = ref(false)
 const people = ref(null)
 const link = ref('')
+const request = computed(() => manualBackupRequest(key.value, note.value, papers.value, people.value))
 watch(isOpen, () => { key.value = note.value = link.value = ''; papers.value = false; people.value = null })
 const make = async () => {
-  const answer = await props.flow.askFormer('onthefly_backup', { encryptionKey: key.value, comment: note.value, include_documents: papers.value ? 1 : 0 }, {}, 'sources/backups.queries.php')
-  if (!answer) return
+  if (!request.value) return
+  const answer = await props.flow.askFormer('onthefly_backup', request.value, {}, 'sources/backups.queries.php')
+  if (!answer?.download) return
   link.value = answer.download
   emit('made')
 }
@@ -38,7 +41,7 @@ const make = async () => {
       </form>
     </template>
     <template v-if="!link" #footer>
-      <UButton id="hand-go" type="submit" form="hand" size="xl" icon="i-lucide-archive" :disabled="key.trim() === '' || people?.length !== 0" :loading="state.busy === 'onthefly_backup'">{{ t.pilot_hand_go }}</UButton>
+      <UButton id="hand-go" type="submit" form="hand" size="xl" icon="i-lucide-archive" :disabled="!request" :loading="state.busy === 'onthefly_backup'">{{ t.pilot_hand_go }}</UButton>
       <UButton id="hand-cancel" size="xl" color="neutral" variant="ghost" @click="isOpen = false">{{ t.pilot_draft_cancel }}</UButton>
     </template>
   </USlideover>

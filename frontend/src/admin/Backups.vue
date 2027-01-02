@@ -148,7 +148,7 @@ const downloaded = () => window.setTimeout(() => { making.value = false; flow.re
 
 const wish = () => {
   if (!state.wish) return
-  if (state.wish.run) starter.value.start()
+  if (state.wish.run) byHand.value = true
   // The folder is typed in a window of its own
   if (folder.value.some(({ id }) => id === state.wish.line)) choosing.value = true
   state.wish = null
@@ -162,8 +162,8 @@ onMounted(wish)
     <div v-if="page.failed !== null" id="backup-failed" class="rounded-2xl bg-error/10 p-4 flex gap-3"><UIcon name="i-lucide-triangle-alert" class="size-6 shrink-0 text-error" /><p class="min-w-0 text-highlighted break-words">{{ t.pilot_backup_failed }} {{ page.failed }}</p></div>
     <Box :title="t.pilot_nights" :note="fill(t.pilot_nights_free, { size: page.free, all: page.all })">
       <template #tools>
-        <UButton id="backup-hand" size="lg" color="neutral" variant="outline" icon="i-lucide-key-round" @click="byHand = true">{{ t.pilot_hand_open }}</UButton>
-        <UButton id="backup-now" size="lg" icon="i-lucide-archive" :loading="page.pending || state.busy === 'scheduled_run_now'" @click="starter.start()">{{ page.pending ? t.pilot_backup_running : t.pilot_backup_now }}</UButton>
+        <UButton id="backup-scheduled" size="lg" color="neutral" variant="outline" icon="i-lucide-clock" class="whitespace-normal" :loading="page.pending || state.busy === 'scheduled_run_now'" @click="starter.start('scheduled_run_now')">{{ page.pending ? t.pilot_backup_running : t.pilot_backup_scheduled_now }}</UButton>
+        <UButton id="backup-now" size="lg" icon="i-lucide-archive" :loading="state.busy === 'onthefly_backup'" @click="byHand = true">{{ t.pilot_backup_now }}</UButton>
       </template>
       <div id="nights" class="grid grid-cols-10 @3xl:grid-cols-[repeat(30,minmax(0,1fr))] gap-1" role="group" :aria-label="t.pilot_nights" @keydown="move">
         <button v-for="(entry, index) in nights" :id="'night-' + index" :key="entry.day" type="button" class="h-20 @3xl:h-32 rounded-md flex flex-col justify-end items-center" :class="[picked === index ? 'bg-(--tint) ring-2 ring-primary' : entry.file && 'hover:bg-elevated', entry.file && 'cursor-pointer']" :disabled="!entry.file" :tabindex="picked === index ? 0 : -1" :aria-pressed="picked === index" :aria-label="entry.file ? `${day(entry, true)}, ${sizeOf(entry.file.size)}` : `${day(entry, true)}, ${t.pilot_night_none}`" :title="day(entry, true)" @click="picked = index"><span class="w-3/5 rounded-t-sm" :class="entry.file ? 'bg-primary' : 'bg-accented'" :style="{ height: entry.file ? `${Math.max(8, entry.file.size / largest * 62)}%` : '3px' }" /><span class="text-xs py-1" :class="picked === index ? 'font-bold text-highlighted' : 'text-muted'">{{ day(entry) }}</span></button>
@@ -220,7 +220,7 @@ onMounted(wish)
     <BackupFiles ref="files" v-model="lists" :texts="t" :state="state" :flow="flow" :done="done" :has-away="page.away !== null" @restore="wanted => source = wanted" />
 
     <StartBackup ref="starter" :texts="t" :state="state" :flow="flow" @started="started" />
-    <BackupByHand v-model:open="byHand" :texts="t" :state="state" :flow="flow" @made="files.refresh()" />
+    <BackupByHand v-model:open="byHand" :texts="t" :state="state" :flow="flow" @made="files.refresh('hand')" />
     <BackupRestore v-model="source" :texts="t" :state="state" :flow="flow" />
     <BackupPlace v-model:open="placing" :texts="t" :state="state" :flow="flow" @saved="done(t.pilot_place_saved, null)" />
     <USlideover v-model:open="choosing" :description="t.pilot_backup_folder_what" :ui="{ content: 'max-w-lg' }">

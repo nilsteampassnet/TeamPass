@@ -10,17 +10,25 @@ const t = props.texts
 const isOpen = ref(false)
 const people = ref(null)
 let type = ''
+let checking = false
 const launch = async () => {
   if (!await props.flow.askFormer(type, null, {}, 'sources/backups.queries.php')) return
   isOpen.value = false
   emit('started', type)
 }
 /** @param {string} asked scheduled_run_now, or externalized_run_now for a copy elsewhere */
-const start = async (asked = 'scheduled_run_now') => {
-  type = asked
-  people.value = await props.flow.others()
-  if (people.value?.length === 0) await launch()
-  else isOpen.value = true
+const start = async asked => {
+  // The two buttons share this check. Keep the first action until it finishes or needs confirmation.
+  if (checking || isOpen.value || props.state.busy !== '') return
+  checking = true
+  try {
+    type = asked
+    people.value = await props.flow.others()
+    if (people.value?.length === 0) await launch()
+    else isOpen.value = true
+  } finally {
+    checking = false
+  }
 }
 defineExpose({ start })
 </script>
