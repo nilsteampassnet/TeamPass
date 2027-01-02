@@ -562,6 +562,7 @@ function pilotFree(string $source, string $value, int $userId, string $login, ar
  * @param mixed                $asked    Setting => value, from the browser
  * @param int                  $userId   Administrator
  * @param array<string, mixed> $SETTINGS TeamPass settings
+ * @param bool                 $confirmMfa Administrator acknowledged the MFA warning
  *
  * @return array{refusal: string, batch: string|null}
  */
@@ -615,28 +616,16 @@ function pilotWriteFields(string $page, mixed $asked, int $userId, array $SETTIN
         static fn (string $value, string $field): bool => $value !== (string) pilotStoredSetting($field),
         ARRAY_FILTER_USE_BOTH
     );
-    $refusal = '';
-    $batch = $settings === [] ? null : pilotApplySteps([$page => ['id' => $page, 'settings' => $settings]], [], $userId, $page, $confirmMfa, $refusal);
-    if ($batch === '') {
-        return ['refusal' => $refusal, 'batch' => null];
+    if ($settings === [] && $secrets === []) {
+        return ['refusal' => '', 'batch' => null];
     }
-    foreach ($secrets as $field => $value) {
-        DB::query(
-            'SELECT increment_id FROM ' . prefixTable('misc') . ' WHERE type = %s AND intitule = %s',
-            'admin',
-            $field
-        );
-        if (DB::count() === 0) {
-            DB::insert(prefixTable('misc'), ['type' => 'admin', 'intitule' => $field, 'valeur' => $value, 'is_encrypted' => 1, 'created_at' => time()]);
-        } else {
-            DB::update(prefixTable('misc'), ['valeur' => $value, 'is_encrypted' => 1, 'updated_at' => time()], 'type = %s AND intitule = %s', 'admin', $field);
-        }
-        // Only that it changed is told
-        pilotJournal(bin2hex(random_bytes(16)), $userId, 'pilot', $page, '@secret', '', $field);
-    }
-    ConfigManager::invalidateCache();
 
-    return ['refusal' => '', 'batch' => $batch];
+    $step = ['id' => $page, 'settings' => $settings, 'sealedSecrets' => $secrets];
+    $refusal = '';
+    $batch = pilotApplySteps([$page => $step], [], $userId, $page, $confirmMfa, $refusal);
+
+    // Only regular settings can be undone.
+    return ['refusal' => $refusal, 'batch' => $batch === '' || $settings === [] ? null : $batch];
 }
 
 /**

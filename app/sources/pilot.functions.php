@@ -1072,7 +1072,7 @@ function pilotFacts(array $SETTINGS, Language $lang): array
 /**
  * Writes the settings of some notches, together.
  *
- * @param array<string, array<string, mixed>> $steps   Rule => notch, from pilotChosenSteps()
+ * @param array<string, array<string, mixed>> $steps   Chosen rules or page fields with optional sealedSecrets
  * @param array<string, mixed>                $facts   What pilotFacts() read
  * @param int                                 $userId  Administrator
  * @param string                              $subject Decision it comes from, 'bench' otherwise
@@ -1094,7 +1094,8 @@ function pilotApplySteps(
     DB::startTransaction();
     try {
         $changes = array_merge(...array_column($steps, 'settings'));
-        $refusal = adminMfaRefusal($changes, $userId, $confirmMfa);
+        $secrets = array_merge(...array_column($steps, 'sealedSecrets'));
+        $refusal = adminMfaRefusal($changes + $secrets, $userId, $confirmMfa);
         if ($refusal !== '') {
             DB::rollback();
             return '';
@@ -1126,6 +1127,19 @@ function pilotApplySteps(
                     pilotJournal($batch, $userId, 'pilot', $subject, '@api_access', (string) json_encode($unused), '');
                 }
             }
+        }
+        foreach ($secrets as $field => $value) {
+            if (!in_array($field, tpSecretSettingNames(), true) || !tpIsInstanceKeyCiphertext($value)) {
+                throw new InvalidArgumentException('Invalid encrypted setting.');
+            }
+            $data = ['valeur' => $value, 'is_encrypted' => 1];
+            if (pilotStoredSetting($field) === null) {
+                DB::insert(prefixTable('misc'), $data + ['type' => 'admin', 'intitule' => $field, 'created_at' => time()]);
+            } else {
+                DB::update(prefixTable('misc'), $data + ['updated_at' => time()], 'type = %s AND intitule = %s', 'admin', $field);
+            }
+            // Record only the field name, outside the undo batch.
+            pilotJournal(bin2hex(random_bytes(16)), $userId, 'pilot', $subject, '@secret', '', $field);
         }
         if (isset($steps['blocks']) && pilotIsShutOut()) {
             $refusal = 'pilot_shut_out';

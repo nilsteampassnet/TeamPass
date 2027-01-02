@@ -277,6 +277,11 @@ jobs:
           TEAMPASS_TEST_DB: teampass_test_secure_send
           TEAMPASS_TEST_PASSWORD: test-only-password
         run: php tests/Integration/setting_entities_database.php
+      - name: Check Duo key changes in the control centre
+        env:
+          TEAMPASS_TEST_DB: teampass_test_secure_send
+          TEAMPASS_TEST_PASSWORD: test-only-password
+        run: php tests/Integration/admin_mfa_settings_database.php
       - name: Align the private keys left behind by 3.1.5
         env:
           TEAMPASS_TEST_DB: teampass_test_secure_send
